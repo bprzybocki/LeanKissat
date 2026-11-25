@@ -274,14 +274,13 @@ theorem search_flagged {P : Procedures} (hpre : ∀ s, (P.preprocess s).1 = 0 �
   · rfl
 
 theorem procedures_hyps :
-    (∀ s, (procedures.probe s).1 = 0 ∧ Flagged (procedures.probe s).2) ∧
     (∀ s, (procedures.eliminate s).1 = 0 ∧ Flagged (procedures.eliminate s).2) ∧
     (∀ s, (procedures.preprocess s).1 = 0 ∧ Flagged (procedures.preprocess s).2) :=
-  ⟨fun _s => ⟨rfl, Or.inr (Or.inr rfl)⟩, fun _s => ⟨rfl, Or.inr (Or.inr rfl)⟩, fun _s => ⟨rfl, Or.inr (Or.inr rfl)⟩⟩
+  ⟨fun _s => ⟨rfl, Or.inr (Or.inr rfl)⟩, fun _s => ⟨rfl, Or.inr (Or.inr rfl)⟩⟩
 
 theorem procsOK {Φ : (Nat → Bool) → Prop} (hred : ReduceOK Φ Solver.reduce)
-    (hreph : ProcOK Φ Solver.rephase rephasing) : ProcsOK Φ procedures :=
-  ⟨hred, reorder_ok _, hreph, procedures_hyps.1, procedures_hyps.2.1⟩
+    (hreph : ProcOK Φ Solver.rephase rephasing) (hprobe : ProbeOK Φ Solver.probe) : ProcsOK Φ procedures :=
+  ⟨hred, reorder_ok _, hreph, hprobe, procedures_hyps.1⟩
 
 /-- The state handed to `kissat_search` after importing `F`. -/
 theorem import_spec {opts : Options} {F : CNF Nat} (hv : CNF.ValidVars F) :
@@ -300,14 +299,15 @@ theorem import_spec {opts : Options} {F : CNF Nat} (hv : CNF.ValidVars F) :
     (Or.inr (Or.inr ⟨hg, fun c hc => by simp at hc⟩))
   rw [← Array.foldl_toList]; simpa using this
 
-/-- Soundness of UNSAT answers (assuming the reduce and rephase procedures keep the invariants). -/
+/-- Soundness of UNSAT answers (assuming the reduce, rephase and probe procedures keep the invariants). -/
 theorem solveCNF_unsat {opts : Options} {F : CNF Nat} (hv : CNF.ValidVars F)
-    (hred : ∀ Φ, ReduceOK Φ Solver.reduce) (hreph : ∀ Φ, ProcOK Φ Solver.rephase rephasing) :
+    (hred : ∀ Φ, ReduceOK Φ Solver.reduce) (hreph : ∀ Φ, ProcOK Φ Solver.rephase rephasing)
+    (hprobe : ∀ Φ, ProbeOK Φ Solver.probe) :
     (solveCNF opts F).1 = 20 → F.Unsat := by
   intro h20
   have hF : ∀ c ∈ F.clauses.toList, ∀ l ∈ c.literals, l.1 < 2 ^ 30 := by
     have := (maxVar_spec F).2 hv; intro c hc l hl; have := (maxVar_spec F).1 c hc l hl; omega
-  obtain ⟨_, _, hp3⟩ := procedures_hyps
+  obtain ⟨_, hp3⟩ := procedures_hyps
   unfold solveCNF at h20
   dsimp only at h20
   rcases import_spec hv with ⟨_, hu⟩ | ⟨hf, hi⟩ | ⟨hg, _⟩
@@ -315,21 +315,22 @@ theorem solveCNF_unsat {opts : Options} {F : CNF Nat} (hv : CNF.ValidVars F)
   · rw [search_flagged hp3 hf hi] at h20; simp at h20
   · have hb := hg.base
     exact unsat_ext hg.1.imp (by have := hg.1.vars_le; have := hg.1.cap.small; omega) hF
-      ((kissatSearch_spec (P := procedures) (fun _ => procsOK (hred _) (hreph _)) hp3 hb.search).1 h20)
+      ((kissatSearch_spec (P := procedures) (fun _ => procsOK (hred _) (hreph _) (hprobe _)) hp3 hb.search).1 h20)
 
-/-- Soundness of SAT answers (assuming the reduce and rephase procedures keep the invariants). -/
+/-- Soundness of SAT answers (assuming the reduce, rephase and probe procedures keep the invariants). -/
 theorem solveCNF_sat {opts : Options} {F : CNF Nat} (hv : CNF.ValidVars F)
-    (hred : ∀ Φ, ReduceOK Φ Solver.reduce) (hreph : ∀ Φ, ProcOK Φ Solver.rephase rephasing) :
+    (hred : ∀ Φ, ReduceOK Φ Solver.reduce) (hreph : ∀ Φ, ProcOK Φ Solver.rephase rephasing)
+    (hprobe : ∀ Φ, ProbeOK Φ Solver.probe) :
     (solveCNF opts F).1 = 10 → F.Sat (modelOf (solveCNF opts F).2) := by
   intro h10
-  obtain ⟨_, _, hp3⟩ := procedures_hyps
+  obtain ⟨_, hp3⟩ := procedures_hyps
   unfold solveCNF at h10 ⊢
   dsimp only at h10 ⊢
   rcases import_spec hv with ⟨hi, _⟩ | ⟨hf, hi⟩ | ⟨hg, hcov⟩
   · unfold search at h10; rw [ite_eq_left hi] at h10; simp at h10
   · rw [search_flagged hp3 hf hi] at h10; simp at h10
   · have hb := hg.base
-    obtain ⟨Φ', hS⟩ := (kissatSearch_spec (P := procedures) (fun _ => procsOK (hred _) (hreph _)) hp3 hb.search).2 h10
+    obtain ⟨Φ', hS⟩ := (kissatSearch_spec (P := procedures) (fun _ => procsOK (hred _) (hreph _) (hprobe _)) hp3 hb.search).2 h10
     exact sat_final hS (covS_of_coveredI hb.search.inv (fun c hc => (hcov c hc).1) (fun c hc => (hcov c hc).2))
 
 end LeanKissat

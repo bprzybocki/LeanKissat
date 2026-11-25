@@ -550,7 +550,7 @@ theorem gsame_colPre {Φ : (Nat → Bool) → Prop} {u v : Solver} {start : Ref}
   have hws : v.WatchStruct := by
     refine ⟨fun l => by unfold watchesOf; rw [ew]; exact hW.words l, fun l b r hm => ?_, fun r hr => ?_,
       fun a b hab => ?_, by rw [eD]; exact hW.delayed, by rw [ew, ev]; exact hW.watchesSize,
-      by rw [ev]; exact hW.varsBound⟩
+      by rw [ev]; exact hW.varsBound, by rw [eE]; exact hW.binCnt⟩
     · rw [eE] at hm
       obtain ⟨k1, k2⟩ := hW.refOK l b r hm
       refine ⟨by rw [eRefs]; exact k1, fun hg => ?_⟩

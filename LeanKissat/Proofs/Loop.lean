@@ -18,6 +18,21 @@ theorem forIn_list_inv {α β : Type} (P : β → Prop) (f : α → β → Id (F
     | done c => exact this
     | yield c => exact ih c this
 
+/-- `forIn_list_inv` with the membership of the elements. -/
+theorem forIn_list_inv_mem {α β : Type} (P : β → Prop) (f : α → β → Id (ForInStep β)) :
+    ∀ (L : List α), (∀ a ∈ L, ∀ b, P b → P (f a b).value) → ∀ (b : β), P b → P (forIn L b f) := by
+  intro L
+  induction L with
+  | nil => intro _ b hb; exact hb
+  | cons x xs ih =>
+    intro hf b hb
+    rw [List.forIn_cons]
+    have := hf x (List.mem_cons_self ..) b hb
+    generalize f x b = r at this ⊢
+    cases r with
+    | done c => exact this
+    | yield c => exact ih (fun a ha => hf a (List.mem_cons_of_mem _ ha)) c this
+
 theorem forIn_range_inv {β : Type} (P : β → Prop) (n : Nat) (f : Nat → β → Id (ForInStep β))
     (hf : ∀ a b, P b → P (f a b).value) (b : β) (hb : P b) : P (forIn [:n] b f) := by
   rw [Std.Legacy.Range.forIn_eq_forIn_range']

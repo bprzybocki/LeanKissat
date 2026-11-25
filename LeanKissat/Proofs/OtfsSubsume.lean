@@ -286,7 +286,7 @@ theorem subsume_next {Φ : (Nat → Bool) → Prop} {s t : Solver} {c : CRef} {L
     have hW := hs.ws
     refine ⟨fun l => by unfold watchesOf; rw [hw]; exact hW.words l, fun l b r he => ?_, fun r hr => ?_,
       fun a b hab => ?_, by rw [hF.delayed]; exact hW.delayed, by rw [hw, hF.vars]; exact hW.watchesSize,
-      by rw [hF.vars]; exact hW.varsBound⟩
+      by rw [hF.vars]; exact hW.varsBound, fun a b => by rw [hent, hent]; exact hW.binCnt a b⟩
     · rw [hent] at he
       obtain ⟨g1, g2⟩ := hW.refOK l b r he
       refine ⟨by rw [hrefs]; exact g1, fun hg => ?_⟩

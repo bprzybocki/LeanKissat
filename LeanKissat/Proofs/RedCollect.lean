@@ -29,6 +29,60 @@ theorem flush_entries (u : Solver) (start : Ref) (hv : u.vars.toNat < 2 ^ 30)
     · exact (parse_encode _ (hwf l)).1
     · rfl
 
+theorem count_bin_flush (u : Solver) (fa : Value) (start : Ref) (b : Lit) : ∀ L : List WEntry,
+    (L.filter (flushKeep u fa start)).count (.bin b) =
+      if (!(vTrue fa || vTrue (u.fixedValue b))) = true then L.count (.bin b) else 0
+  | [] => by simp
+  | e :: L => by
+    have ih := count_bin_flush u fa start b L
+    cases e with
+    | bin o =>
+      by_cases ho : o = b
+      · subst ho
+        by_cases hk : (!(vTrue fa || vTrue (u.fixedValue o))) = true
+        · rw [List.filter_cons_of_pos (by simpa [flushKeep] using hk), List.count_cons_self, ih, ite_eq_left hk,
+            ite_eq_left hk, List.count_cons_self]
+        · rw [List.filter_cons_of_neg (by simpa [flushKeep] using hk), ih, ite_eq_right hk, ite_eq_right hk]
+      · have hne : WEntry.bin o ≠ WEntry.bin b := fun e => ho (by cases e; rfl)
+        rw [List.count_cons_of_ne hne]
+        by_cases hk : flushKeep u fa start (.bin o) = true
+        · rw [List.filter_cons_of_pos hk, List.count_cons_of_ne hne, ih]
+        · rw [List.filter_cons_of_neg hk, ih]
+    | large x r =>
+      have hne : WEntry.large x r ≠ WEntry.bin b := fun e => by cases e
+      rw [List.count_cons_of_ne hne]
+      by_cases hk : flushKeep u fa start (.large x r) = true
+      · rw [List.filter_cons_of_pos hk, List.count_cons_of_ne hne, ih]
+      · rw [List.filter_cons_of_neg hk, ih]
+
+theorem count_bin_invalid {u : Solver} (hW : u.WatchStruct) {l : Lit} (hl : ¬ u.ValidLit l) (y : Lit) :
+    (u.entries l).count (.bin y) = 0 :=
+  List.count_eq_zero.mpr (fun hm => hl (hW.bin l y hm).2.1)
+
+theorem flush_bsym {u w : Solver} {start : Ref} (hW : u.WatchStruct)
+    (h4 : ∀ l, w.entries l = if (IDX l).toNat < u.vars.toNat then
+      (u.entries l).filter (flushKeep u (u.fixedValue l) start) else u.entries l) :
+    ∀ a b, (w.entries a).count (.bin b) = (w.entries b).count (.bin a) := by
+  intro a b
+  rw [h4 a, h4 b]
+  by_cases ha : u.ValidLit a <;> by_cases hb : u.ValidLit b
+  · have ha' : (IDX a).toNat < u.vars.toNat := ha
+    have hb' : (IDX b).toNat < u.vars.toNat := hb
+    rw [ite_eq_left ha', ite_eq_left hb', count_bin_flush, count_bin_flush, hW.binCnt a b, Bool.or_comm]
+  · have ha' : (IDX a).toNat < u.vars.toNat := ha
+    have hb' : ¬ (IDX b).toNat < u.vars.toNat := hb
+    rw [ite_eq_left ha', ite_eq_right hb', count_bin_flush, count_bin_invalid hW hb, hW.binCnt a b,
+      count_bin_invalid hW hb]
+    split <;> rfl
+  · have hb' : (IDX b).toNat < u.vars.toNat := hb
+    have ha' : ¬ (IDX a).toNat < u.vars.toNat := ha
+    rw [ite_eq_right ha', ite_eq_left hb', count_bin_flush, count_bin_invalid hW ha, ← hW.binCnt a b,
+      count_bin_invalid hW ha]
+    split <;> rfl
+  · have ha' : ¬ (IDX a).toNat < u.vars.toNat := ha
+    have hb' : ¬ (IDX b).toNat < u.vars.toNat := hb
+    rw [ite_eq_right ha', ite_eq_right hb']; exact hW.binCnt a b
+
 /-- The reduce precondition of the garbage collection. -/
 structure ColPre (Φ : (Nat → Bool) → Prop) (u : Solver) (start : Ref) (P Q : List Ref) : Prop where
   sinv : SInv Φ u
@@ -147,6 +201,7 @@ structure CollOut (u : Solver) (start : Ref) (P Q N : List Ref) (f : Solver) : P
   fq : f.queue = u.queue ∧ f.scores = u.scores ∧ f.stable = u.stable
   units : f.units = u.units
   shr : ∀ n ∈ N, f.arena.shrunken n = false
+  bcnt : ∀ a b, (f.entries a).count (.bin b) = (f.entries b).count (.bin a)
 
 theorem _root_.LeanKissat.Arena.LayoutTo.congr_hdr {a b : Arena} : ∀ {r : Ref} {e : Nat} {refs : List Ref}, LayoutTo a r e refs →
     (∀ x ∈ refs, a.word0 x = b.word0 x ∧ a.size x = b.size x ∧ a.shrunken x = false) → LayoutTo b r e refs := by
@@ -353,12 +408,26 @@ theorem collOut_of {Φ : (Nat → Bool) → Prop} {u : Solver} {start : Ref} {P 
     have e1 : f.flags = t.flags := by have := congrArg Solver.flags hR.frame; exact this
     have e2 : t.flags = w.flags := by have := congrArg Solver.flags hO.frame; exact this
     rw [e1, e2, hfX]
+  have hbcnt : ∀ a b, (f.entries a).count (.bin b) = (f.entries b).count (.bin a) := by
+    have hfT : ∀ l y, (f.entries l).count (.bin y) = (t.entries l).count (.bin y) := by
+      intro l y
+      obtain ⟨E, hE, hEl⟩ := hTf l
+      rw [hE, List.count_append]
+      have : E.count (.bin y) = 0 :=
+        List.count_eq_zero.mpr (fun hm => by obtain ⟨b, r, e⟩ := hEl _ hm; cases e)
+      omega
+    have hw := flush_bsym hW f4
+    intro a b
+    rw [hfT, hfT]
+    have h1 := hO.bsym a b
+    have h2 := hw a b
+    omega
   refine ⟨hlay, hch, hNf, hpv, ?_, ?_, ?_, ?_, hR.words, by rw [hR.wsz, hO.wsz, f2], hfasg,
     by rw [hFt, hO.rsz.1, hO.rsz.2, e2]; exact ⟨rfl, rfl⟩, fun i b hb => ?_, ?_, ?_, hSF.vars, hSF.delayed,
     hSF.level, hSF.frameTrail, hSF.propagate, hSF.clause, hSF.flg, hSF.marks,
     by rw [← hll]; have := congrArg Solver.lastLearned hR.frame; exact this, hactF, hfxF,
     ⟨hSF.queue, hSF.scores, hSF.stable⟩, hSF.units,
-    fun n hn => by unfold Arena.shrunken; rw [flag_eq_of_word0 (hR.done n hn).1]; exact hO.shr n hn⟩
+    fun n hn => by unfold Arena.shrunken; rw [flag_eq_of_word0 (hR.done n hn).1]; exact hO.shr n hn, hbcnt⟩
   · -- new clauses
     intro n hn
     obtain ⟨o, ho, g, hlit, hred, hgar, hsea, hsz⟩ := hO.newCl n hn
@@ -630,7 +699,7 @@ theorem CollOut.watchStruct (hC : CollOut u start P Q N f) (h : ColPre Φ u star
           · have := (h.lq.mem_bounds r hr).1; rw [UInt32.lt_iff_toNat_lt] at hlt; omega
         · rfl
   refine ⟨hC.words, fun l b r hm => ?_, fun r hr => ?_, fun a b hab => ?_, by rw [hC.delayed]; exact hW.delayed,
-    by rw [hC.wsz, hC.vars]; exact hW.watchesSize, by rw [hC.vars]; exact hW.varsBound⟩
+    by rw [hC.wsz, hC.vars]; exact hW.watchesSize, by rw [hC.vars]; exact hW.varsBound, hC.bcnt⟩
   · -- refOK
     rcases hlarge l b r hm with ⟨hP, hm'⟩ | ⟨hN, hb⟩
     · obtain ⟨hlv, hcl, h01, _, _, _⟩ := hC.liveP h hP

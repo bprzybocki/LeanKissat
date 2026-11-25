@@ -257,7 +257,9 @@ theorem CmpCtx.rootU_of_rootA {y : Lit} (hy : (IDX y).toNat < u.vars.toNat) (hf 
     exact absurd (H.aroots _ hnr) (rootTrue_not H.acore hr)
 
 /-- Input coverage carries over from the non-compacting result to the compacting one. -/
-theorem CmpCtx.cov (F : Std.Sat.CNF Nat) (hF : CovS F a) : CovS F b := by
+theorem CmpCtx.cov (hUa : UnitsOK a)
+    (hKA : ∀ x, a.IsTrue x → 0 < a.lvl x → (compactRen u.flags u.vars.toNat H.pre.sinv.ws.varsBound M).KA x)
+    (F : Std.Sat.CNF Nat) (hF : CovS F a) : CovS F b := by
   have hc := H.pre.sinv.core
   have hEM := H.pre.em
   have hIa : ∀ e, a.Imported e ↔ u.Imported e := fun e => by unfold Imported; rw [H.aib]
@@ -293,15 +295,15 @@ theorem CmpCtx.cov (F : Std.Sat.CNF Nat) (hF : CovS F a) : CovS F b := by
     split
     · rfl
     · rw [newLit_not]
-  intro c hcF
-  rcases hF c hcF with ht | ⟨l, hl, hIl, hRl⟩ | ⟨d, hd, hdx⟩
-  · exact Or.inl ht
-  · right; left
+  -- a root-true imported literal stays root-true
+  have hroot : ∀ l, a.Imported (l.1 + 1) → a.RootTrue (a.cnfLit l) →
+      b.Imported (l.1 + 1) ∧ b.RootTrue (b.cnfLit l) := by
+    intro l hIl hRl
     rw [hIa] at hIl; rw [hCa] at hRl
     have hxn : (IDX (u.cnfLit l)).toNat < u.vars.toNat := by rw [hidxc]; exact (H.pre.imp.1 _ hIl).2.1
     have hfx := H.fix_of_rootA hxn hRl
     have hbI : b.Imported (l.1 + 1) := (H.maps.imp _).mpr ⟨hIl, hnd l hIl (Or.inr hfx)⟩
-    refine ⟨l, hl, hbI, ?_⟩
+    refine ⟨hbI, ?_⟩
     by_cases hk : keepV u.flags (IDX (u.cnfLit l)).toNat = true
     · rw [hkept l hbI hk]; exact H.root_newLitA hxn hk hRl
     · have hRu := H.rootU_of_rootA hxn hfx hRl
@@ -316,36 +318,16 @@ theorem CmpCtx.cov (F : Std.Sat.CNF Nat) (hF : CovS F a) : CovS F b := by
       · rename_i hpos
         rw [ite_eq_right hpos] at hRu
         rw [H.maps.fixedF _ hbI hfx (fun h' => rootTrue_not hc h' hRu), NOT_NOT]; exact H.root_mfx hany
-  · right; right
-    -- a kept literal of the clause maps to its new literal
-    have hmap : ∀ z, (compactRen u.flags u.vars.toNat H.pre.sinv.ws.varsBound M).KA z →
-        ((∃ l ∈ c.literals, a.Imported (l.1 + 1) ∧ z = a.cnfLit l) ∨ a.RootTrue (NOT z)) →
-        (∃ l ∈ c.literals, b.Imported (l.1 + 1) ∧
-          (compactRen u.flags u.vars.toNat H.pre.sinv.ws.varsBound M).rL z = b.cnfLit l) ∨
-        b.RootTrue (NOT ((compactRen u.flags u.vars.toNat H.pre.sinv.ws.varsBound M).rL z)) := by
-      intro z hz hzc
-      have hKL := hz.kl
-      have hzn : (IDX z).toNat < u.vars.toNat := hKL.1
-      rcases hzc with ⟨l, hl, hIl, hzl⟩ | hr
-      · left
-        rw [hIa] at hIl; rw [hCa] at hzl
-        have hk : keepV u.flags (IDX (u.cnfLit l)).toNat = true := by rw [← hzl]; exact hKL.2
-        have hbI : b.Imported (l.1 + 1) := (H.maps.imp _).mpr ⟨hIl, hnd l hIl (Or.inl hk)⟩
-        refine ⟨l, hl, hbI, ?_⟩
-        rw [hkept l hbI hk, ← hzl, rL_compact _ _ _ _ hzn]
-      · right
-        have hKN : (compactRen u.flags u.vars.toNat H.pre.sinv.ws.varsBound M).KL (NOT z) := by
-          unfold RenMap.KL; rw [IDX_NOT]; exact hKL
-        rw [← RenMap.rL_not _ hKL]
-        exact ⟨(H.ren.isTrue_rL hKN).mpr hr.1, by rw [H.ren.lvl_rL hKN]; exact hr.2⟩
+  -- the irredundant clauses of `a` are renamed irredundant clauses of `b`
+  have hirr : ∀ d, a.InIrrDB d → (∀ z ∈ d, (compactRen u.flags u.vars.toNat H.pre.sinv.ws.varsBound M).KA z) ∧
+      b.InIrrDB (d.map (compactRen u.flags u.vars.toNat H.pre.sinv.ws.varsBound M).rL) := by
+    intro d hd
     rcases hd with ⟨r, hlive, hred, rfl⟩ | ⟨x, y, hxy, rfl⟩
-    · refine ⟨b.clauseL r, Or.inl ⟨r, (H.ren.liveRef r).mpr hlive, ?_, rfl⟩, ?_⟩
-      · obtain ⟨c0, _⟩ := H.ren.arena.cl r hlive.1
-        rw [← redundant_of_word0 c0.symm]; exact hred
-      · rw [H.ren.clauseL hlive.1]
-        intro x' hx'
-        obtain ⟨z, hz, rfl⟩ := List.mem_map.mp hx'
-        exact hmap z (H.ren.clK hlive.1 z hz) (hdx z hz)
+    · refine ⟨fun z hz => H.ren.clK hlive.1 z hz, ?_⟩
+      rw [← H.ren.clauseL hlive.1]
+      refine Or.inl ⟨r, (H.ren.liveRef r).mpr hlive, ?_, rfl⟩
+      obtain ⟨c0, _⟩ := H.ren.arena.cl r hlive.1
+      rw [← redundant_of_word0 c0.symm]; exact hred
     · have hxK : (compactRen u.flags u.vars.toNat H.pre.sinv.ws.varsBound M).KA x := by
         apply Classical.byContradiction; intro hn
         have := H.ren.entA x hn
@@ -354,14 +336,100 @@ theorem CmpCtx.cov (F : Std.Sat.CNF Nat) (hF : CovS F a) : CovS F b := by
       have hyK : (compactRen u.flags u.vars.toNat H.pre.sinv.ws.varsBound M).KA y := by
         have := H.ren.entK _ hxl (.bin y) (by rw [RenMap.sL_rL _ hxK.kl]; exact hxy)
         exact this
-      refine ⟨[(compactRen u.flags u.vars.toNat H.pre.sinv.ws.varsBound M).rL x,
-        (compactRen u.flags u.vars.toNat H.pre.sinv.ws.varsBound M).rL y],
-        Or.inr ⟨_, _, (H.ren.binWatched _ _).mpr ⟨hxl, y, by rw [RenMap.sL_rL _ hxK.kl]; exact hxy, rfl⟩, rfl⟩, ?_⟩
-      intro x' hx'
-      simp only [List.mem_cons, List.not_mem_nil, or_false] at hx'
-      rcases hx' with rfl | rfl
-      · exact hmap x hxK (hdx x (by simp))
-      · exact hmap y hyK (hdx y (by simp))
+      refine ⟨fun z hz => ?_, Or.inr ⟨_, _, (H.ren.binWatched _ _).mpr ⟨hxl, y, by rw [RenMap.sL_rL _ hxK.kl]; exact hxy, rfl⟩, rfl⟩⟩
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hz
+      rcases hz with rfl | rfl
+      · exact hxK
+      · exact hyK
+  intro c hcF
+  by_cases htc : ∃ v, (v, true) ∈ c.literals ∧ (v, false) ∈ c.literals
+  · exact Or.inl htc
+  rcases hF c hcF with ht | h2
+  · exact absurd ht htc
+  right
+  intro τ' hτ'
+  classical
+  let R := compactRen u.flags u.vars.toNat H.pre.sinv.ws.varsBound M
+  let inC : Lit → Prop := fun x => ∃ l ∈ c.literals, a.Imported (l.1 + 1) ∧ a.cnfLit l = x
+  let τ : Lit → Bool := fun x =>
+    if R.KA x then τ' (R.rL x)
+    else if a.IsTrue x then true else if a.IsTrue (NOT x) then false
+    else if inC x then false else if inC (NOT x) then true else NEGATED x
+  have hvc := H.acore.valCons
+  -- an unassigned literal and its negation are not both literals of the clause
+  have hnc : ∀ x, ¬ a.IsTrue x → ¬ a.IsTrue (NOT x) → inC x → ¬ inC (NOT x) := by
+    rintro x h1 h2 ⟨l1, hl1, hi1, e1⟩ ⟨l2, hl2, hi2, e2⟩
+    have hsm : a.vars.toNat < 2 ^ 30 := by rw [H.avars]; exact H.pre.sinv.ws.varsBound
+    obtain ⟨he, hs⟩ := cnfLit_compl hUa hsm hi1 hi2 (by rw [e2, e1]) (by rw [e1]; exact ⟨h1, h2⟩)
+    apply htc
+    cases e3 : l1.2
+    · have : l2.2 = true := by revert hs; rw [e3]; cases l2.2 <;> simp
+      refine ⟨l1.1, ?_, ?_⟩
+      · rw [he]; have : l2 = (l2.1, true) := by rw [← this]
+        rw [this] at hl2; exact hl2
+      · have : l1 = (l1.1, false) := by rw [← e3]
+        rw [this] at hl1; exact hl1
+    · have : l2.2 = false := by revert hs; rw [e3]; cases l2.2 <;> simp
+      refine ⟨l1.1, ?_, ?_⟩
+      · have : l1 = (l1.1, true) := by rw [← e3]
+        rw [this] at hl1; exact hl1
+      · rw [he]; have : l2 = (l2.1, false) := by rw [← this]
+        rw [this] at hl2; exact hl2
+  have hτ : TauOK a τ := by
+    refine ⟨fun x => ?_, fun d hd => ?_, fun x hx => ?_⟩
+    · by_cases hk : R.KA x
+      · have hk' : R.KA (NOT x) := (RenMap.KA_not R).mpr hk
+        simp only [τ, hk, hk', ite_true]
+        rw [RenMap.rL_not _ hk.kl, hτ'.neg]
+      · have hk' : ¬ R.KA (NOT x) := fun h => hk ((RenMap.KA_not R).mp h)
+        simp only [τ, hk, hk', ite_false, NOT_NOT]
+        by_cases h1 : a.IsTrue x
+        · have h2 : ¬ a.IsTrue (NOT x) := fun h => (hvc x).2 ⟨h1, by
+            have := (hvc (NOT x)).1.mp h; rwa [NOT_NOT] at this⟩
+          simp [h1, h2]
+        · by_cases h2 : a.IsTrue (NOT x)
+          · simp [h1, h2]
+          · simp only [h1, h2, ite_false]
+            by_cases h3 : inC x
+            · have h4 := hnc x h1 h2 h3
+              simp [h3, h4]
+            · by_cases h4 : inC (NOT x)
+              · simp [h3, h4]
+              · simp only [h3, h4, ite_false]; exact NEGATED_NOT' x
+    · obtain ⟨hK, hb⟩ := hirr d hd
+      obtain ⟨y, hy, hty⟩ := hτ'.irr _ hb
+      obtain ⟨z, hz, rfl⟩ := List.mem_map.mp hy
+      have hkz : R.KA z := hK z hz
+      exact ⟨z, hz, by simp only [τ, hkz, ite_true]; exact hty⟩
+    · have hfx : ¬ R.KA x := by
+        intro hk
+        have hxn : (IDX x).toNat < u.vars.toNat := hk.kl.1
+        have := H.fix_of_rootA hxn hx
+        exact hk.2 (by show fixF u.flags (IDX x).toNat = true; exact this)
+      simp only [τ, hfx, ite_false, hx.1, ite_true]
+  obtain ⟨l, hl, hi, hτl⟩ := h2 τ hτ
+  by_cases hk : R.KA (a.cnfLit l)
+  · simp only [τ, hk, ite_true] at hτl
+    have hKL := hk.kl
+    have hzn : (IDX (a.cnfLit l)).toNat < u.vars.toNat := hKL.1
+    rw [hIa] at hi
+    rw [hCa] at hKL hzn hτl
+    have hk2 : keepV u.flags (IDX (u.cnfLit l)).toNat = true := hKL.2
+    have hbI : b.Imported (l.1 + 1) := (H.maps.imp _).mpr ⟨hi, hnd l hi (Or.inl hk2)⟩
+    refine ⟨l, hl, hbI, ?_⟩
+    rw [hkept l hbI hk2, ← rL_compact _ _ _ _ hzn]; exact hτl
+  · simp only [τ, hk, ite_false] at hτl
+    by_cases h1 : a.IsTrue (a.cnfLit l)
+    · have hlv : a.lvl (a.cnfLit l) = 0 := by
+        apply Classical.byContradiction; intro hne
+        exact hk (hKA _ h1 (by omega))
+      obtain ⟨hbI, hbR⟩ := hroot l hi ⟨h1, hlv⟩
+      exact ⟨l, hl, hbI, hτ'.roots _ hbR⟩
+    · simp only [h1, ite_false] at hτl
+      by_cases h2 : a.IsTrue (NOT (a.cnfLit l))
+      · simp [h2] at hτl
+      · have hin : inC (a.cnfLit l) := ⟨l, hl, hi, rfl⟩
+        simp [h2, hin] at hτl
 
 end
 

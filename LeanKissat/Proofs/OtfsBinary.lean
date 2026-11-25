@@ -260,6 +260,7 @@ structure BnRel (s t : Solver) (R : Ref) (a b : Lit) : Prop where
   bin : ∀ x y, t.BinWatched x y ↔ s.BinWatched x y ∨ (x = a ∧ y = b) ∨ (x = b ∧ y = a)
   large : ∀ l b' r, r ≠ R → (WEntry.large b' r ∈ t.entries l ↔ WEntry.large b' r ∈ s.entries l)
   count : ∀ l r, r ≠ R → countRef r (t.entries l) = countRef r (s.entries l)
+  bcnt : ∀ x y, (t.entries x).count (.bin y) = (t.entries y).count (.bin x)
 
 theorem filter_keep_bin {r : Ref} {E : List WEntry} {x : Lit} : WEntry.bin x ∈ E.filter (keepRef r) ↔ WEntry.bin x ∈ E := by
   rw [mem_filter_keepRef]; exact ⟨fun h => h.1, fun h => ⟨h, fun b e => by cases e⟩⟩
@@ -318,7 +319,7 @@ theorem bin_rel {s : Solver} (hW : s.WatchStruct) {R : Ref} (hR : s.LiveRef R) (
     by rw [show ({ s4 with conflictLit0 := a, conflictLit1 := b } : Solver).flags = s4.flags from rfl, hm5, hs3x],
     rfl, rfl, by rw [show ({ s4 with conflictLit0 := a, conflictLit1 := b } : Solver).arena = s4.arena from rfl, m2, hs3f.2.1],
     fun l => ?_, by rw [show ({ s4 with conflictLit0 := a, conflictLit1 := b } : Solver).watches = s4.watches from rfl, m3, v2, u2, hsz1],
-    fun x y => ?_, fun l b' r hr => ?_, fun l r hr => ?_⟩
+    fun x y => ?_, fun l b' r hr => ?_, fun l r hr => ?_, fun x y => ?_⟩
   · have := OFr.of_lf (m1.trans hs3f.1)
     exact ⟨this.asg, this.level, this.frameTrail, this.propagate, this.delayed, this.marks, this.ll, this.queue,
       this.scores, this.stable, this.vars, this.options, this.watching, this.clause, this.analyzed, this.inconsistent,
@@ -337,6 +338,10 @@ theorem bin_rel {s : Solver} (hW : s.WatchStruct) {R : Ref} (hR : s.LiveRef R) (
   · show countRef r (s4.entries l) = _
     rw [hent l, ← w4 l r]
     split <;> split <;> simp only [countRef_filter_ne R r hr]
+  · have hbc : ∀ l z, (s4.entries l).count (.bin z) = ((s.watchBinary a b).entries l).count (.bin z) := by
+      intro l z; rw [hent l]; split <;> split <;> simp only [count_bin_filter_keepRef]
+    show (s4.entries x).count _ = (s4.entries y).count _
+    rw [hbc, hbc]; exact w1.binCnt x y
 
 end Solver
 end LeanKissat
@@ -444,7 +449,7 @@ theorem bin_next {Φ : (Nat → Bool) → Prop} {s : Solver} {L P p : Nat} {uip 
   -- the watch structure
   have hWt : t.WatchStruct := by
     refine ⟨H.words, fun l b' r he => ?_, fun r hr => ?_, fun x y hxy => ?_, by rw [F.delayed]; exact hs.ws.delayed,
-      by rw [H.wsize, F.vars]; exact hs.ws.watchesSize, by rw [F.vars]; exact hs.ws.varsBound⟩
+      by rw [H.wsize, F.vars]; exact hs.ws.watchesSize, by rw [F.vars]; exact hs.ws.varsBound, H.bcnt⟩
     · by_cases hr : r = R
       · subst hr; exact ⟨by rw [hrefs]; exact hRr, fun hg => by rw [G2] at hg; exact absurd hg (by simp)⟩
       · obtain ⟨g1', g2'⟩ := hs.ws.refOK l b' r ((H.large l b' r hr).mp he)

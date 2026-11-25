@@ -1,6 +1,7 @@
 import LeanKissat.Search.Reduce
 import LeanKissat.Search.Rephase
 import LeanKissat.Search.Reorder
+import LeanKissat.Search.Probe
 import LeanKissat.Frontend.SolverInterface
 
 /-
@@ -36,7 +37,7 @@ def valueOf (s : Solver) (elit : Int) : Int :=
 
 /-- Procedures available so far. -/
 def procedures : Procedures :=
-  { reduce := Solver.reduce, reorder := Solver.reorder, rephase := Solver.rephase }
+  { reduce := Solver.reduce, reorder := Solver.reorder, rephase := Solver.rephase, probe := Solver.probe }
 
 end Solver
 

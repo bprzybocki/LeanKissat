@@ -94,6 +94,8 @@ structure SwI (w : Solver) (start : Ref) (Q : List Ref) (m : Lit → Lit) (s : S
   shr : ∀ n ∈ N, s.arena.shrunken n = false
   rb : ∀ n ∈ N, s.arena.reason n = false
   fr : ∀ r, st.firstRedundant = some r → r ∈ N
+  /-- the binary watches added so far are symmetric -/
+  bsym : ∀ a b, (s.entries a).count (.bin b) + (w.entries b).count (.bin a) = (s.entries b).count (.bin a) + (w.entries a).count (.bin b)
 
 theorem dropLast_fr (st : SweepState) (src first : Ref) :
     (st.dropLast src first).firstRedundant = st.firstRedundant := by
@@ -188,7 +190,7 @@ theorem sweep_garbage {w : Solver} {start : Ref} {Q : List Ref} {m : Lit → Lit
   refine ⟨by rw [hI.qsplit]; simp, hrest, hI.wsize, hI.untouched.mono (by omega) (Nat.le_refl _), hI.pre,
     by rw [hdst]; exact hI.dst1, by rw [hdst]; have := hI.dst2; omega, by rw [hdst]; exact hI.lnew, ?_, ?_,
     hI.words, hI.ent, ?_, hI.wsz, hI.asg, hI.rsz, hI.bits, ?_, hI.frame, hI.shr, hI.rb,
-    fun r h => hI.fr r (by rw [← dropLast_fr st src start]; exact h)⟩
+    fun r h => hI.fr r (by rw [← dropLast_fr st src start]; exact h), hI.bsym⟩
   · intro n hn
     obtain ⟨o, ho, h⟩ := hI.newCl n hn
     exact ⟨o, List.mem_append_left _ ho, h⟩
@@ -333,7 +335,7 @@ theorem sweep_sat_inv {w : Solver} {start : Ref} {Q : List Ref} {m : Lit → Lit
     by rw [hasg]; exact hI.asg, by rw [hasg]; exact hI.rsz, ?_, ?_, by rw [hfr]; exact hI.frame,
     fun n hn => by unfold shrunken; rw [flag_eq_of_word0 (n2 n hn).1]; exact hI.shr n hn,
     fun n hn => by unfold reason; rw [flag_eq_of_word0 (n2 n hn).1]; exact hI.rb n hn,
-    fun r h => hI.fr r (by rw [← dropLast_fr st src start]; exact h)⟩
+    fun r h => hI.fr r (by rw [← dropLast_fr st src start]; exact h), fun a b => by rw [eE, eE]; exact hI.bsym a b⟩
   · intro j h1 h2
     rw [hhi j h1 (by rw [hI.wsize]; exact h2)]
     exact hI.untouched j (by omega) h2
@@ -600,7 +602,17 @@ theorem sweep_bin_inv {w : Solver} {start : Ref} {Q : List Ref} {m : Lit → Lit
     rs_after hp hI (fun n hn => ⟨hn, hlit n hn⟩) hB hupd, by rw [hfr]; exact hI.frame,
     fun n hn => by unfold shrunken; rw [flag_eq_of_word0 (n2 n hn).1]; exact hI.shr n hn,
     fun n hn => by unfold reason; rw [flag_eq_of_word0 (n2 n hn).1]; exact hI.rb n hn,
-    fun r h => hI.fr r (by rw [← dropLast_fr st src start]; exact h)⟩
+    fun r h => hI.fr r (by rw [← dropLast_fr st src start]; exact h), fun a b => ?_⟩
+  rotate_right
+  · rw [eE, eE]
+    simp only [List.count_append, count_bin_ite]
+    have h1 := hI.bsym a b
+    have h2 := bin_inc_sym a b x y
+    generalize (if a = x ∧ b = y then 1 else 0) = A1 at h2 ⊢
+    generalize (if a = y ∧ b = x then 1 else 0) = A2 at h2 ⊢
+    generalize (if b = x ∧ a = y then 1 else 0) = A3 at h2 ⊢
+    generalize (if b = y ∧ a = x then 1 else 0) = A4 at h2 ⊢
+    omega
   · intro j h1 h2
     rw [hhi j h1 (by rw [hI.wsize]; exact h2)]
     exact hI.untouched j (by omega) h2
@@ -718,7 +730,7 @@ theorem sweep_large_inv {w : Solver} {start : Ref} {Q : List Ref} {m : Lit → L
       · simp at hn; subst hn; exact hrb, fun r h => by
       rcases hfrd r h with h | h
       · exact List.mem_append_left _ (hI.fr r h)
-      · subst h; simp⟩
+      · subst h; simp, fun a b => by rw [eE, eE]; exact hI.bsym a b⟩
   · intro j h1 h2
     rw [hhi j h1 (by rw [hI.wsize]; exact h2)]
     exact hI.untouched j (by omega) h2
@@ -1361,6 +1373,8 @@ structure SwOut (w : Solver) (start : Ref) (Q : List Ref) (t : Solver) (N : List
   frame : stripT t = stripT w
   shr : ∀ n ∈ N, t.arena.shrunken n = false
   rb : ∀ n ∈ N, t.arena.reason n = false
+  bsym : ∀ a b, (t.entries a).count (.bin b) + (w.entries b).count (.bin a) =
+    (t.entries b).count (.bin a) + (w.entries a).count (.bin b)
 
 structure SwOutm (w : Solver) (start : Ref) (Q : List Ref) (m : Lit → Lit) (t : Solver) (N : List Ref) : Prop where
   lay : t.arena.Layout
@@ -1386,13 +1400,15 @@ structure SwOutm (w : Solver) (start : Ref) (Q : List Ref) (m : Lit → Lit) (t 
   frame : stripT t = stripT w
   shr : ∀ n ∈ N, t.arena.shrunken n = false
   rb : ∀ n ∈ N, t.arena.reason n = false
+  bsym : ∀ a b, (t.entries a).count (.bin b) + (w.entries b).count (.bin a) =
+    (t.entries b).count (.bin a) + (w.entries a).count (.bin b)
 
 
 theorem SwOutm.toSwOut {w : Solver} {start : Ref} {Q : List Ref} {t : Solver} {N : List Ref}
     (h : SwOutm w start Q mapLiteralNoCompact t N) : SwOut w start Q t N := by
   have e : ∀ x, mapLiteralNoCompact x = x := fun _ => rfl
   refine ⟨h.lay, h.chain, h.pre, h.lnew, fun n hn => ?_, fun o ho hg => ?_, h.words, h.ent, fun a b hab => ?_, h.wsz,
-    h.asg, h.rsz, h.bits, fun l ht hl => RSm_id.mp (h.reasons l ht hl), h.frame, h.shr, h.rb⟩
+    h.asg, h.rsz, h.bits, fun l ht hl => RSm_id.mp (h.reasons l ht hl), h.frame, h.shr, h.rb, h.bsym⟩
   · obtain ⟨o, ho, g, hl, r⟩ := h.newCl n hn; rw [map_noCompact] at hl; exact ⟨o, ho, g, hl, r⟩
   · rcases h.oldCl o ho hg with h1 | ⟨a, b, h1, h2, h3⟩ | ⟨n, hn, h1, h2⟩
     · exact Or.inl h1
@@ -1409,7 +1425,7 @@ theorem sweep_init {w : Solver} {start : Ref} {Q : List Ref} {m : Lit → Lit} (
     by rw [hst]; exact Nat.le_refl _, by rw [hst]; rfl,
     fun n hn => by simp at hn, fun o ho => by simp at ho, hp.words, fun l => ⟨[], by simp⟩,
     fun a b h => Or.inl h, rfl, rfl, ⟨rfl, rfl⟩, fun _ _ _ => rfl, fun l ht hl => ?_, rfl, fun n hn => by simp at hn,
-    fun n hn => by simp at hn, fun r h => by rw [hfr0] at h; simp at h⟩
+    fun n hn => by simp at hn, fun r h => by rw [hfr0] at h; simp at h, fun a b => Nat.add_comm _ _⟩
   unfold RSm
   split
   · rename_i hc
@@ -1517,7 +1533,8 @@ theorem sweep_specm {w : Solver} {start : Ref} {Q : List Ref} {m : Lit → Lit} 
         by simp [binOf, isBinaryReason, abit, abits, tasg]⟩ (fun n hn => ⟨hn, hlit n hn⟩)
         (fun a b h => (eB a b).mpr h), tfr,
     fun n hn => by unfold shrunken; rw [flag_eq_of_word0 (n2 n hn).1]; exact hI.shr n hn,
-    fun n hn => by unfold reason; rw [flag_eq_of_word0 (n2 n hn).1]; exact hI.rb n hn⟩
+    fun n hn => by unfold reason; rw [flag_eq_of_word0 (n2 n hn).1]; exact hI.rb n hn,
+    fun a b => by rw [eE, eE]; exact hI.bsym a b⟩
   · intro n hn
     obtain ⟨o, ho, h1, h2, h3, h4, h5, h6⟩ := hI.newCl n hn
     obtain ⟨m0, m1, m2, m3⟩ := n2 n hn

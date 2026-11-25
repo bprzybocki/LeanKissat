@@ -473,11 +473,13 @@ theorem rwb_spec (P : List (Lit × Lit)) : ∀ (u : Solver), (∀ l, WordsOK (u.
     (P.foldl rwbStep u) = { u with watches := (P.foldl rwbStep u).watches } ∧
     (∀ l, ∃ E, (P.foldl rwbStep u).entries l = u.entries l ++ E ∧
       (∀ e ∈ E, ∃ b, e = .bin b ∧ ((l, b) ∈ P ∨ (b, l) ∈ P)) ∧
-      (∀ b, ((l, b) ∈ P ∨ (b, l) ∈ P) → WEntry.bin b ∈ E)) := by
+      (∀ b, ((l, b) ∈ P ∨ (b, l) ∈ P) → WEntry.bin b ∈ E) ∧
+      (∀ b, E.count (.bin b) = P.count (l, b) + P.count (b, l))) := by
   induction P with
   | nil =>
     intro u hW _
-    exact ⟨hW, rfl, rfl, fun l => ⟨[], by simp, fun e he => by simp at he, fun b hb => by simp at hb⟩⟩
+    exact ⟨hW, rfl, rfl, fun l => ⟨[], by simp, fun e he => by simp at he, fun b hb => by simp at hb,
+      fun b => by simp⟩⟩
   | cons pr P ih =>
     intro u hW hv
     obtain ⟨v1, v2, v3, v4⟩ := hv pr (List.mem_cons_self ..)
@@ -492,9 +494,17 @@ theorem rwb_spec (P : List (Lit × Lit)) : ∀ (u : Solver), (∀ l, WordsOK (u.
     obtain ⟨i1, i2, i3, i4⟩ := ih (rwbStep u pr) hW2 (fun q hq => by
       rw [hsz2]; exact hv q (List.mem_cons_of_mem _ hq))
     refine ⟨i1, by rw [i2, hsz2], by rw [i3]; rfl, fun l => ?_⟩
-    obtain ⟨E, hE, hE1, hE2⟩ := i4 l
+    obtain ⟨E, hE, hE1, hE2, hE3⟩ := i4 l
     refine ⟨(if l = pr.1 then [WEntry.bin pr.2] else []) ++ (if l = pr.2 then [WEntry.bin pr.1] else []) ++ E,
-      ?_, ?_, ?_⟩
+      ?_, ?_, ?_, fun b => ?_⟩
+    rotate_right
+    · rw [List.count_append, List.count_append, count_bin_ite, count_bin_ite, hE3 b, List.count_cons, List.count_cons]
+      obtain ⟨p1, p2⟩ := pr
+      simp only [beq_iff_eq, Prod.mk.injEq]
+      have e1 : (l = p1 ∧ b = p2) ↔ (p1 = l ∧ p2 = b) := ⟨fun h => ⟨h.1.symm, h.2.symm⟩, fun h => ⟨h.1.symm, h.2.symm⟩⟩
+      have e2 : (l = p2 ∧ b = p1) ↔ (p1 = b ∧ p2 = l) := ⟨fun h => ⟨h.2.symm, h.1.symm⟩, fun h => ⟨h.2.symm, h.1.symm⟩⟩
+      simp only [e1, e2]
+      omega
     · rw [hE]
       have e2 : (rwbStep u pr).entries l = (u.watchOther pr.1 pr.2).entries l ++
           (if l = pr.2 then [WEntry.bin pr.1] else []) := by
@@ -1106,20 +1116,6 @@ theorem lit_loop (u : Solver) (c : Ref) (values : ByteArray) (cr : Nat) (n : Nat
     · exact h.push (hlit i hi) _
     · exact h.push (hlit i hi) _
 
-
-theorem forIn_list_inv_mem {α β : Type} (P : β → Prop) (f : α → β → Id (ForInStep β)) :
-    ∀ (L : List α), (∀ a ∈ L, ∀ b, P b → P (f a b).value) → ∀ (b : β), P b → P (forIn L b f) := by
-  intro L
-  induction L with
-  | nil => intro _ b hb; exact hb
-  | cons x xs ih =>
-    intro hf b hb
-    rw [List.forIn_cons]
-    have := hf x (List.mem_cons_self ..) b hb
-    generalize f x b = r at this ⊢
-    cases r with
-    | done c => exact this
-    | yield c => exact ih (fun a ha => hf a (List.mem_cons_of_mem _ ha)) c this
 
 theorem connectLargeCounters_spec (values : ByteArray) (s : Solver) (refs : U32Vec) (wss : Array WVec)
     (counts poss unsat : Array UInt32) (cref : Nat) (wsize : Float) (n : Nat) (W0 : Array WVec) (hl : s.arena.Layout)
@@ -1754,6 +1750,8 @@ structure RebuildPre (u : Solver) (A : Arena) (W : Array WVec) (P : List (Lit ×
       (if l = A.lit r 0 then 1 else 0) + (if l = A.lit r 1 then 1 else 0) else 0)
   psound : ∀ pr ∈ P, u.BinWatched pr.1 pr.2 ∧ u.value pr.1 = 0 ∧ u.value pr.2 = 0
   pcomp : ∀ a b, u.BinWatched a b → u.value a = 0 → u.value b = 0 → a < b → (a, b) ∈ P
+  lowCnt : ∀ l : Lit, l.toNat < 2 * u.vars.toNat → ∀ b,
+    (parseWatches (W[l.toNat]!).data.toList).count (.bin b) = P.count (l, b) + P.count (b, l)
 
 section
 variable {Φ : (Nat → Bool) → Prop} {u : Solver} {q : ByteArray} {A : Arena} {W : Array WVec}
@@ -1822,8 +1820,23 @@ theorem RebuildPre.bin_of (h : RebuildPre u A W P) (hs : SInv Φ u) {a b : Lit} 
 theorem RebuildPre.watchStruct (h : RebuildPre u A W P) (hs : SInv Φ u) : (rebuilt u q A W).WatchStruct := by
   have hW := hs.ws
   have hrefs : (rebuilt u q A W).refsL = u.refsL := h.chain
+  have hcnt : ∀ l y, ((rebuilt u q A W).entries l).count (.bin y) = P.count (l, y) + P.count (y, l) := by
+    intro l y
+    by_cases hl : l.toNat < 2 * u.vars.toNat
+    · exact h.lowCnt l hl y
+    · rw [h.entries_high l (by omega)]
+      have hP : ∀ pr ∈ P, pr.1 ≠ l ∧ pr.2 ≠ l := fun pr hpr => by
+        obtain ⟨b1, b2, b3, _⟩ := hW.bin _ _ (h.psound pr hpr).1
+        have := validLit_lt b2; have := validLit_lt b3
+        exact ⟨fun e => hl (by rw [← e]; omega), fun e => hl (by rw [← e]; omega)⟩
+      have h1 : (u.entries l).count (.bin y) = 0 := List.count_eq_zero.mpr (fun hm => by
+        have := validLit_lt (hW.bin l y hm).2.1; omega)
+      have h2 : P.count (l, y) = 0 := List.count_eq_zero.mpr (fun hm => (hP _ hm).1 rfl)
+      have h3 : P.count (y, l) = 0 := List.count_eq_zero.mpr (fun hm => (hP _ hm).2 rfl)
+      rw [h1, h2, h3]
   refine ⟨fun l => h.words l, fun l b r hm => ?_, fun r hr => ?_, fun a b hab => ?_, hW.delayed,
-    by show 2 * u.vars.toNat ≤ W.size; rw [h.wsize]; exact hW.watchesSize, hW.varsBound⟩
+    by show 2 * u.vars.toNat ≤ W.size; rw [h.wsize]; exact hW.watchesSize, hW.varsBound,
+    fun a b => by rw [hcnt, hcnt]; omega⟩
   · obtain ⟨hr, hc⟩ := h.large_mem hs hm
     refine ⟨by rw [hrefs]; exact hr, fun hg => ?_⟩
     have hg : A.garbage r = false := hg
@@ -2217,7 +2230,8 @@ theorem resume_spec {Φ : (Nat → Bool) → Prop} {u v : Solver} {irr : U32Vec}
     rw [(A3 x (hmem3 x hx)).1, f3ar]
   have hRB : RebuildPre u f4.arena f4.watches (pairsOf irr) := by
     refine ⟨A1, A2.trans hch3, fun x hx hg => ?_, fun x hx hg => ?_, fun x hx hg hg0 => ?_,
-      by rw [hI.wsz, f3s], fun l => hI.words l, fun l hl => ?_, fun l hl => ?_, hD.psound, hD.pcomp⟩
+      by rw [hI.wsz, f3s], fun l => hI.words l, fun l hl => ?_, fun l hl => ?_, hD.psound, hD.pcomp,
+      fun l hl b => ?_⟩
     · rw [hgv x hx]; exact (hD.gset.flags hx).2.2 hg
     · have hx3 := hmem3 x hx
       obtain ⟨g1, g2, g3⟩ := A3 x hx3
@@ -2262,7 +2276,7 @@ theorem resume_spec {Φ : (Nat → Bool) → Prop} {u v : Solver} {irr : U32Vec}
         rw [w1h _ (by rw [vvars]; exact hl), hD.whigh _ hl]
       exact this
     · obtain ⟨E, hE, hEm, hcnt⟩ := hI.ent l
-      obtain ⟨E', hE', hE'm, hE'c⟩ := r4 l
+      obtain ⟨E', hE', hE'm, hE'c, _⟩ := r4 l
       have h2nil : f2.entries l = [] := by
         rw [f2e]
         have h0' := w1l _ (by rw [vvars]; exact hl)
@@ -2282,6 +2296,18 @@ theorem resume_spec {Φ : (Nat → Bool) → Prop} {u v : Solver} {irr : U32Vec}
           · rw [ite_eq_right (fun h => hg4 (by rw [hg']; exact h.2)), ite_eq_right (fun h => hg4 h.2)]
         · have hr3 : r ∉ f3.arena.chain 0 f3.arena.sizeWards := by rw [hch3]; exact hr
           rw [ite_eq_right (fun h => hr3 h.1), ite_eq_right (fun h => hr h.1)]
+    · obtain ⟨E, hE, hEm, _⟩ := hI.ent l
+      obtain ⟨E', hE', _, _, hE'n⟩ := r4 l
+      have h2nil : f2.entries l = [] := by
+        rw [f2e]
+        have h0' := w1l _ (by rw [vvars]; exact hl)
+        have hnil : (W1[l.toNat]!).data.toList = [] := List.eq_nil_of_length_eq_zero (by simpa using h0')
+        rw [hnil]; rfl
+      show (f4.entries l).count _ = _
+      have hE0 : E.count (.bin b) = 0 := List.count_eq_zero.mpr (fun he => by
+        obtain ⟨n, _, _, hc⟩ := hEm _ he
+        rcases hc with ⟨e, _⟩ | ⟨e, _⟩ <;> cases e)
+      rw [hE, hE', h2nil, List.nil_append, List.count_append, hE0, Nat.add_zero, hE'n b]
   -- the final propagation on an empty trail
   have hT : SFr ({ f4 with propagate := 0 } : Solver) (rebuilt u v.asg.phaseSaved f4.arena f4.watches) := by
     have e4 : f4.flags = f3.flags := by have := congrArg Solver.flags hI.frame; exact this

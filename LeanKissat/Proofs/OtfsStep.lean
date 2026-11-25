@@ -18,7 +18,7 @@ include h
 
 theorem AF.reasonAt {l : Lit} (hr : s.ReasonAt l) : t.ReasonAt l := by
   unfold ReasonAt at *
-  rw [h.reasonOf, h.binOf, h.ante]
+  rw [h.reasonOf, h.binOf, h.ante, h.lvl]
   rcases hr with e | hb | ⟨b1, b2, b3, b4⟩
   · exact Or.inl e
   · exact Or.inr (Or.inl hb)
@@ -140,12 +140,13 @@ open Arena
 
 /-- `ONext` along a flags-only change at the start. -/
 theorem ONext.pre {Φ : (Nat → Bool) → Prop} {s s' t : Solver} {c : CRef} {L : Nat} (h : ONext Φ s' t c L)
-    (hF : OFr s' s) (ha : s'.arena = s.arena) (hw : s'.watches = s.watches) (hf : actF s'.flags = actF s.flags) :
-    ONext Φ s t c L := by
+    (hF : OFr s' s) (ha : s'.arena = s.arena) (hw : s'.watches = s.watches) (hf : actF s'.flags = actF s.flags)
+    (hx : fxS s'.flags = fxS s.flags) : ONext Φ s t c L := by
   have hm : IrrMono s s' := IrrMono.of_eq hF.asg ha hw
   have hrefs : s'.refsL = s.refsL := by unfold refsL; rw [ha]
   exact ⟨h.inv, h.stale, h.stp, h.conflict, h.invP, h.fr.trans hF, h.refs.trans hrefs, hm.trans h.mono,
-    fun hA => h.act (ActInv.of_eq hf hF.asg hF.vars hF.queue hF.scores hF.stable (inDB_of_eq hw ha) hA)⟩
+    fun hA => h.act (ActInv.of_eq hf hF.asg hF.vars hF.queue hF.scores hF.stable (inDB_of_eq hw ha) hx
+      (unitsKey_eq hF.units hF.importLit hF.importBits hF.exportMap) hA)⟩
 
 /-- The strengthening branch of a deduction round. -/
 theorem otfs_tail_next {Φ : (Nat → Bool) → Prop} {s0 s3 : Solver} {L P p u rr cs : Nat} {uip : Lit} {c : CRef}
@@ -172,12 +173,14 @@ theorem otfs_tail_next {Φ : (Nat → Bool) → Prop} {s0 s3 : Solver} {L P p u 
   have hantL : antL s3 uip = antL s0 uip := by unfold antL; rw [hR3, hcl3, eL]
   -- the flags-only change before strengthening
   generalize hs' : (if !s3.arena.redundant (s3.reasonIdx (IDX uip)) then s3.markRemovedLiteral uip else s3) = s'
-  have hS : Same' s' s3 ∧ OFr s' s3 ∧ actF s'.flags = actF s3.flags ∧ s'.antecedentSize = s3.antecedentSize := by
+  have hS : Same' s' s3 ∧ OFr s' s3 ∧ actF s'.flags = actF s3.flags ∧ s'.antecedentSize = s3.antecedentSize ∧
+      fxS s'.flags = fxS s3.flags := by
     rw [← hs']; split
     · obtain ⟨a1, _, _, a4⟩ := markRemovedLiteral_lf s3 uip
-      exact ⟨markRemovedLiteral_same' s3 uip, OFr.of_lf a1, a4, markRemovedLiteral_ante s3 uip⟩
-    · exact ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, OFr.of_lf rfl, rfl, rfl⟩
-  obtain ⟨S, SF, Sf, Sa⟩ := hS
+      exact ⟨markRemovedLiteral_same' s3 uip, OFr.of_lf a1, a4, markRemovedLiteral_ante s3 uip,
+        fxS_markRemovedLiteral s3 uip⟩
+    · exact ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, OFr.of_lf rfl, rfl, rfl, rfl⟩
+  obtain ⟨S, SF, Sf, Sa, Sx⟩ := hS
   have e'T : s'.IsTrue = s0.IsTrue := by rw [← eT]; funext l; simp [IsTrue, S.asg]
   have e'F : s'.IsFalse = s0.IsFalse := by rw [← hAF.isFalse]; funext l; simp [IsFalse, S.asg]
   have e'L : s'.lvl = s0.lvl := by rw [← eL]; funext l; simp [lvl, S.asg]
@@ -215,7 +218,7 @@ theorem otfs_tail_next {Φ : (Nat → Bool) → Prop} {s0 s3 : Solver} {L P p u 
     else (CRef.large (s'.reasonOf uip), s'.largeOnTheFlyStrengthen (s'.reasonOf uip) uip)) = r at N1 N2 N3 N4
   obtain ⟨c', t⟩ := r
   simp only at N1 N2 N3 N4 ⊢
-  have N1' := N1.pre SF S.arena S.watches Sf
+  have N1' := N1.pre SF S.arena S.watches Sf Sx
   refine ⟨c', rfl, ?_⟩
   split
   · rename_i hsubc

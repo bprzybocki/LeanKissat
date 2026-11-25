@@ -69,6 +69,39 @@ theorem actF_flushAllLoop (start : Ref) (n : Nat) :
     rw [actF_flushLoop]
   | case2 => rfl
 
+theorem fxS_deleteBinary (s : Solver) (a b : Lit) : fxS (s.deleteBinary a b).flags = fxS s.flags := by
+  unfold deleteBinary decClause
+  dsimp only
+  simp only [ite_true]
+  show fxS ((s.markRemovedLiteral a).markRemovedLiteral b).flags = _
+  rw [fxS_markRemovedLiteral, fxS_markRemovedLiteral]
+
+theorem fxS_flushLoop (lit : Lit) (litFixed : Value) (start : Ref) (ws : WVec) :
+    ∀ (s : Solver) (out : WVec) (p : Nat), fxS (flushLoop lit litFixed start ws s out p).1.flags = fxS s.flags := by
+  intro s out p
+  fun_induction flushLoop lit litFixed start ws s out p with
+  | case1 s out p hp head hb other hf ih =>
+    simp only [dite_eq_ite] at ih
+    rw [ih]; split
+    · exact fxS_deleteBinary _ _ _
+    · rfl
+  | case2 => assumption
+  | case3 => assumption
+  | case4 => assumption
+  | case5 => rfl
+
+theorem fxS_flushAllLoop (start : Ref) (n : Nat) :
+    ∀ (s : Solver) (i : Nat), fxS (flushAllLoop start n s i).flags = fxS s.flags := by
+  intro s i
+  fun_induction flushAllLoop start n s i with
+  | case1 s i hi lit ih =>
+    rw [ih]
+    show fxS ((flushLoop (NOT lit) _ start _ (s.flushWatchedClausesByLiteral lit start) WVec.empty 0).1).flags = _
+    rw [fxS_flushLoop]
+    show fxS ((flushLoop lit _ start _ s WVec.empty 0).1).flags = _
+    rw [fxS_flushLoop]
+  | case2 => rfl
+
 theorem fixedValue_congr {s t : Solver} (h : t.asg = s.asg) (l : Lit) : t.fixedValue l = s.fixedValue l := by
   simp [fixedValue, value, level', h]
 

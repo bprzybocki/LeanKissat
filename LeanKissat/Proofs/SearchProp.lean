@@ -223,7 +223,7 @@ theorem reasonAtA_congr {t v : Solver} (ha : t.asg = v.asg) (hr : t.refsL = v.re
   rw [eR, eB]
   rcases h with e | ⟨b1, b3⟩ | ⟨b1, b2, ⟨d, hd, hds⟩, b4⟩
   · exact Or.inl e
-  · exact Or.inr (Or.inl ⟨b1, (ante_congr ha).mpr b3⟩)
+  · exact Or.inr (Or.inl ⟨b1, binAnte_congr ha b3⟩)
   · obtain ⟨d', hd', hd's⟩ := hdb d hd
     refine Or.inr (Or.inr ⟨b1, by rw [hr]; exact b2, ⟨d', hd', fun x hx => ?_⟩,
       fun x hx hne => (ante_congr ha).mpr (b4 x ((hc _ b2 x).mp hx) hne)⟩)
@@ -379,18 +379,18 @@ theorem DBAct.of_dbrel {a b : Solver} (h : DBRel a b) (hN : NSame a.flags a.asg 
 
 theorem ActStep.trans_db {a b c : Solver} (h1 : ActStep a b) (h2 : ActStep b c) (hdb : DBRel a b)
     (hv : b.vars = a.vars) : ActStep a c := by
-  intro hG hA hD
-  obtain ⟨b1, b2, b3⟩ := h1 hG hA hD
+  intro hG hA hD hU
+  obtain ⟨b1, b2, b3, b4⟩ := h1 hG hA hD hU
   rw [← hv] at b1 b3
-  obtain ⟨c1, c2, c3⟩ := h2 (DBAct.of_dbrel hdb b2 hv hG) b1 b3
+  obtain ⟨c1, c2, c3, c4⟩ := h2 (DBAct.of_dbrel hdb b2 hv hG) b1 b3 b4
   rw [hv] at c1 c2 c3
-  exact ⟨c1, b2.trans c2, c3⟩
+  exact ⟨c1, b2.trans c2, c3, c4⟩
 
 theorem ActInv.of_step {s t : Solver} (h : ActInv s) (hst : ActStep s t) (hv : t.vars = s.vars)
     (hdb : DBRel s t) : ActInv t := by
-  obtain ⟨c1, c2, c3⟩ := hst h.db h.core h.dec
+  obtain ⟨c1, c2, c3, c4⟩ := hst h.db h.core h.dec h.units
   rw [← hv] at c1 c3
-  exact ⟨c1, DBAct.of_dbrel hdb c2 hv h.db, c3⟩
+  exact ⟨c1, DBAct.of_dbrel hdb c2 hv h.db, c3, c4⟩
 
 theorem PropOut.dbrel {Φ : (Nat → Bool) → Prop} {s0 : Solver} {i : Nat} {s1 : Solver}
     {res : Option CRef} (h : PropOut Φ s0 i s1 res) : DBRel s0 s1 :=

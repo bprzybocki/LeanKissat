@@ -931,12 +931,14 @@ theorem mvI_swOut {w : Solver} {start : Ref} {Q : List Ref} {t : Solver} {N : Li
     · unfold reason; rw [flag_eq_of_word0 (hv1 n hn).1]; exact hO.rb n (by rw [hN]; exact List.mem_append_left _ hn)
     · obtain ⟨_, _, _, _, _, _, c5⟩ := hmovM n hn; exact c5
 
-/-- `move_redundant_clauses_to_the_end` keeps the sweep output, with the clauses from `ref` on
-  permuted. -/
-theorem move_spec {w : Solver} {start : Ref} {Q : List Ref} {t : Solver} {N : List Ref} {ref : Ref}
+/-- The state after marking the reasons, as the start of the move loops. -/
+theorem move_setup {w : Solver} {start : Ref} {Q : List Ref} {t : Solver} {N : List Ref} {ref : Ref}
     (hp : SwPre w start Q) (hO : SwOut w start Q t N) (href : ref ∈ N) :
-    (t.moveRedundantClausesToTheEnd ref).notPorted = true ∨
-    ∃ N', SwOut w start Q (t.moveRedundantClausesToTheEnd ref) N' := by
+    ∃ N1 L2, N = N1 ++ ref :: L2 ∧ LayoutTo t.arena start ref.toNat N1 ∧
+      LayoutTo t.arena ref t.arena.sizeWards (ref :: L2) ∧
+      MvCtx w start Q t N ref (markReasonLoop ref true t.asg.trail.size t 0).arena (ref :: L2) ∧
+      MvI w t ref (ref :: L2) (markReasonLoop ref true t.asg.trail.size t 0) ref.toNat [] ∧
+      ∀ l ∈ t.trailL, MarkedR t ref l → t.reasonOf l ∈ t.arena.chain 0 t.arena.sizeWards := by
   have hbd := hO.lay.bound
   obtain ⟨N1, L2, hN, h1, h2⟩ := hO.lnew.split_mem ref href
   have hsr : start ≤ ref := by rw [UInt32.le_iff_toNat_le]; exact h1.le
@@ -957,38 +959,48 @@ theorem move_spec {w : Solver} {start : Ref} {Q : List Ref} {t : Solver} {N : Li
       have := hm.2.2.2; rw [UInt32.le_iff_toNat_le] at this hsr ⊢; omega)).1
   obtain ⟨m1, m2, m3, m4⟩ := markLoop_move ref t.asg.trail.size t hO.lay (Nat.le_refl _) hch t 0 (Nat.zero_le _)
     rfl (Arena.Same.refl _) (fun _ _ _ => rfl) (fun x _ => by simp)
+  refine ⟨N1, L2, hN, h1, h2, ?_, ?_, hch⟩ <;>
+  generalize markReasonLoop ref true t.asg.trail.size t 0 = m at m1 m2 m3 m4 ⊢
+  · have hmark : ∀ x ∈ ref :: L2, m.arena.reason x = true ↔
+        ∃ l, w.IsTrue l ∧ 0 < w.lvl l ∧ t.binOf l = false ∧ t.reasonOf l = x := by
+      intro x hx
+      have hxc := hchain x (hsub x hx)
+      rw [m4 x hxc]
+      constructor
+      · rintro (h | ⟨j, l, _, hjl, hm, hr⟩)
+        · rw [hO.rb x (hsub x hx)] at h; simp at h
+        · have hl : l ∈ t.trailL := List.mem_of_getElem? hjl
+          exact ⟨l, hp.core.trailTrue l (by rw [← eTr]; exact hl), by rw [← eL]; exact hm.1, hm.2.1, hr⟩
+      · rintro ⟨l, ht, hl, hb, hr⟩
+        right
+        rcases hp.core.trueOnTrail l ht with hlt | hlt
+        · rw [← eTr] at hlt
+          obtain ⟨j, hj⟩ := List.getElem?_of_mem hlt
+          have hjb : j < t.trailL.length := (List.getElem?_eq_some_iff.mp hj).1
+          obtain ⟨b1, b2, _⟩ := h2.mem_bounds x hx
+          have := wardsOfClause_pos (t.arena.ext x)
+          refine ⟨j, l, by simpa [trailL] using hjb, hj, ⟨by rw [eL]; exact hl, hb, ?_, ?_⟩, hr⟩
+          · rw [hr]; intro e; rw [e] at b2; simp [DECISION_REASON] at b2; omega
+          · rw [hr, UInt32.le_iff_toNat_le]; exact b1
+        · omega
+    exact ⟨hp, hO, m2, m3, h2, hsub, hsr, hmark⟩
+  · have hasg : m.asg = t.asg := by have := congrArg Solver.asg m1; exact this
+    exact ⟨by have := congrArg stripS m1; exact this, by have := congrArg Solver.watches m1; exact this,
+      by rw [hasg], by rw [hasg], m2.wsize, m3, rfl, fun _ h => by simp at h,
+      fun l _ _ => Or.inl (by simp [reasonOf, reasonIdx, hasg]), fun _ _ _ _ h => by simp at h⟩
+
+/-- `move_redundant_clauses_to_the_end` keeps the sweep output, with the clauses from `ref` on
+  permuted. -/
+theorem move_spec {w : Solver} {start : Ref} {Q : List Ref} {t : Solver} {N : List Ref} {ref : Ref}
+    (hp : SwPre w start Q) (hO : SwOut w start Q t N) (href : ref ∈ N) :
+    (t.moveRedundantClausesToTheEnd ref).notPorted = true ∨
+    ∃ N', SwOut w start Q (t.moveRedundantClausesToTheEnd ref) N' := by
+  obtain ⟨N1, L2, hN, h1, h2, hC, hI0, _⟩ := move_setup hp hO href
   unfold moveRedundantClausesToTheEnd
   dsimp only
   rw [show t.markReasonClauses ref true = markReasonLoop ref true t.asg.trail.size t 0 from rfl]
-  generalize markReasonLoop ref true t.asg.trail.size t 0 = m at m1 m2 m3 m4 ⊢
-  have hmark : ∀ x ∈ ref :: L2, m.arena.reason x = true ↔
-      ∃ l, w.IsTrue l ∧ 0 < w.lvl l ∧ t.binOf l = false ∧ t.reasonOf l = x := by
-    intro x hx
-    have hxc := hchain x (hsub x hx)
-    rw [m4 x hxc]
-    constructor
-    · rintro (h | ⟨j, l, _, hjl, hm, hr⟩)
-      · rw [hO.rb x (hsub x hx)] at h; simp at h
-      · have hl : l ∈ t.trailL := List.mem_of_getElem? hjl
-        exact ⟨l, hp.core.trailTrue l (by rw [← eTr]; exact hl), by rw [← eL]; exact hm.1, hm.2.1, hr⟩
-    · rintro ⟨l, ht, hl, hb, hr⟩
-      right
-      rcases hp.core.trueOnTrail l ht with hlt | hlt
-      · rw [← eTr] at hlt
-        obtain ⟨j, hj⟩ := List.getElem?_of_mem hlt
-        have hjb : j < t.trailL.length := (List.getElem?_eq_some_iff.mp hj).1
-        obtain ⟨b1, b2, _⟩ := h2.mem_bounds x hx
-        have := wardsOfClause_pos (t.arena.ext x)
-        refine ⟨j, l, by simpa [trailL] using hjb, hj, ⟨by rw [eL]; exact hl, hb, ?_, ?_⟩, hr⟩
-        · rw [hr]; intro e; rw [e] at b2; simp [DECISION_REASON] at b2; omega
-        · rw [hr, UInt32.le_iff_toNat_le]; exact b1
-      · omega
-  have hC : MvCtx w start Q t N ref m.arena (ref :: L2) := ⟨hp, hO, m2, m3, h2, hsub, hsr, hmark⟩
-  have hasg : m.asg = t.asg := by have := congrArg Solver.asg m1; exact this
-  have hI0 : MvI w t ref (ref :: L2) m ref.toNat [] :=
-    ⟨by have := congrArg stripS m1; exact this, by have := congrArg Solver.watches m1; exact this,
-      by rw [hasg], by rw [hasg], m2.wsize, m3, rfl, fun _ h => by simp at h,
-      fun l _ _ => Or.inl (by simp [reasonOf, reasonIdx, hasg]), fun _ _ _ _ h => by simp at h⟩
+  generalize markReasonLoop ref true t.asg.trail.size t 0 = m at hC hI0 ⊢
+  have m2 := hC.same
   have hsw : m.arena.sizeWards = t.arena.sizeWards := by unfold sizeWards; rw [m2.wsize]
   have hlen := h2.length_le
   have L1 := moveIrr_spec hC m.arena.sizeWards m

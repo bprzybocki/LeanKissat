@@ -112,6 +112,7 @@ structure Room (s : Solver) : Prop where
   qprev : s.vars.toNat + 1 ≤ s.queue.prev.size
   qnext : s.vars.toNat + 1 ≤ s.queue.next.size
   hpos : s.vars.toNat + 1 ≤ s.scores.pos.size
+  flags : s.vars.toNat + 1 ≤ s.flags.size
 
 theorem sinv_newVar {Φ : (Nat → Bool) → Prop} {s : Solver} (IL : U32Vec) (IB : ByteArray) (ST : Counters)
     (EM : U32Vec) (hs : SInv Φ s) (hr : Room s) : SInv Φ (newVar s IL IB ST EM) := by
@@ -133,7 +134,8 @@ theorem sinv_newVar {Φ : (Nat → Bool) → Prop} {s : Solver} (IL : U32Vec) (I
       r4, r5⟩
 
 theorem actInv_newVar {Φ : (Nat → Bool) → Prop} {s : Solver} (IL : U32Vec) (IB : ByteArray) (ST : Counters)
-    (EM : U32Vec) (hs : SInv Φ s) (hr : Room s) (ha : ActInv s) : ActInv (newVar s IL IB ST EM) := by
+    (EM : U32Vec) (hs : SInv Φ s) (hr : Room s) (ha : ActInv s) (hU : UnitsOK (newVar s IL IB ST EM)) :
+    ActInv (newVar s IL IB ST EM) := by
   have hv := newVar_vars s IL IB ST EM (by have := hr.small; omega)
   have hA0 : asgF s.asg s.vars.toNat = false := by
     unfold asgF; rw [hs.rsizes.2.2.1 _ (Nat.le_refl _)]; rfl
@@ -157,7 +159,9 @@ theorem actInv_newVar {Φ : (Nat → Bool) → Prop} {s : Solver} (IL : U32Vec) 
       · omega
     · rintro ⟨h1, h2⟩; exact ⟨by omega, h2⟩
   have hd := ha.dec
-  refine ⟨⟨?_, fun v hv' h1 h2 => ?_, fun v h1 => ?_⟩, fun c hc' x hx hxv => ?_, ?_⟩
+  refine ⟨⟨?_, fun v hv' h1 h2 => ?_, fun v h1 => ?_, fun v hv' => ?_, fun v hv' => ?_,
+    by show (newVar s IL IB ST EM).vars.toNat ≤ s.flags.size; rw [hv]; exact hr.flags,
+    fun v hv' => ha.core.hi v (by rw [hv] at hv'; omega), ha.core.fna⟩, fun c hc' x hx hxv => ?_, ?_, hU⟩
   · show s.asg.unassigned.toNat + cntAF s.asg (newVar s IL IB ST EM).vars.toNat +
       cntNF s.flags s.asg (newVar s IL IB ST EM).vars.toNat = (newVar s IL IB ST EM).vars.toNat
     rw [hv, cA, cN]; omega
@@ -167,12 +171,22 @@ theorem actInv_newVar {Φ : (Nat → Bool) → Prop} {s : Solver} (IL : U32Vec) 
       rw [hA0] at this; exact absurd this (by decide)
     · exact ha.core.shape v (by omega) h1 h2
   · rw [hv]; have := ha.core.bound v h1; omega
+  · show fixF s.flags v = true ↔ asgF s.asg v = true ∧ s.asg.aLevel.get! v = 0
+    rw [hv] at hv'
+    by_cases e : v = s.vars.toNat
+    · subst e; rw [(ha.core.hi _ (Nat.le_refl _)).1, hA0]; simp
+    · exact ha.core.fixd v (by omega)
+  · show elimF s.flags v = false
+    rw [hv] at hv'
+    by_cases e : v = s.vars.toNat
+    · subst e; exact (ha.core.hi _ (Nat.le_refl _)).2
+    · exact ha.core.elim v (by omega)
   · have hxv' := db_valid hs hc' hx
     exact ha.db c hc' x hx hxv'
   · show DecF s.flags s.asg (newVar s IL IB ST EM).vars.toNat s.queue s.scores s.stable
     rw [hv]
     refine ⟨hd.queue.congr hgood, ⟨hr.qprev, hr.qnext⟩, hd.wf, hr.hpos, by have := hd.hvars; omega,
-      fun v hv' => ?_, fun hst v hv' h1 h2 => ?_⟩
+      fun v hv' => ?_, fun hst v hv' h1 h2 => ?_, hd.ql.succ hF0 ⟨hr.qprev, hr.qnext⟩⟩
     · obtain ⟨a, b⟩ := hd.sound v hv'; exact ⟨by omega, b⟩
     · exact hd.complete hst v (by have := ha.core.bound v h1; omega) h1 h2
 
@@ -299,6 +313,48 @@ theorem exportOK_newVar {s : Solver} (e : Nat) (ST : Counters) (hok : ImportOKS 
     have hne : (s.exportMap.get! v).toNat ≠ e := fun h => hni (h ▸ g2)
     refine ⟨g1, (hI _).mpr (Or.inr g2), ?_⟩
     rw [newIL_get s e _ hne (hok.1 _ g2).1]; exact g3
+
+/-- The external units after importing a new external variable `e` (a fresh unfixed variable). -/
+theorem unitsOK_newVar {s : Solver} (e : Nat) (ST : Counters) (hok : ImportOKS s) (hu : UnitsOK s)
+    (hni : ¬ s.Imported e) (he : 0 < e) (he31 : e < 2 ^ 31) (hsm : s.vars.toNat + 1 < 2 ^ 31)
+    (hfx : fixF s.flags s.vars.toNat = false) :
+    UnitsOK (newVar s (newIL s e) (newIB s e) ST (newEM s e)) := by
+  obtain ⟨u0, u1, u2, u3, u4⟩ := hu
+  have hv := newVar_vars s (newIL s e) (newIB s e) ST (newEM s e) (by omega)
+  have hI := newVar_imported s e ST (newEM s e)
+  have hIL : ∀ j, s.Imported j → (newIL s e).get! j = s.importLit.get! j := fun j hj =>
+    newIL_get s e j (fun h => hni (h ▸ hj)) (hok.1 j hj).1
+  have hsz : (newEM s e).size = (newVar s (newIL s e) (newIB s e) ST (newEM s e)).vars.toNat := by
+    rw [hv]; unfold newEM; simp [growU32_size, u4]
+  refine ⟨exportOK_newVar e ST hok u0 hni he (by omega) hsm, fun i hi => ?_, fun j hj => ?_, fun j hj => ?_, hsz⟩
+  · obtain ⟨a1, a2⟩ := u1 i hi
+    refine ⟨(hI _).mpr (Or.inr a1), ?_⟩
+    have : (newVar s (newIL s e) (newIB s e) ST (newEM s e)).intLit (u32ToInt (s.units.get! i)) =
+        s.intLit (u32ToInt (s.units.get! i)) := by
+      unfold intLit; show (if _ then NOT ((newIL s e).get! _) else (newIL s e).get! _) = _; rw [hIL _ a1]
+    show (newVar s (newIL s e) (newIB s e) ST (newEM s e)).RootTrue
+      ((newVar s (newIL s e) (newIB s e) ST (newEM s e)).intLit (u32ToInt (s.units.get! i)))
+    rw [this]; exact a2
+  · rcases (hI j).mp hj with rfl | hj'
+    · left
+      refine ⟨s.vars.toNat, by rw [hv]; omega, ?_, hfx⟩
+      show ((newEM s j).get! s.vars.toNat).toNat = j
+      have hg : (newEM s j).get! s.vars.toNat = UInt32.ofNat j := by
+        unfold newEM; rw [U32Vec.get!_set!_self]; rw [growU32_size]; omega
+      rw [hg]; exact UInt32.toNat_ofNat_of_lt' (by simp [UInt32.size]; omega)
+    · rcases u2 j hj' with ⟨x, hx, ex, fx⟩ | ⟨i, hi, ei⟩
+      · left
+        have hlt : x < s.exportMap.size := by
+          apply Classical.byContradiction; intro hc
+          have g1 := (u0 x hx).1
+          rw [U32Vec.get!_eq, dite_eq_right hc] at g1; simp at g1
+        refine ⟨x, by rw [hv]; omega, ?_, fx⟩
+        show ((newEM s e).get! x).toNat = j
+        unfold newEM; rw [U32Vec.get!_set!_ne _ _ _ _ (by omega), growU32_get, ite_eq_left hlt]; exact ex
+      · right; exact ⟨i, hi, ei⟩
+  · rcases (hI j).mp hj with rfl | hj'
+    · exact he31
+    · exact u3 j hj'
 
 end Solver
 end LeanKissat

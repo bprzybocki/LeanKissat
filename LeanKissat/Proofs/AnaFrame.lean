@@ -42,10 +42,12 @@ structure AF (t s : Solver) : Prop where
   scores : t.scores = s.scores
   stable : t.stable = s.stable
   exportMap : t.exportMap = s.exportMap
+  fx : fxS t.flags = fxS s.flags
+  units : t.units = s.units
 
 theorem AF.refl (s : Solver) : AF s s :=
   ⟨rfl, rfl, rfl, rfl, rfl, fun _ => rfl, rfl, Arena.Same.refl _, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-   rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+   rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 theorem AF.trans {a b c : Solver} (h1 : AF a b) (h2 : AF b c) : AF a c :=
   ⟨h1.values.trans h2.values, h1.trail.trans h2.trail, h1.aLevel.trans h2.aLevel,
@@ -58,7 +60,7 @@ theorem AF.trans {a b c : Solver} (h1 : AF a b) (h2 : AF b c) : AF a c :=
    h1.watching.trans h2.watching, h1.probing.trans h2.probing, h1.importBits.trans h2.importBits,
    h1.marks.trans h2.marks, h1.ll.trans h2.ll, h1.unflushed.trans h2.unflushed, h1.act.trans h2.act,
    h1.queue.trans h2.queue, h1.scores.trans h2.scores, h1.stable.trans h2.stable,
-   h1.exportMap.trans h2.exportMap⟩
+   h1.exportMap.trans h2.exportMap, h1.fx.trans h2.fx, h1.units.trans h2.units⟩
 
 section
 variable {t s : Solver} (h : AF t s)
@@ -66,7 +68,8 @@ include h
 
 theorem AF.isTrue : t.IsTrue = s.IsTrue := by funext l; simp [IsTrue, h.values]
 theorem AF.actKey' (hd : ∀ c, t.InDB c ↔ s.InDB c) : actKey t = actKey s :=
-  actKey_eq h.act h.values h.unassigned h.aLevel h.vars h.queue h.scores h.stable hd
+  actKey_eq h.act h.values h.unassigned h.aLevel h.vars h.queue h.scores h.stable hd h.fx
+    (unitsKey_eq h.units h.importLit h.importBits h.exportMap)
 theorem AF.isFalse : t.IsFalse = s.IsFalse := by funext l; simp [IsFalse, h.values]
 theorem AF.lvl : t.lvl = s.lvl := by funext l; simp [Solver.lvl, h.aLevel]
 theorem AF.trailL : t.trailL = s.trailL := by simp [Solver.trailL, h.trail]
@@ -170,7 +173,7 @@ theorem AF.sinv {Φ : (Nat → Bool) → Prop} (hs : SInv Φ s) : SInv Φ t := b
     rw [h.isTrue] at hl; rw [h.lvl] at hlv
     have := hs.reasons l hl hlv
     unfold ReasonAt at *
-    rw [h.reasonOf, h.binOf, h.ante]
+    rw [h.reasonOf, h.binOf, h.ante, h.lvl]
     rcases this with e | hb | ⟨b1, b2, b3, b4⟩
     · exact Or.inl e
     · exact Or.inr (Or.inl hb)
@@ -250,12 +253,12 @@ theorem AF.sinvA {Φ : (Nat → Bool) → Prop} (hs : SInvA Φ s) : SInvA Φ t :
     rw [h.isTrue] at hl; rw [h.lvl] at hlv
     have := hs.reasons l hl hlv
     unfold ReasonAtA at *
-    rw [h.reasonOf, h.binOf, h.ante]
+    rw [h.reasonOf, h.binOf, h.ante, h.lvl]
     rcases this with e | hb | ⟨b1, b2, ⟨d, hd, hds⟩, b4⟩
     · exact Or.inl e
     · exact Or.inr (Or.inl hb)
     · exact Or.inr (Or.inr ⟨b1, by rw [h.refsL]; exact b2,
-        ⟨d, (h.inDB d).mpr hd, by rw [h.clauseL _ b2, h.isFalse, h.lvl]; exact hds⟩,
+        ⟨d, (h.inDB d).mpr hd, by rw [h.clauseL _ b2, h.isFalse]; exact hds⟩,
         fun x hx hne => b4 x (by rw [h.clauseL _ b2] at hx; exact hx) hne⟩)
   refine ⟨hcore, hlevel, hws, h.arena.layout hs.layout, hreasons, ?_, ?_, ?_,
     hs.binImp.of_eq h.isTrue h.lvl h.binOf h.reasonOf⟩
@@ -269,7 +272,7 @@ theorem AF.sinvA {Φ : (Nat → Bool) → Prop} (hs : SInvA Φ s) : SInvA Φ t :
 theorem AF.staleOK (hs : StaleOK s) : StaleOK t := by
   refine hs.of_reasons (by funext l; rw [h.isTrue]) (by funext l; rw [h.lvl]) h.level (fun l _ _ hr => ?_)
   unfold ReasonAt at *
-  rw [h.reasonOf, h.binOf, h.ante]
+  rw [h.reasonOf, h.binOf, h.ante, h.lvl]
   rcases hr with e | hb | ⟨b1, b2, b3, b4⟩
   · exact Or.inl e
   · exact Or.inr (Or.inl hb)

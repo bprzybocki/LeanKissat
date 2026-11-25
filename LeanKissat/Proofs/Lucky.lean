@@ -30,9 +30,9 @@ theorem internalAssume_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (h : Sea
     (({ s with level := s.level + 1 } : Solver).pushFrame lit).probing ({ s with level := s.level + 1 } : Solver).level
     false lit DECISION_REASON
   have hs1 : ActInv ({ s with level := s.level + 1 } : Solver) :=
-    ActInv.of_key (s := s) (actKey_eq rfl rfl rfl rfl rfl rfl rfl rfl (fun _ => Iff.rfl)) h.act
+    ActInv.of_key (s := s) (actKey_eq rfl rfl rfl rfl rfl rfl rfl rfl (fun _ => Iff.rfl) rfl rfl) h.act
   have hP : ActInv (({ s with level := s.level + 1 } : Solver).pushFrame lit) :=
-    ActInv.of_key (s := { s with level := s.level + 1 }) (actKey_eq rfl rfl rfl rfl rfl rfl rfl rfl (fun _ => Iff.rfl)) hs1
+    ActInv.of_key (s := { s with level := s.level + 1 }) (actKey_eq rfl rfl rfl rfl rfl rfl rfl rfl (fun _ => Iff.rfl) rfl rfl) hs1
   have hact := hP.assign (core_congr (v := s) rfl rfl h.inv.core) hx hun hN
     (({ s with level := s.level + 1 } : Solver).pushFrame lit).probing ({ s with level := s.level + 1 } : Solver).level
     false DECISION_REASON
@@ -42,7 +42,7 @@ theorem internalAssume_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (h : Sea
   have p2 : ∀ c, t.InDB c → t.InvS c := fun c hc => by unfold InvS; rw [p9]; exact p2' c hc
   refine ⟨⟨p1, p2, clean_of_bits p4 h.clean, by rw [p6]; exact h.clauseEmpty,
     fun e => h.incons (by rw [← Flg.inconsistent p7]; exact e), by rw [Flg.watching p7]; exact h.watching,
-    by rw [Flg.options p7]; exact h.opts, h.imp.flg p7, h.marks.congr xm, h.ll.congr xl
+    h.imp.flg p7, h.marks.congr xm, h.ll.congr xl
       (by unfold refsL; rw [xa]), ?_⟩, IMono.of p3 p7, p8, p5, Flg.inconsistent p7⟩
   exact hact
 
@@ -51,7 +51,7 @@ theorem SearchInv.setProbing {Φ : (Nat → Bool) → Prop} {s : Solver} (h : Se
     SearchInv Φ { s with probing := b } :=
   have hS : Same { s with probing := b } s := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   ⟨hS.sinv h.inv, fun c hc => by unfold InvS; exact h.invS c hc, h.clean, h.clauseEmpty, h.incons, h.watching,
-    h.opts, h.imp, h.marks, h.ll, ActInv.of_key (s := s) (actKey_eq rfl rfl rfl rfl rfl rfl rfl rfl (fun _ => Iff.rfl)) h.act⟩
+    h.imp, h.marks, h.ll, ActInv.of_key (s := s) (actKey_eq rfl rfl rfl rfl rfl rfl rfl rfl (fun _ => Iff.rfl) rfl rfl) h.act⟩
 
 /-- `IrrMono` that also keeps a consistent state consistent. -/
 def IrrMonoI (s t : Solver) : Prop := IMono s t ∧ (s.inconsistent = false → t.inconsistent = false)
@@ -96,7 +96,7 @@ namespace Solver
 
 /-- Backtracking below the level of a conflict. -/
 theorem backtrackConflict_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} (hA : AStepPre Φ s c)
-    (hinc : s.inconsistent = true → ¬ ∃ β, Φ β) (hopt : PlainOpts s.options) (himp : ImportOK s)
+    (hinc : s.inconsistent = true → ¬ ∃ β, Φ β) (himp : ImportOK s)
     (hmk : MarksClean s) (hll : LLOK s) (hact : ActInv s)
     {nl : UInt32} (hlt : nl < s.level) :
     SearchInv Φ (s.backtrackWithoutUpdatingPhases nl) ∧ IMono s (s.backtrackWithoutUpdatingPhases nl) ∧
@@ -113,8 +113,8 @@ theorem backtrackConflict_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {c : 
   have hflg : Flg t = Flg s := flg_of_anaSide ba
   refine ⟨⟨b1, b4, fun i b hb => ?_, by rw [hcl]; exact hA.clauseEmpty,
     fun e => hinc (by rw [← Flg.inconsistent hflg]; exact e), by rw [Flg.watching hflg]; exact hcp.watching,
-    by rw [Flg.options hflg]; exact hopt, himp.flg hflg, hmk.congr (auxSide_marks bx),
-    hll.congr (auxSide_ll bx) (by unfold refsL; rw [auxSide_arena bx]), b5.actInv hact⟩, IMono.of b5.irrMono hflg, b2, b5.vars,
+    himp.flg hflg, hmk.congr (auxSide_marks bx),
+    hll.congr (auxSide_ll bx) (by unfold refsL; rw [auxSide_arena bx]), b5.actInv (ukey_of_sides ba bx) hact⟩, IMono.of b5.irrMono hflg, b2, b5.vars,
     Flg.inconsistent hflg⟩
   unfold abit abits; rw [b5.aBits]; exact hA.clean i b hb
 
@@ -209,7 +209,7 @@ theorem level_succ_pos {Φ : (Nat → Bool) → Prop} {t : Solver} (h : SInv Φ 
   rw [UInt32.lt_iff_toNat_lt, UInt32.toNat_add]; simp; omega
 
 theorem luckyFlip_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} (hA : AStepPre Φ s c)
-    (hinc : s.inconsistent = true → ¬ ∃ β, Φ β) (hopt : PlainOpts s.options) (himp : ImportOK s)
+    (hinc : s.inconsistent = true → ¬ ∃ β, Φ β) (himp : ImportOK s)
     (hmk : MarksClean s) (hll : LLOK s) (hact : ActInv s)
     (hl : 1 < s.level) (first : Lit) (hfa : actF s.flags (IDX first).toNat = true) :
     LStepOut Φ s (s.luckyFlip first) := by
@@ -219,7 +219,7 @@ theorem luckyFlip_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} (h
   have hlt : s.level - 1 < s.level := by
     rw [UInt32.lt_iff_toNat_lt, UInt32.toNat_sub_of_le _ _ (UInt32.le_iff_toNat_le.mpr (by simp; omega))]
     simp; omega
-  obtain ⟨t1, t2, _, _, t5⟩ := backtrackConflict_spec hA hinc hopt himp hmk hll hact hlt
+  obtain ⟨t1, t2, _, _, t5⟩ := backtrackConflict_spec hA hinc himp hmk hll hact hlt
   have hfl : (s.backtrackWithoutUpdatingPhases (s.level - 1)).flags = s.flags := by
     obtain ⟨P, hPle, hPinv⟩ := hA.cpre.wi
     obtain ⟨_, _, _, _, b5⟩ := backtrack_specA hA.cpre.inv hA.cpre.stale hlt (P := P) hPinv
@@ -246,9 +246,9 @@ theorem luckyFlip_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} (h
       obtain ⟨v1, -⟩ := hn rfl
       exact LStepOut.none v1 (m0.trans mI)
     | some d =>
-      obtain ⟨a, ai, ao, aim, amk, all, aac⟩ := hc d rfl
+      obtain ⟨a, ai, aim, amk, all, aac⟩ := hc d rfl
       have hv0 : (0 : UInt32) < v.level := by rw [hlev, u4]; exact level_succ_pos t1.inv
-      obtain ⟨w1, w2, _, _, w5⟩ := backtrackConflict_spec a ai ao aim amk all aac hv0
+      obtain ⟨w1, w2, _, _, w5⟩ := backtrackConflict_spec a ai aim amk all aac hv0
       exact LStepOut.zeroI w1 ((m0.trans mI).trans (IrrMonoI.of_eq' w2 w5))
 
 theorem luckyFailedRoot_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (h : SearchInv Φ s) :
@@ -264,8 +264,8 @@ theorem luckyFailedRoot_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (h : Se
     obtain ⟨v1, -⟩ := hn rfl
     exact LStepOut.none v1 (mI rfl)
   | some d =>
-    obtain ⟨a, ai, ao, aim, amk, all, aac⟩ := hc d rfl
-    obtain ⟨a1, _, _⟩ := searchAnalyze_spec a ai ao aim amk all aac
+    obtain ⟨a, ai, aim, amk, all, aac⟩ := hc d rfl
+    obtain ⟨a1, _, _⟩ := searchAnalyze_spec a ai aim amk all aac
     dsimp only
     generalize v.analyze d = A at a1
     obtain ⟨r, w⟩ := A
@@ -275,11 +275,11 @@ theorem luckyFailedRoot_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (h : Se
     · rw [ite_eq_right (by simpa using hr)]; exact LStepOut.zeroF (notPorted_flagged _)
 
 theorem luckyFailed_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} (hA : AStepPre Φ s c)
-    (hinc : s.inconsistent = true → ¬ ∃ β, Φ β) (hopt : PlainOpts s.options) (himp : ImportOK s)
+    (hinc : s.inconsistent = true → ¬ ∃ β, Φ β) (himp : ImportOK s)
     (hmk : MarksClean s) (hll : LLOK s) (hact : ActInv s) :
     LStepOut Φ s (s.luckyFailed c) := by
   unfold luckyFailed
-  obtain ⟨a1, a2, a3⟩ := searchAnalyze_spec hA hinc hopt himp hmk hll hact
+  obtain ⟨a1, a2, a3⟩ := searchAnalyze_spec hA hinc himp hmk hll hact
   generalize s.analyze c = A at a1 a2 a3
   obtain ⟨r, w⟩ := A
   dsimp only at a1 a2 a3 ⊢
@@ -307,13 +307,13 @@ theorem luckyFailed_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} 
         · exact Or.inr ⟨x, wI.trans y⟩⟩
 
 theorem luckyConflict_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} (hA : AStepPre Φ s c)
-    (hinc : s.inconsistent = true → ¬ ∃ β, Φ β) (hopt : PlainOpts s.options) (himp : ImportOK s)
+    (hinc : s.inconsistent = true → ¬ ∃ β, Φ β) (himp : ImportOK s)
     (hmk : MarksClean s) (hll : LLOK s) (hact : ActInv s) (first : Lit) (hfa : actF s.flags (IDX first).toNat = true) :
     LStepOut Φ s (s.luckyConflict first c) := by
   unfold luckyConflict
   split
-  · exact luckyFlip_spec hA hinc hopt himp hmk hll hact ‹_› first hfa
-  · exact luckyFailed_spec hA hinc hopt himp hmk hll hact
+  · exact luckyFlip_spec hA hinc himp hmk hll hact ‹_› first hfa
+  · exact luckyFailed_spec hA hinc himp hmk hll hact
 
 theorem LStepOut.trans_left {Φ : (Nat → Bool) → Prop} {s t : Solver} {r : Option UInt32 × Solver}
     (m : IrrMonoI s t) (h : LStepOut Φ t r) : LStepOut Φ s r :=
@@ -362,9 +362,9 @@ theorem luckyStep_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (h : SearchIn
       obtain ⟨v1, -⟩ := hn rfl
       exact LStepOut.none v1 ((IrrMonoI.of_eq' u2 u5).trans mI)
     | some d =>
-      obtain ⟨a, ai, ao, aim, amk, all, aac⟩ := hc d rfl
+      obtain ⟨a, ai, aim, amk, all, aac⟩ := hc d rfl
       have hfa := act_of_true a.cpre.inv aac hpe.1 (by rw [hpe.2]; exact uL)
-      exact (luckyConflict_spec a ai ao aim amk all aac _ hfa).trans_left ((IrrMonoI.of_eq' u2 u5).trans mI)
+      exact (luckyConflict_spec a ai aim amk all aac _ hfa).trans_left ((IrrMonoI.of_eq' u2 u5).trans mI)
 
 /-- The outcome of a lucky phase. -/
 def LSatOut (Φ : (Nat → Bool) → Prop) (s : Solver) (r : UInt32 × Solver) : Prop :=

@@ -135,14 +135,14 @@ set_option linter.deprecated.syntax false
 /-- The fields fixed by pure bookkeeping updates. -/
 def frameOf (s : Solver) := (s.asg, s.arena, s.watches, s.delayed, s.vars, s.level, s.frameTrail,
   s.propagate, s.options, s.importLit, s.inconsistent, s.conflictLit0, s.conflictLit1, s.clause,
-  s.watching, s.probing, s.importBits, s.marks, s.lastLearned, s.flags, s.queue, s.scores, s.stable, s.exportMap)
+  s.watching, s.probing, s.importBits, s.marks, s.lastLearned, s.flags, s.queue, s.scores, s.stable, s.exportMap, s.units)
 
 theorem AF.of_frame {t s : Solver} (h : frameOf t = frameOf s) : AF t s := by
   simp only [frameOf, Prod.mk.injEq] at h
-  obtain ⟨ha, har, hw, hd, hv, hl, hf, hp, ho, hi, hc, h0, h1, _, hwa, hpr, hib, hmk, hll, hfl, hq, hsc, hst, hex⟩ := h
+  obtain ⟨ha, har, hw, hd, hv, hl, hf, hp, ho, hi, hc, h0, h1, _, hwa, hpr, hib, hmk, hll, hfl, hq, hsc, hst, hex, hun⟩ := h
   exact ⟨by rw [ha], by rw [ha], by rw [ha], by rw [ha], by rw [ha], fun _ => by rw [ha], by rw [ha],
     by rw [har]; exact Arena.Same.refl _, hw, hd, hv, hl, hf, hp, ho, hi, hc, h0, h1, hwa, hpr, hib, hmk, hll, by rw [ha],
-    by rw [hfl], hq, hsc, hst, hex⟩
+    by rw [hfl], hq, hsc, hst, hex, by rw [hfl], hun⟩
 
 theorem recomputeGlue_frame (s : Solver) (ref : Ref) (limit : UInt32) :
     frameOf (s.recomputeGlue ref limit).2 = frameOf s := by
@@ -201,7 +201,9 @@ theorem recomputeGlue_scores : (s.recomputeGlue ref limit).2.scores = s.scores :
 theorem recomputeGlue_stable : (s.recomputeGlue ref limit).2.stable = s.stable := by
   have := recomputeGlue_frame s ref limit; simp only [frameOf, Prod.mk.injEq] at this; exact this.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
 theorem recomputeGlue_exportMap : (s.recomputeGlue ref limit).2.exportMap = s.exportMap := by
-  have := recomputeGlue_frame s ref limit; simp only [frameOf, Prod.mk.injEq] at this; exact this.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2
+  have := recomputeGlue_frame s ref limit; simp only [frameOf, Prod.mk.injEq] at this; exact this.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+theorem recomputeGlue_units : (s.recomputeGlue ref limit).2.units = s.units := by
+  have := recomputeGlue_frame s ref limit; simp only [frameOf, Prod.mk.injEq] at this; exact this.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2
 end RG
 
 theorem markClauseAsUsed_asg (s : Solver) (ref : Ref) : (s.markClauseAsUsed ref).asg = s.asg := by
@@ -305,6 +307,13 @@ theorem markClauseAsUsed_exportMap (s : Solver) (ref : Ref) : (s.markClauseAsUse
   · dsimp only
     split <;> (try split) <;> (try split) <;> simp [recomputeGlue_exportMap]
 
+theorem markClauseAsUsed_units (s : Solver) (ref : Ref) : (s.markClauseAsUsed ref).units = s.units := by
+  unfold markClauseAsUsed recomputeAndPromote promoteClause
+  split
+  · rfl
+  · dsimp only
+    split <;> (try split) <;> (try split) <;> simp [recomputeGlue_units]
+
 theorem markClauseAsUsed_importLit (s : Solver) (ref : Ref) : (s.markClauseAsUsed ref).importLit = s.importLit := by
   unfold markClauseAsUsed recomputeAndPromote promoteClause
   split
@@ -383,7 +392,7 @@ theorem markClauseAsUsed_af (s : Solver) (ref : Ref) (hl : s.arena.Layout)
     markClauseAsUsed_probing s ref, markClauseAsUsed_importBits s ref, markClauseAsUsed_marks s ref,
     markClauseAsUsed_lastLearned s ref, by rw [e1], by rw [markClauseAsUsed_flags],
     (markClauseAsUsed_hq s ref).1, (markClauseAsUsed_hq s ref).2.1, (markClauseAsUsed_hq s ref).2.2,
-    markClauseAsUsed_exportMap s ref⟩
+    markClauseAsUsed_exportMap s ref, by rw [markClauseAsUsed_flags], markClauseAsUsed_units s ref⟩
 
 end Solver
 end LeanKissat
@@ -890,7 +899,7 @@ theorem DBase.ante_of_antecedents {Φ : (Nat → Bool) → Prop} {s0 : Solver} {
     · rw [eb] at b1; exact absurd b1 (by simp)
     · exact absurd e hne
   · rcases hc with ⟨_, rfl⟩ | ⟨b1', _⟩
-    · simp at hx; subst hx; exact b3
+    · simp at hx; subst hx; exact b3.1
     · rw [b1] at b1'; exact absurd b1' (by simp)
   · rcases hc with ⟨b1', _⟩ | ⟨_, _, _, _, hA'⟩
     · rw [b1] at b1'; exact absurd b1' (by simp)
@@ -1128,7 +1137,7 @@ theorem resolveReason_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : Nat
     rw [eR]
     rcases hra with ⟨_, e⟩ | ⟨b1, b3⟩ | ⟨b1, _⟩
     · exact absurd e hndec
-    · obtain ⟨p1, p2, p3⟩ := hpre _ b3
+    · obtain ⟨p1, p2, p3⟩ := hpre _ b3.1
       obtain ⟨a1, a2, a3, a4⟩ := DInv.analyze hb h p1 p2 p3
       generalize s.analyzeLiteral (s0.reasonOf uip) = R at a1 a2 a3 a4 ⊢
       obtain ⟨b, s'⟩ := R
@@ -1137,7 +1146,7 @@ theorem resolveReason_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : Nat
         split <;> rfl
       rw [e] at a1
       refine ⟨a1, by split <;> omega, ⟨[s0.reasonOf uip], ⟨huT, by omega, Or.inl ⟨b1, rfl⟩⟩, ?_⟩,
-        a3, fun i hi => (a4 i hi).imp_right (fun e => ⟨_, b3, e⟩)⟩
+        a3, fun i hi => (a4 i hi).imp_right (fun e => ⟨_, b3.1, e⟩)⟩
       intro x hx; simp at hx; subst hx; exact a2
     · rw [b1] at hbin; exact absurd hbin (by simp)
   · -- large reason

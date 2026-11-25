@@ -213,6 +213,20 @@ theorem markClauseAsGarbage_lf (s : Solver) (r : Ref) :
     exact key _ this.1 this.2.1 this.2.2.1 this.2.2.2.1
   · exact key s rfl rfl rfl rfl
 
+theorem markClauseAsGarbage_fxS (s : Solver) (r : Ref) :
+    fxS (s.markClauseAsGarbage r).flags = fxS s.flags := by
+  unfold markClauseAsGarbage
+  dsimp only
+  have hd : ∀ (u : Solver) (red : Bool), (u.decClause red false).flags = u.flags := by
+    intro u red; unfold decClause; split
+    · rfl
+    · split <;> rfl
+  show fxS (_ : Solver).flags = _
+  rw [hd]
+  split
+  · unfold markRemovedLiterals; rw [← Array.foldl_toList, fxS_markRemovedLiterals]
+  · rfl
+
 end Solver
 end LeanKissat
 
@@ -225,17 +239,19 @@ theorem newBinaryClause_lf (s : Solver) (a b : Lit) : lfTuple (s.newBinaryClause
   simp only [ite_true]
 
 theorem newBinaryClause_frame (s : Solver) (a b : Lit) : (s.newBinaryClause a b).arena = s.arena ∧
-    (s.newBinaryClause a b).watches = (s.watchBinary a b).watches ∧ actF (s.newBinaryClause a b).flags = actF s.flags := by
+    (s.newBinaryClause a b).watches = (s.watchBinary a b).watches ∧ actF (s.newBinaryClause a b).flags = actF s.flags ∧
+    fxS (s.newBinaryClause a b).flags = fxS s.flags := by
   have hq : Quiet (s.newBinaryClauseAux false true a b) (s.watchBinary a b) := by
     unfold newBinaryClauseAux
     simp only [ite_true]
     exact (incClause_quiet _ _ _ _).trans ((markAddedLiteral_quiet _ _).trans (markAddedLiteral_quiet _ _))
-  exact ⟨hq.same.arena, hq.same.watches, hq.act⟩
+  exact ⟨hq.same.arena, hq.same.watches, hq.act, hq.hq.2.2.2⟩
 
 /-- The relation between the states before and after binary strengthening. -/
 structure BnRel (s t : Solver) (R : Ref) (a b : Lit) : Prop where
   fr : OFr t s
   act : actF t.flags = actF s.flags
+  fx : fxS t.flags = fxS s.flags
   c0 : t.conflictLit0 = a
   c1 : t.conflictLit1 = b
   arena : t.arena = s.arena.setGarbage R true
@@ -255,7 +271,7 @@ theorem filter_keep_ne {r r' : Ref} (hr : r' ≠ r) {E : List WEntry} {b : Lit} 
 theorem bin_rel {s : Solver} (hW : s.WatchStruct) {R : Ref} (hR : s.LiveRef R) (hRb : R.toNat < 2 ^ 31)
     {a b : Lit} (ha : s.ValidLit a) (hb : s.ValidLit b) (hab : a ≠ b) : BnRel s (binTail s R (a, b)) R a b := by
   obtain ⟨w1, w2, w3, w4⟩ := watchBinary_ws hW ha hb hab
-  obtain ⟨n1, n2, n3⟩ := newBinaryClause_frame s a b
+  obtain ⟨n1, n2, n3, n4⟩ := newBinaryClause_frame s a b
   have nlf := newBinaryClause_lf s a b
   obtain ⟨g1, _, _, _, gc0, gc1, _⟩ := hW.live R hR
   have h01 : s.lit0 R ≠ s.lit1 R := by
@@ -265,7 +281,7 @@ theorem bin_rel {s : Solver} (hW : s.WatchStruct) {R : Ref} (hR : s.LiveRef R) (
     omega
   unfold binTail
   simp only
-  generalize hs1 : s.newBinaryClause a b = s1 at n1 n2 n3 nlf
+  generalize hs1 : s.newBinaryClause a b = s1 at n1 n2 n3 n4 nlf
   have e1 : ∀ l, s1.entries l = (s.watchBinary a b).entries l := by
     intro l; unfold Solver.entries watchesOf; rw [n2]
   have e1w : ∀ l, s1.watchesOf l = (s.watchBinary a b).watchesOf l := by intro l; unfold watchesOf; rw [n2]
@@ -288,6 +304,8 @@ theorem bin_rel {s : Solver} (hW : s.WatchStruct) {R : Ref} (hR : s.LiveRef R) (
     unfold unwatchBlocking modifyWatches lfTuple anaSide
     have := nlf; unfold lfTuple anaSide at this
     refine ⟨this, n1, n3⟩
+  have hs3x : fxS s3.flags = fxS s.flags := by
+    rw [← hs3, ← hs2]; unfold unwatchBlocking modifyWatches; exact n4
   obtain ⟨m1, m2, m3, m4⟩ := markClauseAsGarbage_lf s3 R
   generalize hs4 : s3.markClauseAsGarbage R = s4 at m1 m2 m3 m4
   have hent4 : ∀ l, s4.entries l = s3.entries l := by intro l; unfold Solver.entries watchesOf; rw [m3]
@@ -295,7 +313,9 @@ theorem bin_rel {s : Solver} (hW : s.WatchStruct) {R : Ref} (hR : s.LiveRef R) (
       else (s.watchBinary a b).entries l).filter (keepRef R)
       else (if l = s.lit0 R then ((s.watchBinary a b).entries l).filter (keepRef R) else (s.watchBinary a b).entries l)) := by
     intro l; rw [hent4, (v1 l).1, (u1 l).1, e1]
+  have hm5 : fxS s4.flags = fxS s3.flags := by rw [← hs4]; exact markClauseAsGarbage_fxS s3 R
   refine ⟨?_, by rw [show ({ s4 with conflictLit0 := a, conflictLit1 := b } : Solver).flags = s4.flags from rfl, m4, hs3f.2.2],
+    by rw [show ({ s4 with conflictLit0 := a, conflictLit1 := b } : Solver).flags = s4.flags from rfl, hm5, hs3x],
     rfl, rfl, by rw [show ({ s4 with conflictLit0 := a, conflictLit1 := b } : Solver).arena = s4.arena from rfl, m2, hs3f.2.1],
     fun l => ?_, by rw [show ({ s4 with conflictLit0 := a, conflictLit1 := b } : Solver).watches = s4.watches from rfl, m3, v2, u2, hsz1],
     fun x y => ?_, fun l b' r hr => ?_, fun l r hr => ?_⟩
@@ -304,7 +324,7 @@ theorem bin_rel {s : Solver} (hW : s.WatchStruct) {R : Ref} (hR : s.LiveRef R) (
       this.scores, this.stable, this.vars, this.options, this.watching, this.clause, this.analyzed, this.inconsistent,
       this.overflowed, this.outOfResources, this.probing, this.importLit, this.importBits, this.notPorted,
       this.removable, this.poisoned, this.shrinkable, this.minimize, this.levels, this.frameUsed, this.resolventSize,
-      this.exportMap⟩
+      this.exportMap, this.units⟩
   · show WordsOK (s4.watchesOf l).data.toList
     unfold watchesOf; rw [m3]; exact (v1 l).2
   · show WEntry.bin y ∈ s4.entries x ↔ _
@@ -461,9 +481,9 @@ theorem bin_next {Φ : (Nat → Bool) → Prop} {s : Solver} {L P p : Nat} {uip 
     intro l htl hne hr
     unfold ReasonAt at *
     rw [eRo, eB]
-    rcases hr with e | ⟨b1, b3⟩ | ⟨b1, b2, b3, b4⟩
+    rcases hr with e | ⟨b1, b3, b5⟩ | ⟨b1, b2, b3, b4⟩
     · exact Or.inl e
-    · exact Or.inr (Or.inl ⟨b1, (eA _ _).mpr b3⟩)
+    · exact Or.inr (Or.inl ⟨b1, (eA _ _).mpr b3, by rw [eL]; exact b5⟩)
     · have hne' := hneR l htl hne b4
       refine Or.inr (Or.inr ⟨b1, (hlive' _ hne').mpr b2, by rw [hcl _ b2.1]; exact b3, fun x hx hxl => ?_⟩)
       rw [hcl _ b2.1] at hx
@@ -482,7 +502,7 @@ theorem bin_next {Φ : (Nat → Bool) → Prop} {s : Solver} {L P p : Nat} {uip 
           fun x hx hne => (eA _ _).mpr (hante x (by rw [hclR] at hx; exact hx) hne)⟩)
       · rcases hs.reasons l htl hll with e1 | e1 | ⟨b1, b2, ⟨d, hd, hdp⟩, b4⟩
         · exact Or.inl e1
-        · exact Or.inr (Or.inl ⟨e1.1, (eA _ _).mpr e1.2⟩)
+        · exact Or.inr (Or.inl ⟨e1.1, (eA _ _).mpr e1.2.1, by rw [eL]; exact e1.2.2⟩)
         · have hne' := hneR l htl e b4
           have hcl' := hcl _ b2
           refine Or.inr (Or.inr ⟨b1, by rw [hrefs]; exact b2, ?_, fun x hx hxl => ?_⟩)
@@ -576,7 +596,8 @@ theorem bin_next {Φ : (Nat → Bool) → Prop} {s : Solver} {L P p : Nat} {uip 
           rw [(G1.flags hr.1).1]; exact hred
       · exact ⟨[x, y], Or.inr ⟨x, y, (H.bin x y).mpr (Or.inl hxy), rfl⟩, fun _ h => h⟩
     · intro l hl; unfold RootTrue IsTrue lvl at *; rw [F.asg]; exact hl
-  · refine ha'.of_mem H.act F.asg F.vars F.queue F.scores F.stable (fun c hc x hx => Or.inl ?_)
+  · refine ha'.of_mem H.act F.asg F.vars F.queue F.scores F.stable H.fx
+      (unitsKey_eq F.units F.importLit F.importBits F.exportMap) (fun c hc x hx => Or.inl ?_)
     rcases hInDB c hc with rfl | rfl | hc'
     · exact ⟨_, (inDB_iff _ _).mpr (Or.inl ⟨R, hlive, rfl⟩), (habR x hx).1⟩
     · exact ⟨_, (inDB_iff _ _).mpr (Or.inl ⟨R, hlive, rfl⟩), (habR x (by simp at hx ⊢; rcases hx with h | h <;> simp [h])).1⟩

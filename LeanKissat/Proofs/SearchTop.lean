@@ -51,7 +51,7 @@ theorem initTier_sf (s : Solver) (st : Nat) : SFr (s.initTier st) s := by
 
 theorem setSeed_sf (u : Solver) : SFr u.setSeed u := by unfold setSeed; sf_rfl
 theorem searchesInc_fields (u : Solver) : SFrF u.searchesInc u := by
-  unfold searchesInc; exact ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  unfold searchesInc; exact ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 theorem initTiers_sf (u : Solver) : SFr u.initTiers u := (initTier_sf _ _).trans (initTier_sf _ _)
 
 /-- The initial mode of `start_search` (stable iff `stable = 2`), with `kissat_update_scores`
@@ -79,7 +79,7 @@ theorem startSearch_sf (s : Solver) (hn : s.vars.toNat < 2 ^ 30) : SFr s.startSe
 
 theorem stopSearch_sf (s : Solver) : SFr s.stopSearch s := by
   unfold stopSearch
-  exact toFocused_sf ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, rfl⟩ rfl rfl rfl
+  exact toFocused_sf ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ rfl rfl rfl
 
 end Solver
 end LeanKissat
@@ -179,7 +179,7 @@ theorem SATState.sfr {Φ : (Nat → Bool) → Prop} {s0 t u : Solver} (h : SATSt
   ⟨hu.same.sinv h.inv, fun c hc => by unfold InvS; rw [hu.same.invSAt, hu.same.propagate]; exact h.invS c ((hu.same.inDB c).mp hc),
    by rw [hu.same.propagate, h.prop]; simp [trailL, hu.same.asg], by rw [hu.same.asg]; exact h.unassigned,
    h.cov.trans (hu.imono.cov (hu.same.sinv h.inv).core), h.imp.flg hu.flg,
-   h.act.of_dec hu.act hu.same.asg hu.same.vars hu.same.inDB hu.dec⟩
+   h.act.of_dec hu.act hu.same.asg hu.same.vars hu.same.inDB hu.dec hu.fx hu.ukey⟩
 
 /-- The tail of `kissat_search` after the lucky and preprocessing phases. -/
 theorem searchTail_spec {Φ : (Nat → Bool) → Prop} {P : Procedures} (hP : ∀ Φ, ProcsOK Φ P)

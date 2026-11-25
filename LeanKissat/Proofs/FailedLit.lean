@@ -126,7 +126,7 @@ theorem pos_ge_frame {s : Solver} (hs : s.LevelOK) {x : Lit} {p : Nat}
 theorem antecedents_of_reasonAt {s : Solver} {x : Lit} (ht : s.IsTrue x) (hl : 0 < s.lvl x) (hr : s.ReasonAtA x)
     (hnd : s.reasonOf x ≠ DECISION_REASON) :
     ∃ A, s.Antecedents x A ∧ ∀ a ∈ A, s.Ante x a := by
-  rcases hr with ⟨_, e⟩ | ⟨b1, b3⟩ | ⟨b1, b2, bd, b4⟩
+  rcases hr with ⟨_, e⟩ | ⟨b1, b3, _⟩ | ⟨b1, b2, bd, b4⟩
   · exact absurd e hnd
   · exact ⟨[s.reasonOf x], ⟨ht, hl, Or.inl ⟨b1, rfl⟩⟩, fun a ha => by simp at ha; subst ha; exact b3⟩
   · refine ⟨(s.clauseL (s.reasonOf x)).filter (fun a => a != x), ⟨ht, hl, Or.inr ⟨b1, hnd, b2, bd, fun a => ?_⟩⟩,
@@ -632,7 +632,7 @@ theorem failedResolve_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {c : CRe
   · -- binary reason
     rename_i hbin
     rw [eB] at hbin
-    rcases hreas with ⟨_, e⟩ | ⟨b1, b3⟩ | ⟨b1, _⟩
+    rcases hreas with ⟨_, e⟩ | ⟨b1, b3, _⟩ | ⟨b1, _⟩
     · exact absurd e hnd
     · rw [eR]
       split
@@ -1042,7 +1042,7 @@ theorem failedFinish_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {c : CRef
     have lx := learnUnits_aux s4.clause.size s4 0
     generalize s4.learnUnits 0 s4.clause.size = s5 at hU hUa lx ⊢
     have hact5 : ActInv s0 → ActInv s5 := fun ha => by
-      have ha4 : ActInv s4 := b5.actInv (ActInv.of_key hq3.actKey (ActInv.of_key (t := s2) (by rw [← hs2]; rfl)
+      have ha4 : ActInv s4 := b5.actInv (ukey_of_sides ba bx) (ActInv.of_key hq3.actKey (ActInv.of_key (t := s2) (by rw [← hs2]; rfl)
         (ActInv.of_key hp.af.actKey ha)))
       have hf4 : actF s4.flags = actF s0.flags := by
         rw [b5.flags, hq3.act, show s2.flags = s.flags by rw [← hs2], hp.af.act]
@@ -1091,9 +1091,9 @@ theorem failedFinish_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {c : CRef
           rw [hp.others i b hb'] at this; simp at this
     split
     · exact key _ ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ rfl (fun _ _ => rfl)
-        (by simp [U32Vec.clear, U32Vec.size_shrink]) rfl rfl ⟨rfl, rfl, rfl, rfl⟩
+        (by simp [U32Vec.clear, U32Vec.size_shrink]) rfl rfl ⟨rfl, rfl, rfl, rfl, unitsKey_eq rfl rfl rfl rfl⟩
     · exact key _ ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ rfl (fun _ _ => rfl)
-        (by simp [U32Vec.clear, U32Vec.size_shrink]) rfl rfl ⟨rfl, rfl, rfl, rfl⟩
+        (by simp [U32Vec.clear, U32Vec.size_shrink]) rfl rfl ⟨rfl, rfl, rfl, rfl, unitsKey_eq rfl rfl rfl rfl⟩
 
 end Solver
 end LeanKissat

@@ -15,7 +15,10 @@ open Arena
 
 /-- The fields unchanged by large strengthening. -/
 def lfTuple (s : Solver) := (s.asg, anaSide s, s.level, s.frameTrail, s.propagate, s.delayed, s.marks,
-  s.lastLearned, s.queue, s.scores, s.stable, s.frameUsed, s.resolventSize)
+  s.lastLearned, s.queue, s.scores, s.stable, s.frameUsed, s.resolventSize, s.units)
+
+theorem lfTuple_ukey {s t : Solver} (h : lfTuple t = lfTuple s) : unitsKey t = unitsKey s :=
+  ukey_of_ana (congrArg (fun x => x.2.1) h) (congrArg (fun x => x.2.2.2.2.2.2.2.2.2.2.2.2.2) h)
 
 theorem lgTail_lf (t : Solver) (R : Ref) : lfTuple (lgTail t R) = lfTuple t := by
   unfold lgTail lfTuple anaSide; dsimp only; split <;> rfl
@@ -101,6 +104,28 @@ theorem otfsFilter_actF (t : Solver) (R : Ref) (irr : Bool) (i n m : Nat) :
     · exact actF_markAddedLiteral t1 other
   | case3 t i m hi => rfl
 
+theorem otfsFilter_fxS (t : Solver) (R : Ref) (irr : Bool) (i n m : Nat) :
+    fxS (t.otfsFilter R irr i n m).1.flags = fxS t.flags := by
+  fun_induction otfsFilter t R irr i n m with
+  | case1 t i m hi other h0 ih => exact ih
+  | case2 t i m hi other h0 t1 t2 ih =>
+    rw [ih]
+    show fxS (if irr then t1.markAddedLiteral other else t1).flags = _
+    cases irr
+    · show fxS t1.flags = fxS t.flags
+      rfl
+    · exact fxS_markAddedLiteral t1 other
+  | case3 t i m hi => rfl
+
+theorem large_fxS (s : Solver) (R : Ref) (uip : Lit) :
+    fxS (s.largeOnTheFlyStrengthen R uip).flags = fxS s.flags := by
+  rw [large_eq]; simp only
+  rw [lgTail_flags, lgS_flags, otfsFilter_fxS]
+  show fxS ((lgS1 s R uip).modifyWatches uip _).flags = _
+  unfold lgS1 modifyWatches; split
+  · rfl
+  · rfl
+
 theorem large_actF (s : Solver) (R : Ref) (uip : Lit) :
     actF (s.largeOnTheFlyStrengthen R uip).flags = actF s.flags := by
   rw [large_eq]; simp only
@@ -177,6 +202,7 @@ open Arena
 structure LgRel (s t : Solver) (R : Ref) (uip w l1 : Lit) (F : List Lit) : Prop where
   lf : lfTuple t = lfTuple s
   act : actF t.flags = actF s.flags
+  fx : fxS t.flags = fxS s.flags
   layout : t.arena.Layout
   refs : t.refsL = s.refsL
   garb : ∀ x ∈ s.refsL, t.arena.garbage x = s.arena.garbage x
@@ -252,7 +278,9 @@ theorem large_rel {s : Solver} (hW : s.WatchStruct) (hl : s.arena.Layout) {R : R
   rw [ht] at hlf
   have hact := large_actF s R uip
   rw [ht] at hact
-  refine ⟨⟨hlf, hact, a1, ?_, fun x hx => ?_, fun x hx => ?_, fun x hx hne => ?_, fun x hx hne => ?_,
+  have hfx := large_fxS s R uip
+  rw [ht] at hfx
+  refine ⟨⟨hlf, hact, hfx, a1, ?_, fun x hx => ?_, fun x hx => ?_, fun x hx hne => ?_, fun x hx hne => ?_,
     a11, a10, rfl, a5, a6, a12, w1, w2, w3⟩, k1, k2, k3, k4, hl1F⟩
   · unfold refsL; rw [a3]
   · by_cases e : x = R
@@ -556,14 +584,15 @@ structure OFr (t s : Solver) : Prop where
   frameUsed : t.frameUsed = s.frameUsed
   resolventSize : t.resolventSize = s.resolventSize
   exportMap : t.exportMap = s.exportMap
+  units : t.units = s.units
 
 theorem OFr.of_lf {s t : Solver} (h : lfTuple t = lfTuple s) : OFr t s := by
   unfold lfTuple anaSide at h
   simp only [Prod.mk.injEq] at h
   obtain ⟨h1, ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, _, _, a16, a17, a18, a19, a20⟩, h3, h4, h5, h6,
-    h7, h8, h9, h10, h11, h12, h13⟩ := h
+    h7, h8, h9, h10, h11, h12, h13, h14⟩ := h
   exact ⟨h1, h3, h4, h5, h6, h7, h8, h9, h10, h11, a18, a8, a11, a1, a2, a9, a10, a13, a12, a16, a17, a19, a3, a4,
-    a5, a6, a7, h12, h13, a20⟩
+    a5, a6, a7, h12, h13, a20, h14⟩
 
 theorem OFr.trans {a b c : Solver} (h1 : OFr a b) (h2 : OFr b c) : OFr a c :=
   ⟨h1.asg.trans h2.asg, h1.level.trans h2.level, h1.frameTrail.trans h2.frameTrail, h1.propagate.trans h2.propagate,
@@ -574,7 +603,8 @@ theorem OFr.trans {a b c : Solver} (h1 : OFr a b) (h2 : OFr b c) : OFr a c :=
    h1.probing.trans h2.probing, h1.importLit.trans h2.importLit, h1.importBits.trans h2.importBits,
    h1.notPorted.trans h2.notPorted, h1.removable.trans h2.removable, h1.poisoned.trans h2.poisoned,
    h1.shrinkable.trans h2.shrinkable, h1.minimize.trans h2.minimize, h1.levels.trans h2.levels,
-   h1.frameUsed.trans h2.frameUsed, h1.resolventSize.trans h2.resolventSize, h1.exportMap.trans h2.exportMap⟩
+   h1.frameUsed.trans h2.frameUsed, h1.resolventSize.trans h2.resolventSize, h1.exportMap.trans h2.exportMap,
+   h1.units.trans h2.units⟩
 
 /-- The state after strengthening, as a precondition for the next analysis round. -/
 structure ONext (Φ : (Nat → Bool) → Prop) (s t : Solver) (c : CRef) (L : Nat) : Prop where
@@ -693,9 +723,9 @@ theorem large_next {Φ : (Nat → Bool) → Prop} {s : Solver} {L P p : Nat} {ui
     intro l htl hne hr
     unfold ReasonAt at *
     rw [eRo, eB]
-    rcases hr with e | ⟨b1, b3⟩ | ⟨b1, b2, b3, b4⟩
+    rcases hr with e | ⟨b1, b3, b5⟩ | ⟨b1, b2, b3, b4⟩
     · exact Or.inl e
-    · exact Or.inr (Or.inl ⟨b1, (eA _ _).mpr b3⟩)
+    · exact Or.inr (Or.inl ⟨b1, (eA _ _).mpr b3, by rw [eL]; exact b5⟩)
     · have hne' := hneR l htl hne b4
       refine Or.inr (Or.inr ⟨b1, (hlive' _).mpr b2, by rw [H.cl _ b2.1 hne']; exact b3, fun x hx hxl => ?_⟩)
       rw [H.cl _ b2.1 hne'] at hx
@@ -714,7 +744,7 @@ theorem large_next {Φ : (Nat → Bool) → Prop} {s : Solver} {L P p : Nat} {ui
           fun x hx hne => (eA _ _).mpr (hante x (hDsub x hx).1 hne)⟩)
       · rcases hs.reasons l htl hll with e1 | e1 | ⟨b1, b2, ⟨d, hd, hdp⟩, b4⟩
         · exact Or.inl e1
-        · exact Or.inr (Or.inl ⟨e1.1, (eA _ _).mpr e1.2⟩)
+        · exact Or.inr (Or.inl ⟨e1.1, (eA _ _).mpr e1.2.1, by rw [eL]; exact e1.2.2⟩)
         · have hne' := hneR l htl e b4
           have hcl' := H.cl _ b2 hne'
           refine Or.inr (Or.inr ⟨b1, by rw [H.refs]; exact b2, ?_, fun x hx hxl => ?_⟩)
@@ -797,7 +827,7 @@ theorem large_next {Φ : (Nat → Bool) → Prop} {s : Solver} {L P p : Nat} {ui
       · exact ⟨(hlive' r).mpr hr, by rw [H.red _ hr.1]; exact hred, fun x hx => by rw [H.cl r hr.1 e] at hx; exact hx⟩
     · intro a b hab; exact (H.bin_iff a b).mpr hab
     · intro l hl; unfold RootTrue IsTrue lvl at *; rw [f1]; exact hl
-  · refine ha.of_mem H.act f1 f12 f9 f10 f11 (fun c hc x hx => Or.inl ?_)
+  · refine ha.of_mem H.act f1 f12 f9 f10 f11 H.fx (lfTuple_ukey H.lf) (fun c hc x hx => Or.inl ?_)
     rcases hInDB c hc with rfl | hc'
     · exact ⟨_, (inDB_iff _ _).mpr (Or.inl ⟨R, hlive, rfl⟩), (hDsub x hx).1⟩
     · exact ⟨c, hc', hx⟩

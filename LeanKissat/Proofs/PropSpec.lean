@@ -9,7 +9,7 @@ write pointer `q`. `PropSpec.run` is the same computation on parsed entries
 (`WEntry`). `propLoop_eq_spec` relates the two; all semantic reasoning is done on
 `PropSpec.run`.
 
-Restrictions (the `--plain` configuration): `ignore = none`, `beyond = false`.
+Restrictions: `ignore = none`, `beyond = false` (`PropBeyond` covers propagation beyond conflicts).
 -/
 
 namespace LeanKissat

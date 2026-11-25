@@ -4,8 +4,8 @@
 > entirely by an AI model. No human has reviewed them.
 
 LeanKissat is a port of the [Kissat](https://github.com/arminbiere/kissat) SAT solver
-(version 4.0.4) to Lean 4. For the `--plain` configuration it comes with a
-machine-checked proof that it is sound:
+(version 4.0.4) to Lean 4. It comes with a machine-checked proof that it is sound for every
+option setting:
 
 * if it reports **UNSATISFIABLE**, the formula has no satisfying assignment;
 * if it reports **SATISFIABLE**, the model it returns satisfies the formula.
@@ -17,12 +17,14 @@ or `bv_decide`.
 
 ## Status and limitations
 
-* **Supported configurations:** only `--plain` and `--basic` run to completion. Kissat's
-  other techniques (preprocessing, inprocessing, mode switching, and others) are not ported.
-  Under other configurations, including the default, the solver stops with
-  `s UNKNOWN` when it reaches an unported procedure.
-* **Faithfulness:** `--plain` was compared against C Kissat 4.0.4 on thousands of random
-  instances. Results and search statistics (conflicts, decisions, propagations, restarts,
+* **Supported configurations:** `--plain` and `--basic` run to completion, also with the
+  options `chrono`, `otfs`, `eagersubsume`, `bumpreasons`, `jumpreasons`, `tumble`,
+  `restartreusetrail`, `reorder`, `rephase` (with walking), `compact` and mode switching
+  (`stable`) enabled on top. Kissat's other techniques (preprocessing and the other inprocessing
+  techniques) are not ported. Under configurations that use them, including the default, the
+  solver stops with `s UNKNOWN` when it reaches an unported procedure.
+* **Faithfulness:** `--plain`, alone and with each of the options above, was compared against
+  C Kissat 4.0.4 on thousands of random instances. Results and search statistics (conflicts, decisions, propagations, restarts,
   reductions) matched exactly. A few small, documented deviations exist where the proof
   required a runtime check (see `LeanKissat/Proofs/PROOF_PLAN.md`).
 * **Performance:** it is much slower than C Kissat, roughly 5–7× under `--plain` on the
@@ -73,16 +75,15 @@ v -1 2 3 0
 
 Useful options:
 
-* `--plain`: the verified configuration. `--basic` is `--plain` without restarts,
-  clause minimization or clause database reduction.
+* `--plain`: the configuration with every unported technique disabled. `--basic` is `--plain`
+  without restarts, clause minimization or clause database reduction.
 * `--conflicts=N`, `--decisions=N`, `--time=SECONDS`: stop with `UNKNOWN` once the limit is reached.
   The time limit is wall-clock time from startup. When it fires, no statistics are printed.
 * `-s` / `--statistics`: print search statistics.
 * `--relaxed` / `--strict`: change how strictly the DIMACS header is checked.
-* Individual Kissat options are accepted, for example `--restartint=10`. Changing
-  `jumpreasons`, `tumble`, `otfs`, `eagersubsume`, `bumpreasons`, `reorder`, `rephase`,
-  `restartreusetrail`, `stable` or `compact` away from their `--plain` values puts the run
-  outside the proven configuration.
+* Individual Kissat options are accepted, for example `--restartint=10` or `--compact=1`. The
+  soundness proof covers every option value; options that enable an unported procedure end the
+  run with `UNKNOWN`.
 
 ## Using it from Lean
 
@@ -102,21 +103,20 @@ def F : CNF Nat :=
 -- (10, [false, true, true])
 
 example (h : CNF.ValidVars F) (r : (solveCNF plainOptions F).1 = 20) : F.Unsat :=
-  solveCNF_unsat_sound plainOptions_config h r
+  solveCNF_unsat_sound h r
 ```
 
 The main theorems are in `LeanKissat/Proofs/Soundness.lean`:
 
 ```lean
-theorem solveCNF_unsat_sound (hc : PlainConfig opts) (hv : CNF.ValidVars F) :
+theorem solveCNF_unsat_sound (hv : CNF.ValidVars F) :
     (solveCNF opts F).1 = 20 → F.Unsat
-theorem solveCNF_sat_sound (hc : PlainConfig opts) (hv : CNF.ValidVars F) :
+theorem solveCNF_sat_sound (hv : CNF.ValidVars F) :
     (solveCNF opts F).1 = 10 → F.Sat (modelOf (solveCNF opts F).2)
 ```
 
-* `PlainConfig opts` says that the options fix the settings listed above to their
-  `--plain` values. `plainOptions` (proved by `plainOptions_config`) is exactly the option
-  set the command line produces for `--plain`.
+* `opts` is arbitrary. `plainOptions` is the option set the command line produces for
+  `--plain`.
 * `CNF.ValidVars F` requires the variable indices to be below Kissat's limit of 2^30 − 1.
 
 ## What is and is not verified
@@ -125,7 +125,8 @@ Verified (checked by Lean's kernel):
 
 * The whole search inside `solveCNF`: propagation, conflict analysis, minimization,
   learning, backtracking, restarts, decisions, clause database reduction and garbage
-  collection, under `PlainConfig`.
+  collection (including compaction), with any combination of the options listed under
+  *Supported configurations*.
 
 Not verified (part of the trusted base):
 

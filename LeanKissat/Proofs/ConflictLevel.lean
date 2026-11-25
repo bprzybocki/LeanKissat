@@ -138,8 +138,12 @@ theorem watchBlocking_lastLearned (t : Solver) (a b : Lit) (r : Ref) :
     (t.watchBlocking a b r).lastLearned = t.lastLearned := rfl
 theorem setCrefLit_fq (t : Solver) (c : CRef) (k : Nat) (l : Lit) : FQ (t.setCrefLit c k l) t := by
   cases c with
-  | binConflict => unfold setCrefLit; dsimp only; split <;> exact ⟨rfl, rfl, rfl, rfl⟩
-  | large r => exact ⟨rfl, rfl, rfl, rfl⟩
+  | binConflict => unfold setCrefLit; dsimp only; split <;> exact ⟨rfl, rfl, rfl, rfl, unitsKey_eq rfl rfl rfl rfl⟩
+  | large r => exact ⟨rfl, rfl, rfl, rfl, unitsKey_eq rfl rfl rfl rfl⟩
+theorem setCrefLit_ukey (t : Solver) (c : CRef) (k : Nat) (l : Lit) :
+    unitsKey (t.setCrefLit c k l) = unitsKey t := (setCrefLit_fq t c k l).ukey
+theorem watchBlocking_ukey (t : Solver) (a b : Lit) (r : Ref) : unitsKey (t.watchBlocking a b r) = unitsKey t :=
+  unitsKey_eq rfl rfl rfl rfl
 theorem setCrefLit_flags (t : Solver) (c : CRef) (k : Nat) (l : Lit) :
     (t.setCrefLit c k l).flags = t.flags := (setCrefLit_fq t c k l).flags
 theorem setCrefLit_queue (t : Solver) (c : CRef) (k : Nat) (l : Lit) :
@@ -160,7 +164,7 @@ theorem moveHighest_ml (t : Solver) (c : CRef) (n : Nat) (cl : UInt32) (i : Nat)
   dsimp only
   split
   · exact ⟨rfl, rfl, FQ.refl _⟩
-  · refine ⟨?_, ?_, ⟨?_, ?_, ?_, ?_⟩⟩
+  · refine ⟨?_, ?_, ⟨?_, ?_, ?_, ?_, ?_⟩⟩
     · split
       all_goals simp only [watchBlocking_marks, setCrefLit_marks]
       all_goals split <;> rfl
@@ -179,6 +183,10 @@ theorem moveHighest_ml (t : Solver) (c : CRef) (n : Nat) (cl : UInt32) (i : Nat)
     · split
       all_goals simp only [watchBlocking_stable, setCrefLit_stable]
       all_goals split <;> rfl
+    · split
+      all_goals simp only [watchBlocking_ukey, setCrefLit_ukey]
+      all_goals split
+      all_goals exact unitsKey_eq rfl rfl rfl rfl
 theorem assignBinary_aux (s : Solver) (a b : Lit) :
     (s.assignBinary a b).marks = s.marks ∧ (s.assignBinary a b).lastLearned = s.lastLearned ∧
     (s.assignBinary a b).arena = s.arena := by
@@ -428,6 +436,7 @@ theorem conflict_move {Φ : (Nat → Bool) → Prop} {s t : Solver} {c : CRef} {
         ml2.2.1.trans (ml1.2.1.trans M.ll), by unfold refsL at *; rw [mr.write.chain]; exact M.refs,
         fun ha => (M.act ha).of_mem (by rw [(ml2.2.2.trans ml1.2.2).flags]) mr.asg mr.vars
           (ml2.2.2.trans ml1.2.2).queue (ml2.2.2.trans ml1.2.2).scores (ml2.2.2.trans ml1.2.2).stable
+          (by rw [(ml2.2.2.trans ml1.2.2).flags]) (ml2.2.2.trans ml1.2.2).ukey
           (fun d hd y hy => Or.inl (hmemDB d hd y hy))⟩
       · rw [eFr]
         rcases (inDB_iff _ _).mp hd with ⟨x, hx, hdx⟩ | ⟨a, b, hab, hdab⟩

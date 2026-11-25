@@ -1627,6 +1627,93 @@ theorem watchLargeClauses_act (s : Solver) : actF s.watchLargeClauses.flags = ac
 
 end ActWalk
 
+section FxWalk
+attribute [local irreducible] fxS
+
+theorem flwBody_fx (lit : Lit) (lv : Value) (ws : WVec) (a : Nat) (st : U32Vec × ByteArray × Solver × Array Lit × Nat) :
+    fxS (flwBody lit lv ws a st).value.2.2.1.flags = fxS st.2.2.1.flags := by
+  unfold flwBody
+  repeat' split
+  all_goals first | rfl | exact fxS_deleteBinary _ _ _
+
+theorem flushLargeWatchesIrredundant_fx (s : Solver) :
+    fxS s.flushLargeWatchesIrredundant.2.flags = fxS s.flags := by
+  unfold flushLargeWatchesIrredundant
+  dsimp only [Id.run]
+  refine id_bind_inv (Q := fun st : U32Vec × ByteArray × Array WVec × Solver => fxS st.2.2.2.flags = fxS s.flags)
+    (P := fun r : U32Vec × Solver => fxS r.2.flags = fxS s.flags) ?_ (fun st h => h)
+  apply forIn_range_inv (fun st : U32Vec × ByteArray × Array WVec × Solver => fxS st.2.2.2.flags = fxS s.flags) _ _ ?_ _ rfl
+  intro l st hst
+  refine id_bind_inv (Q := fun st1 : U32Vec × ByteArray × Solver × Array Lit × Nat => fxS st1.2.2.1.flags = fxS s.flags)
+    (P := fun r : ForInStep (U32Vec × ByteArray × Array WVec × Solver) => fxS r.value.2.2.2.flags = fxS s.flags) ?_ ?_
+  · apply forIn_range_inv (fun st1 : U32Vec × ByteArray × Solver × Array Lit × Nat => fxS st1.2.2.1.flags = fxS s.flags)
+      _ _ ?_ _ hst
+    intro j st1 h1
+    have := flwBody_fx (UInt32.ofNat l) (st.2.2.2.value (UInt32.ofNat l)) (st.2.2.1[l]!) j st1
+    exact this.trans h1
+  · intro st1 h1
+    refine id_bind_inv (Q := fun _ => True)
+      (P := fun r : ForInStep (U32Vec × ByteArray × Array WVec × Solver) => fxS r.value.2.2.2.flags = fxS s.flags)
+      trivial ?_
+    intro m _
+    exact h1
+
+theorem connectLargeCounters_fx (values : ByteArray) (s : Solver) (refs : U32Vec) (wss : Array WVec)
+    (counts poss unsat : Array UInt32) (cref : Nat) (wsize : Float) :
+    fxS (connectLargeCounters values s refs wss counts poss unsat cref wsize).1.flags = fxS s.flags := by
+  unfold connectLargeCounters
+  dsimp only [Id.run]
+  refine id_bind_inv (Q := fun st : Solver × U32Vec × Array WVec × Array UInt32 × Array UInt32 × Array UInt32 ×
+    Nat × Float => fxS st.1.flags = fxS s.flags)
+    (P := fun r : Solver × WConn => fxS r.1.flags = fxS s.flags) ?_ (fun st h => h)
+  rw [← Array.forIn_toList]
+  apply forIn_list_inv (fun st : Solver × U32Vec × Array WVec × Array UInt32 × Array UInt32 × Array UInt32 ×
+    Nat × Float => fxS st.1.flags = fxS s.flags) _ ?_ _ _ rfl
+  intro c st hst
+  split
+  · exact hst
+  split
+  · exact hst
+  split
+  · exact hst
+  show (fun st' : Solver × U32Vec × Array WVec × Array UInt32 × Array UInt32 × Array UInt32 × Nat × Float =>
+    fxS st'.1.flags = fxS s.flags) (ForInStep.value (if _ = true then _ else _))
+  split
+  · show fxS (st.1.markClauseAsGarbage c).flags = _
+    rw [markClauseAsGarbage_fxS]; exact hst
+  · show (fun st' : Solver × U32Vec × Array WVec × Array UInt32 × Array UInt32 × Array UInt32 × Nat × Float =>
+      fxS st'.1.flags = fxS s.flags) (ForInStep.value (if _ = true then _ else _))
+    split <;> exact hst
+
+theorem walkMid_fx (irr : U32Vec) (s : Solver) : fxS (walkMid irr s).flags = fxS s.flags := by
+  unfold walkMid
+  dsimp only
+  obtain ⟨p, ov, st, _, h2⟩ := walkSearch_spec _ irr _ _ _ _ _ _
+  rw [h2]
+  show fxS (connectLargeCounters _ _ _ _ _ _ _ _ _).1.flags = _
+  rw [connectLargeCounters_fx]
+
+theorem flushLargeConnected_fx (s : Solver) : fxS s.flushLargeConnected.flags = fxS s.flags := by
+  unfold flushLargeConnected
+  dsimp only [Id.run]
+  exact id_bind_inv (Q := fun _ => True) (P := fun r : Solver => fxS r.flags = fxS s.flags) trivial
+    (fun _ _ => rfl)
+
+theorem rwb_fx (s : Solver) (irr : U32Vec) :
+    fxS (s.resumeWatchingIrredundantBinaries irr).flags = fxS s.flags := by
+  unfold resumeWatchingIrredundantBinaries
+  dsimp only [Id.run]
+  exact id_bind_inv (Q := fun _ => True) (P := fun r : Solver => fxS r.flags = fxS s.flags) trivial
+    (fun _ _ => rfl)
+
+theorem watchLargeClauses_fx (s : Solver) : fxS s.watchLargeClauses.flags = fxS s.flags := by
+  unfold watchLargeClauses
+  dsimp only [Id.run]
+  exact id_bind_inv (Q := fun _ => True) (P := fun r : Solver => fxS r.flags = fxS s.flags) trivial
+    (fun _ _ => rfl)
+
+end FxWalk
+
 theorem walk_np (s : Solver) (h : s.notPorted = true) : s.walk.notPorted = true := by
   unfold walk
   split
@@ -1894,8 +1981,8 @@ theorem RebuildPre.searchInv (h : RebuildPre u A W P) (hS : SearchInv Φ u) (h0 
     ⟨hL.1, hL.2, hL.3, hL.4, hL.5, hL.6, hL.7, hL.8, hL.9⟩,
     h.watchStruct hS.inv, h.lay, fun l hl hlv => absurd hlv (hlv0 l hl), hS.inv.roots, hS.inv.rsizes,
     fun c hc => ?_, fun l hl hlv => absurd hlv (hlv0 l hl)⟩,
-    fun c hc => h.invS hS ht hp hc, hS.clean, hS.clauseEmpty, hS.incons, hS.watching, hS.opts, hS.imp, hS.marks,
-    LLOK.congr (s := u) rfl h.chain hS.ll, ActInv.of_memA (s := u) hS.act rfl rfl rfl rfl rfl rfl rfl rfl
+    fun c hc => h.invS hS ht hp hc, hS.clean, hS.clauseEmpty, hS.incons, hS.watching, hS.imp, hS.marks,
+    LLOK.congr (s := u) rfl h.chain hS.ll, ActInv.of_memA (s := u) hS.act rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
       (fun d hd x hx => ?_)⟩
   · rcases h.inDB hS.inv hc with ⟨r, hlu, _, rfl, hperm⟩ | ⟨a, b, rfl, hab, _, _⟩
     · exact (hS.inv.db _ (Or.inl ⟨r, hlu, rfl⟩)).perm (fun x hx => hperm.symm.subset hx)
@@ -1938,14 +2025,15 @@ theorem stripX_of_strip {s t : Solver} (h : strip t = strip s) : stripX t = stri
   exact this
 
 theorem sfr_of_stripX {t s : Solver} (h : stripX t = stripX s) (ha : t.arena = s.arena) (hw : t.watches = s.watches)
-    (hf : actF t.flags = actF s.flags) : SFr t s := by
+    (hf : actF t.flags = actF s.flags) (hx : fxS t.flags = fxS s.flags) : SFr t s := by
   have e : ∀ {α : Type} (g : Solver → α), (∀ x, g (stripX x) = g x) → g t = g s := by
     intro α g hg; rw [← hg t, ← hg s, h]
   refine ⟨⟨e (·.asg) (fun _ => rfl), ha, hw, e (·.delayed) (fun _ => rfl), e (·.vars) (fun _ => rfl),
     e (·.level) (fun _ => rfl), e (·.frameTrail) (fun _ => rfl), e (·.propagate) (fun _ => rfl),
     e (·.options) (fun _ => rfl)⟩, e (·.clause) (fun _ => rfl), e Flg (fun _ => rfl), e (·.asg.aBits) (fun _ => rfl),
-    e (·.marks) (fun _ => rfl), e (·.lastLearned) (fun _ => rfl), hf,
-    DecStep.of_eq (e (·.queue) (fun _ => rfl)) (e (·.scores) (fun _ => rfl)) (e (·.stable) (fun _ => rfl))⟩
+    e (·.marks) (fun _ => rfl), e (·.lastLearned) (fun _ => rfl), hf, hx,
+    DecStep.of_eq (e (·.queue) (fun _ => rfl)) (e (·.scores) (fun _ => rfl)) (e (·.stable) (fun _ => rfl)),
+    e (·.units) (fun _ => rfl)⟩
 
 /-- The dense mode state after the walker, relative to the root-level state `u`. -/
 structure DenseOut (u v : Solver) (irr : U32Vec) : Prop where
@@ -1959,6 +2047,7 @@ structure DenseOut (u v : Solver) (irr : U32Vec) : Prop where
   psound : ∀ pr ∈ pairsOf irr, u.BinWatched pr.1 pr.2 ∧ u.value pr.1 = 0 ∧ u.value pr.2 = 0
   pcomp : ∀ a b, u.BinWatched a b → u.value a = 0 → u.value b = 0 → a < b → (a, b) ∈ pairsOf irr
   act : actF v.flags = actF u.flags
+  fx : fxS v.flags = fxS u.flags
 
 theorem dense_spec {Φ : (Nat → Bool) → Prop} {u : Solver} (hS : SearchInv Φ u) :
     DenseOut u (walkMid (INC! u walks).flushLargeWatchesIrredundant.1 (INC! u walks).flushLargeWatchesIrredundant.2)
@@ -1968,9 +2057,11 @@ theorem dense_spec {Φ : (Nat → Bool) → Prop} {u : Solver} (hS : SearchInv �
   obtain ⟨f1, f2, f3, f4, f5, f6, f7⟩ := flushLargeWatchesIrredundant_spec hS1.inv hS1.marks
   have f8 := flushLargeWatchesIrredundant_act (INC! u walks)
   have hW8 := walkMid_act (INC! u walks).flushLargeWatchesIrredundant.1 (INC! u walks).flushLargeWatchesIrredundant.2
-  generalize (INC! u walks).flushLargeWatchesIrredundant = R at f1 f2 f3 f4 f5 f6 f7 f8 hW8 ⊢
+  have f9 := flushLargeWatchesIrredundant_fx (INC! u walks)
+  have hW9 := walkMid_fx (INC! u walks).flushLargeWatchesIrredundant.1 (INC! u walks).flushLargeWatchesIrredundant.2
+  generalize (INC! u walks).flushLargeWatchesIrredundant = R at f1 f2 f3 f4 f5 f6 f7 f8 hW8 f9 hW9 ⊢
   obtain ⟨irr, s2⟩ := R
-  dsimp only at f1 f2 f3 f4 f5 f6 f7 f8 hW8 ⊢
+  dsimp only at f1 f2 f3 f4 f5 f6 f7 f8 hW8 f9 hW9 ⊢
   have x2 : stripX s2 = stripX u := (stripX_of_strip f1).trans rfl
   have ex : ∀ {α : Type} (g : Solver → α), (∀ x, g (stripX x) = g x) → g s2 = g u := by
     intro α g hg; rw [← hg s2, ← hg u, x2]
@@ -2003,8 +2094,10 @@ theorem dense_spec {Φ : (Nat → Bool) → Prop} {u : Solver} (hS : SearchInv �
   have hW1 := hWss.1
   have hAct : actF (walkMid irr s2).flags = actF u.flags := hW8.trans f8
   rw [hv] at hAct
+  have hFx : fxS (walkMid irr s2).flags = fxS u.flags := hW9.trans f9
+  rw [hv] at hFx
   refine ⟨?_, hga, fun x hx hg1 hg0 => ?_, ?_, fun l hl w hw => ?_, fun l hl => ?_, fun pr hpr => ?_,
-    fun a b hab ha hb hlt => ?_, hAct⟩
+    fun a b hab ha hb hlt => ?_, hAct, hFx⟩
   · show stripX { lc with overflowed := ov, stats := st, asg := { lc.asg with phaseSaved := p }, watches := W } = _
     have e3 : stripX { lc with overflowed := ov, stats := st, asg := { lc.asg with phaseSaved := p }, watches := W } =
         { stripX lc with asg := { lc.asg with phaseSaved := p } } := rfl
@@ -2191,12 +2284,14 @@ theorem resume_spec {Φ : (Nat → Bool) → Prop} {u v : Solver} {irr : U32Vec}
           rw [ite_eq_right (fun h => hr3 h.1), ite_eq_right (fun h => hr h.1)]
   -- the final propagation on an empty trail
   have hT : SFr ({ f4 with propagate := 0 } : Solver) (rebuilt u v.asg.phaseSaved f4.arena f4.watches) := by
-    refine sfr_of_stripX ?_ rfl rfl ?_
+    have e4 : f4.flags = f3.flags := by have := congrArg Solver.flags hI.frame; exact this
+    have e3 : f3.flags = v.flags := by rw [r3, ← hf2]
+    refine sfr_of_stripX ?_ rfl rfl ?_ ?_
     rotate_left
-    · have e4 : f4.flags = f3.flags := by have := congrArg Solver.flags hI.frame; exact this
-      have e3 : f3.flags = v.flags := by rw [r3, ← hf2]
-      show actF f4.flags = actF u.flags
+    · show actF f4.flags = actF u.flags
       rw [e4, e3]; exact hD.act
+    · show fxS f4.flags = fxS u.flags
+      rw [e4, e3]; exact hD.fx
     have x4 : stripX f4 = stripX f3 := by
       have := congrArg (fun x : Solver => ({ x with flags := default, stats := default, overflowed := false } : Solver))
         hI.frame

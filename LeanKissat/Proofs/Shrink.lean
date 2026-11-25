@@ -420,7 +420,7 @@ theorem shrinkAlongReason_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L :
   · -- binary
     rename_i hbin
     rw [eB] at hbin
-    rcases hra with ⟨_, e⟩ | ⟨b1, b3⟩ | ⟨b1, _⟩
+    rcases hra with ⟨_, e⟩ | ⟨b1, b3, _⟩ | ⟨b1, _⟩
     · exact absurd e hndec
     · rw [eR]
       obtain ⟨a1, a2, a3, a4, a5, a6, a7⟩ := h.shrinkLit hb level b3.1 (hpos _ b3)

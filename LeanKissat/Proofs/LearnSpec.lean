@@ -15,19 +15,21 @@ structure Quiet (t s : Solver) : Prop where
   marks : t.marks = s.marks
   ll : t.lastLearned = s.lastLearned
   act : actF t.flags = actF s.flags
-  hq : t.queue = s.queue ∧ t.scores = s.scores ∧ t.stable = s.stable
+  units : t.units = s.units
+  hq : t.queue = s.queue ∧ t.scores = s.scores ∧ t.stable = s.stable ∧ fxS t.flags = fxS s.flags
 
-theorem Quiet.refl (s : Solver) : Quiet s s := ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+theorem Quiet.refl (s : Solver) : Quiet s s := ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 theorem Quiet.trans {a b c : Solver} (h1 : Quiet a b) (h2 : Quiet b c) : Quiet a c :=
   ⟨⟨h1.same.asg.trans h2.same.asg, h1.same.arena.trans h2.same.arena, h1.same.watches.trans h2.same.watches,
     h1.same.delayed.trans h2.same.delayed, h1.same.vars.trans h2.same.vars, h1.same.level.trans h2.same.level,
     h1.same.frameTrail.trans h2.same.frameTrail, h1.same.propagate.trans h2.same.propagate,
     h1.same.options.trans h2.same.options⟩, h1.ana.trans h2.ana, h1.marks.trans h2.marks, h1.ll.trans h2.ll,
-    h1.act.trans h2.act, h1.hq.1.trans h2.hq.1, h1.hq.2.1.trans h2.hq.2.1, h1.hq.2.2.trans h2.hq.2.2⟩
+    h1.act.trans h2.act, h1.units.trans h2.units, h1.hq.1.trans h2.hq.1, h1.hq.2.1.trans h2.hq.2.1,
+    h1.hq.2.2.1.trans h2.hq.2.2.1, h1.hq.2.2.2.trans h2.hq.2.2.2⟩
 
 theorem Quiet.actKey {t s : Solver} (h : Quiet t s) : actKey t = actKey s :=
-  actKey_eq h.act (by rw [h.same.asg]) (by rw [h.same.asg]) (by rw [h.same.asg]) h.same.vars h.hq.1 h.hq.2.1 h.hq.2.2
-    h.same.inDB
+  actKey_eq h.act (by rw [h.same.asg]) (by rw [h.same.asg]) (by rw [h.same.asg]) h.same.vars h.hq.1 h.hq.2.1 h.hq.2.2.1
+    h.same.inDB h.hq.2.2.2 (ukey_of_ana h.ana h.units)
 
 theorem Quiet.clause {t s : Solver} (h : Quiet t s) : t.clause = s.clause := by
   have := h.ana; simp only [anaSide, Prod.mk.injEq] at this; exact this.1
@@ -39,20 +41,22 @@ structure QuietM (t s : Solver) : Prop where
   ll : t.lastLearned = s.lastLearned
   msize : t.marks.size = s.marks.size
   act : actF t.flags = actF s.flags
-  hq : t.queue = s.queue ∧ t.scores = s.scores ∧ t.stable = s.stable
+  units : t.units = s.units
+  hq : t.queue = s.queue ∧ t.scores = s.scores ∧ t.stable = s.stable ∧ fxS t.flags = fxS s.flags
 
-theorem QuietM.refl (s : Solver) : QuietM s s := ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+theorem QuietM.refl (s : Solver) : QuietM s s := ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 theorem QuietM.trans {a b c : Solver} (h1 : QuietM a b) (h2 : QuietM b c) : QuietM a c :=
   ⟨⟨h1.same.asg.trans h2.same.asg, h1.same.arena.trans h2.same.arena, h1.same.watches.trans h2.same.watches,
     h1.same.delayed.trans h2.same.delayed, h1.same.vars.trans h2.same.vars, h1.same.level.trans h2.same.level,
     h1.same.frameTrail.trans h2.same.frameTrail, h1.same.propagate.trans h2.same.propagate,
     h1.same.options.trans h2.same.options⟩, h1.ana.trans h2.ana, h1.ll.trans h2.ll, h1.msize.trans h2.msize,
-    h1.act.trans h2.act, h1.hq.1.trans h2.hq.1, h1.hq.2.1.trans h2.hq.2.1, h1.hq.2.2.trans h2.hq.2.2⟩
+    h1.act.trans h2.act, h1.units.trans h2.units, h1.hq.1.trans h2.hq.1, h1.hq.2.1.trans h2.hq.2.1,
+    h1.hq.2.2.1.trans h2.hq.2.2.1, h1.hq.2.2.2.trans h2.hq.2.2.2⟩
 theorem QuietM.quiet {t s : Solver} (h : QuietM t s) (hm : t.marks = s.marks) : Quiet t s :=
-  ⟨h.same, h.ana, hm, h.ll, h.act, h.hq⟩
+  ⟨h.same, h.ana, hm, h.ll, h.act, h.units, h.hq⟩
 theorem quietM_marks (s : Solver) (j : Nat) (v : UInt8) :
     QuietM ({ s with marks := s.marks.set! j v } : Solver) s :=
-  ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, by simp, rfl, rfl, rfl, rfl⟩
+  ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, by simp, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 theorem ByteArray.ext_get! (a b : ByteArray) (hs : a.size = b.size) (h : ∀ j, a.get! j = b.get! j) :
     a = b := by

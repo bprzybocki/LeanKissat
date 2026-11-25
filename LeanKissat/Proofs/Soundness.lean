@@ -1,4 +1,4 @@
-import LeanKissat.Proofs.RedMain
+import LeanKissat.Proofs.Warmup
 
 /-!
 # Soundness of `solveCNF` in the `--plain` configuration
@@ -6,7 +6,8 @@ import LeanKissat.Proofs.RedMain
 * result 20 (UNSAT) implies that `F` is unsatisfiable;
 * result 10 (SAT) implies that the reported model satisfies `F`.
 
-The hypothesis on the reduce procedure of `Main.lean` is discharged by `reduce_ok`.
+The hypotheses on the reduce and rephase procedures of `Main.lean` are discharged by `reduce_ok` and
+`rephase_ok` (with `walk_ok`).
 -/
 
 namespace LeanKissat
@@ -15,11 +16,11 @@ open Solver
 
 theorem solveCNF_unsat_sound {opts : Options} {F : CNF Nat} (hc : PlainConfig opts) (hv : CNF.ValidVars F) :
     (solveCNF opts F).1 = 20 → F.Unsat :=
-  solveCNF_unsat hc hv (reduce_ok (PhiF F))
+  solveCNF_unsat hc hv reduce_ok (fun Φ => rephase_ok (walk_ok Φ) walk_np)
 
 theorem solveCNF_sat_sound {opts : Options} {F : CNF Nat} (hc : PlainConfig opts) (hv : CNF.ValidVars F) :
     (solveCNF opts F).1 = 10 → F.Sat (modelOf (solveCNF opts F).2) :=
-  solveCNF_sat hc hv (reduce_ok (PhiF F))
+  solveCNF_sat hc hv reduce_ok (fun Φ => rephase_ok (walk_ok Φ) walk_np)
 
 /-- The `--plain` configuration (`setPlainOptions` applied to the defaults). -/
 def plainOptions : Options :=
@@ -28,6 +29,6 @@ def plainOptions : Options :=
     tumble := 0 }
 
 theorem plainOptions_config : PlainConfig plainOptions :=
-  ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl⟩
+  ⟨⟨rfl⟩⟩
 
 end LeanKissat

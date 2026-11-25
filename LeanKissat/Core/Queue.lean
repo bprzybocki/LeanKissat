@@ -58,7 +58,7 @@ namespace Queue
 def init (q : Queue) : Queue :=
   { q with first := DISCONNECT, last := DISCONNECT, searchIdx := DISCONNECT }
 
-private def resizeVec (a : U32Vec) (n : Nat) (v : UInt32) : U32Vec :=
+def resizeVec (a : U32Vec) (n : Nat) (v : UInt32) : U32Vec :=
   if a.size < n then resizeVec (a.push v) n v else a.shrink n
 termination_by n - a.size
 decreasing_by simp; omega

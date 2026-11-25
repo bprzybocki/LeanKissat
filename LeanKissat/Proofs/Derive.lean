@@ -16,9 +16,10 @@ namespace Solver
   `t` has a reason. -/
 def Antecedents (s : Solver) (t : Lit) (A : List Lit) : Prop :=
   s.IsTrue t ∧ 0 < s.lvl t ∧
-  ((s.binOf t = true ∧ s.BinWatched t (s.reasonOf t) ∧ A = [s.reasonOf t]) ∨
-   (s.binOf t = false ∧ s.reasonOf t ≠ DECISION_REASON ∧ s.LiveRef (s.reasonOf t) ∧
-     t ∈ s.clauseL (s.reasonOf t) ∧ ∀ x, x ∈ A ↔ x ∈ s.clauseL (s.reasonOf t) ∧ x ≠ t))
+  ((s.binOf t = true ∧ A = [s.reasonOf t]) ∨
+   (s.binOf t = false ∧ s.reasonOf t ≠ DECISION_REASON ∧ s.reasonOf t ∈ s.refsL ∧
+     (∃ d, s.InDB d ∧ ∀ x ∈ d, x = t ∨ x ∈ s.clauseL (s.reasonOf t) ∨ (s.IsFalse x ∧ s.lvl x = 0)) ∧
+     ∀ x, x ∈ A ↔ x ∈ s.clauseL (s.reasonOf t) ∧ x ≠ t))
 
 inductive DerFalse (s : Solver) (K : List Lit) : Lit → Prop where
   | inK {y : Lit} : y ∈ K → DerFalse s K y
@@ -28,17 +29,27 @@ inductive DerFalse (s : Solver) (K : List Lit) : Lit → Prop where
 
 /-- The reason clause of a literal with antecedents is implied (and contains it). -/
 theorem Antecedents.implied {Φ : (Nat → Bool) → Prop} {s : Solver} (hdb : DBImplied Φ s)
+    (hbi : BinImplied Φ s) (hroot : RootImplied Φ s) (hvc : ValCons s) (hlv : LvlVar s)
     {t : Lit} {A : List Lit} (h : s.Antecedents t A) : Implied Φ (t :: A) := by
-  obtain ⟨_, _, ⟨_, hb, rfl⟩ | ⟨_, _, hl, ht, hA⟩⟩ := h
-  · exact hdb _ ((inDB_iff _ _).mpr (Or.inr ⟨_, _, hb, rfl⟩))
-  · exact (hdb _ ((inDB_iff _ _).mpr (Or.inl ⟨_, hl, rfl⟩))).perm (fun x hx => by
-      by_cases e : x = t
-      · subst e; exact List.mem_cons_self ..
-      · exact List.mem_cons_of_mem _ ((hA x).mpr ⟨hx, e⟩))
+  obtain ⟨htt, hlt, ⟨hb, rfl⟩ | ⟨_, _, _, ⟨d, hd, hdsub⟩, hA⟩⟩ := h
+  · exact hbi t htt hlt hb
+  · intro β hβ
+    obtain ⟨x, hx, hv⟩ := hdb _ hd β hβ
+    rcases hdsub x hx with e | hx' | ⟨hf, h0⟩
+    · subst e; exact ⟨_, List.mem_cons_self .., hv⟩
+    · by_cases e : x = t
+      · subst e; exact ⟨_, List.mem_cons_self .., hv⟩
+      · exact ⟨x, List.mem_cons_of_mem _ ((hA x).mpr ⟨hx', e⟩), hv⟩
+    · exfalso
+      have ht : s.IsTrue (NOT x) := by
+        have := (hvc (NOT x)).1; rw [NOT_NOT] at this; exact this.mpr hf
+      obtain ⟨z, hz, hzv⟩ := hroot (NOT x) ht (by rw [hlv]; exact h0) β hβ
+      simp at hz; subst hz
+      rw [litVal_NOT, hv] at hzv; simp at hzv
 
 /-- Semantics: an assignment satisfying `Φ` and falsifying `K` falsifies every derived
   literal. -/
-theorem DerFalse.sem {Φ : (Nat → Bool) → Prop} {s : Solver} (hdb : DBImplied Φ s)
+theorem DerFalse.sem {Φ : (Nat → Bool) → Prop} {s : Solver} (hdb : DBImplied Φ s) (hbi : BinImplied Φ s)
     (hroot : RootImplied Φ s) (hvc : ValCons s) (hlv : LvlVar s) {K : List Lit}
     {β : Nat → Bool} (hβ : Φ β) (hK : ∀ z ∈ K, litVal β z = false) :
     ∀ {y : Lit}, DerFalse s K y → litVal β y = false := by
@@ -54,14 +65,14 @@ theorem DerFalse.sem {Φ : (Nat → Bool) → Prop} {s : Solver} (hdb : DBImplie
     rw [litVal_NOT] at hv; simpa using hv
   | reason hA _ ih =>
     rename_i y A
-    obtain ⟨z, hz, hv⟩ := hA.implied hdb β hβ
+    obtain ⟨z, hz, hv⟩ := hA.implied hdb hbi hroot hvc hlv β hβ
     rcases List.mem_cons.mp hz with rfl | hz
     · rw [litVal_NOT] at hv; simpa using hv
     · rw [ih z hz] at hv; simp at hv
 
 /-- If every literal of an implied clause is derivable from `K`, `K` is implied. -/
 theorem implied_of_derFalse {Φ : (Nat → Bool) → Prop} {s : Solver} (hdb : DBImplied Φ s)
-    (hroot : RootImplied Φ s) (hvc : ValCons s) (hlv : LvlVar s) {K κ : List Lit}
+    (hbi : BinImplied Φ s) (hroot : RootImplied Φ s) (hvc : ValCons s) (hlv : LvlVar s) {K κ : List Lit}
     (hκ : Implied Φ κ) (hd : ∀ y ∈ κ, DerFalse s K y) : Implied Φ K := by
   intro β hβ
   apply Classical.byContradiction
@@ -72,7 +83,7 @@ theorem implied_of_derFalse {Φ : (Nat → Bool) → Prop} {s : Solver} (hdb : D
     · rfl
     · exact absurd ⟨z, hz, h⟩ hn
   obtain ⟨y, hy, hv⟩ := hκ β hβ
-  rw [DerFalse.sem hdb hroot hvc hlv hβ hK (hd y hy)] at hv
+  rw [DerFalse.sem hdb hbi hroot hvc hlv hβ hK (hd y hy)] at hv
   simp at hv
 
 /-- Derivability is transitive: if every literal of `K` is derivable from `K'`, so is

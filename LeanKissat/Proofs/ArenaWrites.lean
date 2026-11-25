@@ -22,36 +22,40 @@ structure WriteOK (a b : Arena) (x0 : Ref) : Prop where
   word0 : ∀ x ∈ a.chain 0 a.sizeWards, b.word0 x = a.word0 x
   size : ∀ x ∈ a.chain 0 a.sizeWards, b.size x = a.size x
   others : ∀ x ∈ a.chain 0 a.sizeWards, x ≠ x0 → b.litsL x = a.litsL x ∧ b.searched x = a.searched x
+  ext : ∀ x ∈ a.chain 0 a.sizeWards, b.ext x = a.ext x
 
 theorem WriteOK.refl (a : Arena) (x0 : Ref) (h : a.Layout) : WriteOK a a x0 :=
-  ⟨h, rfl, rfl, fun _ _ => rfl, fun _ _ => rfl, fun _ _ _ => ⟨rfl, rfl⟩⟩
+  ⟨h, rfl, rfl, fun _ _ => rfl, fun _ _ => rfl, fun _ _ _ => ⟨rfl, rfl⟩, fun _ _ => rfl⟩
 
 theorem WriteOK.trans {a b c : Arena} {x0 : Ref} (h1 : WriteOK a b x0) (h2 : WriteOK b c x0) :
     WriteOK a c x0 := by
-  refine ⟨h2.layout, h2.sizeWards.trans h1.sizeWards, h2.chain.trans h1.chain, ?_, ?_, ?_⟩
+  refine ⟨h2.layout, h2.sizeWards.trans h1.sizeWards, h2.chain.trans h1.chain, ?_, ?_, ?_, ?_⟩
   · intro x hx; rw [h2.word0 x (h1.chain ▸ hx), h1.word0 x hx]
   · intro x hx; rw [h2.size x (h1.chain ▸ hx), h1.size x hx]
   · intro x hx hne
     obtain ⟨e1, e2⟩ := h1.others x hx hne
     obtain ⟨e3, e4⟩ := h2.others x (h1.chain ▸ hx) hne
     exact ⟨e3.trans e1, e4.trans e2⟩
+  · intro x hx; rw [h2.ext x (h1.chain ▸ hx), h1.ext x hx]
 
 theorem setLit_writeOK {a : Arena} (h : a.Layout) {x0 : Ref} (hx0 : x0 ∈ a.chain 0 a.sizeWards)
     {k : Nat} (hk : k < (a.size x0).toNat) (v : Lit) :
     WriteOK a (a.setLit x0 k v) x0 ∧
     (a.setLit x0 k v).litsL x0 = (a.litsL x0).set k v ∧
     (a.setLit x0 k v).searched x0 = a.searched x0 := by
-  have hj : ∀ x ∈ a.chain 0 a.sizeWards, litPos x0 k ≠ base x ∧ litPos x0 k ≠ base x + 2 := by
+  have hke : k < a.ext x0 := by have := size_le_ext a x0; omega
+  have hj : ∀ x ∈ a.chain 0 a.sizeWards, litPos x0 k ≠ base x ∧ litPos x0 k ≠ base x + 2 ∧
+      ¬ a.InTail x (litPos x0 k) := by
     intro x hx
-    have := lit_pos_ne_header h hx0 hx hk
-    exact ⟨this.1, this.2.2⟩
+    have := lit_pos_ne_header h hx0 hx hke
+    exact ⟨this.1, this.2.2, lit_not_inTail h hx0 hx hk⟩
   obtain ⟨hsw, hch, hlay, hagree⟩ := layout_write h (litPos x0 k) v hj
   have hsize : ∀ x ∈ a.chain 0 a.sizeWards, (a.setLit x0 k v).size x = a.size x :=
-    fun x hx => (hagree x hx).2
+    fun x hx => (hagree x hx).2.1
   have hlit : ∀ x i, (a.setLit x0 k v).lit x i =
       if litPos x0 k = litPos x i ∧ litPos x i < a.words.size then v else a.lit x i := by
     intro x i; simp [setLit, lit, U32Vec.get!_set!]
-  refine ⟨⟨hlay, hsw, hch, fun x hx => (hagree x hx).1, hsize, ?_⟩, ?_, ?_⟩
+  refine ⟨⟨hlay, hsw, hch, fun x hx => (hagree x hx).1, hsize, ?_, fun x hx => (hagree x hx).2.2⟩, ?_, ?_⟩
   · intro x hx hne
     constructor
     · unfold litsL
@@ -60,8 +64,9 @@ theorem setLit_writeOK {a : Arena} (h : a.Layout) {x0 : Ref} (hx0 : x0 ∈ a.cha
       intro i hi
       rw [hlit]
       have hi' : i < (a.size x).toNat := by simpa using hi
-      rw [ite_eq_right (by intro e; exact lit_pos_ne_lit h hx0 hx (fun e' => hne e'.symm) hk hi' e.1)]
-    · have := lit_pos_ne_header h hx0 hx hk
+      have hie : i < a.ext x := by have := size_le_ext a x; omega
+      rw [ite_eq_right (by intro e; exact lit_pos_ne_lit h hx0 hx (fun e' => hne e'.symm) hke hie e.1)]
+    · have := lit_pos_ne_header h hx0 hx hke
       simp only [setLit, searched, U32Vec.get!_set!]
       rw [ite_eq_right (by intro e; exact this.2.1 e.1)]
   · unfold litsL
@@ -72,7 +77,7 @@ theorem setLit_writeOK {a : Arena} (h : a.Layout) {x0 : Ref} (hx0 : x0 ∈ a.cha
     rw [hlit]
     have hb : litPos x0 i < a.words.size := by
       have := h.mem_bounds hx0
-      have := wardsOfClause_fits (a.size x0).toNat
+      have := fits_ext a x0
       have hm := h.mult4
       simp at h1
       unfold litPos base; omega
@@ -80,7 +85,7 @@ theorem setLit_writeOK {a : Arena} (h : a.Layout) {x0 : Ref} (hx0 : x0 ∈ a.cha
     · subst e; simp [hb]
     · have : litPos x0 k ≠ litPos x0 i := by unfold litPos; omega
       simp [this, e]
-  · have := lit_pos_ne_header h hx0 hx0 hk
+  · have := lit_pos_ne_header h hx0 hx0 hke
     simp only [setLit, searched, U32Vec.get!_set!]
     rw [ite_eq_right (by intro e; exact this.2.1 e.1)]
 
@@ -90,24 +95,30 @@ theorem setSearched_writeOK {a : Arena} (h : a.Layout) {x0 : Ref}
     (a.setSearched x0 v).litsL x0 = a.litsL x0 ∧
     (a.setSearched x0 v).searched x0 = v := by
   have hsz := h.mem_bounds hx0
-  have hfit := wardsOfClause_fits (a.size x0).toNat
+  have hfit := fits_ext a x0
   have hm := h.mult4
   have hpos : ∀ x ∈ a.chain 0 a.sizeWards, x ≠ x0 →
-      (base x0 + 1 < 4 * x.toNat ∨ 4 * x.toNat + 4 * wardsOfClause (a.size x).toNat ≤ base x0) := by
+      (base x0 + 1 < 4 * x.toNat ∨ 4 * x.toNat + 4 * wardsOfClause (a.ext x) ≤ base x0) := by
     intro x hx hne
     rcases h.disjoint hx0 hx (Ne.symm hne) with h1 | h1
     · left; unfold base; omega
     · right; unfold base; omega
-  have hj : ∀ x ∈ a.chain 0 a.sizeWards, base x0 + 1 ≠ base x ∧ base x0 + 1 ≠ base x + 2 := by
+  have hj : ∀ x ∈ a.chain 0 a.sizeWards, base x0 + 1 ≠ base x ∧ base x0 + 1 ≠ base x + 2 ∧
+      ¬ a.InTail x (base x0 + 1) := by
     intro x hx
+    refine ⟨?_, ?_, header_not_inTail h hx0 hx (by omega)⟩ <;>
     by_cases e : x = x0
     · subst e; omega
     · have := hpos x hx e
-      have := wardsOfClause_pos (a.size x).toNat
+      have := wardsOfClause_pos (a.ext x)
+      unfold base at *; omega
+    · subst e; omega
+    · have := hpos x hx e
+      have := wardsOfClause_pos (a.ext x)
       unfold base at *; omega
   obtain ⟨hsw, hch, hlay, hagree⟩ := layout_write h (base x0 + 1) v hj
   have hsize : ∀ x ∈ a.chain 0 a.sizeWards, (a.setSearched x0 v).size x = a.size x :=
-    fun x hx => (hagree x hx).2
+    fun x hx => (hagree x hx).2.1
   have hlitne : ∀ x ∈ a.chain 0 a.sizeWards, ∀ i, i < (a.size x).toNat →
       (a.setSearched x0 v).lit x i = a.lit x i := by
     intro x hx i hi
@@ -116,9 +127,9 @@ theorem setSearched_writeOK {a : Arena} (h : a.Layout) {x0 : Ref}
     intro ⟨e, _⟩
     by_cases ex : x = x0
     · subst ex; unfold litPos at e; omega
-    · have := hpos x hx ex; have := wardsOfClause_fits (a.size x).toNat
+    · have := hpos x hx ex; have := fits_ext a x
       unfold litPos base at *; omega
-  refine ⟨⟨hlay, hsw, hch, fun x hx => (hagree x hx).1, hsize, ?_⟩, ?_, ?_⟩
+  refine ⟨⟨hlay, hsw, hch, fun x hx => (hagree x hx).1, hsize, ?_, fun x hx => (hagree x hx).2.2⟩, ?_, ?_⟩
   · intro x hx hne
     constructor
     · unfold litsL; rw [hsize x hx]
@@ -127,7 +138,7 @@ theorem setSearched_writeOK {a : Arena} (h : a.Layout) {x0 : Ref}
       rw [ite_eq_right]
       intro ⟨e, _⟩
       have := hpos x hx hne
-      have := wardsOfClause_pos (a.size x).toNat
+      have := wardsOfClause_pos (a.ext x)
       unfold base at *; omega
   · unfold litsL; rw [hsize x0 hx0]
     apply List.map_congr_left; intro i hi; exact hlitne x0 hx0 i (by simpa using hi)

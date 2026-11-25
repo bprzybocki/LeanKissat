@@ -420,7 +420,7 @@ theorem shrinkAlongReason_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L :
   · -- binary
     rename_i hbin
     rw [eB] at hbin
-    rcases hra with e | ⟨b1, b2, b3⟩ | ⟨b1, _⟩
+    rcases hra with ⟨_, e⟩ | ⟨b1, b3⟩ | ⟨b1, _⟩
     · exact absurd e hndec
     · rw [eR]
       obtain ⟨a1, a2, a3, a4, a5, a6, a7⟩ := h.shrinkLit hb level b3.1 (hpos _ b3)
@@ -431,7 +431,7 @@ theorem shrinkAlongReason_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L :
         rcases a6 with h0 | h0 | h0 <;> rw [h0] <;> simp
       rw [e] at a1
       refine ⟨a1, fun hf => ⟨[s0.reasonOf uip], ⟨by rw [hNN]; exact huT, by rw [hNN]; exact hl,
-        Or.inl ⟨by rw [hNN]; exact b1, by rw [hNN]; exact b2, by rw [hNN]⟩⟩, fun x hx => ?_⟩, a5, a7,
+        Or.inl ⟨by rw [hNN]; exact b1, by rw [hNN]⟩⟩, fun x hx => ?_⟩, a5, a7,
         fun j hj => (a4 j hj).imp_right (fun e => ⟨_, b3, e⟩)⟩
       simp at hx; subst hx
       have h0 : tmp = 0 ∨ tmp = 1 := by
@@ -450,7 +450,7 @@ theorem shrinkAlongReason_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L :
     · -- large reason
       rename_i hbin _
       rw [eB] at hbin
-      rcases hra with e | ⟨b1, _⟩ | ⟨b1, b2, b3, b4⟩
+      rcases hra with ⟨_, e⟩ | ⟨b1, _⟩ | ⟨b1, b2, bd, b4⟩
       · exact absurd e hndec
       · rw [b1] at hbin; exact absurd hbin (by simp)
       rw [eR]
@@ -458,7 +458,7 @@ theorem shrinkAlongReason_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L :
       obtain ⟨t1, t2, t3, t4⟩ := h.ticks (s.options.minimizeticks != 0)
       generalize (if (s.options.minimizeticks != 0) = true then INC! s search_ticks else s) = s1 at t1 t2 t3 t4 ⊢
       simp only
-      have hr : s0.reasonOf uip ∈ s0.arena.chain 0 s0.arena.sizeWards := b2.1
+      have hr : s0.reasonOf uip ∈ s0.arena.chain 0 s0.arena.sizeWards := b2
       have hsz : (s1.arena.size (s0.reasonOf uip)).toNat = (s0.arena.size (s0.reasonOf uip)).toNat := by
         rw [t1.af.arena.size _ hr]
       rw [hsz]
@@ -472,7 +472,7 @@ theorem shrinkAlongReason_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L :
       obtain ⟨c1, c2, c3, c4, c5⟩ := spec
       refine ⟨c1, fun hf => ⟨(s0.clauseL (s0.reasonOf uip)).filter (fun x => x != uip),
         ⟨by rw [hNN]; exact huT, by rw [hNN]; exact hl, Or.inr ⟨by rw [hNN]; exact b1, by rw [hNN]; exact hndec,
-          by rw [hNN]; exact b2, by rw [hNN]; exact b3, fun x => by rw [hNN]; simp [List.mem_filter]⟩⟩,
+          by rw [hNN]; exact b2, by rw [hNN]; exact bd, fun x => by rw [hNN]; simp [List.mem_filter]⟩⟩,
         fun x hx => ?_⟩, fun j hj => c3 j (by rw [t2]; exact hj), fun j hj => c5 j (by rw [t3]; exact hj),
         fun j hj => ?_⟩
       · obtain ⟨hx1, hx2⟩ := List.mem_filter.mp hx

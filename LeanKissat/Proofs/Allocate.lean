@@ -123,7 +123,7 @@ theorem LayoutFrom.length_le {a : Arena} :
     intro h
     obtain ⟨_, hlt, _, hnext, hrest⟩ := h
     have := ih hrest
-    have := wardsOfClause_pos (a.size r).toNat
+    have := wardsOfClause_pos (a.ext r)
     simp; omega
 
 theorem LayoutFrom.chain_eq {a : Arena} :
@@ -167,11 +167,21 @@ theorem Alloc.oldReads {a b : Arena} {r : Ref} {red : Bool} {glue : UInt32} {lit
     b.word0 x = a.word0 x ∧ b.size x = a.size x ∧ b.searched x = a.searched x ∧
     (∀ i, i < (a.size x).toNat → b.lit x i = a.lit x i) := by
   have hb := hl.mem_bounds hx
-  have hf := wardsOfClause_fits (a.size x).toNat
+  have hf := fits_ext a x
   have hm := hl.mult4
-  have hw := wardsOfClause_pos (a.size x).toNat
+  have hw := wardsOfClause_pos (a.ext x)
   refine ⟨h.old _ (by unfold base; omega), h.old _ (by unfold base; omega), h.old _ (by unfold base; omega),
     fun i hi => h.old _ (by unfold litPos base; omega)⟩
+
+theorem Alloc.oldExt {a b : Arena} {r : Ref} {red : Bool} {glue : UInt32} {lits : U32Vec}
+    (h : Alloc a b r red glue lits) (hl : a.Layout) {x : Ref} (hx : x ∈ a.chain 0 a.sizeWards) :
+    b.ext x = a.ext x ∧ b.TermOK x := by
+  obtain ⟨e0, e2, _, _⟩ := h.oldReads hl hx
+  have hb := hl.mem_bounds hx
+  have hf := fits_ext' a x
+  have hm := hl.mult4
+  exact ext_congr (by unfold shrunken flag; rw [e0]) e2 (hl.termOK hx)
+    (fun i _ hi => h.old _ (by unfold litPos base; omega))
 
 end Arena
 end LeanKissat
@@ -200,23 +210,21 @@ theorem Alloc.layoutFrom {a b : Arena} {r : Ref} {red : Bool} {glue : UInt32} {l
     have hsz : (b.size x).toNat = lits.size := by rw [h.size, UInt32.toNat_ofNat_of_lt' hn]
     have hsw := h.sizeWards
     have hwlt : wardsOfClause lits.size < 2 ^ 32 := by omega
-    have hnext : (b.nextClause x).toNat = x.toNat + wardsOfClause (b.size x).toNat := by
+    have hext : b.ext x = lits.size := by rw [ext_of_not_shrunken b x h.newFlags.1, hsz]
+    have hnext : (b.nextClause x).toNat = x.toNat + wardsOfClause (b.ext x) := by
       unfold nextClause
-      rw [actualWards_of_not_shrunken b x h.newFlags.1, UInt32.toNat_add, hsz, UInt32.toNat_ofNat_of_lt' hwlt]
+      rw [actualWards_of_not_shrunken b x h.newFlags.1, UInt32.toNat_add, hsz, UInt32.toNat_ofNat_of_lt' hwlt, hext]
       have : x.toNat + wardsOfClause lits.size < 2 ^ 32 := by rw [h.ref]; omega
       exact Nat.mod_eq_of_lt this
-    refine ⟨rfl, by rw [h.sizeWards, h.ref]; omega, h.newFlags.1, hnext, ?_⟩
-    simp only [LayoutFrom]; rw [hnext, hsz, h.ref, h.sizeWards]
+    refine ⟨rfl, by rw [h.sizeWards, h.ref]; omega, termOK_of_not_shrunken b x h.newFlags.1, hnext, ?_⟩
+    simp only [LayoutFrom]; rw [hnext, hext, h.ref, h.sizeWards]
   | cons x' rs ih =>
     intro x hsub hx
     obtain ⟨rfl, hlt, hsh, hnext, hrest⟩ := hx
     have hmem : x' ∈ a.chain 0 a.sizeWards := hsub x' (List.mem_cons_self ..)
-    obtain ⟨e0, e2, _, _⟩ := h.oldReads hl hmem
-    have hshb : b.shrunken x' = false := by unfold shrunken flag at *; rw [e0]; exact hsh
-    have hn' : b.nextClause x' = a.nextClause x' := by
-      unfold nextClause
-      rw [actualWards_of_not_shrunken a x' hsh, actualWards_of_not_shrunken b x' hshb, e2]
-    refine ⟨rfl, by rw [h.sizeWards]; omega, hshb, by rw [hn', hnext, e2], ?_⟩
+    obtain ⟨e3, e4⟩ := h.oldExt hl hmem
+    have hn' : b.nextClause x' = a.nextClause x' := nextClause_congr e3
+    refine ⟨rfl, by rw [h.sizeWards]; omega, e4, by rw [hn', hnext, e3], ?_⟩
     rw [hn']
     exact ih _ (fun y hy => hsub y (List.mem_cons_of_mem _ hy)) hrest
 

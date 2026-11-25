@@ -11,19 +11,19 @@ namespace LeanKissat
 namespace Solver
 
 /-- The reason condition for a new assignment of `x` at level `k` with reason `rr`. -/
-def NewReason (W : Solver) (k : UInt32) (bb : Bool) (x : Lit) (rr : UInt32) : Prop :=
-  rr = DECISION_REASON ∨
-  (bb = true ∧ W.BinWatched x rr ∧ W.IsFalse rr ∧ W.lvl rr ≤ k.toNat) ∨
-  (bb = false ∧ W.LiveRef rr ∧ x ∈ W.clauseL rr ∧
+def NewReason (Φ : (Nat → Bool) → Prop) (W : Solver) (k : UInt32) (bb : Bool) (x : Lit) (rr : UInt32) : Prop :=
+  (bb = false ∧ rr = DECISION_REASON) ∨
+  (bb = true ∧ Implied Φ [x, rr] ∧ W.IsFalse rr ∧ W.lvl rr ≤ k.toNat) ∨
+  (bb = false ∧ W.LiveRef rr ∧ x ∈ (W.clauseL rr).take 2 ∧
     ∀ y ∈ W.clauseL rr, y ≠ x → W.IsFalse y ∧ W.lvl y ≤ k.toNat)
 
 theorem just_withAssign {Φ : (Nat → Bool) → Prop} {W : Solver} (hc : W.Core) (h1 : W.ReasonOK)
-    (h2 : RootImplied Φ W) (h3 : W.ReasonSizes)
+    (h2 : RootImplied Φ W) (h3 : W.ReasonSizes) (h4 : BinImplied Φ W)
     {probing : Bool} {k : UInt32} {bb : Bool} {x : Lit} {rr : UInt32}
     (hx : W.ValidLit x) (hun : ¬ W.IsTrue x ∧ ¬ W.IsFalse x)
-    (hnew : k ≠ 0 → NewReason W k bb x rr) (hroot : k = 0 → Implied Φ [x]) :
+    (hnew : k ≠ 0 → NewReason Φ W k bb x rr) (hroot : k = 0 → Implied Φ [x]) :
     (W.withAssign probing k bb x rr).ReasonOK ∧ RootImplied Φ (W.withAssign probing k bb x rr) ∧
-    (W.withAssign probing k bb x rr).ReasonSizes := by
+    (W.withAssign probing k bb x rr).ReasonSizes ∧ BinImplied Φ (W.withAssign probing k bb x rr) := by
   have hs := hc.sizes
   have hold : ∀ l, (W.withAssign probing k bb x rr).IsTrue l → l ≠ x → W.IsTrue l ∧ IDX l ≠ IDX x := by
     intro l hl hne
@@ -37,29 +37,28 @@ theorem just_withAssign {Φ : (Nat → Bool) → Prop} {W : Solver} (hc : W.Core
     rw [assign_lvl hs hx]; simp
   have hlvl : ∀ l, IDX l ≠ IDX x → (W.withAssign probing k bb x rr).lvl l = W.lvl l := by
     intro l hl; rw [assign_lvl hs hx]; simp [hl]
-  have eW : (W.withAssign probing k bb x rr).BinWatched = W.BinWatched := rfl
   have eLive : (W.withAssign probing k bb x rr).LiveRef = W.LiveRef := rfl
   have eCl : (W.withAssign probing k bb x rr).clauseL = W.clauseL := rfl
-  refine ⟨?_, ?_, assign_reasonSizes h3 hc hx hun⟩
+  refine ⟨?_, ?_, assign_reasonSizes h3 hc hx hun, ?_⟩
   · intro l hl hlv
     unfold ReasonAt
-    rw [eW, eLive, eCl]
+    rw [eLive, eCl]
     by_cases e : l = x
     · subst e
       have hk : k ≠ 0 := by intro e; rw [hlvx, e] at hlv; simp at hlv
       rw [assign_reasonOf_self h3 hx hk, assign_binOf_self h3 hx hk]
-      rcases hnew hk with e | ⟨b1, b2, b3, b4⟩ | ⟨b1, b2, b3, b4⟩
+      rcases hnew hk with e | ⟨b1, _, b3, b4⟩ | ⟨b1, b2, b3, b4⟩
       · exact Or.inl e
-      · exact Or.inr (Or.inl ⟨b1, b2, ante_assign_new hc hx hun b3 b4⟩)
+      · exact Or.inr (Or.inl ⟨b1, ante_assign_new hc hx hun b3 b4⟩)
       · refine Or.inr (Or.inr ⟨b1, b2, b3, fun y hy hne => ?_⟩)
         obtain ⟨g1, g2⟩ := b4 y hy hne
         exact ante_assign_new hc hx hun g1 g2
     · obtain ⟨hl', hidx⟩ := hold l hl e
       rw [assign_reasonOf_ne l hidx, assign_binOf_ne l hidx]
       rw [hlvl l hidx] at hlv
-      rcases h1 l hl' hlv with e | ⟨b1, b2, b3⟩ | ⟨b1, b2, b3, b4⟩
+      rcases h1 l hl' hlv with e | ⟨b1, b3⟩ | ⟨b1, b2, b3, b4⟩
       · exact Or.inl e
-      · exact Or.inr (Or.inl ⟨b1, b2, ante_assign_old hc hx hun (hlvl l hidx) b3⟩)
+      · exact Or.inr (Or.inl ⟨b1, ante_assign_old hc hx hun (hlvl l hidx) b3⟩)
       · exact Or.inr (Or.inr ⟨b1, b2, b3, fun y hy hne =>
           ante_assign_old hc hx hun (hlvl l hidx) (b4 y hy hne)⟩)
   · intro l hl hlv
@@ -70,6 +69,21 @@ theorem just_withAssign {Φ : (Nat → Bool) → Prop} {W : Solver} (hc : W.Core
     · obtain ⟨hl', hidx⟩ := hold l hl e
       rw [hlvl l hidx] at hlv
       exact h2 l hl' hlv
+  · intro l hl hlv hb
+    by_cases e : l = x
+    · subst e
+      have hk : k ≠ 0 := by intro e; rw [hlvx, e] at hlv; simp at hlv
+      rw [assign_reasonOf_self h3 hx hk]
+      rw [assign_binOf_self h3 hx hk] at hb
+      rcases hnew hk with ⟨b1, _⟩ | ⟨_, b2, _, _⟩ | ⟨b1, _, _, _⟩
+      · rw [b1] at hb; simp at hb
+      · exact b2
+      · rw [b1] at hb; simp at hb
+    · obtain ⟨hl', hidx⟩ := hold l hl e
+      rw [hlvl l hidx] at hlv
+      rw [assign_binOf_ne l hidx] at hb
+      rw [assign_reasonOf_ne l hidx]
+      exact h4 l hl' hlv hb
 
 theorem levelOK_withAssign {W : Solver} (hc : W.Core) (hl : W.LevelOK)
     {probing : Bool} {k : UInt32} {bb : Bool} {x : Lit} {rr : UInt32}
@@ -126,15 +140,15 @@ namespace Solver
 theorem withAssign_sinv {Φ : (Nat → Bool) → Prop} {W : Solver} (hs : SInv Φ W)
     {probing : Bool} {k : UInt32} {bb : Bool} {x : Lit} {rr : UInt32}
     (hx : W.ValidLit x) (hun : ¬ W.IsTrue x ∧ ¬ W.IsFalse x) (hk : k.toNat ≤ W.level.toNat)
-    (hnew : k ≠ 0 → NewReason W k bb x rr) (hroot : k = 0 → Implied Φ [x]) :
+    (hnew : k ≠ 0 → NewReason Φ W k bb x rr) (hroot : k = 0 → Implied Φ [x]) :
     SInv Φ (W.withAssign probing k bb x rr) ∧
     (∀ P c, P ≤ W.trailL.length → W.InvSAt P c → (W.withAssign probing k bb x rr).InvSAt P c) := by
   obtain ⟨c1, _, c3⟩ := assign_core (probing := probing) (level := k) (binary := bb) (reason := rr)
     hs.core hx hun
-  obtain ⟨j1, j2, j3⟩ := just_withAssign hs.core hs.reasons hs.roots hs.rsizes (probing := probing) hx hun hnew hroot
+  obtain ⟨j1, j2, j3, j4⟩ := just_withAssign hs.core hs.reasons hs.roots hs.rsizes hs.binImp (probing := probing) hx hun hnew hroot
   have hW : (W.withAssign probing k bb x rr).WatchStruct :=
     WatchStruct.congr (t := W.withAssign probing k bb x rr) (s := W) rfl rfl rfl rfl hs.ws
-  refine ⟨⟨c1, levelOK_withAssign hs.core hs.levelOK hx hun hk, hW, hs.layout, j1, j2, j3, ?_, hs.jump⟩, c3⟩
+  refine ⟨⟨c1, levelOK_withAssign hs.core hs.levelOK hx hun hk, hW, hs.layout, j1, j2, j3, ?_, j4⟩, c3⟩
   intro c hc; exact hs.db c ((inDB_congr rfl rfl c).mp hc)
 
 theorem deactivateVariable_asg (s : Solver) (idx : UInt32) : (s.deactivateVariable idx).asg = s.asg := by
@@ -170,11 +184,23 @@ theorem assign_eq (s : Solver) (probing : Bool) (k : UInt32) (bb : Bool) (x : Li
       (if k == 0 then s.markFixedLiteral x else s).withAssign probing k bb x rr := by
   unfold assign withAssign; rfl
 
+theorem assign_marks (s : Solver) (probing : Bool) (k : UInt32) (bb : Bool) (x : Lit) (rr : UInt32) :
+    (s.assign probing k bb x rr).marks = s.marks := by
+  rw [assign_eq]; split
+  · exact markFixedLiteral_marks s x
+  · rfl
+
+theorem assign_lastLearned (s : Solver) (probing : Bool) (k : UInt32) (bb : Bool) (x : Lit) (rr : UInt32) :
+    (s.assign probing k bb x rr).lastLearned = s.lastLearned := by
+  rw [assign_eq]; split
+  · exact markFixedLiteral_lastLearned s x
+  · rfl
+
 /-- `Solver.assign` preserves `SInv`. -/
 theorem assign_sinv {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInv Φ s)
     {probing : Bool} {k : UInt32} {bb : Bool} {x : Lit} {rr : UInt32}
     (hx : s.ValidLit x) (hun : ¬ s.IsTrue x ∧ ¬ s.IsFalse x) (hk : k.toNat ≤ s.level.toNat)
-    (hnew : k ≠ 0 → NewReason s k bb x rr) (hroot : k = 0 → Implied Φ [x]) :
+    (hnew : k ≠ 0 → NewReason Φ s k bb x rr) (hroot : k = 0 → Implied Φ [x]) :
     SInv Φ (s.assign probing k bb x rr) ∧
     (∀ P c, P ≤ s.trailL.length → s.InvSAt P c → (s.assign probing k bb x rr).InvSAt P c) ∧
     Same' (s.assign probing k bb x rr) (s.withAssign probing k bb x rr) ∧
@@ -192,15 +218,13 @@ theorem assign_sinv {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInv Φ s)
   have eF : ∀ l, W.IsFalse l ↔ s.IsFalse l := by intro l; simp [IsFalse, eAsg]
   have eL : ∀ l, W.lvl l = s.lvl l := by intro l; simp [lvl, eAsg]
   have eTr : W.trailL = s.trailL := by simp [trailL, eAsg]
-  have hnew' : k ≠ 0 → NewReason W k bb x rr := by
+  have hnew' : k ≠ 0 → NewReason Φ W k bb x rr := by
     intro hk0
     have eLive : ∀ r, W.LiveRef r ↔ s.LiveRef r := by intro r; simp [LiveRef, refsL, hS.arena]
     have eCl : ∀ r, W.clauseL r = s.clauseL r := by intro r; simp [clauseL, hS.arena]
-    have eB : ∀ a b, W.BinWatched a b ↔ s.BinWatched a b := by
-      intro a b; simp [BinWatched, entries, watchesOf, hS.watches]
     rcases hnew hk0 with e | ⟨b1, b2, b3, b4⟩ | ⟨b1, b2, b3, b4⟩
     · exact Or.inl e
-    · exact Or.inr (Or.inl ⟨b1, (eB _ _).mpr b2, (eF _).mpr b3, by rw [eL]; exact b4⟩)
+    · exact Or.inr (Or.inl ⟨b1, b2, (eF _).mpr b3, by rw [eL]; exact b4⟩)
     · refine Or.inr (Or.inr ⟨b1, (eLive _).mpr b2, by rw [eCl]; exact b3, fun y hy hne => ?_⟩)
       rw [eCl] at hy
       obtain ⟨g1, g2⟩ := b4 y hy hne
@@ -213,9 +237,8 @@ theorem assign_sinv {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInv Φ s)
     have ePF : ∀ w k', W.PropFalseAt P w k' ↔ s.PropFalseAt P w k' := by
       intro w k'
       simp [PropFalseAt, IsFalse, trailL, pushLevel, framesL, lvl, eAsg, hS.frameTrail]
-    intro w0 w1 rest hc' k0 k1 hp0 hp1
-    obtain ⟨t, ht, htt, htl⟩ := hinv w0 w1 rest hc' k0 k1 ((ePF _ _).mp hp0) ((ePF _ _).mp hp1)
-    exact ⟨t, ht, (eT t).mpr htt, by rw [eL]; exact htl⟩
+    exact InvSAt.transport (fun _ => True) (fun _ _ _ _ => trivial)
+      (fun w k hf => ⟨(ePF _ _).mp hf, trivial, eL w⟩) (fun t _ _ ht _ => ⟨(eT t).mpr ht, eL t⟩) hinv
   · show W.asg.assign probing k bb x rr = s.asg.assign probing k bb x rr; rw [eAsg]
   · exact hS.arena
   · exact hS.watches
@@ -252,6 +275,47 @@ theorem assign_irrMono {s : Solver} (hc : s.Core) {probing : Bool} {k : UInt32} 
     refine ⟨?_, ?_⟩
     · unfold IsTrue at *; rw [eA]; exact g1
     · unfold lvl at *; rw [eA]; exact g2.trans h2
+
+end Solver
+end LeanKissat
+
+namespace LeanKissat
+namespace Solver
+
+/-- The binary reason chosen by `assignBinary a b` (`kissat_assign_binary`): the other
+  literal `b`, or with `jumpreasons` the binary reason of `NOT b`, a resolvent. Either way
+  it is a valid binary reason for `a`. -/
+theorem assignBinary_reason {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInv Φ s) {a b : Lit}
+    (hbF : s.IsFalse b) (himp : Implied Φ [a, b]) :
+    ∃ rr, s.assignBinary a b = s.assign s.probing (s.levelIdx (IDX b)) true a rr ∧
+      (rr = b ∨ s.levelIdx (IDX b) ≠ 0) ∧
+      (s.levelIdx (IDX b) ≠ 0 → NewReason Φ s (s.levelIdx (IDX b)) true a rr) := by
+  have hlvb : (s.levelIdx (IDX b)).toNat = s.lvl b := by unfold levelIdx lvl; rfl
+  have hplain : s.levelIdx (IDX b) ≠ 0 → NewReason Φ s (s.levelIdx (IDX b)) true a b :=
+    fun _ => Or.inr (Or.inl ⟨rfl, himp, hbF, by rw [hlvb]; exact Nat.le_refl _⟩)
+  unfold assignBinary
+  dsimp only
+  split
+  · rename_i hc
+    simp only [Bool.and_eq_true, bne_iff_ne, ne_eq] at hc
+    obtain ⟨⟨_, hl0⟩, hbin⟩ := hc
+    refine ⟨_, rfl, Or.inr hl0, fun _ => ?_⟩
+    have hnt : s.IsTrue (NOT b) := by
+      have := (hs.core.valCons (NOT b)).1; rw [NOT_NOT] at this; exact this.mpr hbF
+    have hpos : 0 < s.lvl (NOT b) := by
+      rw [hs.core.lvlVar, ← hlvb]
+      have : (s.levelIdx (IDX b)).toNat ≠ 0 := fun e => hl0 (UInt32.toNat_inj.mp (by simpa using e))
+      omega
+    have hbo : s.binOf (NOT b) = true := by rw [binOf_NOT]; exact hbin
+    have eR : s.reasonIdx (IDX b) = s.reasonOf (NOT b) := by rw [reasonOf_NOT]; rfl
+    rw [eR]
+    rcases hs.reasons (NOT b) hnt hpos with ⟨hb0, _⟩ | ⟨_, ha⟩ | ⟨hb0, _⟩
+    · rw [hb0] at hbo; simp at hbo
+    · have hI2 : Implied Φ [NOT b, s.reasonOf (NOT b)] := hs.binImp _ hnt hpos hbo
+      refine Or.inr (Or.inl ⟨rfl, himp.resolve2 hI2, ha.1, ?_⟩)
+      have := ha.2.1; rw [hs.core.lvlVar] at this; rw [hlvb]; exact this
+    · rw [hb0] at hbo; simp at hbo
+  · exact ⟨b, rfl, Or.inl rfl, hplain⟩
 
 end Solver
 end LeanKissat

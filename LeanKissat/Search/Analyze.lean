@@ -215,59 +215,70 @@ def analyzeFailedLiteral (s : Solver) (conflict : CRef) : Solver :=
 
 /-! ### `strengthen.c` -/
 
-/-- Port of `large_on_the_fly_strengthen` (strengthen.c). -/
-def largeOnTheFlyStrengthen (s : Solver) (ref : Ref) (lit : Lit) : Solver := Id.run do
-  let mut s := s
-  -- INC (on_the_fly_strengthened): STATISTIC
-  if s.arena.lit ref 0 == lit then
-    let l0 := s.arena.lit ref 0
-    let l1 := s.arena.lit ref 1
-    s := { s with arena := (s.arena.setLit ref 0 l1).setLit ref 1 l0 }
-  s := s.unwatchBlocking lit ref
-  let oldSize := (s.arena.size ref).toNat
-  let mut newSize := 1
-  let irredundant := !s.arena.redundant ref
-  for i in [2:oldSize] do
+/-- The literal loop of `large_on_the_fly_strengthen`: the non-root literals at positions
+  `[i, n)` are moved to `newSize, newSize + 1, …` (marked as added for irredundant clauses). -/
+def otfsFilter (s : Solver) (ref : Ref) (irredundant : Bool) (i n newSize : Nat) : Solver × Nat :=
+  if i < n then
     let other := s.arena.lit ref i
-    if s.level' other == 0 then continue
-    s := { s with arena := s.arena.setLit ref newSize other }
-    newSize := newSize + 1
-    if irredundant then s := s.markAddedLiteral other
-  s := { s with arena := (s.arena.setSize ref (UInt32.ofNat newSize)).setSearched ref 2 }
-  if s.arena.redundant ref && (s.arena.glue ref).toNat ≥ newSize then
-    s := s.promoteClause ref (UInt32.ofNat (newSize - 1))
-  if !s.arena.shrunken ref then
-    s := { s with arena := (s.arena.setShrunken ref true).setLit ref (oldSize - 1) INVALID_LIT }
-  let mut highestPos := 1
-  let mut highestLevel := s.level' (s.arena.lit ref 1)
-  for i in [2:newSize] do
+    if s.level' other == 0 then otfsFilter s ref irredundant (i + 1) n newSize
+    else
+      let s := { s with arena := s.arena.setLit ref newSize other }
+      let s := if irredundant then s.markAddedLiteral other else s
+      otfsFilter s ref irredundant (i + 1) n (newSize + 1)
+  else (s, newSize)
+termination_by n - i
+
+/-- The position of the first literal of the highest level among positions `[i, n)` (or `pos`,
+  of level `lvl`, if none is higher). -/
+def otfsHighest (s : Solver) (ref : Ref) (i n pos : Nat) (lvl : UInt32) : Nat :=
+  if i < n then
     let level := s.level' (s.arena.lit ref i)
-    if level ≤ highestLevel then continue
-    highestPos := i
-    highestLevel := level
-  if highestPos != 1 then
-    let a := s.arena.lit ref 1
-    let b := s.arena.lit ref highestPos
-    s := { s with arena := (s.arena.setLit ref 1 b).setLit ref highestPos a }
+    if level ≤ lvl then otfsHighest s ref (i + 1) n pos lvl
+    else otfsHighest s ref (i + 1) n i level
+  else pos
+termination_by n - i
+
+/-- The position of the large watch of `ref` in `ws`, scanning from `p` (`ws.size` if none). -/
+def otfsFindWatch (ws : WVec) (ref : Ref) (p : Nat) : Nat → Nat
+  | 0 => ws.size
+  | fuel + 1 =>
+    if p ≥ ws.size then ws.size
+    else if watchIsBinary (ws.get! p) then otfsFindWatch ws ref (p + 1) fuel
+    else if ws.get! (p + 1) == ref then p
+    else otfsFindWatch ws ref (p + 2) fuel
+
+/-- Port of `large_on_the_fly_strengthen` (strengthen.c). -/
+def largeOnTheFlyStrengthen (s : Solver) (ref : Ref) (lit : Lit) : Solver :=
+  -- INC (on_the_fly_strengthened): STATISTIC
+  let s := if s.arena.lit ref 0 == lit then
+      let l0 := s.arena.lit ref 0
+      let l1 := s.arena.lit ref 1
+      { s with arena := (s.arena.setLit ref 0 l1).setLit ref 1 l0 }
+    else s
+  let s := s.unwatchBlocking lit ref
+  let oldSize := (s.arena.size ref).toNat
+  let irredundant := !s.arena.redundant ref
+  let (s, newSize) := s.otfsFilter ref irredundant 2 oldSize 1
+  let s := { s with arena := (s.arena.setSize ref (UInt32.ofNat newSize)).setSearched ref 2 }
+  let s := if s.arena.redundant ref && (s.arena.glue ref).toNat ≥ newSize then
+      s.promoteClause ref (UInt32.ofNat (newSize - 1))
+    else s
+  let s := if !s.arena.shrunken ref then
+      { s with arena := (s.arena.setShrunken ref true).setLit ref (oldSize - 1) INVALID_LIT }
+    else s
+  let highestPos := s.otfsHighest ref 2 newSize 1 (s.level' (s.arena.lit ref 1))
+  let s := if highestPos != 1 then
+      let a := s.arena.lit ref 1
+      let b := s.arena.lit ref highestPos
+      { s with arena := (s.arena.setLit ref 1 b).setLit ref highestPos a }
+    else s
   let l0 := s.arena.lit ref 0
   let l1 := s.arena.lit ref 1
-  s := s.watchBlocking l1 l0 ref
+  let s := s.watchBlocking l1 l0 ref
   -- update the blocking literal of the watch of `lits[0]`
   let ws := s.watchesOf l0
-  let mut pos := ws.size
-  let mut p := 0
-  for _ in [0:ws.size] do
-    if p ≥ ws.size then break
-    let head := ws.get! p
-    if watchIsBinary head then
-      p := p + 1
-      continue
-    if ws.get! (p + 1) == ref then
-      pos := p
-      break
-    p := p + 2
-  if pos < ws.size then s := s.modifyWatches l0 (·.set! pos (blockingWatch l1))
-  return s
+  let pos := otfsFindWatch ws ref 0 ws.size
+  if pos < ws.size then s.modifyWatches l0 (·.set! pos (blockingWatch l1)) else s
 
 /-- Port of `binary_on_the_fly_strengthen` (strengthen.c). -/
 def binaryOnTheFlyStrengthen (s : Solver) (ref : Ref) (lit : Lit) : Solver := Id.run do

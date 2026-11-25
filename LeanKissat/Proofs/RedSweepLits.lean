@@ -8,24 +8,25 @@ namespace LeanKissat
 namespace Solver
 open Arena
 
-/-- Accumulators of the literal loop for the kept literals `K`. -/
-def LitAcc (s : Solver) (K : List Lit) (L : SweepLits) : Prop :=
-  (∀ y ∈ K, y ≠ INVALID_LIT) ∧
-  L.mfirst = K.getD 0 INVALID_LIT ∧ L.msecond = K.getD 1 INVALID_LIT ∧
+/-- Accumulators of the literal loop for the kept literals `K` (written mapped by `m`). -/
+def LitAcc (s : Solver) (m : Lit → Lit) (K : List Lit) (L : SweepLits) : Prop :=
+  (∀ y ∈ K, m y ≠ INVALID_LIT) ∧
+  L.mfirst = (K.map m).getD 0 INVALID_LIT ∧ L.msecond = (K.map m).getD 1 INVALID_LIT ∧
   (L.forced ≠ INVALID_LIT → L.forced ∈ K ∧ vTrue (s.value L.forced) = true) ∧
   (L.other ≠ INVALID_LIT → L.other ∈ K ∧ vFalse (s.value L.other) = true)
 
-theorem LitAcc.init (s : Solver) (L : SweepLits) (h1 : L.mfirst = INVALID_LIT) (h2 : L.msecond = INVALID_LIT)
-    (h3 : L.forced = INVALID_LIT) (h4 : L.other = INVALID_LIT) : LitAcc s [] L :=
+theorem LitAcc.init (s : Solver) (m : Lit → Lit) (L : SweepLits) (h1 : L.mfirst = INVALID_LIT)
+    (h2 : L.msecond = INVALID_LIT) (h3 : L.forced = INVALID_LIT) (h4 : L.other = INVALID_LIT) : LitAcc s m [] L :=
   ⟨by simp, by simp [h1], by simp [h2], fun h => absurd h3 h, fun h => absurd h4 h⟩
 
-theorem LitAcc.step' {s : Solver} {K : List Lit} {L : SweepLits} (h : LitAcc s K L) (x : Lit) (hx : x ≠ INVALID_LIT) :
+theorem LitAcc.step' {s : Solver} {m : Lit → Lit} {K : List Lit} {L : SweepLits} (h : LitAcc s m K L) (x : Lit)
+    (hx : m x ≠ INVALID_LIT) :
     let L1 := if vTrue (s.value x) then
           { L with forced := if L.nonFalse == 0 then x else INVALID_LIT, nonFalse := L.nonFalse + 1 }
         else if vFalse (s.value x) then { L with other := x } else L
-    let L2 := if L1.mfirst == INVALID_LIT then { L1 with mfirst := x }
-        else if L1.msecond == INVALID_LIT then { L1 with msecond := x } else L1
-    ∀ (w : U32Vec) (q : Nat), LitAcc s (K ++ [x]) { L2 with words := w, qpos := q } := by
+    let L2 := if L1.mfirst == INVALID_LIT then { L1 with mfirst := m x }
+        else if L1.msecond == INVALID_LIT then { L1 with msecond := m x } else L1
+    ∀ (w : U32Vec) (q : Nat), LitAcc s m (K ++ [x]) { L2 with words := w, qpos := q } := by
   intro L1 L2 w q
   obtain ⟨h0, h1, h2, h3, h4⟩ := h
   have hmem : ∀ y ∈ K, y ∈ K ++ [x] := fun y hy => List.mem_append_left _ hy
@@ -46,7 +47,7 @@ theorem LitAcc.step' {s : Solver} {K : List Lit} {L : SweepLits} (h : LitAcc s K
         exact ⟨fun hne => ⟨hmem _ (h3 hne).1, (h3 hne).2⟩, fun _ => ⟨hxm, hf⟩, rfl, rfl⟩
       · exact ⟨fun hne => ⟨hmem _ (h3 hne).1, (h3 hne).2⟩, fun hne => ⟨hmem _ (h4 hne).1, (h4 hne).2⟩, rfl, rfl⟩
   obtain ⟨g3, g4, g1, g2⟩ := hf1
-  have h0' : ∀ y ∈ K ++ [x], y ≠ INVALID_LIT := by
+  have h0' : ∀ y ∈ K ++ [x], m y ≠ INVALID_LIT := by
     intro y hy; rcases List.mem_append.mp hy with hy | hy
     · exact h0 y hy
     · simp at hy; subst hy; exact hx
@@ -55,42 +56,44 @@ theorem LitAcc.step' {s : Solver} {K : List Lit} {L : SweepLits} (h : LitAcc s K
   · have e : K = [] := List.eq_nil_of_length_eq_zero hK
     subst e
     have hm : L1.mfirst = INVALID_LIT := by rw [g1, h1]; rfl
-    have : L2 = { L1 with mfirst := x } := by simp only [L2, hm, beq_self_eq_true, ite_true]
+    have : L2 = { L1 with mfirst := m x } := by simp only [L2, hm, beq_self_eq_true, ite_true]
     rw [this]
     exact ⟨h0', by simp, by simp [g2, h2], g3, g4⟩
   · obtain ⟨a, rfl⟩ : ∃ a, K = [a] := by
       match K, hK with
       | [a], _ => exact ⟨a, rfl⟩
-    have ha : a ≠ INVALID_LIT := h0 a (by simp)
+    have ha : m a ≠ INVALID_LIT := h0 a (by simp)
     have hm : (L1.mfirst == INVALID_LIT) = false := by rw [g1, h1]; simpa using ha
     have hm2 : L1.msecond = INVALID_LIT := by rw [g2, h2]; rfl
-    have : L2 = { L1 with msecond := x } := by simp only [L2, hm, hm2, beq_self_eq_true, ite_true]; rfl
+    have : L2 = { L1 with msecond := m x } := by simp only [L2, hm, hm2, beq_self_eq_true, ite_true]; rfl
     rw [this]
     exact ⟨h0', by simp [g1, h1], by simp, g3, g4⟩
-  · have e0 : K.getD 0 INVALID_LIT ≠ INVALID_LIT := by
-      rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by omega)]
+  · have e0 : (K.map m).getD 0 INVALID_LIT ≠ INVALID_LIT := by
+      rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by simp; omega), List.getElem_map]
       exact h0 _ (List.getElem_mem _)
-    have e1 : K.getD 1 INVALID_LIT ≠ INVALID_LIT := by
-      rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by omega)]
+    have e1 : (K.map m).getD 1 INVALID_LIT ≠ INVALID_LIT := by
+      rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by simp; omega), List.getElem_map]
       exact h0 _ (List.getElem_mem _)
     have hm : (L1.mfirst == INVALID_LIT) = false := by rw [g1, h1]; simpa using e0
     have hm2 : (L1.msecond == INVALID_LIT) = false := by rw [g2, h2]; simpa using e1
     have : L2 = L1 := by simp only [L2, hm, hm2]; rfl
     rw [this]
-    have d0 : (K ++ [x]).getD 0 INVALID_LIT = K.getD 0 INVALID_LIT := by
-      rw [List.getD_eq_getElem?_getD, List.getD_eq_getElem?_getD, List.getElem?_append_left (by omega)]
-    have d1 : (K ++ [x]).getD 1 INVALID_LIT = K.getD 1 INVALID_LIT := by
-      rw [List.getD_eq_getElem?_getD, List.getD_eq_getElem?_getD, List.getElem?_append_left (by omega)]
+    have d0 : ((K ++ [x]).map m).getD 0 INVALID_LIT = (K.map m).getD 0 INVALID_LIT := by
+      rw [List.map_append, List.getD_eq_getElem?_getD, List.getD_eq_getElem?_getD,
+        List.getElem?_append_left (by simp; omega)]
+    have d1 : ((K ++ [x]).map m).getD 1 INVALID_LIT = (K.map m).getD 1 INVALID_LIT := by
+      rw [List.map_append, List.getD_eq_getElem?_getD, List.getD_eq_getElem?_getD,
+        List.getElem?_append_left (by simp; omega)]
     exact ⟨h0', by rw [d0, g1, h1], by rw [d1, g2, h2], g3, g4⟩
 
-theorem keep_words (L : SweepLits) (tmp : Value) (x : Lit) :
-    (L.keep tmp x).words = L.words.set! L.qpos x ∧ (L.keep tmp x).qpos = L.qpos + 1 := by
+theorem keep_words (L : SweepLits) (tmp : Value) (x y : Lit) :
+    (L.keep tmp x y).words = L.words.set! L.qpos y ∧ (L.keep tmp x y).qpos = L.qpos + 1 := by
   unfold SweepLits.keep
   dsimp only
   constructor <;> (repeat' split) <;> rfl
 
-theorem LitAcc.step {s : Solver} {K : List Lit} {L : SweepLits} (h : LitAcc s K L) (x : Lit) (hx : x ≠ INVALID_LIT) :
-    LitAcc s (K ++ [x]) (L.keep (s.value x) x) := by
+theorem LitAcc.step {s : Solver} {m : Lit → Lit} {K : List Lit} {L : SweepLits} (h : LitAcc s m K L) (x : Lit)
+    (hx : m x ≠ INVALID_LIT) : LitAcc s m (K ++ [x]) (L.keep (s.value x) x (m x)) := by
   have := h.step' x hx
   simp only at this
   exact this _ _
@@ -102,11 +105,11 @@ theorem rootT_of_rootF {s : Solver} {x : Lit} (h : s.rootF x = true) : s.rootT x
 
 /-- The literal loop only reads values and levels: solvers that agree on them give the same
   result. -/
-theorem sweepLits_congr (s t : Solver) (srcBase n : Nat) (hV : ∀ x, t.value x = s.value x)
+theorem sweepLits_congr (s t : Solver) (m : Lit → Lit) (srcBase n : Nat) (hV : ∀ x, t.value x = s.value x)
     (hF : ∀ x, t.rootF x = s.rootF x) (hT : ∀ x, t.rootT x = s.rootT x) :
-    ∀ (L : SweepLits) (i : Nat), sweepLits t srcBase n L i = sweepLits s srcBase n L i := by
+    ∀ (L : SweepLits) (i : Nat), sweepLits t m srcBase n L i = sweepLits s m srcBase n L i := by
   intro L i
-  induction L, i using sweepLits.induct s srcBase n with
+  induction L, i using sweepLits.induct s m srcBase n with
   | case1 L i hi lit hrf ih =>
     simp only [lit] at hrf
     unfold sweepLits; simp only [hF, hT, hV, hi, hrf, ite_true]; exact ih
@@ -120,32 +123,33 @@ theorem sweepLits_congr (s t : Solver) (srcBase n : Nat) (hV : ∀ x, t.value x 
   | case4 L i hi => unfold sweepLits; simp only [hi, ite_false]
 
 /-- The literal loop does not read the arena. -/
-theorem sweepLits_arena (s : Solver) (A : Arena) (srcBase n : Nat) (L : SweepLits) (i : Nat) :
-    sweepLits { s with arena := A } srcBase n L i = sweepLits s srcBase n L i :=
-  sweepLits_congr s { s with arena := A } srcBase n (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) L i
+theorem sweepLits_arena (s : Solver) (m : Lit → Lit) (A : Arena) (srcBase n : Nat) (L : SweepLits) (i : Nat) :
+    sweepLits { s with arena := A } m srcBase n L i = sweepLits s m srcBase n L i :=
+  sweepLits_congr s { s with arena := A } m srcBase n (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) L i
 
 theorem range'_succ_eq (i m : Nat) (h : i < m) : List.range' i (m - i) = i :: List.range' (i + 1) (m - (i + 1)) := by
   rw [show m - i = (m - (i + 1)) + 1 by omega, List.range'_succ]
 
-/-- The literal loop copies the literals that are not false at the root level. -/
-theorem sweepLits_spec (s : Solver) (srcBase n : Nat) (f : Nat → Lit) (hf : ∀ k < n, f k ≠ INVALID_LIT) :
+/-- The literal loop copies the literals that are not false at the root level, mapped by `m`. -/
+theorem sweepLits_spec (s : Solver) (m : Lit → Lit) (srcBase n : Nat) (f : Nat → Lit)
+    (hf : ∀ k < n, m (f k) ≠ INVALID_LIT) :
     ∀ (L : SweepLits) (i : Nat) (K : List Lit),
     (∀ k, i ≤ k → k < n → L.words.get! (srcBase + k) = f k) → L.qpos ≤ srcBase + i → i ≤ n →
-    srcBase + n ≤ L.words.size → LitAcc s K L →
-    (sweepLits s srcBase n L i).2.words.size = L.words.size ∧
-    L.qpos ≤ (sweepLits s srcBase n L i).2.qpos ∧ (sweepLits s srcBase n L i).2.qpos ≤ srcBase + n ∧
-    (∀ j, (j < L.qpos ∨ (sweepLits s srcBase n L i).2.qpos ≤ j) →
-      (sweepLits s srcBase n L i).2.words.get! j = L.words.get! j) ∧
-    ((sweepLits s srcBase n L i).1 = false → ∃ x ∈ (List.range' i (n - i)).map f, s.rootT x = true) ∧
-    ((sweepLits s srcBase n L i).1 = true → (∀ x ∈ (List.range' i (n - i)).map f, s.rootT x = false) ∧
-      (sweepLits s srcBase n L i).2.qpos =
+    srcBase + n ≤ L.words.size → LitAcc s m K L →
+    (sweepLits s m srcBase n L i).2.words.size = L.words.size ∧
+    L.qpos ≤ (sweepLits s m srcBase n L i).2.qpos ∧ (sweepLits s m srcBase n L i).2.qpos ≤ srcBase + n ∧
+    (∀ j, (j < L.qpos ∨ (sweepLits s m srcBase n L i).2.qpos ≤ j) →
+      (sweepLits s m srcBase n L i).2.words.get! j = L.words.get! j) ∧
+    ((sweepLits s m srcBase n L i).1 = false → ∃ x ∈ (List.range' i (n - i)).map f, s.rootT x = true) ∧
+    ((sweepLits s m srcBase n L i).1 = true → (∀ x ∈ (List.range' i (n - i)).map f, s.rootT x = false) ∧
+      (sweepLits s m srcBase n L i).2.qpos =
         L.qpos + (((List.range' i (n - i)).map f).filter (fun x => !s.rootF x)).length ∧
       (∀ k, k < (((List.range' i (n - i)).map f).filter (fun x => !s.rootF x)).length →
-        (sweepLits s srcBase n L i).2.words.get! (L.qpos + k) =
-          (((List.range' i (n - i)).map f).filter (fun x => !s.rootF x)).getD k 0) ∧
-      LitAcc s (K ++ ((List.range' i (n - i)).map f).filter (fun x => !s.rootF x)) (sweepLits s srcBase n L i).2) := by
+        (sweepLits s m srcBase n L i).2.words.get! (L.qpos + k) =
+          ((((List.range' i (n - i)).map f).filter (fun x => !s.rootF x)).map m).getD k 0) ∧
+      LitAcc s m (K ++ ((List.range' i (n - i)).map f).filter (fun x => !s.rootF x)) (sweepLits s m srcBase n L i).2) := by
   intro L i
-  induction L, i using sweepLits.induct s srcBase n with
+  induction L, i using sweepLits.induct s m srcBase n with
   | case1 L i hi lit hrf ih =>
     intro K hw hq hin hsz hacc
     have hli : L.words.get! (srcBase + i) = f i := hw i (Nat.le_refl _) hi
@@ -176,15 +180,15 @@ theorem sweepLits_spec (s : Solver) (srcBase n : Nat) (f : Nat → Lit) (hf : �
     have hrt' : ¬ s.rootT (f i) = true := by rw [← hli]; exact hrt
     rw [sweepLits, ite_eq_left hi]; dsimp only; rw [hli, ite_eq_right hrf', ite_eq_right hrt']
     simp only [tmp, lit, hli] at ih
-    obtain ⟨kw, kq⟩ := keep_words L (s.value (f i)) (f i)
+    obtain ⟨kw, kq⟩ := keep_words L (s.value (f i)) (f i) (m (f i))
     have hacc' := hacc.step (f i) (hf i hi)
-    have p1 : ∀ k, i + 1 ≤ k → k < n → (L.keep (s.value (f i)) (f i)).words.get! (srcBase + k) = f k := by
+    have p1 : ∀ k, i + 1 ≤ k → k < n → (L.keep (s.value (f i)) (f i) (m (f i))).words.get! (srcBase + k) = f k := by
       intro k h1 h2
       rw [kw]
       have hne : L.qpos ≠ srcBase + k := by omega
       rw [U32Vec.get!_set!_ne _ _ _ _ hne]; exact hw k (by omega) h2
-    have p2 : (L.keep (s.value (f i)) (f i)).qpos ≤ srcBase + (i + 1) := by rw [kq]; omega
-    have p3 : srcBase + n ≤ (L.keep (s.value (f i)) (f i)).words.size := by rw [kw, U32Vec.size_set!]; exact hsz
+    have p2 : (L.keep (s.value (f i)) (f i) (m (f i))).qpos ≤ srcBase + (i + 1) := by rw [kq]; omega
+    have p3 : srcBase + n ≤ (L.keep (s.value (f i)) (f i) (m (f i))).words.size := by rw [kw, U32Vec.size_set!]; exact hsz
     obtain ⟨a1, a2, a3, a4, a5, a6⟩ := ih (K ++ [f i]) p1 p2 (by omega) p3 hacc'
     rw [kw] at a1; rw [kq] at a2; rw [kw, kq] at a4; rw [kq] at a6
     rw [range'_succ_eq i n hi, List.map_cons, List.filter_cons, ite_eq_left (by simpa using hrf')]

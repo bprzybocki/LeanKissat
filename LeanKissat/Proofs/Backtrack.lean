@@ -33,7 +33,8 @@ structure BLInv (a0 : Asg) (newLevel : UInt32) (newEnd : Nat) (a : Asg) (p q : N
   vsize : a.values.size = a0.values.size
   values : ∀ j, a.values.get! j =
     if ∃ l ∈ removedB a0 newLevel newEnd p, j = l.toNat ∨ j = (NOT l).toNat then 0 else a0.values.get! j
-  unassigned : a.unassigned.toNat = a0.unassigned.toNat + (removedB a0 newLevel newEnd p).length
+  unassigned : a.unassigned = a0.unassigned + UInt32.ofNat (removedB a0 newLevel newEnd p).length
+  unflushed : a.unflushed = a0.unflushed
 
 theorem segB_succ (a0 : Asg) (newEnd p : Nat) (h1 : newEnd ≤ p) (h2 : p < a0.trail.view.length) :
     segB a0 newEnd (p + 1) = segB a0 newEnd p ++ [a0.trail.view[p]] := by
@@ -56,15 +57,19 @@ theorem take_set_succ (L : List Lit) (q : Nat) (x : Lit) (hq : q < L.length) :
 
 theorem backtrackLoop_spec (a0 : Asg) (newLevel : UInt32) (newEnd : Nat)
     (hvalid : ∀ l ∈ a0.trail.view, l.toNat < a0.values.size ∧ (NOT l).toNat < a0.values.size)
-    (hun : a0.unassigned.toNat + a0.trail.size < 2 ^ 32)
+    (f : U32Vec) (n : Nat) (hn : n < 2 ^ 30)
     (a : Asg) (s : Solver) (p q : Nat) :
-    BLInv a0 newLevel newEnd a p q →
+    BLInv a0 newLevel newEnd a p q → s.flags = f →
     let r := backtrackLoop a s newLevel p q a0.trail.size
-    BLInv a0 newLevel newEnd r.1 a0.trail.size r.2.2 := by
+    BLInv a0 newLevel newEnd r.1 a0.trail.size r.2.2 ∧ r.2.1.flags = f ∧ r.2.1.stable = s.stable ∧
+      ((∀ l ∈ a0.trail.view, keepB a0 newLevel l = false → actF f (IDX l).toNat = true ∧ (IDX l).toNat < n) →
+        DecF f a n s.queue s.scores s.stable → DecF f r.1 n r.2.1.queue r.2.1.scores r.2.1.stable) := by
   fun_induction backtrackLoop a s newLevel p q a0.trail.size with
   | case1 a s p q hp lit idx level hkeep a' ih =>
-    intro h
-    apply ih
+    intro h hf
+    suffices hB : BLInv a0 newLevel newEnd a' (p + 1) (q + 1) by
+      obtain ⟨i1, i2, i3, i4⟩ := ih hB hf
+      exact ⟨i1, i2, i3, fun hact hd => i4 hact (hd.mono (fun _ _ => rfl) (fun _ _ h1 h2 => ⟨h1, h2⟩))⟩
     have hlen : p < a0.trail.view.length := by simpa using hp
     have hsz : p < a.trail.view.length := by simp [h.size]; exact hp
     have hdp : a.trail.view[p] = a0.trail.view[p] := by
@@ -90,7 +95,7 @@ theorem backtrackLoop_spec (a0 : Asg) (newLevel : UInt32) (newEnd : Nat)
       omega
     have hqv : q < a.trail.view.length := by omega
     refine ⟨?_, by have := h.le; omega, by omega, ?_, ?_, ?_, h.aLevel, h.aReason, h.aBits, h.vsize,
-      by rw [hrem]; exact h.values, by rw [hrem]; exact h.unassigned⟩
+      by rw [hrem]; exact h.values, by rw [hrem]; exact h.unassigned, h.unflushed⟩
     · simp [a', h.size]
     · rw [hkept, h.hq]; simp; omega
     · show (a.trail.set! q lit).view.take (q + 1) = _
@@ -100,8 +105,43 @@ theorem backtrackLoop_spec (a0 : Asg) (newLevel : UInt32) (newEnd : Nat)
       have := congrArg (List.drop 1) h.drop
       simpa [List.drop_drop, Nat.add_comm] using this
   | case2 a s p q hp lit idx level hkeep notLit a' s' ih =>
-    intro h
-    apply ih
+    intro h hf
+    have hlen0 : p < a0.trail.view.length := by simpa using hp
+    have hsz0 : p < a.trail.view.length := by simp [h.size]; exact hp
+    have hlit0 : lit = a0.trail.view[p] := by
+      have hdp : a.trail.view[p] = a0.trail.view[p] := by
+        have := congrArg (fun L => L[0]?) h.drop
+        simp only [List.getElem?_drop, Nat.add_zero, List.getElem?_eq_getElem hsz0,
+          List.getElem?_eq_getElem hlen0, Option.some.injEq] at this
+        exact this
+      simp only [lit, U32Vec.get!_eq_view, List.getD_eq_getElem?_getD,
+        List.getElem?_eq_getElem hsz0, Option.getD_some]; exact hdp
+    have hk0 : keepB a0 newLevel a0.trail.view[p] = false := by
+      unfold keepB; rw [← hlit0, ← h.aLevel]; simpa using hkeep
+    have hv0 := hvalid _ (List.getElem_mem hlen0)
+    rw [← hlit0] at hv0
+    have hA : ∀ v, v ≠ idx.toNat → asgF a' v = asgF a v := by
+      intro v hv
+      unfold asgF
+      show (((a.values.set! lit.toNat 0).set! notLit.toNat 0).get! (2 * v) != 0) = _
+      have e1 : 2 * v ≠ lit.toNat := by intro e; apply hv; have := IDX_toNat lit; simp only [idx]; omega
+      have e2 : 2 * v ≠ notLit.toNat := by
+        intro e; apply hv; have := IDX_toNat (NOT lit); rw [IDX_NOT] at this; simp only [idx, notLit] at *; omega
+      rw [ByteArray.get!_set!_ne _ _ _ _ (Ne.symm e2), ByteArray.get!_set!_ne _ _ _ _ (Ne.symm e1)]
+    have hs' : s'.flags = f ∧ s'.stable = s.stable ∧ s'.queue = (if s.stable then s.queue else s.queue.addUnassignedBack idx) ∧
+        s'.scores = (if s.stable then (if !s.scores.contains idx then s.scores.push idx else s.scores) else s.scores) := by
+      cases hst : s.stable
+      · simp [s', hst, hf]
+      · by_cases hc : (!s.scores.contains idx) = true
+        · simp [s', hst, hc, hf]
+        · simp [s', hst, hc, hf]
+    obtain ⟨s1, s2, s3, s4⟩ := hs'
+    suffices hB : BLInv a0 newLevel newEnd a' (p + 1) q by
+      obtain ⟨i1, i2, i3, i4⟩ := ih hB s1
+      refine ⟨i1, i2, i3.trans s2, fun hact hd => i4 hact ?_⟩
+      obtain ⟨ha1, ha2⟩ := hact _ (List.getElem_mem hlen0) hk0
+      rw [← hlit0] at ha1 ha2
+      rw [s2, s3, s4]; exact DecF.unassign hd idx ha2 ha1 a' hA hn
     have hlen : p < a0.trail.view.length := by simpa using hp
     have hsz : p < a.trail.view.length := by simp [h.size]; exact hp
     have hdp : a.trail.view[p] = a0.trail.view[p] := by
@@ -125,7 +165,7 @@ theorem backtrackLoop_spec (a0 : Asg) (newLevel : UInt32) (newEnd : Nat)
       have : (segB a0 newEnd p).length ≤ p - newEnd := by unfold segB; simp; omega
       omega
     refine ⟨h.size, by have := h.le; omega, by omega, by rw [hkept]; exact h.hq,
-      by rw [hkept]; exact h.take, ?_, h.aLevel, h.aReason, h.aBits, ?_, ?_, ?_⟩
+      by rw [hkept]; exact h.take, ?_, h.aLevel, h.aReason, h.aBits, ?_, ?_, ?_, h.unflushed⟩
     · have := congrArg (List.drop 1) h.drop
       simpa [List.drop_drop, Nat.add_comm, a'] using this
     · simp [a', h.vsize]
@@ -152,17 +192,14 @@ theorem backtrackLoop_spec (a0 : Asg) (newLevel : UInt32) (newEnd : Nat)
                 · exact absurd hj.symm e1
             · rintro ⟨l, hl, hj⟩; exact ⟨l, List.mem_append_left _ hl, hj⟩
           simp only [this]
-    · show (a.unassigned + 1).toNat = _
-      rw [hrem, List.length_append, List.length_singleton, UInt32.toNat_add, h.unassigned]
-      have := h.le
-      have : (1 : UInt32).toNat = 1 := rfl
-      rw [this, Nat.mod_eq_of_lt (by omega)]
-      omega
+    · show a.unassigned + 1 = _
+      rw [hrem, List.length_append, List.length_singleton, h.unassigned, UInt32.ofNat_add, UInt32.add_assoc]
+      rfl
   | case3 a s p q hp =>
-    intro h
+    intro h hf
     have : p = a0.trail.size := by have := h.pl; omega
     subst this
-    exact h
+    exact ⟨h, hf, rfl, fun _ hd => hd⟩
 
 end Solver
 end LeanKissat
@@ -199,14 +236,15 @@ structure BTS (r s : Solver) : Prop where
   inconsistent : r.inconsistent = s.inconsistent
   c0 : r.conflictLit0 = s.conflictLit0
   c1 : r.conflictLit1 = s.conflictLit1
+  flags : r.flags = s.flags
 
-theorem BTS.refl (s : Solver) : BTS s s := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+theorem BTS.refl (s : Solver) : BTS s s := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 theorem BTS.trans {a b c : Solver} (h1 : BTS a b) (h2 : BTS b c) : BTS a c :=
   ⟨h1.arena.trans h2.arena, h1.watches.trans h2.watches, h1.delayed.trans h2.delayed,
    h1.vars.trans h2.vars, h1.frameTrail.trans h2.frameTrail, h1.options.trans h2.options,
    h1.importLit.trans h2.importLit, h1.inconsistent.trans h2.inconsistent, h1.c0.trans h2.c0,
-   h1.c1.trans h2.c1⟩
+   h1.c1.trans h2.c1, h1.flags.trans h2.flags⟩
 
 theorem backtrackLoop_s (a : Asg) (s : Solver) (newLevel : UInt32) (p q stop : Nat) :
     BTS (backtrackLoop a s newLevel p q stop).2.1 s := by
@@ -217,9 +255,9 @@ theorem backtrackLoop_s (a : Asg) (s : Solver) (newLevel : UInt32) (p q stop : N
     simp only [s']
     split
     · split
-      · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+      · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
       · exact BTS.refl _
-    · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   | case3 => exact BTS.refl _
 
 end Solver
@@ -257,6 +295,11 @@ structure BTRel (s t : Solver) (newLevel : UInt32) : Prop where
   trueTo : ∀ l, t.IsTrue l → s.IsTrue l
   falseTo : ∀ l, t.IsFalse l → s.IsFalse l
   keep : ∀ l, s.IsTrue l → s.lvl l ≤ newLevel.toNat → t.IsTrue l
+  unflushed : t.asg.unflushed = s.asg.unflushed
+  flags : t.flags = s.flags
+  dec : ActF s.flags s.asg s.vars.toNat → DecF s.flags s.asg s.vars.toNat s.queue s.scores s.stable →
+    DecF t.flags t.asg t.vars.toNat t.queue t.scores t.stable
+  act : ∀ f, ActF f s.asg s.vars.toNat → ActF f t.asg s.vars.toNat ∧ NSame f s.asg f t.asg s.vars.toNat
 
 theorem countP_le_of_sorted : ∀ (L : List Nat) (k p : Nat), L.Pairwise (· ≤ ·) → (hk : k < L.length) →
     p < L[k] → L.countP (· ≤ p) = (L.take k).countP (· ≤ p)
@@ -293,22 +336,6 @@ namespace LeanKissat
 namespace Solver
 open Arena
 
-theorem countP_remove (p : Nat → Bool) (n : Nat) : ∀ (S : List Nat), S.Nodup → (∀ v ∈ S, v < n ∧ p v = true) →
-    (List.range n).countP (fun v => p v && !(S.contains v)) + S.length = (List.range n).countP p := by
-  intro S
-  induction S with
-  | nil => intro _ _; simp
-  | cons v S ih =>
-    intro hnd hS
-    rw [List.nodup_cons] at hnd
-    have h1 := ih hnd.2 (fun w hw => hS w (List.mem_cons_of_mem _ hw))
-    have hv := hS v (List.mem_cons_self ..)
-    have := countP_range_update (fun w => p w && !((v :: S).contains w)) (fun w => p w && !(S.contains w)) v
-      (by simp [hv.2, hnd.1]) (by simp)
-      (by intro w hw; simp [hw]) n hv.1
-    simp only [List.length_cons]
-    omega
-
 theorem mem_take_pos {L : List Lit} {N : Nat} {l : Lit} (h : l ∈ L.take N) :
     ∃ p, p < N ∧ L[p]? = some l := by
   obtain ⟨p, hp⟩ := List.mem_iff_getElem?.mp h
@@ -333,7 +360,7 @@ theorem lt_of_mem_take_strict {L : List Nat} (hs : L.Pairwise (· < ·)) {k : Na
     rw [List.mem_iff_getElem]; exact ⟨0, by simp; omega, by simp⟩
   exact (List.pairwise_append.mp hs).2.2 f hf _ hmem
 
-theorem backtrack_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInv Φ s) {newLevel : UInt32}
+theorem backtrack_specA {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInvA Φ s) (hst : StaleOK s) {newLevel : UInt32}
     (hlt : newLevel < s.level) {P : Nat} (hP : ∀ c, s.InDB c → s.InvSAt P c)
     (hPle : s.framesL[newLevel.toNat]'(by rw [hs.levelOK.len]; exact UInt32.lt_iff_toNat_lt.mp hlt) ≤ P) :
     let t := s.backtrackWithoutUpdatingPhases newLevel
@@ -357,27 +384,21 @@ theorem backtrack_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInv Φ
     have hv := hs.rsizes.valid (hs.core.trailTrue l hl)
     have := hs.core.sizes.1
     exact ⟨by have := validLit_lt hv; omega, by have := validLit_lt (validLit_not hv); omega⟩
-  have hun : s.asg.unassigned.toNat + s.asg.trail.size < 2 ^ 32 := by
-    have h1 := hs.rsizes.2.2.2.1
-    have h2 := hs.trail_le
-    have h3 := hs.ws.varsBound
-    rw [length_trailL] at h2
-    omega
   have hinit : BLInv s.asg newLevel N s.asg N N := by
     refine ⟨rfl, Nat.le_refl _, hNt, by simp [keptB, segB], by simp [keptB, segB], rfl, rfl, rfl, rfl,
-      rfl, fun j => by simp [removedB, segB], by simp [removedB, segB]⟩
-  have bl := backtrackLoop_spec s.asg newLevel N hvalid hun s.asg
-    ({ s.shrinkFrames (newLevel.toNat + 1) with asg := {} }) N N hinit
+      rfl, fun j => by simp [removedB, segB], by simp [removedB, segB], rfl⟩
+  obtain ⟨bl, blf, bls, bld⟩ := backtrackLoop_spec s.asg newLevel N hvalid s.flags s.vars.toNat hs.ws.varsBound s.asg
+    ({ s.shrinkFrames (newLevel.toNat + 1) with asg := {} }) N N hinit rfl
   have bs := backtrackLoop_s s.asg ({ s.shrinkFrames (newLevel.toNat + 1) with asg := {} }) newLevel N N
     s.asg.trail.size
   generalize backtrackLoop s.asg ({ s.shrinkFrames (newLevel.toNat + 1) with asg := {} })
-    newLevel N N s.asg.trail.size = r at bl bs ht
+    newLevel N N s.asg.trail.size = r at bl blf bls bld bs ht
   obtain ⟨af, s2, q⟩ := r
-  simp only at bl bs
+  simp only at bl blf bls bld bs
   have tA : t.asg = { af with trail := af.trail.shrink q } := by rw [ht]; rfl
   have tL : t.level = newLevel := by rw [ht]; rfl
   have tP : t.propagate = N := by rw [ht]; rfl
-  have tS : BTS t s2 := by rw [ht]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  have tS : BTS t s2 := by rw [ht]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   have tFr : t.frameTrail = s.frameTrail.shrink (newLevel.toNat + 1) := by
     rw [(tS.trans bs).frameTrail]; rfl
   -- the removed literals
@@ -589,12 +610,18 @@ theorem backtrack_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInv Φ
     rw [elvl] at hlv
     unfold ReasonAt
     rw [eRO, eBO]
-    rcases hs.reasons l hs' hlv with e | ⟨b1, b2, b3⟩ | ⟨b1, b2, b3, b4⟩
+    have hstr : s.ReasonAt l := hst.strict hs' hlv (by have := UInt32.lt_iff_toNat_lt.mp hlt; omega)
+    rcases hstr with e | ⟨b1, b3⟩ | ⟨b1, b2, b3, b4⟩
     · exact Or.inl e
-    · exact Or.inr (Or.inl ⟨b1, (eB _ _).mpr b2, hante _ _ hll b3⟩)
+    · exact Or.inr (Or.inl ⟨b1, hante _ _ hll b3⟩)
     · refine Or.inr (Or.inr ⟨b1, (eLive _).mpr b2, by rw [eCl]; exact b3, fun x hx hne => ?_⟩)
       rw [eCl] at hx
       exact hante _ _ hll (b4 x hx hne)
+  have hbinImp : BinImplied Φ t := by
+    intro l hl hlv hb
+    obtain ⟨_, hs'⟩ := (eT l).mp hl
+    rw [elvl] at hlv; rw [eBO] at hb; rw [eRO]
+    exact hs.binImp l hs' hlv hb
   have hroots : RootImplied Φ t := by
     intro l hl hlv
     rw [elvl] at hlv
@@ -607,6 +634,55 @@ theorem backtrack_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInv Φ
     rw [eTr]; conv => rhs; rw [hsplitT]
     exact List.Sublist.append_left hKsub _
   have hrs := hs.rsizes
+  have hactT : ∀ f, ActF f s.asg s.vars.toNat → ActF f t.asg s.vars.toNat ∧ NSame f s.asg f t.asg s.vars.toNat := by
+    have hS : (R.map (fun x => (IDX x).toNat)).Nodup := by
+      have h1 : (R.map IDX).Nodup :=
+        (hrs.nodup.sublist (List.Sublist.map _ (hRsub.trans (List.drop_sublist _ _))))
+      have := List.Pairwise.map (R := fun a b : UInt32 => a ≠ b) (S := fun a b : Nat => a ≠ b)
+        UInt32.toNat (fun a b hab e => hab (UInt32.toNat_inj.mp e)) h1
+      rw [List.map_map] at this
+      exact this
+    have hSv : ∀ v ∈ R.map (fun x => (IDX x).toNat), v < s.vars.toNat ∧ asgF s.asg v = true ∧
+        s.asg.aLevel.get! v ≠ 0 := by
+      intro v hv
+      obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hv
+      have hxt : s.IsTrue x := hs.core.trailTrue x (List.mem_of_mem_drop (hRsub.subset hx))
+      refine ⟨hs.rsizes.valid hxt, ?_, ?_⟩
+      · unfold asgF
+        rcases two_mul_idx x with e | e <;> rw [e]
+        · unfold IsTrue at hxt; rw [hxt]; decide
+        · have hf := (hs.core.valCons x).1.mp hxt
+          unfold IsFalse at hf; rw [hf]; decide
+      · have := (hRmem x hx).2
+        unfold lvl at this
+        intro e; rw [e] at this; simp at this
+    have hpt : ∀ v, asgF t.asg v =
+        (asgF s.asg v && !((R.map (fun x => (IDX x).toNat)).contains v)) := by
+      intro v
+      unfold asgF
+      rw [eVal]
+      have hiff : (∃ l ∈ R, 2 * v = l.toNat ∨ 2 * v = (NOT l).toNat) ↔
+          (R.map (fun x => (IDX x).toNat)).contains v = true := by
+        simp only [List.contains_iff_mem, List.mem_map]
+        constructor
+        · rintro ⟨x, hx, h⟩
+          refine ⟨x, hx, ?_⟩
+          have h1 := IDX_toNat x
+          have h2 := IDX_toNat (NOT x); rw [IDX_NOT] at h2
+          rcases h with h | h <;> omega
+        · rintro ⟨x, hx, rfl⟩
+          exact ⟨x, hx, two_mul_idx x⟩
+      by_cases hz : ∃ l ∈ R, 2 * v = l.toNat ∨ 2 * v = (NOT l).toNat
+      · rw [ite_eq_left hz, hiff.mp hz]; simp
+      · rw [ite_eq_right hz]
+        have : (R.map (fun x => (IDX x).toNat)).contains v = false := by
+          cases h : (R.map (fun x => (IDX x).toNat)).contains v
+          · rfl
+          · exact absurd (hiff.mpr h) hz
+        rw [this]; simp
+    intro f h
+    exact actF_unassign h _ hS hSv hpt (by rw [tA, List.length_map]; exact bun)
+      (by have := hs.ws.varsBound; omega) (by rw [tA]; exact bLev)
   have hrsizes : t.ReasonSizes := by
     refine ⟨?_, ?_, ?_, ?_, ?_⟩
     · rw [hvars, tA]; simp only; rw [bRea]; exact hrs.1
@@ -614,57 +690,20 @@ theorem backtrack_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInv Φ
     · intro j hj; rw [hvars] at hj; rw [eVal]; split
       · rfl
       · exact hrs.2.2.1 j hj
-    · -- the counter
-      have hS : (R.map (fun x => (IDX x).toNat)).Nodup := by
-        have h1 : (R.map IDX).Nodup :=
-          (hrs.2.2.2.2.sublist (List.Sublist.map _ (hRsub.trans (List.drop_sublist _ _))))
-        have := List.Pairwise.map (R := fun a b : UInt32 => a ≠ b) (S := fun a b : Nat => a ≠ b)
-          UInt32.toNat (fun a b hab e => hab (UInt32.toNat_inj.mp e)) h1
-        rw [List.map_map] at this
-        exact this
-      have hSv : ∀ v ∈ R.map (fun x => (IDX x).toNat), v < s.vars.toNat ∧
-          (s.asg.values.get! (2 * v) != 0) = true := by
-        intro v hv
-        obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hv
-        have hxt : s.IsTrue x := hs.core.trailTrue x (List.mem_of_mem_drop (hRsub.subset hx))
-        refine ⟨hs.rsizes.valid hxt, ?_⟩
-        rcases two_mul_idx x with e | e <;> rw [e]
-        · unfold IsTrue at hxt; rw [hxt]; decide
-        · have hf := (hs.core.valCons x).1.mp hxt
-          unfold IsFalse at hf; rw [hf]; decide
-      have hcnt := countP_remove (fun v => s.asg.values.get! (2 * v) != 0) s.vars.toNat _ hS hSv
-      have hpt : ∀ v, (t.asg.values.get! (2 * v) != 0) =
-          ((s.asg.values.get! (2 * v) != 0) && !((R.map (fun x => (IDX x).toNat)).contains v)) := by
-        intro v
-        rw [eVal]
-        have hiff : (∃ l ∈ R, 2 * v = l.toNat ∨ 2 * v = (NOT l).toNat) ↔
-            (R.map (fun x => (IDX x).toNat)).contains v = true := by
-          simp only [List.contains_iff_mem, List.mem_map]
-          constructor
-          · rintro ⟨x, hx, h⟩
-            refine ⟨x, hx, ?_⟩
-            have h1 := IDX_toNat x
-            have h2 := IDX_toNat (NOT x); rw [IDX_NOT] at h2
-            rcases h with h | h <;> omega
-          · rintro ⟨x, hx, rfl⟩
-            exact ⟨x, hx, two_mul_idx x⟩
-        by_cases hz : ∃ l ∈ R, 2 * v = l.toNat ∨ 2 * v = (NOT l).toNat
-        · rw [ite_eq_left hz, hiff.mp hz]; simp
-        · rw [ite_eq_right hz]
-          have : (R.map (fun x => (IDX x).toNat)).contains v = false := by
-            cases h : (R.map (fun x => (IDX x).toNat)).contains v
-            · rfl
-            · exact absurd (hiff.mpr h) hz
-          rw [this]; simp
-      have hun' : t.asg.unassigned.toNat = s.asg.unassigned.toNat + R.length := by
-        rw [tA]; exact bun
-      rw [hvars, hun', List.countP_congr (fun v _ => by rw [hpt v])]
-      have := hrs.2.2.2.1
-      simp only [List.length_map] at hcnt
-      omega
-    · exact hrs.2.2.2.2.sublist (List.Sublist.map _ htsub)
+    · exact hrs.nodup.sublist (List.Sublist.map _ htsub)
+    · -- the unflushed counter: root-level literals are kept
+      have hu : t.asg.unflushed = s.asg.unflushed := by rw [tA]; exact bl.unflushed
+      rw [ufCount_iff, hfilt, List.countP_filter, hu, ← (ufCount_iff s).mp hrs.ufc]
+      apply List.countP_congr
+      intro l _
+      rw [elvl]
+      cases e : s.lvl l == 0
+      · simp
+      · have : s.lvl l = 0 := by simpa using e
+        have hk : keepB s.asg newLevel l = true := (hkeepIff l).mpr (by omega)
+        simp [hk]
   have hsinv : SInv Φ t := ⟨hcore, hlevel, hW, by rw [tAr]; exact hs.layout, hreasons, hroots,
-    hrsizes, fun c hc => hs.db c ((hdb c).mp hc), by rw [tOp]; exact hs.jump⟩
+    hrsizes, fun c hc => hs.db c ((hdb c).mp hc), hbinImp⟩
   have hPF : ∀ w k, t.PropFalseAt N w k → s.PropFalseAt P w k ∧ k ≤ newLevel.toNat := by
     intro w k hf
     obtain ⟨hfw, ⟨p, hp, hpN, hk⟩ | ⟨hn, hl0, hk⟩⟩ := hf
@@ -686,22 +725,63 @@ theorem backtrack_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInv Φ
         · have := hZ (NOT w) ⟨_, hr, Or.inl rfl⟩; omega
         · rw [eTr]; exact List.mem_append_right _ hk'
   refine ⟨hsinv, tL, tP, ?_, ?_⟩
-  · intro c hc w0 w1 rs heq k0 k1 h0 h1
-    unfold InvS at *
-    rw [tP] at h0 h1
-    obtain ⟨g0, e0⟩ := hPF w0 k0 h0
-    obtain ⟨g1, e1⟩ := hPF w1 k1 h1
-    obtain ⟨t0, ht0, htt, hlt0⟩ := hP c ((hdb c).mp hc) w0 w1 rs heq k0 k1 g0 g1
-    have hle : s.lvl t0 ≤ newLevel.toNat := by omega
-    exact ⟨t0, ht0, (hlow t0 hle).mpr htt, by rw [elvl]; exact hlt0⟩
-  · exact ⟨tAr, tWa, tDe, hvars, tOp, tIm, tIn, eLev, by rw [tA]; exact bRea, by rw [tA]; exact bBit,
-      fun l hl => ((eT l).mp hl).2, fun l hl => ((eF l).mp hl).2, fun l hl hlv => (hlow l hlv).mpr hl⟩
+  · intro c hc
+    unfold InvS; rw [tP]
+    apply InvSAt.transport (fun k => k ≤ newLevel.toNat) (fun a b ha hb => by omega) ?_ ?_ (hP c ((hdb c).mp hc))
+    · intro w k hf; obtain ⟨g, e⟩ := hPF w k hf; exact ⟨g, e, by rw [elvl]⟩
+    · intro x k hk hx hxl; exact ⟨(hlow x (by omega)).mpr hx, by rw [elvl]⟩
+  · refine ⟨tAr, tWa, tDe, hvars, tOp, tIm, tIn, eLev, by rw [tA]; exact bRea, by rw [tA]; exact bBit,
+      fun l hl => ((eT l).mp hl).2, fun l hl => ((eF l).mp hl).2, fun l hl hlv => (hlow l hlv).mpr hl,
+      by rw [tA]; exact bl.unflushed, (tS.trans bs).flags, ?_, hactT⟩
+    intro hA hD
+    have hact : ∀ l ∈ s.asg.trail.view, keepB s.asg newLevel l = false →
+        actF s.flags (IDX l).toNat = true ∧ (IDX l).toNat < s.vars.toNat := by
+      intro l hl hk
+      have hlt := hs.core.trailTrue l hl
+      have hv := hs.rsizes.valid hlt
+      refine ⟨hA.shape _ hv ?_ ?_, hv⟩
+      · unfold asgF
+        rcases two_mul_idx l with e | e <;> rw [e]
+        · unfold IsTrue at hlt; rw [hlt]; decide
+        · have hf := (hs.core.valCons l).1.mp hlt
+          unfold IsFalse at hf; rw [hf]; decide
+      · unfold keepB at hk; simp only [decide_eq_false_iff_not, UInt32.not_le] at hk
+        intro e; rw [e] at hk; exact absurd hk (by simp)
+    have d1 := bld hact hD
+    have e1 : t.flags = s2.flags := tS.flags
+    have e2 : t.queue = s2.queue := by rw [ht]; rfl
+    have e3 : t.scores = s2.scores := by rw [ht]; rfl
+    have e4 : t.stable = s2.stable := by rw [ht]; rfl
+    have e5 : s2.stable = s.stable := bls
+    rw [e1, e2, e3, e4, hvars, blf]
+    rw [e5] at d1 ⊢
+    exact d1.mono (fun v _ => by rw [tA]; rfl) (fun v _ g1 g2 => ⟨g1, by rw [tA] at g2; exact g2⟩)
+
+
+theorem backtrack_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInv Φ s) {newLevel : UInt32}
+    (hlt : newLevel < s.level) {P : Nat} (hP : ∀ c, s.InDB c → s.InvSAt P c)
+    (hPle : s.framesL[newLevel.toNat]'(by rw [hs.levelOK.len]; exact UInt32.lt_iff_toNat_lt.mp hlt) ≤ P) :
+    let t := s.backtrackWithoutUpdatingPhases newLevel
+    SInv Φ t ∧ t.level = newLevel ∧
+    t.propagate = s.framesL[newLevel.toNat]'(by rw [hs.levelOK.len]; exact UInt32.lt_iff_toNat_lt.mp hlt) ∧
+    (∀ c, t.InDB c → t.InvS c) ∧ BTRel s t newLevel :=
+  backtrack_specA hs.toA (StaleOK.of_sinv hs) hlt hP hPle
 
 end Solver
 end LeanKissat
 
 namespace LeanKissat
 namespace Solver
+
+theorem BTRel.actInv {s t : Solver} {n : UInt32} (h : BTRel s t n) (ha : ActInv s) : ActInv t := by
+  obtain ⟨c1, c2⟩ := h.act s.flags ha.core
+  have c2' : NSame s.flags s.asg t.flags t.asg s.vars.toNat := by rw [h.flags]; exact c2
+  rw [← h.flags] at c1
+  have hdb : ∀ c, t.InDB c ↔ s.InDB c := inDB_congr h.watches h.arena
+  refine ⟨by rw [h.vars]; exact c1, ?_, h.dec ha.core ha.dec⟩
+  intro c hc x hx hxv
+  rw [h.vars] at hxv
+  rw [c2' _ hxv]; exact ha.db c ((hdb c).mp hc) x hx hxv
 
 theorem BTRel.irrMono {s t : Solver} {n : UInt32} (h : BTRel s t n) : IrrMono s t := by
   apply IrrMono.of_large

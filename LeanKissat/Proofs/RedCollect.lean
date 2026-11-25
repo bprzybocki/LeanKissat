@@ -1,4 +1,5 @@
 import LeanKissat.Proofs.RedRewatch
+import LeanKissat.Proofs.RedMove
 
 /-!
 # `reduce`: the non-compacting garbage collection (`kissat_sparse_collect`)
@@ -90,16 +91,9 @@ theorem swPre_of {Φ : (Nat → Bool) → Prop} {u : Solver} {start : Ref} {P Q 
     have hR := h.sinv.reasons l ht hl
     unfold ReasonAt at hR ⊢
     rw [hRo, hBo]
-    rcases hR with h1 | ⟨h1, h2, h3⟩ | ⟨h1, h2, h3, h4⟩
+    rcases hR with h1 | ⟨h1, h3⟩ | ⟨h1, h2, h3, h4⟩
     · exact Or.inl h1
-    · refine Or.inr (Or.inl ⟨h1, ?_, (ante_congr e2).mpr h3⟩)
-      unfold BinWatched at *
-      rw [f4]
-      have hvl : (IDX l).toNat < u.vars.toNat := h.sinv.rsizes.valid ht
-      rw [ite_eq_left hvl]
-      apply List.mem_filter.mpr ⟨h2, ?_⟩
-      simp only [flushKeep, Bool.not_eq_true', Bool.or_eq_false_iff]
-      exact ⟨fixedValue_not_true (Or.inl ⟨ht, hl⟩), fixedValue_not_true (Or.inr h3.1)⟩
+    · exact Or.inr (Or.inl ⟨h1, (ante_congr e2).mpr h3⟩)
     · exact Or.inr (Or.inr ⟨h1, (hlive _).mpr h2, by rw [hcl]; exact h3,
         fun x hx hne => (ante_congr e2).mpr (h4 x (by rw [← hcl]; exact hx) hne)⟩)
   · rw [hT] at ht; rw [hL] at hl; rw [hBo] at hb; rw [hRo] at hd hs ⊢; rw [e1]
@@ -137,6 +131,8 @@ structure CollOut (u : Solver) (start : Ref) (P Q N : List Ref) (f : Solver) : P
   rsz : f.asg.aReason.size = u.asg.aReason.size ∧ f.asg.aBits.size = u.asg.aBits.size
   bits : ∀ i b, AnaBit b → f.abit i b = u.abit i b
   reasons : ∀ l, u.IsTrue l → 0 < u.lvl l → f.ReasonAt l
+  binR : ∀ l, u.IsTrue l → 0 < u.lvl l → f.binOf l = true →
+    (u.binOf l = true ∧ f.reasonOf l = u.reasonOf l) ∨ f.BinWatched l (f.reasonOf l)
   vars : f.vars = u.vars
   delayed : f.delayed = u.delayed
   level : f.level = u.level
@@ -144,19 +140,24 @@ structure CollOut (u : Solver) (start : Ref) (P Q N : List Ref) (f : Solver) : P
   propagate : f.propagate = u.propagate
   clause : f.clause = u.clause
   flg : Flg f = Flg u
+  marks : f.marks = u.marks
+  llReset : f.lastLearned = #[INVALID_REF, INVALID_REF, INVALID_REF, INVALID_REF]
+  act : actF f.flags = actF u.flags
+  fq : f.queue = u.queue ∧ f.scores = u.scores ∧ f.stable = u.stable
 
 theorem _root_.LeanKissat.Arena.LayoutTo.congr_hdr {a b : Arena} : ∀ {r : Ref} {e : Nat} {refs : List Ref}, LayoutTo a r e refs →
-    (∀ x ∈ refs, a.word0 x = b.word0 x ∧ a.size x = b.size x) → LayoutTo b r e refs := by
+    (∀ x ∈ refs, a.word0 x = b.word0 x ∧ a.size x = b.size x ∧ a.shrunken x = false) → LayoutTo b r e refs := by
   intro r e refs
   induction refs generalizing r with
   | nil => intro h _; exact h
   | cons r' rs ih =>
     intro h hq
-    obtain ⟨rfl, hlt, hsh, hnext, hrest⟩ := h
-    obtain ⟨e0, e2⟩ := hq r' (List.mem_cons_self ..)
+    obtain ⟨rfl, hlt, _, hnext, hrest⟩ := h
+    obtain ⟨e0, e2, hsh⟩ := hq r' (List.mem_cons_self ..)
     have hn := nextClause_eq e0 e2 hsh
     have hshb : b.shrunken r' = false := by unfold shrunken; rw [← flag_eq_of_word0 e0]; exact hsh
-    refine ⟨rfl, hlt, hshb, by rw [← hn, hnext, e2], ?_⟩
+    refine ⟨rfl, hlt, termOK_of_not_shrunken _ _ hshb, by rw [← hn, hnext, ext_of_not_shrunken _ _ hsh,
+      ext_of_not_shrunken _ _ hshb, e2], ?_⟩
     rw [← hn]
     exact ih hrest (fun x hx => hq x (List.mem_cons_of_mem _ hx))
 
@@ -173,13 +174,18 @@ structure SFields (f u : Solver) : Prop where
   propagate : f.propagate = u.propagate
   clause : f.clause = u.clause
   flg : Flg f = Flg u
+  marks : f.marks = u.marks
+  queue : f.queue = u.queue
+  scores : f.scores = u.scores
+  stable : f.stable = u.stable
 
 theorem SFields.trans {a b c : Solver} (h1 : SFields a b) (h2 : SFields b c) : SFields a c :=
   ⟨h1.vars.trans h2.vars, h1.delayed.trans h2.delayed, h1.level.trans h2.level, h1.frameTrail.trans h2.frameTrail,
-    h1.propagate.trans h2.propagate, h1.clause.trans h2.clause, h1.flg.trans h2.flg⟩
+    h1.propagate.trans h2.propagate, h1.clause.trans h2.clause, h1.flg.trans h2.flg, h1.marks.trans h2.marks,
+    h1.queue.trans h2.queue, h1.scores.trans h2.scores, h1.stable.trans h2.stable⟩
 
 theorem sfields_RW {f t : Solver} (h : stripRW f = stripRW t) : SFields f t := by
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · have := congrArg Solver.vars h; exact this
   · have := congrArg Solver.delayed h; exact this
   · have := congrArg Solver.level h; exact this
@@ -187,9 +193,13 @@ theorem sfields_RW {f t : Solver} (h : stripRW f = stripRW t) : SFields f t := b
   · have := congrArg Solver.propagate h; exact this
   · have := congrArg Solver.clause h; exact this
   · rw [← flg_stripRW f, ← flg_stripRW t, h]
+  · have := congrArg Solver.marks h; exact this
+  · have := congrArg Solver.queue h; exact this
+  · have := congrArg Solver.scores h; exact this
+  · have := congrArg Solver.stable h; exact this
 
 theorem sfields_T {f t : Solver} (h : stripT f = stripT t) : SFields f t := by
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · have := congrArg Solver.vars h; exact this
   · have := congrArg Solver.delayed h; exact this
   · have := congrArg Solver.level h; exact this
@@ -197,9 +207,13 @@ theorem sfields_T {f t : Solver} (h : stripT f = stripT t) : SFields f t := by
   · have := congrArg Solver.propagate h; exact this
   · have := congrArg Solver.clause h; exact this
   · rw [← flg_stripT f, ← flg_stripT t, h]
+  · have := congrArg Solver.marks h; exact this
+  · have := congrArg Solver.queue h; exact this
+  · have := congrArg Solver.scores h; exact this
+  · have := congrArg Solver.stable h; exact this
 
 theorem sfields_W {f t : Solver} (h : stripW f = stripW t) : SFields f t := by
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · have := congrArg Solver.vars h; exact this
   · have := congrArg Solver.delayed h; exact this
   · have := congrArg Solver.level h; exact this
@@ -207,6 +221,10 @@ theorem sfields_W {f t : Solver} (h : stripW f = stripW t) : SFields f t := by
   · have := congrArg Solver.propagate h; exact this
   · have := congrArg Solver.clause h; exact this
   · rw [← flg_stripW f, ← flg_stripW t, h]
+  · have := congrArg Solver.marks h; exact this
+  · have := congrArg Solver.queue h; exact this
+  · have := congrArg Solver.scores h; exact this
+  · have := congrArg Solver.stable h; exact this
 
 theorem filt_congr {w u : Solver} (ha : w.arena = u.arena) (hs : w.asg = u.asg) (o : Ref) : filt w o = filt u o := by
   unfold filt clauseL rootF value level'; rw [ha, hs]
@@ -264,11 +282,13 @@ theorem ante_view {t u : Solver} (h : t.asg = { u.asg with aReason := t.asg.aRea
 
 theorem collOut_of {Φ : (Nat → Bool) → Prop} {u : Solver} {start : Ref} {P Q N : List Ref} {t f : Solver}
     (h : ColPre Φ u start P Q) (hO : SwOut (u.flushAllWatchedClauses start) start Q t N)
-    (hR : RWI t start f N []) : CollOut u start P Q N f := by
+    (hR : RWI t start f N []) (hll : t.lastLearned = #[INVALID_REF, INVALID_REF, INVALID_REF, INVALID_REF]) :
+    CollOut u start P Q N f := by
   have hW := h.sinv.ws
   obtain ⟨f1, f2, f3, f4⟩ := flush_entries u start hW.varsBound hW.words
   have hp := swPre_of h
-  generalize u.flushAllWatchedClauses start = w at f1 f2 f3 f4 hO hp
+  have hfA : actF (u.flushAllWatchedClauses start).flags = actF u.flags := actF_flushAllLoop _ _ _ _
+  generalize u.flushAllWatchedClauses start = w at f1 f2 f3 f4 hO hp hfA
   obtain ⟨e1, e2, e3, _, _⟩ := stripW_fields f1
   have hFt : f.asg = t.asg := by have := congrArg Solver.asg hR.frame; exact this
   have hSF : SFields f u := (sfields_RW hR.frame).trans ((sfields_T hO.frame).trans (sfields_W f1))
@@ -283,7 +303,7 @@ theorem collOut_of {Φ : (Nat → Bool) → Prop} {u : Solver} {start : Ref} {P 
   have hPf : LayoutTo f.arena 0 start.toNat P' := hPt.congr (hR.pre.symm.mono (Nat.le_refl _) (Nat.le_refl _))
   have hNf : LayoutTo f.arena start f.arena.sizeWards N := by
     rw [hfsw]
-    exact hO.lnew.congr_hdr (fun x hx => ⟨(hR.done x (by simp [hx])).1.symm, (hR.done x (by simp [hx])).2.1.symm⟩)
+    exact hO.lnew.congr_hdr (fun x hx => ⟨(hR.done x (by simp [hx])).1.symm, (hR.done x (by simp [hx])).2.1.symm, hO.shr x hx⟩)
   have hall : LayoutTo f.arena 0 f.arena.sizeWards (P' ++ N) := hPf.append hNf
   have hch : f.arena.chain 0 f.arena.sizeWards = P' ++ N := hall.chain_eq _ (by
     have := hall.length_le; simp at this ⊢; omega)
@@ -295,6 +315,8 @@ theorem collOut_of {Φ : (Nat → Bool) → Prop} {u : Solver} {start : Ref} {P 
     intro x hx
     obtain ⟨_, bt, _⟩ := hPt.mem_bounds x hx
     obtain ⟨_, bw, _⟩ := hP'w.mem_bounds x hx
+    have := wardsOfClause_mono (size_le_ext t.arena x)
+    have := wardsOfClause_mono (size_le_ext w.arena x)
     obtain ⟨a0, a1, a2, a3⟩ := clause_eq_of_eqOn (a := t.arena) (b := f.arena) (x := x)
       (hR.pre.symm.mono (Nat.zero_le _) (by omega))
     obtain ⟨b0, b1, b2, b3⟩ := clause_eq_of_eqOn (a := w.arena) (b := t.arena) (x := x)
@@ -315,9 +337,15 @@ theorem collOut_of {Φ : (Nat → Bool) → Prop} {u : Solver} {start : Ref} {P 
   have hfasg : f.asg = { u.asg with aReason := f.asg.aReason, aBits := f.asg.aBits } := by
     rw [hFt]; have := hO.asg; rw [e2] at this; exact this
   have hfu : f.asg.values = u.asg.values := (asg_view hfasg).1
+  have hactF : actF f.flags = actF u.flags := by
+    have e1 : f.flags = t.flags := by have := congrArg Solver.flags hR.frame; exact this
+    have e2 : t.flags = w.flags := by have := congrArg Solver.flags hO.frame; exact this
+    rw [e1, e2, hfA]
   refine ⟨hlay, hch, hNf, hpv, ?_, ?_, ?_, ?_, hR.words, by rw [hR.wsz, hO.wsz, f2], hfasg,
-    by rw [hFt, hO.rsz.1, hO.rsz.2, e2]; exact ⟨rfl, rfl⟩, fun i b hb => ?_, ?_, hSF.vars, hSF.delayed,
-    hSF.level, hSF.frameTrail, hSF.propagate, hSF.clause, hSF.flg⟩
+    by rw [hFt, hO.rsz.1, hO.rsz.2, e2]; exact ⟨rfl, rfl⟩, fun i b hb => ?_, ?_, ?_, hSF.vars, hSF.delayed,
+    hSF.level, hSF.frameTrail, hSF.propagate, hSF.clause, hSF.flg, hSF.marks,
+    by rw [← hll]; have := congrArg Solver.lastLearned hR.frame; exact this, hactF,
+    ⟨hSF.queue, hSF.scores, hSF.stable⟩⟩
   · -- new clauses
     intro n hn
     obtain ⟨o, ho, g, hlit, hred, hgar, hsea, hsz⟩ := hO.newCl n hn
@@ -384,7 +412,7 @@ theorem collOut_of {Φ : (Nat → Bool) → Prop} {u : Solver} {start : Ref} {P 
     unfold RS at hRS
     split at hRS
     · rename_i hc
-      rcases hRw with hd | ⟨hb1, _⟩ | ⟨_, hlive, hlin, hante⟩
+      rcases hRw with ⟨_, hd⟩ | ⟨hb1, _⟩ | ⟨_, hlive, hlin, hante⟩
       · exact absurd hd hc.2.1
       · rw [hc.1] at hb1; simp at hb1
       rcases hRS with ⟨h1, _⟩ | ⟨h1, n, hn, h2, h3⟩ | ⟨h1, h2, h3, h4⟩
@@ -395,35 +423,48 @@ theorem collOut_of {Φ : (Nat → Bool) → Prop} {u : Solver} {start : Ref} {P 
         unfold ReasonAt
         rw [eR, eB, h2]
         refine Or.inr (Or.inr ⟨h1, hLiveN n hn, ?_, fun x hx hne => ?_⟩)
-        · show l ∈ f.arena.litsL n
-          apply hperm.symm.subset
-          unfold filt
-          apply List.mem_filter.mpr ⟨hlin, ?_⟩
-          have : w.rootF l = false := by
-            unfold rootF; have := (hp.core.valCons l).2
-            have hf : ¬ w.IsFalse l := fun hf => this ⟨hTw, hf⟩
-            rw [isFalse_iff_vFalse] at hf
-            simp only [value]; simp [hf]
-          simp [this]
+        · -- rewatching sorted the only non-false literal `l` to the front
+          have hlf : l ∈ filt w (w.reasonOf l) := by
+            unfold filt
+            apply List.mem_filter.mpr ⟨List.mem_of_mem_take hlin, ?_⟩
+            have : w.rootF l = false := by
+              unfold rootF; have := (hp.core.valCons l).2
+              have hf : ¬ w.IsFalse l := fun hf => this ⟨hTw, hf⟩
+              rw [isFalse_iff_vFalse] at hf
+              simp only [value]; simp [hf]
+            simp [this]
+          obtain ⟨_, d1', _, _, d5⟩ := hR.done n (by simp [hn])
+          obtain ⟨_, _, _, h3', _, _, _, hsz3⟩ := hO.newCl n hn
+          have hwv : w.asg.values = u.asg.values := by rw [e2]
+          have hTv : w.asg.values.get! l.toNat = VAL_TRUE := hTw
+          have h0 := d5 ⟨l, by rw [h3]; exact hlf, by rw [htv, ← hwv, hTv]; decide⟩
+          have hsz2 : 2 ≤ (f.arena.size n).toNat := by rw [d1']; omega
+          have hm0 : f.arena.lit n 0 ∈ w.clauseL (w.reasonOf l) :=
+            filt_sub (hperm.subset (lit_mem_litsL _ _ _ (by omega)))
+          have e0 : f.arena.lit n 0 = l := by
+            apply Classical.byContradiction; intro hne
+            have hF : w.asg.values.get! (f.arena.lit n 0).toNat = VAL_FALSE := (hante _ hm0 hne).1
+            rw [htv, ← hwv, hF] at h0; exact absurd h0 (by decide)
+          exact (mem_take2 hsz2).mpr (Or.inl e0.symm)
         · have hx' : x ∈ filt w (w.reasonOf l) := hperm.subset hx
           exact (hAft x).mpr (hante x (filt_sub hx') hne)
       · -- binary reason
         unfold ReasonAt
         rw [eR, eB]
-        exact Or.inr (Or.inl ⟨h1, hBf _ _ h2, (hAft _).mpr (hante _ h3 h4)⟩)
+        exact Or.inr (Or.inl ⟨h1, (hAft _).mpr (hante _ h3 h4)⟩)
     · rename_i hc
       obtain ⟨h1, h2⟩ := hRS
       unfold ReasonAt
       rw [eR, eB, h1, h2]
-      rcases hRw with hd | ⟨hb1, hb2, hb3⟩ | ⟨hb1, hlive, hlin, hante⟩
+      rcases hRw with hd | ⟨hb1, hb3⟩ | ⟨hb1, hlive, hlin, hante⟩
       · exact Or.inl hd
-      · exact Or.inr (Or.inl ⟨hb1, hBf _ _ (hBt _ _ hb2), (hAft _).mpr hb3⟩)
+      · exact Or.inr (Or.inl ⟨hb1, (hAft _).mpr hb3⟩)
       · -- an old large reason before `start`
         have hwr : w.refsL = P' ++ Q := by unfold refsL; rw [e1]; exact h.refs
         have hmem := hlive.1; rw [hwr] at hmem
         have hbd : (w.reasonOf l).toNat < 2 ^ 31 := by
           have := (hp.lay.mem_bounds (show w.reasonOf l ∈ w.arena.chain 0 w.arena.sizeWards from hlive.1))
-          have := hp.lay.bound; have := wardsOfClause_pos (w.arena.size (w.reasonOf l)).toNat; omega
+          have := hp.lay.bound; have := wardsOfClause_pos (w.arena.ext (w.reasonOf l)); omega
         have hdec : w.reasonOf l ≠ DECISION_REASON := by
           intro e; rw [e] at hbd; simp [DECISION_REASON] at hbd
         have hlt : ¬ start ≤ w.reasonOf l := fun hs => hc ⟨hb1, hdec, hs⟩
@@ -441,6 +482,26 @@ theorem collOut_of {Φ : (Nat → Bool) → Prop} {u : Solver} {start : Ref} {P 
         have := hlive.2
         unfold garbage at this ⊢; rw [flag_eq_of_word0 v0, ← e1]; exact this
 
+  · -- binary reasons
+    intro l ht hl hb
+    have hTw : w.IsTrue l := by unfold IsTrue; rw [e2]; exact ht
+    have hLw : 0 < w.lvl l := by unfold lvl; rw [e2]; exact hl
+    have hRS := hO.reasons l hTw hLw
+    have eR : f.reasonOf l = t.reasonOf l := by unfold reasonOf reasonIdx; rw [hFt]
+    have eB : f.binOf l = t.binOf l := by unfold binOf isBinaryReason abit abits; rw [hFt]
+    have eRw : w.reasonOf l = u.reasonOf l := by unfold reasonOf reasonIdx; rw [e2]
+    have eBw : w.binOf l = u.binOf l := by unfold binOf isBinaryReason abit abits; rw [e2]
+    rw [eB] at hb
+    unfold RS at hRS
+    split at hRS
+    · rcases hRS with ⟨_, _, h1⟩ | ⟨h1, _⟩ | ⟨_, h2, _, _⟩
+      · rw [h1] at hb; simp at hb
+      · rw [h1] at hb; simp at hb
+      · right; rw [eR]; exact hBf _ _ h2
+    · obtain ⟨h1, h2⟩ := hRS
+      left
+      exact ⟨by rw [← eBw, ← h2]; exact hb, by rw [eR, h1, eRw]⟩
+
 /-! ### The invariants after the collection -/
 
 section Final
@@ -448,7 +509,7 @@ variable {Φ : (Nat → Bool) → Prop} {u : Solver} {start : Ref} {P Q N : List
 
 theorem CollOut.P_lt (h : ColPre Φ u start P Q) {x : Ref} (hx : x ∈ P) : x.toNat < start.toNat := by
   have := (h.lp.mem_bounds x hx).2.1
-  have := wardsOfClause_pos (u.arena.size x).toNat
+  have := wardsOfClause_pos (u.arena.ext x)
   omega
 
 theorem CollOut.N_ge (hC : CollOut u start P Q N f) {x : Ref} (hx : x ∈ N) : start.toNat ≤ x.toNat :=
@@ -613,16 +674,8 @@ theorem nonFalse_of_invS {u : Solver} {Φ : (Nat → Bool) → Prop} (hs : SInv 
     have hc := hs.core
     obtain ⟨k0, h0⟩ := propFalse_of_complete hc.valCons hc.trueOnTrail hc.lvlVar hprop (hf w0 (by simp))
     obtain ⟨k1, h1⟩ := propFalse_of_complete hc.valCons hc.trueOnTrail hc.lvlVar hprop (hf w1 (by simp))
-    obtain ⟨t, ht, htt, _⟩ := hinv w0 w1 rest rfl k0 k1 h0 h1
+    obtain ⟨t, ht, htt, _⟩ := hinv.1 w0 w1 rest rfl k0 k1 h0 h1
     exact (hc.valCons t).2 ⟨htt, hf t ht⟩
-
-theorem rootF_iff {u : Solver} (x : Lit) : u.rootF x = true ↔ u.IsFalse x ∧ u.lvl x = 0 := by
-  unfold rootF lvl level'
-  rw [isFalse_iff_vFalse]
-  simp only [Bool.and_eq_true, beq_iff_eq, value]
-  constructor
-  · rintro ⟨h1, h2⟩; exact ⟨h1, by rw [h2]; rfl⟩
-  · rintro ⟨h1, h2⟩; exact ⟨h1, UInt32.toNat_inj.mp (by simpa using h2)⟩
 
 /-- Dropping root-level false literals keeps implied clauses implied. -/
 theorem implied_filt {u : Solver} {Φ : (Nat → Bool) → Prop} (hs : SInv Φ u) {o : Ref}
@@ -685,6 +738,19 @@ theorem CollOut.inDB (hC : CollOut u start P Q N f) (h : ColPre Φ u start P Q) 
     · exact Or.inr (Or.inr (Or.inl ⟨a, b, rfl, h1⟩))
     · exact Or.inr (Or.inr (Or.inr ⟨a, b, o, ho, rfl, ⟨by rw [h.refs]; simp [ho], g⟩, h2⟩))
 
+/-- Every literal of a collected clause occurs in a clause before the collection. -/
+theorem CollOut.dbMem (hC : CollOut u start P Q N f) (h : ColPre Φ u start P Q) {c : List Lit} (hc : f.InDB c)
+    {x : Lit} (hx : x ∈ c) : ∃ c', u.InDB c' ∧ x ∈ c' := by
+  have hsub : ∀ {o : Ref} {y : Lit}, y ∈ filt u o → y ∈ u.clauseL o := fun hy => by
+    unfold filt at hy; exact (List.mem_filter.mp hy).1
+  rcases hC.inDB h hc with ⟨r, _, hl, rfl⟩ | ⟨n, _, o, _, hlo, hp, _⟩ | ⟨a, b, rfl, hab⟩ | ⟨a, b, o, _, rfl, hlo, hf⟩
+  · exact ⟨_, (inDB_iff _ _).mpr (Or.inl ⟨r, hl, rfl⟩), hx⟩
+  · exact ⟨_, (inDB_iff _ _).mpr (Or.inl ⟨o, hlo, rfl⟩), hsub (hp.subset hx)⟩
+  · exact ⟨_, (inDB_iff _ _).mpr (Or.inr ⟨a, b, hab, rfl⟩), hx⟩
+  · refine ⟨_, (inDB_iff _ _).mpr (Or.inl ⟨o, hlo, rfl⟩), hsub ?_⟩
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
+    rcases hf with e | e <;> rw [e] <;> rcases hx with rfl | rfl <;> simp
+
 theorem rootT_iff {u : Solver} (x : Lit) : u.rootT x = true ↔ u.IsTrue x ∧ u.lvl x = 0 := by
   unfold rootT lvl level'
   rw [isTrue_iff_vTrue]
@@ -745,15 +811,27 @@ theorem CollOut.final (hC : CollOut u start P Q N f) (h : ColPre Φ u start P Q)
         have : ¬ (u.IsFalse x ∧ u.lvl x = 0) := fun e => hxf e.1
         rw [← rootF_iff] at this; simpa using this⟩
       have h0 := not_false_of_vNeg (hfront ⟨x, hxF, vNeg_false_of_not_false hs.core hxf⟩)
-      intro w0 w1 rest e k0 k1 hw0 _
-      obtain ⟨rest', hr'⟩ := clauseL_head (s := f) (r := n) (by omega)
-      rw [hr'] at e
-      have : w0 = f.lit0 n := (List.cons.inj e).1.symm
-      rw [this] at hw0
-      exact absurd hw0.1 h0
+      refine ⟨fun w0 w1 rest e k0 k1 hw0 _ => ?_, fun a b e => ?_⟩
+      · obtain ⟨rest', hr'⟩ := clauseL_head (s := f) (r := n) (by omega)
+        rw [hr'] at e
+        have : w0 = f.lit0 n := (List.cons.inj e).1.symm
+        rw [this] at hw0
+        exact absurd hw0.1 h0
+      · exfalso
+        have hl := congrArg List.length e
+        simp [clauseL] at hl
+        omega
     · exact h.invS _ (Or.inr ⟨a, b, hab, rfl⟩)
     · -- a new binary clause: its two literals are not both false
-      intro w0 w1 rest e k0 k1 hw0 hw1
+      refine ⟨fun w0 w1 rest e k0 k1 hw0 hw1 => ?_, fun a' b' e k hb hl0 => ?_⟩
+      rotate_left
+      · exfalso
+        have eb : b = b' := (List.cons.inj (List.cons.inj e).2).1
+        subst eb
+        have hbF : b ∈ filt u o := by rcases hf with hf | hf <;> rw [hf] <;> simp
+        have hnr := (List.mem_filter.mp hbF).2
+        have hr : u.rootF b = true := (rootF_iff b).mpr ⟨hb.1, hl0⟩
+        simp [hr] at hnr
       exfalso
       have hlen : 2 ≤ (u.clauseL o).length := by
         have := (h.sinv.ws.live o hlo).1; unfold clauseL; simp; omega
@@ -769,7 +847,7 @@ theorem CollOut.final (hC : CollOut u start P Q N f) (h : ColPre Φ u start P Q)
         rw [hx'] at hxf <;> first | exact hxf hfa | exact hxf hfb
   -- the irredundant clauses
   have hmono : IrrMono u f := by
-    refine ⟨fun d hd => ?_, fun l hl => (hRT l).mpr hl⟩
+    refine IrrMono.mk' (fun d hd => ?_) (fun l hl => (hRT l).mpr hl)
     rcases hd with ⟨r, hl, hred, rfl⟩ | ⟨a, b, hab, rfl⟩
     · have hmem := hl.1; rw [h.refs] at hmem
       rcases List.mem_append.mp hmem with hP | hQ
@@ -817,16 +895,20 @@ theorem CollOut.final (hC : CollOut u start P Q N f) (h : ColPre Φ u start P Q)
     · rw [eFr, eTr]; exact hl.framesLt
     · rw [hC.frameTrail]; exact hl.frames0
   have hrs : f.ReasonSizes := by
-    obtain ⟨r1, r2, r3, r4, r5⟩ := hs.rsizes
+    obtain ⟨r1, r2, r3, r5, r6⟩ := hs.rsizes
     refine ⟨by rw [hC.rsz.1, hC.vars]; exact r1, by rw [hC.rsz.2, hC.vars]; exact r2, fun j hj => ?_, ?_, ?_⟩
     · rw [v1]; exact r3 j (by rw [← hC.vars]; exact hj)
-    · rw [v4, v1, hC.vars]; exact r4
     · rw [eTr]; exact r5
+    · rw [Asg.UFCount_eq (b := u.asg) (by rw [hC.asg]) (by rw [hC.asg]) (by rw [hC.asg])]; exact r6
   refine ⟨⟨hcore, hlev, hC.watchStruct h, hC.lay, fun l ht hl => ?_, fun l ht hl => ?_, hrs, hdb, ?_⟩,
     hinv, hmono⟩
   · rw [eT] at ht; rw [eL] at hl; exact hC.reasons l ht hl
   · rw [eT] at ht; rw [eL] at hl; exact hs.roots l ht hl
-  · rw [Flg.options hC.flg]; exact hs.jump
+  · intro l ht hl hb
+    rw [eT] at ht; rw [eL] at hl
+    rcases hC.binR l ht hl hb with ⟨h1, h2⟩ | h1
+    · rw [h2]; exact hs.binImp l ht hl h1
+    · exact hdb _ ((inDB_iff _ _).mpr (Or.inr ⟨_, _, h1, rfl⟩))
 
 end Final
 
@@ -843,6 +925,89 @@ theorem rewatchClauses_np (t : Solver) (start : Ref) : (t.rewatchClauses start).
   | nil => rfl
   | cons x L ih => simp only [List.foldl_cons]; rw [ih, rewatchClause_np]
 
+theorem sparseSweep_lastLearned (s : Solver) (start : Ref) (m : Lit → Lit) :
+    (s.sparseSweepGarbageClauses start m).2.lastLearned = #[INVALID_REF, INVALID_REF, INVALID_REF, INVALID_REF] := by
+  unfold sparseSweepGarbageClauses; rfl
+
+theorem move_lastLearned (s : Solver) (ref : Ref) :
+    (s.moveRedundantClausesToTheEnd ref).lastLearned = #[INVALID_REF, INVALID_REF, INVALID_REF, INVALID_REF] := by
+  unfold moveRedundantClausesToTheEnd; rfl
+
+theorem move_np (s : Solver) (ref : Ref) (h : s.notPorted = true) :
+    (s.moveRedundantClausesToTheEnd ref).notPorted = true := by
+  unfold moveRedundantClausesToTheEnd
+  dsimp only
+  generalize hm : s.markReasonClauses ref true = m
+  have hmn : m.notPorted = true := by
+    rw [← hm]; unfold markReasonClauses
+    have : ∀ n (t : Solver) i, t.notPorted = true → (markReasonLoop ref true n t i).notPorted = true := by
+      intro n t i
+      induction t, i using markReasonLoop.induct ref true n with
+      | case1 t i hi idx r t' ih =>
+        intro ht; rw [markReasonLoop, ite_eq_left hi]; dsimp only; apply ih
+        simp only [t']; split
+        · rfl
+        · split
+          · exact ht
+          · exact ht
+      | case2 t i hi => intro ht; rw [markReasonLoop, ite_eq_right hi]; exact ht
+    exact this _ _ _ h
+  obtain ⟨_, _, _, f4, _⟩ := sweepFinal_fields
+    (moveRedLoop m.arena.words (moveIrrLoop m.arena.words m.arena.sizeWards m
+      (if m.lastIrredundant == INVALID_REF then none else some m.lastIrredundant) #[] ref.toNat ref.toNat
+      m.arena.sizeWards).1 none _ _).1 (UInt32.ofNat _) _ _
+  rw [f4]
+  exact moveRedLoop_np _ _ _ _ _ (moveIrrLoop_np _ _ _ _ _ _ _ _ hmn)
+
+theorem sweepFinal_incons (r1 : Solver) (dst : Ref) (fr li : Option Ref) :
+    (((r1.updateFirstReducibleEnd dst fr).updateLastIrredundantEnd dst li).resetLastLearned).inconsistent =
+      r1.inconsistent := by
+  have := congrArg Solver.inconsistent (sweepFinal_fields r1 dst fr li).2.2.2.2; exact this
+
+theorem moveClause_incons (old : U32Vec) (s : Solver) (p q w : Nat) :
+    (moveClause old s p q w).inconsistent = s.inconsistent := by
+  unfold moveClause updateLargeReasonFrom updateLargeReason
+  dsimp only
+  repeat' split
+  all_goals rfl
+
+theorem move_incons (s : Solver) (ref : Ref) :
+    (s.moveRedundantClausesToTheEnd ref).inconsistent = s.inconsistent := by
+  have hR : ∀ (old : U32Vec) (L : List Nat) (t : Solver) (first : Option Ref) (q : Nat),
+      (moveRedLoop old t first q L).1.inconsistent = t.inconsistent := by
+    intro old L
+    induction L with
+    | nil => intro _ _ _; rfl
+    | cons x L ih => intro t first q; rw [moveRedLoop, ih, moveClause_incons]
+  have hI : ∀ (old : U32Vec) (e fuel : Nat) (t : Solver) (li : Option Ref) (reds : Array Nat) (p q : Nat),
+      (moveIrrLoop old e t li reds p q fuel).1.inconsistent = t.inconsistent := by
+    intro old e fuel
+    induction fuel with
+    | zero => intro _ _ _ _ _; rfl
+    | succ n ih =>
+      intro t li reds p q
+      rw [moveIrrLoop]
+      split
+      · rfl
+      · dsimp only; split
+        · exact ih _ _ _ _ _
+        · rw [ih, moveClause_incons]
+  have hM : ∀ n (t : Solver) i, (markReasonLoop ref true n t i).inconsistent = t.inconsistent := by
+    intro n t i
+    induction t, i using markReasonLoop.induct ref true n with
+    | case1 t i hi idx r t' ih =>
+      rw [markReasonLoop, ite_eq_left hi]; dsimp only
+      refine Eq.trans ih ?_
+      simp only [t']; split
+      · rfl
+      · split <;> rfl
+    | case2 t i hi => rw [markReasonLoop, ite_eq_right hi]
+  unfold moveRedundantClausesToTheEnd
+  dsimp only
+  generalize hm : s.markReasonClauses ref true = m
+  have hmi : m.inconsistent = s.inconsistent := by rw [← hm]; exact hM _ _ _
+  rw [sweepFinal_incons, hR, hI, hmi]
+
 /-- The non-compacting garbage collection. -/
 theorem sparseCollect_spec {Φ : (Nat → Bool) → Prop} {u : Solver} {start : Ref} {P Q : List Ref}
     (h : ColPre Φ u start P Q) :
@@ -853,16 +1018,36 @@ theorem sparseCollect_spec {Φ : (Nat → Bool) → Prop} {u : Solver} {start : 
   obtain ⟨f1, f2, f3, f4⟩ := flush_entries u start hW.varsBound hW.words
   unfold sparseCollect
   simp only [Bool.false_eq_true, ite_false]
-  generalize (u.flushAllWatchedClauses start).sparseSweepGarbageClauses start = R at hsw ⊢
-  obtain ⟨res, t⟩ := R
-  dsimp only at hsw ⊢
-  by_cases hres : (res != INVALID_REF) = true
-  · rw [ite_eq_left hres]; exact Or.inl rfl
-  rw [ite_eq_right hres]
-  rcases hsw with hf | ⟨N, hO⟩
+  have hll := sparseSweep_lastLearned (u.flushAllWatchedClauses start) start mapLiteralNoCompact
+  generalize (u.flushAllWatchedClauses start).sparseSweepGarbageClauses start mapLiteralNoCompact = R at hsw hll ⊢
+  obtain ⟨res, t0⟩ := R
+  dsimp only at hsw hll ⊢
+  -- the move (if any)
+  have hmv : (if (res != INVALID_REF) = true then t0.moveRedundantClausesToTheEnd res else t0).notPorted = true ∨
+      ∃ N, SwOut (u.flushAllWatchedClauses start) start Q
+        (if (res != INVALID_REF) = true then t0.moveRedundantClausesToTheEnd res else t0) N ∧
+        (if (res != INVALID_REF) = true then t0.moveRedundantClausesToTheEnd res else t0).lastLearned =
+          #[INVALID_REF, INVALID_REF, INVALID_REF, INVALID_REF] := by
+    by_cases hres : (res != INVALID_REF) = true
+    · rw [ite_eq_left hres]
+      rcases hsw with hf | ⟨N, hO, hr⟩
+      · exact Or.inl (move_np _ _ hf)
+      · have hrN : res ∈ N := by
+          rcases hr with e | e
+          · rw [e] at hres; simp at hres
+          · exact e
+        rcases move_spec hp hO hrN with h' | ⟨N', h'⟩
+        · exact Or.inl h'
+        · exact Or.inr ⟨N', h', move_lastLearned _ _⟩
+    · rw [ite_eq_right hres]
+      rcases hsw with hf | ⟨N, hO, _⟩
+      · exact Or.inl hf
+      · exact Or.inr ⟨N, hO, hll⟩
+  generalize (if (res != INVALID_REF) = true then t0.moveRedundantClausesToTheEnd res else t0) = t at hmv ⊢
+  rcases hmv with hf | ⟨N, hO, hll'⟩
   · left; rw [rewatchClauses_np]; exact hf
   right
-  refine ⟨N, collOut_of h hO (rewatch_spec hO.lnew ?_ ?_ hO.lay hO.words)⟩
+  refine ⟨N, collOut_of h hO (rewatch_spec hO.lnew ?_ ?_ hO.lay hO.words) hll'⟩
   · intro n hn x hx
     obtain ⟨o, ho, g, hlit, _⟩ := hO.newCl n hn
     rw [hlit] at hx

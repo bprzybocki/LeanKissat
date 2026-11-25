@@ -398,37 +398,26 @@ decreasing_by
   dsimp only [st, w'] at h2
   omega
 
-/-- Port of `walking_phase` (walk.c): `init_walker`, `init_walker_limit`,
-  `local_search_round`, `save_final_minimum`, `release_walker` and the dense mode
-  switch around it. -/
-def walkingPhase (s : Solver) : Solver := Id.run do
-  let s := INC! s walks
-  -- kissat_enter_dense_mode (solver, &irredundant)
-  let (irr, s) := s.flushLargeWatchesIrredundant
-  let mut s := { s with watching := false }
-  -- init_walker
-  let clauses := s.binirrClauses
-  let random : UInt64 := s.random ^^^ s.stats.walks
-  let vars := s.vars.toNat
-  let mut values := ByteArray.mk (Array.replicate (2 * vars) 0)
-  let mut bestValues := ByteArray.mk (Array.replicate vars 0)
-  -- import_decision_phases (INC (walk_decisions): METRIC)
-  for i in [0:vars] do
-    let idx := UInt32.ofNat i
-    if !s.isActive idx then continue
-    let v : Value := if s.decidePhase idx then VAL_TRUE else VAL_FALSE
-    bestValues := bestValues.set! i v
-    values := (values.set! (2 * i) v).set! (2 * i + 1) v.neg
-  let n := clauses.toNat
-  let mut counts : Array UInt32 := Array.replicate n 0
-  let mut poss : Array UInt32 := Array.replicate n 0
-  let mut refs := U32Vec.replicate n 0
-  let mut unsat : Array UInt32 := #[]
-  let mut wss := s.watches
-  s := { s with watches := #[] }
-  -- connect_binary_counters
+/-- The counters, references and watch lists built by `connect_binary_counters` and
+  `connect_large_counters` (walk.c). -/
+structure WConn where
+  refs : U32Vec
+  wss : Array WVec
+  counts : Array UInt32
+  poss : Array UInt32
+  unsat : Array UInt32
+  cref : Nat
+  wsize : Float
+
+/-- Port of `connect_binary_counters` (walk.c). -/
+def connectBinaryCounters (irr : U32Vec) (values : ByteArray) (refs : U32Vec) (wss : Array WVec)
+    (counts poss unsat : Array UInt32) : WConn := Id.run do
+  let mut refs := refs
+  let mut wss := wss
+  let mut counts := counts
+  let mut poss := poss
+  let mut unsat := unsat
   let mut cref : Nat := 0
-  let mut wsize : Float := 0
   for b in [0:irr.size / 2] do
     let first := irr.get! (2 * b)
     let second := irr.get! (2 * b + 1)
@@ -445,8 +434,20 @@ def walkingPhase (s : Solver) : Solver := Id.run do
       poss := poss.set! cref (UInt32.ofNat unsat.size)
       unsat := unsat.push (UInt32.ofNat cref)
     cref := cref + 1
-  wsize := wsize + 2.0 * (UInt64.ofNat cref).toFloat
-  -- connect_large_counters
+  return { refs, wss, counts, poss, unsat, cref, wsize := (0 : Float) + 2.0 * (UInt64.ofNat cref).toFloat }
+
+/-- Port of `connect_large_counters` (walk.c): satisfied irredundant clauses are marked as
+  garbage. -/
+def connectLargeCounters (values : ByteArray) (s : Solver) (refs : U32Vec) (wss : Array WVec)
+    (counts poss unsat : Array UInt32) (cref : Nat) (wsize : Float) : Solver × WConn := Id.run do
+  let mut s := s
+  let mut refs := refs
+  let mut wss := wss
+  let mut counts := counts
+  let mut poss := poss
+  let mut unsat := unsat
+  let mut cref := cref
+  let mut wsize := wsize
   let lastIrr := s.lastIrredundant
   for c in s.arena.clauseRefsFrom 0 do
     if lastIrr != INVALID_REF && c > lastIrr then break
@@ -478,13 +479,25 @@ def walkingPhase (s : Solver) : Solver := Id.run do
       unsat := unsat.push (UInt32.ofNat cref)
     cref := cref + 1
     wsize := wsize + sz.toFloat
-  let initial := UInt32.ofNat unsat.size
-  let size := kissatAverage wsize clauses.toFloat
-  -- init_score_table
-  let cb := if s.stats.walks &&& 1 != 0 then fitCbval size else 2.0
-  let base := 1 / cb
-  let (table, epsilon) := scoreTable base
-  -- init_walker_limit: SET_EFFORT_LIMIT (limit, walk, walk_steps)
+  return (s, { refs, wss, counts, poss, unsat, cref, wsize })
+
+/-- `import_decision_phases` (walk.c): the initial walker values (per literal) and best values
+  (per variable) from the decision phases of the active variables. -/
+def importDecisionPhases (s : Solver) (vars : Nat) : ByteArray × ByteArray := Id.run do
+  let mut values := ByteArray.mk (Array.replicate (2 * vars) 0)
+  let mut bestValues := ByteArray.mk (Array.replicate vars 0)
+  -- INC (walk_decisions): METRIC
+  for i in [0:vars] do
+    let idx := UInt32.ofNat i
+    if !s.isActive idx then continue
+    let v : Value := if s.decidePhase idx then VAL_TRUE else VAL_FALSE
+    bestValues := bestValues.set! i v
+    values := (values.set! (2 * i) v).set! (2 * i + 1) v.neg
+  return (values, bestValues)
+
+/-- `init_walker_limit` (walk.c): `SET_EFFORT_LIMIT (limit, walk, walk_steps)`, with the
+  overflow flag of the addition. -/
+def walkLimit (s : Solver) : UInt64 × Bool :=
   let oldLimit := s.stats.walk_steps
   let ticks := s.stats.search_ticks
   let last := if s.probing then s.last.ticksProbe else s.last.ticksEliminate
@@ -493,32 +506,77 @@ def walkingPhase (s : Solver) : Solver := Id.run do
   let reference := if reference < minEffort then minEffort else reference
   let effort := (UInt64.ofNat s.options.walkeffort).toFloat * 1e-3
   let delta : UInt64 := (effort * reference.toFloat).toUInt64
-  let (limit, o) := addOverflow oldLimit delta
-  if o then s := { s with overflowed := true }
-  let ctx : WalkCtx :=
-    { watches := wss, refs := refs, binaries := irr, arena := s.arena.words, table := table,
-      exponents := table.size, epsilon := epsilon, vars := s.vars }
-  let w : Walker :=
-    { values := values, counts := counts, poss := poss, unsat := unsat, trail := #[],
-      bestValues := bestValues, scores := FloatArray.mk #[], random := random, flipped := 0,
-      steps := oldLimit, bestTrailPos := 0, current := initial, minimum := initial }
-  -- local_search_round
-  let w := if s.terminationFlagged || o then w else walkRound ctx limit w
-  s := { s with stats := s.stats.set Counters.idx_walk_steps w.steps }
-  -- save_final_minimum (INC (walk_improved): STATISTIC)
+  addOverflow oldLimit delta
+
+/-- `export_best_values` (walk.c): `memcpy (saved, best, VARS)`. -/
+def exportBestValues (s : Solver) (vars : Nat) (bv : ByteArray) : Solver := Id.run do
+  let mut saved := s.asg.phaseSaved
+  let s := { s with asg := { s.asg with phaseSaved := .empty } }
+  for i in [0:vars] do
+    saved := saved.set! i (bv.get! i)
+  return { s with asg := { s.asg with phaseSaved := saved } }
+
+/-- `save_final_minimum` (walk.c; `INC (walk_improved)` is a STATISTIC). -/
+def saveFinalMinimum (s : Solver) (vars : Nat) (initial : UInt32) (w : Walker) : Solver :=
   if w.minimum != initial then
     let bv :=
       if w.bestTrailPos == 0 || w.bestTrailPos == INVALID_BEST_TRAIL_POS then w.bestValues
       else saveTrailValues w.trail w.bestTrailPos.toNat w.bestValues
-    -- export_best_values: memcpy (saved, best, VARS)
-    let mut saved := s.asg.phaseSaved
-    s := { s with asg := { s.asg with phaseSaved := .empty } }
-    for i in [0:vars] do
-      saved := saved.set! i (bv.get! i)
-    s := { s with asg := { s.asg with phaseSaved := saved } }
+    s.exportBestValues vars bv
+  else s
+
+/-- The part of `walking_phase` (walk.c) after connecting the counters: the rest of
+  `init_walker`, `init_walker_limit`, `local_search_round`, `save_final_minimum` and
+  `release_walker`. -/
+def walkSearch (s : Solver) (irr : U32Vec) (clauses random : UInt64) (vars : Nat)
+    (values bestValues : ByteArray) (lc : WConn) : Solver :=
+  let initial := UInt32.ofNat lc.unsat.size
+  let size := kissatAverage lc.wsize clauses.toFloat
+  -- init_score_table
+  let cb := if s.stats.walks &&& 1 != 0 then fitCbval size else 2.0
+  let base := 1 / cb
+  let (table, epsilon) := scoreTable base
+  let oldLimit := s.stats.walk_steps
+  let (limit, o) := s.walkLimit
+  let s := if o then { s with overflowed := true } else s
+  let ctx : WalkCtx :=
+    { watches := lc.wss, refs := lc.refs, binaries := irr, arena := s.arena.words, table := table,
+      exponents := table.size, epsilon := epsilon, vars := s.vars }
+  let w : Walker :=
+    { values := values, counts := lc.counts, poss := lc.poss, unsat := lc.unsat, trail := #[],
+      bestValues := bestValues, scores := FloatArray.mk #[], random := random, flipped := 0,
+      steps := oldLimit, bestTrailPos := 0, current := initial, minimum := initial }
+  -- local_search_round
+  let w := if s.terminationFlagged || o then w else walkRound ctx limit w
+  let s := { s with stats := s.stats.set Counters.idx_walk_steps w.steps }
+  let s := s.saveFinalMinimum vars initial w
   -- release_walker; kissat_resume_sparse_mode (solver, false, &irredundant)
-  s := { s with watches := ctx.watches }
-  return s.resumeSparseMode irr
+  { s with watches := ctx.watches }
+
+/-- The part of `walking_phase` (walk.c) in dense mode: `init_walker`, `init_walker_limit`,
+  `local_search_round`, `save_final_minimum` and `release_walker`. `irr` are the saved irredundant
+  binary clauses. -/
+def walkMid (irr : U32Vec) (s : Solver) : Solver :=
+  let s := { s with watching := false }
+  -- init_walker
+  let clauses := s.binirrClauses
+  let random : UInt64 := s.random ^^^ s.stats.walks
+  let vars := s.vars.toNat
+  let (values, bestValues) := importDecisionPhases s vars
+  let n := clauses.toNat
+  let bc := connectBinaryCounters irr values (U32Vec.replicate n 0) s.watches (Array.replicate n 0)
+    (Array.replicate n 0) #[]
+  let (s', lc) := connectLargeCounters values { s with watches := #[] } bc.refs bc.wss bc.counts bc.poss
+    bc.unsat bc.cref bc.wsize
+  walkSearch s' irr clauses random vars values bestValues lc
+
+/-- Port of `walking_phase` (walk.c) with the dense mode switch around `walkMid`. -/
+def walkingPhase (s : Solver) : Solver :=
+  let s := INC! s walks
+  -- kissat_enter_dense_mode (solver, &irredundant)
+  let (irr, s) := s.flushLargeWatchesIrredundant
+  -- kissat_resume_sparse_mode (solver, false, &irredundant)
+  (walkMid irr s).resumeSparseMode irr
 
 /-- Port of `kissat_walking` (walk.c). -/
 def walking (s : Solver) : Bool :=

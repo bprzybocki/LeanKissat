@@ -324,10 +324,6 @@ theorem GoodE.weaken {s0 s : Solver} {B : List Lit} {E : List UInt32} (h : Good 
   obtain ⟨y, h1, h2, h3, h4⟩ := h i hi
   exact ⟨y, h1, h2, h3, h4.imp_right (fun hr => hr.mono (fun _ h => h) (fun j hj => by simp at hj))⟩
 
-theorem reasonOf_NOT (s : Solver) (l : Lit) : s.reasonOf (NOT l) = s.reasonOf l := by
-  simp [reasonOf, IDX_NOT]
-theorem binOf_NOT (s : Solver) (l : Lit) : s.binOf (NOT l) = s.binOf l := by
-  simp [binOf, IDX_NOT]
 
 /-- The recursive call of `minimizeLiteral` on a literal with an unknown status. -/
 theorem minimize_call {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : Nat} (hb : DBase Φ s0 L)
@@ -354,12 +350,12 @@ theorem minimize_call {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : Nat} (hb
   split at hcall
   · rename_i hbin
     rw [eB] at hbin
-    rcases hra with e | ⟨b1, b2, b3⟩ | ⟨b1, _⟩
+    rcases hra with ⟨_, e⟩ | ⟨b1, b3⟩ | ⟨b1, _⟩
     · exact absurd e hndec
     · obtain ⟨r1, r2, r3, r4⟩ := ih4 hs hg (by rw [eR]; exact b3.1)
       rw [hcall] at r1 r2 r3 r4
       refine ⟨r1, r2, r3, fun hres => ⟨[s0.reasonOf (NOT lit)], ⟨hnt, by rw [hb.inv.core.lvlVar]; omega,
-        Or.inl ⟨b1, b2, rfl⟩⟩, fun x hx => ?_⟩⟩
+        Or.inl ⟨b1, rfl⟩⟩, fun x hx => ?_⟩⟩
       simp at hx; subst hx
       rcases r4 hres with h | h
       · rw [eR] at h; exact Or.inl h
@@ -367,15 +363,15 @@ theorem minimize_call {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : Nat} (hb
     · rw [b1] at hbin; exact absurd hbin (by simp)
   · rename_i hbin
     rw [eB] at hbin
-    rcases hra with e | ⟨b1, _⟩ | ⟨b1, b2, b3, b4⟩
+    rcases hra with ⟨_, e⟩ | ⟨b1, _⟩ | ⟨b1, b2, bd, b4⟩
     · exact absurd e hndec
     · rw [b1] at hbin; exact absurd hbin (by simp)
-    · have hr : s.reasonIdx (IDX lit) ∈ s0.arena.chain 0 s0.arena.sizeWards := by rw [eR]; exact b2.1
+    · have hr : s.reasonIdx (IDX lit) ∈ s0.arena.chain 0 s0.arena.sizeWards := by rw [eR]; exact b2
       obtain ⟨r1, r2, r3, r4⟩ := ih2 hs hg hr (fun k hk hne => by
         rw [eR] at hk hne ⊢; exact (b4 _ (lit_mem_litsL _ _ _ hk) hne).1)
       rw [hcall] at r1 r2 r3 r4
       refine ⟨r1, r2, r3, fun hres => ⟨(s0.clauseL (s0.reasonOf (NOT lit))).filter (fun x => x != NOT lit),
-        ⟨hnt, by rw [hb.inv.core.lvlVar]; omega, Or.inr ⟨b1, hndec, b2, b3, fun x => by simp [List.mem_filter]⟩⟩,
+        ⟨hnt, by rw [hb.inv.core.lvlVar]; omega, Or.inr ⟨b1, hndec, b2, bd, fun x => by simp [List.mem_filter]⟩⟩,
         fun x hx => ?_⟩⟩
       obtain ⟨hx1, hx2⟩ := List.mem_filter.mp hx
       obtain ⟨k, hk, rfl⟩ := mem_litsL_iff.mp hx1
@@ -666,10 +662,10 @@ theorem minimize_all {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : Nat} (hb 
       have : s1.isBinaryReason idx = false := by simpa using hnb
       exact this
     have hndec : s0.reasonOf (NOT next) ≠ DECISION_REASON := by rw [reasonOf_NOT]; exact z2
-    rcases hra with e | ⟨b1, _⟩ | ⟨b1, b2, b3, b4⟩
+    rcases hra with ⟨_, e⟩ | ⟨b1, _⟩ | ⟨b1, b2, bd, b4⟩
     · exact absurd e hndec
     · rw [b1] at hnb'; exact absurd hnb' (by simp)
-    have hr : s1.reasonIdx idx ∈ s0.arena.chain 0 s0.arena.sizeWards := by rw [eR]; exact b2.1
+    have hr : s1.reasonIdx idx ∈ s0.arena.chain 0 s0.arena.sizeWards := by rw [eR]; exact b2
     obtain ⟨r1, r2, r3, r4⟩ := ih2 hs1 (hg.mono_mf (fun j => Iff.rfl)) hr (fun k hk hne => by
       rw [eR] at hk hne ⊢; exact (b4 _ (lit_mem_litsL _ _ _ hk) hne).1)
     have e : s.minimizeBinaryChain m maxD next depth hd (fuel + 1) =
@@ -702,7 +698,7 @@ theorem minimize_all {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : Nat} (hb 
       · exact Or.inr (Or.inr (by rw [h]; exact hmem))
     · simp at hv; subst hv
       refine ⟨next, rfl, hf, by omega, (s0.clauseL (s0.reasonOf (NOT next))).filter (fun x => x != NOT next),
-        ⟨hnt, by rw [hb.inv.core.lvlVar]; omega, Or.inr ⟨b1, hndec, b2, b3, fun x => by simp [List.mem_filter]⟩⟩,
+        ⟨hnt, by rw [hb.inv.core.lvlVar]; omega, Or.inr ⟨b1, hndec, b2, bd, fun x => by simp [List.mem_filter]⟩⟩,
         fun x hx => ?_⟩
       obtain ⟨hx1, hx2⟩ := List.mem_filter.mp hx
       obtain ⟨k, hk, rfl⟩ := mem_litsL_iff.mp hx1
@@ -730,13 +726,13 @@ theorem minimize_all {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : Nat} (hb 
       have : s1.isBinaryReason idx = true := by simpa using hnb
       exact this
     have hndec : s0.reasonOf (NOT next) ≠ DECISION_REASON := by rw [reasonOf_NOT]; exact z2
-    have hbin : s0.binOf (NOT next) = true ∧ s0.BinWatched (NOT next) (s0.reasonOf (NOT next)) ∧
+    have hbin : s0.binOf (NOT next) = true ∧
         s0.Ante (NOT next) (s0.reasonOf (NOT next)) := by
-      rcases hra with e | h | ⟨b1, _⟩
+      rcases hra with ⟨_, e⟩ | h | ⟨b1, _⟩
       · exact absurd e hndec
       · exact h
       · rw [b1] at hbb; exact absurd hbb (by simp)
-    obtain ⟨b1, b2, b3⟩ := hbin
+    obtain ⟨b1, b3⟩ := hbin
     have hdrop : (s.minimize.view ++ [IDX next]).drop saved = s.minimize.view.drop saved ++ [IDX next] :=
       List.drop_append_of_le_length (by simpa using hpre.1)
     have hpre1 : ChainPre s0 s1 saved (s1.reasonIdx idx) := by
@@ -752,7 +748,7 @@ theorem minimize_all {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : Nat} (hb 
         · exact Or.inr (Or.inr (Or.inl (by rw [hv1, hdrop, h]; simp)))
       · simp at hv; subst hv
         refine ⟨next, rfl, hf, by omega, [s0.reasonOf (NOT next)],
-          ⟨hnt, by rw [hb.inv.core.lvlVar]; omega, Or.inl ⟨b1, b2, rfl⟩⟩, fun x hx => ?_⟩
+          ⟨hnt, by rw [hb.inv.core.lvlVar]; omega, Or.inl ⟨b1, rfl⟩⟩, fun x hx => ?_⟩
         simp at hx; subst hx
         exact Or.inr (Or.inr (Or.inr (by rw [eR])))
     obtain ⟨r1, r2, ⟨T, r3⟩, r5, r4⟩ := ih5 saved hs1 (hg.mono_mf (fun j => Iff.rfl))

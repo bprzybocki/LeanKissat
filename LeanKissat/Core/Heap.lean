@@ -72,7 +72,7 @@ def maxScore (h : Heap) : Float :=
 /-- Port of `kissat_release_heap` (heap.c). -/
 def release (_h : Heap) : Heap := {}
 
-private def pushN (a : U32Vec) (n : Nat) (v : UInt32) : U32Vec :=
+def pushN (a : U32Vec) (n : Nat) (v : UInt32) : U32Vec :=
   match n with
   | 0 => a
   | n + 1 => pushN (a.push v) n v
@@ -106,7 +106,7 @@ def rescale (h : Heap) (factor : Float) : Heap :=
   | { tainted, vars, size, stack, score, pos } =>
     { tainted, vars, size, stack, score := scaleLoop score factor vars 0, pos }
 
-private def fillPos (pos : U32Vec) (i stop : Nat) : U32Vec :=
+def fillPos (pos : U32Vec) (i stop : Nat) : U32Vec :=
   if i < stop then fillPos (pos.set! i DISCONTAIN) (i + 1) stop else pos
 termination_by stop - i
 

@@ -282,8 +282,8 @@ theorem countRef_drop_ne (r' r : Ref) (A B : List WEntry) (b : Lit) (h : r ≠ r
     countRef r' (A ++ B) = countRef r' (A ++ WEntry.large b r :: B) := by
   simp [countRef_append, countRef, h]
 
-theorem WSInv.replace {s0 : Solver} {i : Nat} {lit : Lit} {st : PS} {done rest : List WEntry}
-    {b : Lit} {r : Ref} (H : StepHyp s0 i lit st done rest (.large b r))
+theorem WSInv.replace {s0 : Solver} {bey : Bool} {i : Nat} {lit : Lit} {st : PS} {done rest : List WEntry}
+    {b : Lit} {r : Ref} (H : StepHyp s0 i lit st done rest (.large b r) bey)
     (F : LargeFacts s0 lit st done b r) (h : WSInv s0 (NOT lit) st (.large b r :: rest))
     (hg : st.arena.garbage r = false)
     (R : Nat) (hR2 : 2 ≤ R) (hRs : R < (st.arena.size r).toNat)
@@ -508,8 +508,8 @@ namespace LeanKissat
 namespace Solver
 open Arena
 
-theorem ws_step {s0 : Solver} {i : Nat} {lit : Lit} {st : PS} {done rest : List WEntry}
-    {e : WEntry} (H : StepHyp s0 i lit st done rest e) (h : WSInv s0 (NOT lit) st (e :: rest))
+theorem ws_step {s0 : Solver} {bey : Bool} {i : Nat} {lit : Lit} {st : PS} {done rest : List WEntry}
+    {e : WEntry} (H : StepHyp s0 i lit st done rest e bey) (h : WSInv s0 (NOT lit) st (e :: rest))
     (probing jump : Bool) (lv : UInt32) :
     WSInv s0 (NOT lit) (PS.step probing jump lv (NOT lit) st e) rest := by
   cases e with
@@ -571,9 +571,9 @@ theorem WSInv.flush {s0 : Solver} {notLit : Lit} {st : PS} {es : List WEntry}
 
 theorem run_both {s0 : Solver} {i : Nat} {lit : Lit} (hctx : Ctx s0 i lit) (probing jump : Bool)
     {lv : UInt32} (hlv : lv.toNat ≤ s0.level.toNat) :
-    ∀ (es : List WEntry) (st : PS) (done : List WEntry), RunInv s0 i (NOT lit) st done →
+    ∀ (es : List WEntry) (st : PS) (done : List WEntry), RunInv s0 i (NOT lit) st done false →
     WSInv s0 (NOT lit) st es → s0.entries (NOT lit) = done ++ es →
-    RunInv s0 i (NOT lit) (PS.run probing jump lv (NOT lit) st es) (done ++ es) ∧
+    RunInv s0 i (NOT lit) (PS.run probing jump lv (NOT lit) st es) (done ++ es) false ∧
     WSInv s0 (NOT lit) (PS.run probing jump lv (NOT lit) st es) [] := by
   intro es
   induction es with
@@ -585,9 +585,9 @@ theorem run_both {s0 : Solver} {i : Nat} {lit : Lit} (hctx : Ctx s0 i lit) (prob
       exact ⟨h.extend_conflict hres _ _ rfl rfl rfl rfl, hw.flush⟩
     · have hres' : st.res = none := by simpa using hres
       rw [PS.run_cons_none st hres']
-      have H : StepHyp s0 i lit st done es e := ⟨hctx, h, hres', hsplit⟩
+      have H : StepHyp s0 i lit st done es e false := ⟨hctx.toS, h, fun _ => hres', hsplit⟩
       have hstep : RunInv s0 i (NOT lit) (PS.step probing jump lv (NOT lit) st e)
-          (done ++ [e]) := by
+          (done ++ [e]) false := by
         cases e with
         | bin b => exact step_bin H probing jump hlv
         | large b r => exact step_large H probing jump lv

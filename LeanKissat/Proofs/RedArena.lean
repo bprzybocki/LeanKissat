@@ -13,8 +13,8 @@ namespace Arena
 /-- Exact layout of a chain segment from `r` to `e`. -/
 def LayoutTo (a : Arena) : Ref → Nat → List Ref → Prop
   | r, e, [] => r.toNat = e
-  | r, e, r' :: rs => r' = r ∧ r.toNat < e ∧ a.shrunken r = false ∧
-      (a.nextClause r).toNat = r.toNat + wardsOfClause (a.size r).toNat ∧
+  | r, e, r' :: rs => r' = r ∧ r.toNat < e ∧ a.TermOK r ∧
+      (a.nextClause r).toNat = r.toNat + wardsOfClause (a.ext r) ∧
       LayoutTo a (a.nextClause r) e rs
 
 /-- The words of `a` and `b` agree on `[lo, hi)`. -/
@@ -36,7 +36,7 @@ theorem LayoutTo.le {a : Arena} : ∀ {r : Ref} {e : Nat} {refs : List Ref}, Lay
   | cons r' rs => obtain ⟨_, hlt, _⟩ := h; omega
 
 theorem LayoutTo.mem_bounds {a : Arena} : ∀ {r : Ref} {e : Nat} {refs : List Ref}, LayoutTo a r e refs →
-    ∀ x ∈ refs, r.toNat ≤ x.toNat ∧ x.toNat + wardsOfClause (a.size x).toNat ≤ e ∧ a.shrunken x = false := by
+    ∀ x ∈ refs, r.toNat ≤ x.toNat ∧ x.toNat + wardsOfClause (a.ext x) ≤ e ∧ a.TermOK x := by
   intro r e refs
   induction refs generalizing r with
   | nil => intro _ x hx; simp at hx
@@ -64,6 +64,15 @@ theorem nextClause_eq {a b : Arena} {x : Ref} (h0 : a.word0 x = b.word0 x) (h2 :
   unfold nextClause
   rw [actualWards_of_not_shrunken a x hsh, actualWards_of_not_shrunken b x hshb, h2]
 
+/-- The extent of a clause is read from its wards. -/
+theorem ext_of_eqOn {a b : Arena} {x : Ref} (h : EqOn a b (4 * x.toNat) (4 * x.toNat + 4 * wardsOfClause (a.ext x)))
+    (ht : a.TermOK x) : b.ext x = a.ext x ∧ b.TermOK x := by
+  have hf := fits_ext' a x
+  have hw := wardsOfClause_pos (a.ext x)
+  obtain ⟨e0, _, e2⟩ := header_eq_of_eqOn (h.mono (Nat.le_refl _) (by omega))
+  exact ext_congr (by unfold shrunken; rw [flag_eq_of_word0 e0]) e2.symm ht
+    (fun i _ hi => (h _ (by unfold litPos base; omega) (by unfold litPos base; omega)).symm)
+
 theorem LayoutTo.congr {a b : Arena} : ∀ {r : Ref} {e : Nat} {refs : List Ref}, LayoutTo a r e refs →
     EqOn a b (4 * r.toNat) (4 * e) → LayoutTo b r e refs := by
   intro r e refs
@@ -72,12 +81,11 @@ theorem LayoutTo.congr {a b : Arena} : ∀ {r : Ref} {e : Nat} {refs : List Ref}
   | cons r' rs ih =>
     intro h hq
     obtain ⟨rfl, hlt, hsh, hnext, hrest⟩ := h
-    have hw := wardsOfClause_pos (a.size r').toNat
+    have hw := wardsOfClause_pos (a.ext r')
     have hle := LayoutTo.le hrest
-    obtain ⟨e0, _, e2⟩ := header_eq_of_eqOn (hq.mono (Nat.le_refl _) (by omega))
-    have hn := nextClause_eq e0 e2 hsh
-    have hshb : b.shrunken r' = false := by unfold shrunken; rw [← flag_eq_of_word0 e0]; exact hsh
-    refine ⟨rfl, hlt, hshb, by rw [← hn, hnext, e2], ?_⟩
+    obtain ⟨e3, e4⟩ := ext_of_eqOn (hq.mono (Nat.le_refl _) (by omega)) hsh
+    have hn : a.nextClause r' = b.nextClause r' := nextClause_congr e3.symm
+    refine ⟨rfl, hlt, e4, by rw [← hn, hnext, e3], ?_⟩
     rw [← hn]
     exact ih hrest (hq.mono (by omega) (Nat.le_refl _))
 
@@ -112,13 +120,13 @@ theorem LayoutTo.nodup {a : Arena} : ∀ {r : Ref} {e : Nat} {refs : List Ref}, 
     obtain ⟨rfl, hlt, hsh, hnext, hrest⟩ := h
     refine List.nodup_cons.mpr ⟨fun hx => ?_, ih hrest⟩
     have := (hrest.mem_bounds x hx).1
-    have := wardsOfClause_pos (a.size x).toNat
+    have := wardsOfClause_pos (a.ext x)
     omega
 
 /-- Two different clauses of a segment occupy disjoint ward ranges. -/
 theorem LayoutTo.disjoint {a : Arena} : ∀ {r : Ref} {e : Nat} {refs : List Ref}, LayoutTo a r e refs →
     ∀ x ∈ refs, ∀ y ∈ refs, x ≠ y →
-      x.toNat + wardsOfClause (a.size x).toNat ≤ y.toNat ∨ y.toNat + wardsOfClause (a.size y).toNat ≤ x.toNat := by
+      x.toNat + wardsOfClause (a.ext x) ≤ y.toNat ∨ y.toNat + wardsOfClause (a.ext y) ≤ x.toNat := by
   intro r e refs
   induction refs generalizing r with
   | nil => intro _ x hx; simp at hx
@@ -161,7 +169,7 @@ theorem LayoutTo.length_le {a : Arena} : ∀ {r : Ref} {e : Nat} {refs : List Re
     intro h
     obtain ⟨_, hlt, _, hnext, hrest⟩ := h
     have := ih hrest
-    have := wardsOfClause_pos (a.size r).toNat
+    have := wardsOfClause_pos (a.ext r)
     simp; omega
 
 end Arena

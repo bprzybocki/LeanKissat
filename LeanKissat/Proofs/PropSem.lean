@@ -45,19 +45,20 @@ def ConflictOK (v s : Solver) : CRef → Prop
       v.IsFalse s.conflictLit0 ∧ v.IsFalse s.conflictLit1
   | .large r => v.LiveRef r ∧ ∀ x ∈ v.clauseL r, v.IsFalse x
 
-/-- Invariant of the spec run after processing the entries `done`. -/
-structure RunInv (s0 : Solver) (i : Nat) (notLit : Lit) (st : PS) (done : List WEntry) : Prop where
+/-- Invariant of the spec run after processing the entries `done`. With `bey` (propagation beyond
+  conflicts) the visit and conflict conditions are not maintained. -/
+structure RunInv (s0 : Solver) (i : Nat) (notLit : Lit) (st : PS) (done : List WEntry) (bey : Bool) : Prop where
   core : (V s0 st).Core
   trail : ∃ ext, (V s0 st).trailL = s0.trailL ++ ext
   extLevel : ∀ l, (V s0 st).IsTrue l → ¬ s0.IsTrue l → (V s0 st).lvl l ≤ s0.level.toNat
   persist : ∀ l, s0.IsTrue l → (V s0 st).IsTrue l ∧ (V s0 st).lvl l = s0.lvl l
   arena : ArenaRel s0.arena st.arena
   inv : ∀ c, (V s0 st).InDB c → (V s0 st).InvSAt i c
-  visit : st.res = none → ∀ e ∈ done, VisitOK s0 (V s0 st) notLit e
+  visit : bey = false → st.res = none → ∀ e ∈ done, VisitOK s0 (V s0 st) notLit e
   untouched : ∀ r, s0.LiveRef r → (∀ b, WEntry.large b r ∉ done) →
     st.arena.litsL r = s0.arena.litsL r ∧ st.arena.searched r = s0.arena.searched r
   frames : (V s0 st).frameTrail = s0.frameTrail ∧ (V s0 st).propagate = s0.propagate
-  conflict : ∀ c, st.res = some c → ConflictOK (V s0 st) st.s c
+  conflict : bey = false → ∀ c, st.res = some c → ConflictOK (V s0 st) st.s c
 
 end Solver
 end LeanKissat
@@ -100,22 +101,22 @@ theorem withAssign_keep {s : Solver} {probing : Bool} {k : UInt32} {binary : Boo
     · simp [e]
 
 /-- An assignment step preserves the run invariant. -/
-theorem RunInv.assign {s0 : Solver} {i : Nat} {notLit : Lit} {st : PS} {done : List WEntry}
-    (h : RunInv s0 i notLit st done) (hi : i < s0.trailL.length) (hres0 : st.res = none)
+theorem RunInv.assign {s0 : Solver} {i : Nat} {notLit : Lit} {st : PS} {done : List WEntry} {bey : Bool}
+    (h : RunInv s0 i notLit st done bey) (hi : i ≤ s0.trailL.length) (hres0 : bey = false → st.res = none)
     {probing : Bool} {k : UInt32} {binary : Bool} {x : Lit} {reason : UInt32}
     (hx : (V s0 st).ValidLit x) (hun : ¬ (V s0 st).IsTrue x ∧ ¬ (V s0 st).IsFalse x)
     (hk : k.toNat ≤ s0.level.toNat) (e : WEntry)
-    (hvisit : st.res = none →
+    (hvisit : bey = false → st.res = none →
       VisitOK s0 ((V s0 st).withAssign probing k binary x reason) notLit e)
     (huntouched : ∀ r, s0.LiveRef r → (∀ b, WEntry.large b r ∉ done ++ [e]) →
       (∀ b, WEntry.large b r ∉ done)) :
-    RunInv s0 i notLit { st with a := st.a.assign probing k binary x reason } (done ++ [e]) := by
+    RunInv s0 i notLit { st with a := st.a.assign probing k binary x reason } (done ++ [e]) bey := by
   have hc := h.core
   obtain ⟨hc', hxt, hinvP⟩ := assign_core (probing := probing) (level := k) (binary := binary)
     (reason := reason) hc hx hun
   obtain ⟨ext, hext⟩ := h.trail
   refine ⟨by rw [V_withAssign]; exact hc', ?_, ?_, ?_, h.arena, ?_, ?_, ?_, h.frames,
-    fun c hc => by simp [hres0] at hc⟩
+    fun hb c hc => by simp [hres0 hb] at hc⟩
   all_goals try rw [V_withAssign]
   · exact ⟨ext ++ [x], by rw [assign_trailL, hext, List.append_assoc]⟩
   · intro l hl hl0
@@ -136,9 +137,9 @@ theorem RunInv.assign {s0 : Solver} {i : Nat} {notLit : Lit} {st : PS} {done : L
     rw [InDB_withAssign] at hcdb
     have hlen : i ≤ (V s0 st).trailL.length := by rw [hext]; simp; omega
     exact hinvP i c hlen (h.inv c hcdb)
-  · intro hres e' he'
+  · intro hb hres e' he'
     rcases List.mem_append.mp he' with he' | he'
-    · have := h.visit hres e' he'
+    · have := h.visit hb hres e' he'
       cases e' with
       | bin b =>
         exact (withAssign_keep hc hx hun this).1
@@ -149,7 +150,7 @@ theorem RunInv.assign {s0 : Solver} {i : Nat} {notLit : Lit} {st : PS} {done : L
         · right
           obtain ⟨h3, h4⟩ := withAssign_keep hc hx hun htt
           exact ⟨t, ht, h3, by rw [h4]; exact hlt⟩
-    · rw [List.mem_singleton.mp he']; exact hvisit hres
+    · rw [List.mem_singleton.mp he']; exact hvisit hb hres
   · intro r hr hnot
     exact h.untouched r hr (huntouched r hr hnot)
 
@@ -222,11 +223,29 @@ theorem Ctx.litTrue {s0 : Solver} {i : Nat} {lit : Lit} (h : Ctx s0 i lit) : s0.
 theorem Ctx.notLitFalse {s0 : Solver} {i : Nat} {lit : Lit} (h : Ctx s0 i lit) :
     s0.IsFalse (NOT lit) := (h.core.valCons lit).1.mp h.litTrue
 
+/-- The context of one propagation round needed by the steps: the watch invariant at a pointer
+  `i` (at most the trail length) and a true literal `lit`. -/
+structure CtxS (s0 : Solver) (i : Nat) (lit : Lit) : Prop where
+  core : s0.Core
+  levelOK : s0.LevelOK
+  ws : s0.WatchStruct
+  layout : s0.arena.Layout
+  inv : ∀ c, s0.InDB c → s0.InvSAt i c
+  valid : s0.ValidLit lit
+  litTrue : s0.IsTrue lit
+  iLe : i ≤ s0.trailL.length
+
+theorem Ctx.toS {s0 : Solver} {i : Nat} {lit : Lit} (h : Ctx s0 i lit) : CtxS s0 i lit :=
+  ⟨h.core, h.levelOK, h.ws, h.layout, h.inv, h.valid, h.litTrue, Nat.le_of_lt h.lt_len⟩
+
+theorem CtxS.notLitFalse {s0 : Solver} {i : Nat} {lit : Lit} (h : CtxS s0 i lit) :
+    s0.IsFalse (NOT lit) := (h.core.valCons lit).1.mp h.litTrue
+
 /-- Initial spec state. -/
 def PS.init (s0 : Solver) (cold : Solver) : PS := ⟨[], s0.asg, s0.arena, [], cold, none⟩
 
-theorem RunInv.init {s0 : Solver} {i : Nat} {lit : Lit} (h : Ctx s0 i lit) (cold : Solver) :
-    RunInv s0 i (NOT lit) (PS.init s0 cold) [] := by
+theorem RunInv.init {s0 : Solver} {i : Nat} {lit : Lit} (h : CtxS s0 i lit) (cold : Solver) (bey : Bool) :
+    RunInv s0 i (NOT lit) (PS.init s0 cold) [] bey := by
   have hV : V s0 (PS.init s0 cold) = s0 := rfl
   refine ⟨?_, ?_, ?_, ?_, ArenaRel.refl _ h.layout, ?_, ?_, ?_, ?_, ?_⟩ <;> try simp only [hV]
   · exact h.core
@@ -234,10 +253,10 @@ theorem RunInv.init {s0 : Solver} {i : Nat} {lit : Lit} (h : Ctx s0 i lit) (cold
   · intro l h1 h2; exact absurd h1 h2
   · intro l hl; exact ⟨hl, by simp⟩
   · exact h.inv
-  · intro _ e he; simp at he
+  · intro _ _ e he; simp at he
   · intro r _ _; exact ⟨rfl, rfl⟩
   · exact ⟨trivial, trivial⟩
-  · intro c hc; simp [PS.init] at hc
+  · intro _ c hc; simp [PS.init] at hc
 
 end Solver
 end LeanKissat

@@ -69,6 +69,15 @@ theorem markFixedLiteral_arena (s : Solver) (lit : Lit) : (s.markFixedLiteral li
   simp [markFixedLiteral, deactivateVariable, setVarFlag]
   split <;> rfl
 
+theorem markFixedLiteral_marks (s : Solver) (lit : Lit) : (s.markFixedLiteral lit).marks = s.marks := by
+  simp [markFixedLiteral, deactivateVariable, setVarFlag]
+  split <;> rfl
+
+theorem markFixedLiteral_lastLearned (s : Solver) (lit : Lit) :
+    (s.markFixedLiteral lit).lastLearned = s.lastLearned := by
+  simp [markFixedLiteral, deactivateVariable, setVarFlag]
+  split <;> rfl
+
 theorem markFixedLiteral_watches (s : Solver) (lit : Lit) :
     (s.markFixedLiteral lit).watches = s.watches := by
   simp [markFixedLiteral, deactivateVariable, setVarFlag]
@@ -292,7 +301,7 @@ theorem assign_core (hc : s.Core) (hl : s.ValidLit lit)
     simp only [Asg.assign, ByteArray.size_set!', U32Vec.size_set!]
     exact hs
   case inv =>
-    intro P c hP h w0 w1 rest hcw k0 k1 h0 h1
+    intro P c hP h
     have back : ∀ w k, (s').PropFalseAt P w k → s.PropFalseAt P w k := by
       intro w k ⟨hf, hd⟩
       rw [assign_isFalse hs hl] at hf
@@ -320,14 +329,23 @@ theorem assign_core (hc : s.Core) (hl : s.ValidLit lit)
             · exact absurd rfl hw
             · exact absurd ((hc.valCons lit).1.mpr hf) hun.1
           · simpa [e] using hl0
-    obtain ⟨t, ht, htt, hlt⟩ := h w0 w1 rest hcw k0 k1 (back _ _ h0) (back _ _ h1)
-    refine ⟨t, ht, (assign_isTrue hs hl t).mpr (Or.inr ⟨fun e => hnl (e ▸ htt), htt⟩), ?_⟩
-    rw [assign_lvl hs hl]
-    by_cases e : IDX t = IDX lit
-    · rcases (IDX_eq_iff t lit).mp e with rfl | rfl
-      · exact absurd htt hun.1
-      · exact absurd htt hnl
-    · simpa [e] using hlt
+    have hidx : ∀ w, (s.IsTrue w ∨ s.IsFalse w) → IDX w ≠ IDX lit := by
+      intro w hw e
+      rcases (IDX_eq_iff w lit).mp e with rfl | rfl
+      · rcases hw with h | h
+        · exact hun.1 h
+        · exact hun.2 h
+      · rcases hw with h | h
+        · exact hnl h
+        · exact hun.1 ((hc.valCons lit).1.mpr h)
+    apply InvSAt.transport (fun _ => True) (fun _ _ _ _ => trivial) ?_ ?_ h
+    · intro w k hf
+      have hb := back w k hf
+      refine ⟨hb, trivial, ?_⟩
+      rw [assign_lvl hs hl, ite_eq_right (hidx w (Or.inr hb.1))]
+    · intro x k _ hx _
+      refine ⟨(assign_isTrue hs hl x).mpr (Or.inr ⟨fun e => hnl (e ▸ hx), hx⟩), ?_⟩
+      rw [assign_lvl hs hl, ite_eq_right (hidx x (Or.inl hx))]
 
 end AssignInv
 end Solver

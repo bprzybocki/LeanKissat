@@ -73,14 +73,14 @@ theorem sweepLarge_incons (s : Solver) (dst src : Ref) (n : Nat) (L : SweepLits)
   repeat' split
   all_goals rfl
 
-theorem sweepClause_incons (s : Solver) (first : Ref) (st : SweepState) (src : Ref) :
-    (s.sweepClause first st src).1.inconsistent = s.inconsistent := by
+theorem sweepClause_incons (s : Solver) (m : Lit → Lit) (first : Ref) (st : SweepState) (src : Ref) :
+    (s.sweepClause m first st src).1.inconsistent = s.inconsistent := by
   unfold sweepClause
   split
   · rfl
   dsimp only
   rw [sweepLits_arena]
-  generalize sweepLits s (litPos src 0) (s.arena.size src).toNat
+  generalize sweepLits s m (litPos src 0) (s.arena.size src).toNat
     { words := (s.arena.copyWord0 st.dst src).words, qpos := litPos st.dst 0 } 0 = r
   obtain ⟨sat, L⟩ := r
   cases sat
@@ -92,8 +92,8 @@ theorem sweepClause_incons (s : Solver) (first : Ref) (st : SweepState) (src : R
     · rw [sweepBinary_incons]
     · rw [sweepLarge_incons]
 
-theorem sweepLoop_incons (first endRef : Ref) : ∀ (fuel : Nat) (s : Solver) (st : SweepState) (src : Ref),
-    (s.sweepLoop first endRef st src fuel).1.inconsistent = s.inconsistent := by
+theorem sweepLoop_incons (m : Lit → Lit) (first endRef : Ref) : ∀ (fuel : Nat) (s : Solver) (st : SweepState) (src : Ref),
+    (s.sweepLoop m first endRef st src fuel).1.inconsistent = s.inconsistent := by
   intro fuel
   induction fuel with
   | zero => intro s st src; rfl
@@ -104,11 +104,11 @@ theorem sweepLoop_incons (first endRef : Ref) : ∀ (fuel : Nat) (s : Solver) (s
     · rfl
     · rw [ih, sweepClause_incons]
 
-theorem sweep_incons (w : Solver) (start : Ref) :
-    (w.sparseSweepGarbageClauses start).2.inconsistent = w.inconsistent := by
+theorem sweep_incons (w : Solver) (start : Ref) (m : Lit → Lit) :
+    (w.sparseSweepGarbageClauses start m).2.inconsistent = w.inconsistent := by
   unfold sparseSweepGarbageClauses
   dsimp only
-  generalize hR : w.sweepLoop start (UInt32.ofNat w.arena.sizeWards) _ start w.arena.sizeWards = R
+  generalize hR : w.sweepLoop m start (UInt32.ofNat w.arena.sizeWards) _ start w.arena.sizeWards = R
   have hi : R.1.inconsistent = w.inconsistent := by rw [← hR, sweepLoop_incons]
   obtain ⟨r1, st⟩ := R
   obtain ⟨_, _, _, _, f5⟩ := sweepFinal_fields r1 st.dst st.firstReducible st.lastIrredundant
@@ -134,13 +134,14 @@ theorem sparseCollect_incons (u : Solver) (start : Ref) :
   unfold sparseCollect
   simp only [Bool.false_eq_true, ite_false]
   have h1 := flushAll_incons u start
-  have h2 := sweep_incons (u.flushAllWatchedClauses start) start
-  generalize (u.flushAllWatchedClauses start).sparseSweepGarbageClauses start = R at h2 ⊢
+  have h2 := sweep_incons (u.flushAllWatchedClauses start) start mapLiteralNoCompact
+  generalize (u.flushAllWatchedClauses start).sparseSweepGarbageClauses start mapLiteralNoCompact = R at h2 ⊢
   obtain ⟨res, t⟩ := R
   dsimp only at h2 ⊢
+  rw [rewatch_incons]
   split
-  · show t.inconsistent = _; rw [h2, h1]
-  · rw [rewatch_incons, h2, h1]
+  · rw [move_incons, h2, h1]
+  · rw [h2, h1]
 
 /-! ### Flushing the trail or marking the reasons -/
 
@@ -153,65 +154,80 @@ theorem rbp_level0 {Φ : (Nat → Bool) → Prop} {t : Solver} (h : SInv Φ t) (
   intro l ht hm
   have h1 := h.levelOK.trueLe l ht; rw [hl] at h1; simp at h1; have := hm.1; omega
 
+/-- `kissat_backtrack_propagate_and_flush_trail`: on success the state is at the root level and
+  propagated; a conflict (asserted impossible in C) flags `notPorted`. -/
+theorem bpft_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (hS : SearchInv Φ s)
+    (hp : s.propagate = s.trailL.length) :
+    (s.backtrackPropagateAndFlushTrail.inconsistent = true → ¬ ∃ β, Φ β) ∧
+    (s.backtrackPropagateAndFlushTrail.notPorted = true ∨
+      (SearchInv Φ s.backtrackPropagateAndFlushTrail ∧ IMono s s.backtrackPropagateAndFlushTrail ∧
+       s.backtrackPropagateAndFlushTrail.propagate = s.backtrackPropagateAndFlushTrail.trailL.length ∧
+       s.backtrackPropagateAndFlushTrail.level = 0)) := by
+  unfold backtrackPropagateAndFlushTrail
+  split
+  · rename_i hlv
+    have hl0 : s.level ≠ 0 := by simpa using hlv
+    unfold backtrackInConsistentState
+    have h1 := updateTargetAndBestPhases_sf s
+    have hS1 := h1.searchInv hS
+    have hl1 : s.updateTargetAndBestPhases.level ≠ 0 := by rw [h1.same.level]; exact hl0
+    obtain ⟨b1, b2, b3⟩ := backtrack0_spec hS1 hl1
+    dsimp only
+    generalize hb : s.updateTargetAndBestPhases.backtrackWithoutUpdatingPhases 0 = b at b1 b2 b3 ⊢
+    have hm0 : IMono s b := h1.imono.trans ⟨b2, IMap.of_flg (by rw [← hb]; exact flg_of_anaSide (backtrack_anaSide _ 0))⟩
+    -- propagation (search or probing) without changing the level
+    have key : IMono b (if b.probing then b.probingPropagate none true else b.searchPropagate).1 ∧
+        ((if b.probing then b.probingPropagate none true else b.searchPropagate).2 = none →
+          SearchInv Φ (if b.probing then b.probingPropagate none true else b.searchPropagate).1 ∧
+          (if b.probing then b.probingPropagate none true else b.searchPropagate).1.propagate =
+            (if b.probing then b.probingPropagate none true else b.searchPropagate).1.trailL.length ∧
+          (if b.probing then b.probingPropagate none true else b.searchPropagate).1.level = 0) ∧
+        (∀ c, (if b.probing then b.probingPropagate none true else b.searchPropagate).2 = some c →
+          ((if b.probing then b.probingPropagate none true else b.searchPropagate).1.inconsistent = true →
+            ¬ ∃ β, Φ β)) := by
+      have hsp := searchPropagate_spec b1.inv b1.invS
+      split
+      · obtain ⟨m, hn, hc⟩ := probingProp_spec b1
+        obtain ⟨_, e2, _, _⟩ := probingPropagate_sf b
+        refine ⟨m, fun h => ⟨(hn h).1, (hn h).2, by rw [e2.same.level, hsp.level, b3]⟩,
+          fun c h => (hc c h).2.1⟩
+      · obtain ⟨m, hn, hc⟩ := searchProp_spec b1
+        exact ⟨m, fun h => ⟨(hn h).1, (hn h).2, by rw [hsp.level, b3]⟩, fun c h => (hc c h).2.1⟩
+    generalize (if b.probing then b.probingPropagate none true else b.searchPropagate) = R at key ⊢
+    obtain ⟨t, res⟩ := R
+    obtain ⟨k1, k2, k3⟩ := key
+    dsimp only at k1 k2 k3 ⊢
+    cases res with
+    | none =>
+      rw [ite_eq_right (by simp)]
+      obtain ⟨n1, n2, n3⟩ := k2 rfl
+      exact ⟨n1.incons, Or.inr ⟨n1, hm0.trans k1, n2, n3⟩⟩
+    | some c =>
+      rw [ite_eq_left (by simp)]
+      exact ⟨k3 c rfl, Or.inl rfl⟩
+  · rename_i hlv
+    have hl0 : s.level = 0 := by simpa using hlv
+    exact ⟨hS.incons, Or.inr ⟨hS, IMono.refl s, hp, hl0⟩⟩
+
 theorem flushAndMark_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (hS : SearchInv Φ s)
     (hp : s.propagate = s.trailL.length) (start : Ref) :
     (s.flushAndMarkReasonClauses start).1 = true ∧
     ((s.flushAndMarkReasonClauses start).2.inconsistent = true → ¬ ∃ β, Φ β) ∧
     ((s.flushAndMarkReasonClauses start).2.notPorted = true ∨
-      (SearchInv Φ (s.flushAndMarkReasonClauses start).2 ∧ IrrMono s (s.flushAndMarkReasonClauses start).2 ∧
+      (SearchInv Φ (s.flushAndMarkReasonClauses start).2 ∧ IMono s (s.flushAndMarkReasonClauses start).2 ∧
        (s.flushAndMarkReasonClauses start).2.propagate = (s.flushAndMarkReasonClauses start).2.trailL.length ∧
        RBP (s.flushAndMarkReasonClauses start).2 start)) := by
   unfold flushAndMarkReasonClauses
   split
   · refine ⟨rfl, ?_⟩
-    unfold backtrackPropagateAndFlushTrail
-    split
-    · rename_i _ hlv
-      have hl0 : s.level ≠ 0 := by simpa using hlv
-      unfold backtrackInConsistentState
-      have h1 := updateTargetAndBestPhases_sf s
-      have hS1 := h1.searchInv hS
-      have hl1 : s.updateTargetAndBestPhases.level ≠ 0 := by rw [h1.same.level]; exact hl0
-      obtain ⟨b1, b2, b3⟩ := backtrack0_spec hS1 hl1
-      dsimp only
-      generalize s.updateTargetAndBestPhases.backtrackWithoutUpdatingPhases 0 = b at b1 b2 b3 ⊢
-      have hm0 : IrrMono s b := h1.irrMono.trans b2
-      -- propagation (search or probing) without changing the level
-      have key : IrrMono b (if b.probing then b.probingPropagate none true else b.searchPropagate).1 ∧
-          ((if b.probing then b.probingPropagate none true else b.searchPropagate).2 = none →
-            SearchInv Φ (if b.probing then b.probingPropagate none true else b.searchPropagate).1 ∧
-            (if b.probing then b.probingPropagate none true else b.searchPropagate).1.propagate =
-              (if b.probing then b.probingPropagate none true else b.searchPropagate).1.trailL.length ∧
-            (if b.probing then b.probingPropagate none true else b.searchPropagate).1.level = 0) ∧
-          (∀ c, (if b.probing then b.probingPropagate none true else b.searchPropagate).2 = some c →
-            ((if b.probing then b.probingPropagate none true else b.searchPropagate).1.inconsistent = true →
-              ¬ ∃ β, Φ β)) := by
-        have hsp := searchPropagate_spec b1.inv b1.invS
-        split
-        · obtain ⟨m, hn, hc⟩ := probingProp_spec b1
-          obtain ⟨_, e2, _, _⟩ := probingPropagate_sf b
-          refine ⟨m, fun h => ⟨(hn h).1, (hn h).2, by rw [e2.same.level, hsp.level, b3]⟩,
-            fun c h => (hc c h).2.1⟩
-        · obtain ⟨m, hn, hc⟩ := searchProp_spec b1
-          exact ⟨m, fun h => ⟨(hn h).1, (hn h).2, by rw [hsp.level, b3]⟩, fun c h => (hc c h).2.1⟩
-      generalize (if b.probing then b.probingPropagate none true else b.searchPropagate) = R at key ⊢
-      obtain ⟨t, res⟩ := R
-      obtain ⟨k1, k2, k3⟩ := key
-      dsimp only at k1 k2 k3 ⊢
-      cases res with
-      | none =>
-        rw [ite_eq_right (by simp)]
-        obtain ⟨n1, n2, n3⟩ := k2 rfl
-        exact ⟨n1.incons, Or.inr ⟨n1, hm0.trans k1, n2, rbp_level0 n1.inv n3 start⟩⟩
-      | some c =>
-        rw [ite_eq_left (by simp)]
-        exact ⟨k3 c rfl, Or.inl rfl⟩
-    · rename_i _ hlv
-      have hl0 : s.level = 0 := by simpa using hlv
-      exact ⟨hS.incons, Or.inr ⟨hS, IrrMono.refl s, hp, rbp_level0 hS.inv hl0 start⟩⟩
+    obtain ⟨g1, g2⟩ := bpft_spec hS hp
+    refine ⟨g1, ?_⟩
+    rcases g2 with g | ⟨n1, n2, n3, n4⟩
+    · exact Or.inl g
+    · exact Or.inr ⟨n1, n2, n3, rbp_level0 n1.inv n4 start⟩
   · obtain ⟨m1, m2⟩ := markReasonClauses_spec s start true hS.inv
     have hasg := m1.asg
-    refine ⟨rfl, (m1.searchInv hS).incons, Or.inr ⟨m1.searchInv hS, m1.irrMono, ?_, fun l ht hm => ?_⟩⟩
+    refine ⟨rfl, (m1.searchInv hS).incons, Or.inr ⟨m1.searchInv hS, m1.imono, ?_, fun l ht hm => ?_⟩⟩
     · have := congrArg Solver.propagate m1.strip
       have e : (s.markReasonClauses start true).propagate = s.propagate := this
       rw [e, hp]; simp [trailL, hasg]
@@ -286,8 +302,8 @@ theorem colPre_rf {Φ : (Nat → Bool) → Prop} {x c : Solver} {start : Ref} {P
   have hl := h.sinv.layout
   have hch := hrf.arena.chain
   have hsw : c.arena.sizeWards = x.arena.sizeWards := by simp [sizeWards, hrf.arena.wsize]
-  have hss : ∀ y ∈ x.arena.chain 0 x.arena.sizeWards, x.arena.size y = c.arena.size y ∧ c.arena.shrunken y = false :=
-    fun y hy => ⟨(hrf.arena.size y hy).symm, by rw [(hrf.arena.flags hy).2.2]; exact LayoutFrom.not_shrunken hl.chain y hy⟩
+  have hss : ∀ y ∈ x.arena.chain 0 x.arena.sizeWards, c.arena.ext y = x.arena.ext y ∧ c.arena.TermOK y :=
+    fun y hy => ⟨hrf.arena.ext y hy, hrf.arena.termOK hl hy⟩
   have hP : ∀ y ∈ P, y ∈ x.arena.chain 0 x.arena.sizeWards := fun y hy => by
     show y ∈ x.refsL; rw [h.refs]; simp [hy]
   have hQ : ∀ y ∈ Q, y ∈ x.arena.chain 0 x.arena.sizeWards := fun y hy => by
@@ -303,7 +319,7 @@ theorem colPre_rf {Φ : (Nat → Bool) → Prop} {x c : Solver} {start : Ref} {P
 
 /-- The outcome required by `ReduceOK`. -/
 def ROut (Φ : (Nat → Bool) → Prop) (s t : Solver) : Prop :=
-  (t.inconsistent = true → ¬ ∃ β, Φ β) ∧ (Flagged t ∨ (SearchInv Φ t ∧ IrrMono s t))
+  (t.inconsistent = true → ¬ ∃ β, Φ β) ∧ (Flagged t ∨ (SearchInv Φ t ∧ IMono s t))
 
 theorem reduceFrom_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (hS : SearchInv Φ s)
     (hp : s.propagate = s.trailL.length) (start : Ref) : ROut Φ s (s.reduceFrom false start) := by
@@ -340,13 +356,13 @@ theorem reduceFrom_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (hS : Search
   dsimp only at c1 c2 c3 ⊢
   have hpc : ColPre Φ c start P Q := colPre_rf hpre c1 c2
   have hSc : SearchInv Φ c := c1.searchInv hx
-  have hmc : IrrMono s c := hmx.trans c1.af.irrMono
+  have hmc : IMono s c := hmx.trans c1.imono
   cases ro with
   | none =>
     dsimp only
     obtain ⟨m1, _⟩ := markReasonClauses_spec c start false hSc.inv
     have hSd := m1.searchInv hSc
-    exact ⟨hSd.incons, Or.inr ⟨hSd, hmc.trans m1.irrMono⟩⟩
+    exact ⟨hSd.incons, Or.inr ⟨hSd, hmc.trans m1.imono⟩⟩
   | some reds =>
     dsimp only
     obtain ⟨hne, hreds⟩ := c3 reds rfl
@@ -375,14 +391,33 @@ theorem reduceFrom_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (hS : Search
     generalize (min _ _ : Nat) = n
     obtain ⟨g1, g2⟩ := markGarbageLoop_spec start _ n c hlc hsorted c 0 rfl (GSame.refl _ _)
     generalize markGarbageLoop start (Radix.radixSortArray64 (·.rank) reds) n c 0 = v at g1 g2 ⊢
-    obtain ⟨hpv, hmv, hbv, hclv, hflv⟩ := gsame_colPre hpc g1 g2
+    obtain ⟨hpv, hmv, hbv, hclv, hflv, hdbv⟩ := gsame_colPre hpc g1 g2
     have hincv : v.inconsistent = c.inconsistent := Flg.inconsistent hflv
     have hinc : (v.sparseCollect false start).inconsistent = true → ¬ ∃ β, Φ β := by
       rw [sparseCollect_incons, hincv]; exact hSc.incons
     rcases sparseCollect_spec hpv with hf | ⟨N, hC⟩
     · exact ⟨hinc, Or.inl (Or.inr (Or.inr hf))⟩
     · obtain ⟨f1, f2, f3⟩ := hC.final hpv
-      refine ⟨hinc, Or.inr ⟨⟨f1, f2, fun i b hb => ?_, ?_, hinc, ?_, ?_, ?_⟩, hmc.trans (hmv.trans f3)⟩⟩
+      have hvm : v.marks = c.marks := by have := congrArg Solver.marks g1; exact this
+      have hll : LLOK (v.sparseCollect false start) := by
+        intro i hi hne
+        exfalso; apply hne
+        rw [hC.llReset] at hi ⊢
+        have : i < 4 := by simpa using hi
+        rcases (by omega : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3) with rfl | rfl | rfl | rfl <;> rfl
+      have hactV : ActInv v := by
+        have ef : v.flags = c.flags := by have := congrArg Solver.flags g1; exact this
+        have ea : v.asg = c.asg := by have := congrArg Solver.asg g1; exact this
+        have ev : v.vars = c.vars := by have := congrArg Solver.vars g1; exact this
+        have eq : v.queue = c.queue := by have := congrArg Solver.queue g1; exact this
+        have eh : v.scores = c.scores := by have := congrArg Solver.scores g1; exact this
+        have es : v.stable = c.stable := by have := congrArg Solver.stable g1; exact this
+        exact hSc.act.of_db (by rw [ef]) ea ev eq eh es (fun d hd => Or.inl (hdbv d hd))
+      have hactF : ActInv (v.sparseCollect false start) :=
+        hactV.of_memA (by rw [hC.act]) (by rw [hC.asg]) (by rw [hC.asg]) (by rw [hC.asg]) hC.vars hC.fq.1 hC.fq.2.1
+          hC.fq.2.2 (fun d hd x hx => hC.dbMem hpv hd hx)
+      refine ⟨hinc, Or.inr ⟨⟨f1, f2, fun i b hb => ?_, ?_, hinc, ?_, ?_, ?_,
+        hSc.marks.congr (hC.marks.trans hvm), hll, hactF⟩, hmc.trans (IMono.of (hmv.trans f3) (hC.flg.trans hflv))⟩⟩
       · rw [hC.bits i b hb, hbv i b hb]; exact hSc.clean i b hb
       · rw [hC.clause, hclv]; exact hSc.clauseEmpty
       · rw [Flg.watching hC.flg, Flg.watching hflv]; exact hSc.watching
@@ -400,7 +435,7 @@ theorem ROut.sff {Φ : (Nat → Bool) → Prop} {s0 t u : Solver} (h : ROut Φ s
   refine ⟨fun e => h.1 (by rw [← Flg.inconsistent hf.sf.flg]; exact e), ?_⟩
   rcases h.2 with hfl | ⟨hS, hm⟩
   · exact Or.inl (hf.fl hfl)
-  · exact Or.inr ⟨hf.sf.searchInv hS, hm.trans hf.sf.irrMono⟩
+  · exact Or.inr ⟨hf.sf.searchInv hS, hm.trans hf.sf.imono⟩
 
 theorem flagged_of_eq {s t : Solver} (h1 : t.notPorted = s.notPorted) (h2 : t.overflowed = s.overflowed)
     (h3 : t.outOfResources = s.outOfResources) : Flagged s → Flagged t := by
@@ -409,7 +444,7 @@ theorem flagged_of_eq {s t : Solver} (h1 : t.notPorted = s.notPorted) (h2 : t.ov
 theorem classify_sff (s : Solver) : SFF s.classify s := by
   refine ⟨classify_sf s, flagged_of_eq ?_ ?_ ?_⟩ <;> (unfold classify; dsimp only; split <;> rfl)
 
-theorem conflictsPlus_flags (s : Solver) (d : UInt64) : Flagged s → Flagged (s.conflictsPlus d).2 := by
+theorem conflictsPlus_flagged (s : Solver) (d : UInt64) : Flagged s → Flagged (s.conflictsPlus d).2 := by
   unfold conflictsPlus; dsimp only; split
   · intro _; exact Or.inl rfl
   · exact id
@@ -419,7 +454,7 @@ theorem updateReduceLimit_sff (s : Solver) : SFF s.updateReduceLimit s := by
   dsimp only
   have h1 := conflictsPlus_sf s
     (s.updateConflictLimitDelta s.options.reduceint s.stats.reductions kSqrt false (UInt64.ofNat s.options.reduceint))
-  have h2 := conflictsPlus_flags s
+  have h2 := conflictsPlus_flagged s
     (s.updateConflictLimitDelta s.options.reduceint s.stats.reductions kSqrt false (UInt64.ofNat s.options.reduceint))
   generalize s.conflictsPlus (s.updateConflictLimitDelta s.options.reduceint s.stats.reductions kSqrt false
     (UInt64.ofNat s.options.reduceint)) = R at h1 h2 ⊢
@@ -450,7 +485,7 @@ theorem reduce_ok (Φ : (Nat → Bool) → Prop) : ReduceOK Φ Solver.reduce := 
   rw [compacting_false s1 hS1.opts.compact]
   simp only [Bool.false_eq_true, ite_false]
   have h2 : ROut Φ s (if s1.firstReducible != INVALID_REF then s1.reduceFrom false s1.firstReducible else s1) := by
-    have hm1 := h1.sf.irrMono
+    have hm1 := h1.sf.imono
     split
     · have := reduceFrom_spec hS1 hp1 s1.firstReducible
       exact ⟨this.1, this.2.elim Or.inl (fun ⟨a, b⟩ => Or.inr ⟨a, hm1.trans b⟩)⟩
@@ -464,11 +499,18 @@ theorem reduce_ok (Φ : (Nat → Bool) → Prop) : ReduceOK Φ Solver.reduce := 
     · exact h3
   generalize (if !s3.inconsistent then s3.updateReduceLimit else s3) = s4 at h4 ⊢
   have h5 := h4.sff (last_sff s4)
-  refine ⟨fun e => h5.1 ?_, by split <;> simp, fun _ => h5.2⟩
-  show s4.inconsistent = true
-  by_cases hi : s4.inconsistent = true
-  · exact hi
-  · rw [ite_eq_right hi] at e; simp at e
+  refine ⟨fun e => h5.1 ?_, by split <;> simp, fun e0 => ?_⟩
+  · show s4.inconsistent = true
+    by_cases hi : s4.inconsistent = true
+    · exact hi
+    · rw [ite_eq_right hi] at e; simp at e
+  · have hc : s4.inconsistent = false := by
+      cases hi : s4.inconsistent
+      · rfl
+      · rw [ite_eq_left hi] at e0; simp at e0
+    rcases h5.2 with hf | ⟨a, b⟩
+    · exact Or.inl hf
+    · exact Or.inr ⟨Φ, a, b.cont a.inv.core, hc⟩
 
 end Solver
 end LeanKissat

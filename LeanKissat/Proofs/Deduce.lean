@@ -135,13 +135,14 @@ set_option linter.deprecated.syntax false
 /-- The fields fixed by pure bookkeeping updates. -/
 def frameOf (s : Solver) := (s.asg, s.arena, s.watches, s.delayed, s.vars, s.level, s.frameTrail,
   s.propagate, s.options, s.importLit, s.inconsistent, s.conflictLit0, s.conflictLit1, s.clause,
-  s.watching, s.probing, s.importBits)
+  s.watching, s.probing, s.importBits, s.marks, s.lastLearned, s.flags, s.queue, s.scores, s.stable, s.exportMap)
 
 theorem AF.of_frame {t s : Solver} (h : frameOf t = frameOf s) : AF t s := by
   simp only [frameOf, Prod.mk.injEq] at h
-  obtain ⟨ha, har, hw, hd, hv, hl, hf, hp, ho, hi, hc, h0, h1, _, hwa, hpr, hib⟩ := h
+  obtain ⟨ha, har, hw, hd, hv, hl, hf, hp, ho, hi, hc, h0, h1, _, hwa, hpr, hib, hmk, hll, hfl, hq, hsc, hst, hex⟩ := h
   exact ⟨by rw [ha], by rw [ha], by rw [ha], by rw [ha], by rw [ha], fun _ => by rw [ha], by rw [ha],
-    by rw [har]; exact Arena.Same.refl _, hw, hd, hv, hl, hf, hp, ho, hi, hc, h0, h1, hwa, hpr, hib⟩
+    by rw [har]; exact Arena.Same.refl _, hw, hd, hv, hl, hf, hp, ho, hi, hc, h0, h1, hwa, hpr, hib, hmk, hll, by rw [ha],
+    by rw [hfl], hq, hsc, hst, hex⟩
 
 theorem recomputeGlue_frame (s : Solver) (ref : Ref) (limit : UInt32) :
     frameOf (s.recomputeGlue ref limit).2 = frameOf s := by
@@ -186,7 +187,21 @@ theorem recomputeGlue_watching : (s.recomputeGlue ref limit).2.watching = s.watc
 theorem recomputeGlue_probing : (s.recomputeGlue ref limit).2.probing = s.probing := by
   have := recomputeGlue_frame s ref limit; simp only [frameOf, Prod.mk.injEq] at this; exact this.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
 theorem recomputeGlue_importBits : (s.recomputeGlue ref limit).2.importBits = s.importBits := by
-  have := recomputeGlue_frame s ref limit; simp only [frameOf, Prod.mk.injEq] at this; exact this.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2
+  have := recomputeGlue_frame s ref limit; simp only [frameOf, Prod.mk.injEq] at this; exact this.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+theorem recomputeGlue_marks : (s.recomputeGlue ref limit).2.marks = s.marks := by
+  have := recomputeGlue_frame s ref limit; simp only [frameOf, Prod.mk.injEq] at this; exact this.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+theorem recomputeGlue_lastLearned : (s.recomputeGlue ref limit).2.lastLearned = s.lastLearned := by
+  have := recomputeGlue_frame s ref limit; simp only [frameOf, Prod.mk.injEq] at this; exact this.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+theorem recomputeGlue_flags : (s.recomputeGlue ref limit).2.flags = s.flags := by
+  have := recomputeGlue_frame s ref limit; simp only [frameOf, Prod.mk.injEq] at this; exact this.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+theorem recomputeGlue_queue : (s.recomputeGlue ref limit).2.queue = s.queue := by
+  have := recomputeGlue_frame s ref limit; simp only [frameOf, Prod.mk.injEq] at this; exact this.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+theorem recomputeGlue_scores : (s.recomputeGlue ref limit).2.scores = s.scores := by
+  have := recomputeGlue_frame s ref limit; simp only [frameOf, Prod.mk.injEq] at this; exact this.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+theorem recomputeGlue_stable : (s.recomputeGlue ref limit).2.stable = s.stable := by
+  have := recomputeGlue_frame s ref limit; simp only [frameOf, Prod.mk.injEq] at this; exact this.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+theorem recomputeGlue_exportMap : (s.recomputeGlue ref limit).2.exportMap = s.exportMap := by
+  have := recomputeGlue_frame s ref limit; simp only [frameOf, Prod.mk.injEq] at this; exact this.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2
 end RG
 
 theorem markClauseAsUsed_asg (s : Solver) (ref : Ref) : (s.markClauseAsUsed ref).asg = s.asg := by
@@ -213,6 +228,34 @@ theorem markClauseAsUsed_importBits (s : Solver) (ref : Ref) : (s.markClauseAsUs
   · rfl
   · dsimp only
     split <;> (try split) <;> (try split) <;> simp [recomputeGlue_importBits]
+theorem markClauseAsUsed_marks (s : Solver) (ref : Ref) : (s.markClauseAsUsed ref).marks = s.marks := by
+  unfold markClauseAsUsed recomputeAndPromote promoteClause
+  split
+  · rfl
+  · dsimp only
+    split <;> (try split) <;> (try split) <;> simp [recomputeGlue_marks]
+theorem markClauseAsUsed_flags (s : Solver) (ref : Ref) :
+    (s.markClauseAsUsed ref).flags = s.flags := by
+  unfold markClauseAsUsed recomputeAndPromote promoteClause
+  split
+  · rfl
+  · dsimp only
+    split <;> (try split) <;> (try split) <;> simp [recomputeGlue_flags]
+theorem markClauseAsUsed_hq (s : Solver) (ref : Ref) :
+    (s.markClauseAsUsed ref).queue = s.queue ∧ (s.markClauseAsUsed ref).scores = s.scores ∧
+    (s.markClauseAsUsed ref).stable = s.stable := by
+  unfold markClauseAsUsed recomputeAndPromote promoteClause
+  split
+  · exact ⟨rfl, rfl, rfl⟩
+  · dsimp only
+    split <;> (try split) <;> (try split) <;> simp [recomputeGlue_queue, recomputeGlue_scores, recomputeGlue_stable]
+theorem markClauseAsUsed_lastLearned (s : Solver) (ref : Ref) :
+    (s.markClauseAsUsed ref).lastLearned = s.lastLearned := by
+  unfold markClauseAsUsed recomputeAndPromote promoteClause
+  split
+  · rfl
+  · dsimp only
+    split <;> (try split) <;> (try split) <;> simp [recomputeGlue_lastLearned]
 theorem markClauseAsUsed_watches (s : Solver) (ref : Ref) : (s.markClauseAsUsed ref).watches = s.watches := by
   unfold markClauseAsUsed recomputeAndPromote promoteClause
   split
@@ -255,6 +298,13 @@ theorem markClauseAsUsed_options (s : Solver) (ref : Ref) : (s.markClauseAsUsed 
   · rfl
   · dsimp only
     split <;> (try split) <;> (try split) <;> simp [recomputeGlue_options]
+theorem markClauseAsUsed_exportMap (s : Solver) (ref : Ref) : (s.markClauseAsUsed ref).exportMap = s.exportMap := by
+  unfold markClauseAsUsed recomputeAndPromote promoteClause
+  split
+  · rfl
+  · dsimp only
+    split <;> (try split) <;> (try split) <;> simp [recomputeGlue_exportMap]
+
 theorem markClauseAsUsed_importLit (s : Solver) (ref : Ref) : (s.markClauseAsUsed ref).importLit = s.importLit := by
   unfold markClauseAsUsed recomputeAndPromote promoteClause
   split
@@ -330,7 +380,10 @@ theorem markClauseAsUsed_af (s : Solver) (ref : Ref) (hl : s.arena.Layout)
     markClauseAsUsed_level s ref, markClauseAsUsed_frameTrail s ref, markClauseAsUsed_propagate s ref,
     markClauseAsUsed_options s ref, markClauseAsUsed_importLit s ref, markClauseAsUsed_inconsistent s ref,
     markClauseAsUsed_conflictLit0 s ref, markClauseAsUsed_conflictLit1 s ref, markClauseAsUsed_watching s ref,
-    markClauseAsUsed_probing s ref, markClauseAsUsed_importBits s ref⟩
+    markClauseAsUsed_probing s ref, markClauseAsUsed_importBits s ref, markClauseAsUsed_marks s ref,
+    markClauseAsUsed_lastLearned s ref, by rw [e1], by rw [markClauseAsUsed_flags],
+    (markClauseAsUsed_hq s ref).1, (markClauseAsUsed_hq s ref).2.1, (markClauseAsUsed_hq s ref).2.2,
+    markClauseAsUsed_exportMap s ref⟩
 
 end Solver
 end LeanKissat
@@ -428,7 +481,7 @@ structure DInv (s0 : Solver) (L : Nat) (s : Solver) (t unres : Nat) : Prop where
 
 /-- The base facts about `s0`. -/
 structure DBase (Φ : (Nat → Bool) → Prop) (s0 : Solver) (L : Nat) : Prop where
-  inv : SInv Φ s0
+  inv : SInvA Φ s0
   level : s0.level.toNat = L
   pos : 0 < L
 
@@ -452,7 +505,7 @@ theorem inj_of_nodup_map {α β : Type} (f : α → β) : ∀ (L : List α), (L.
     · exact inj_of_nodup_map f xs h.2 a ha' b hb' e
 
 theorem DBase.trail_nodup {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : Nat} (hb : DBase Φ s0 L) :
-    s0.trailL.Nodup := nodup_of_map _ _ hb.inv.rsizes.2.2.2.2
+    s0.trailL.Nodup := nodup_of_map _ _ hb.inv.rsizes.nodup
 
 theorem DBase.true_on_trail {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : Nat} (hb : DBase Φ s0 L)
     {y : Lit} (hf : s0.IsFalse y) (hl : 0 < s0.lvl y) : NOT y ∈ s0.trailL := by
@@ -464,7 +517,7 @@ theorem DBase.true_on_trail {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : Na
 
 theorem DBase.idx_unique {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : Nat} (hb : DBase Φ s0 L)
     {a b : Lit} (ha : a ∈ s0.trailL) (hb' : b ∈ s0.trailL) (e : IDX a = IDX b) : a = b := by
-  have hnd := hb.inv.rsizes.2.2.2.2
+  have hnd := hb.inv.rsizes.nodup
   exact inj_of_nodup_map _ _ hnd a ha b hb' e
 
 end Solver
@@ -832,17 +885,11 @@ namespace Solver
 theorem DBase.ante_of_antecedents {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : Nat} (hb : DBase Φ s0 L)
     {l : Lit} {A : List Lit} (hA : s0.Antecedents l A) {x : Lit} (hx : x ∈ A) : s0.Ante l x := by
   obtain ⟨ht, hl, hc⟩ := hA
-  rcases hb.inv.reasons l ht hl with e | ⟨b1, b2, b3⟩ | ⟨b1, b2, b3, b4⟩
-  · rcases hc with ⟨b1, _, rfl⟩ | ⟨_, hne, _⟩
-    · exfalso
-      rename_i hbw
-      obtain ⟨_, _, hv, _⟩ := hb.inv.ws.bin _ _ hbw
-      have := hb.inv.ws.varsBound
-      unfold ValidLit at hv; rw [e] at hv
-      simp [IDX, DECISION_REASON] at hv
-      omega
+  rcases hb.inv.reasons l ht hl with ⟨eb, e⟩ | ⟨b1, b3⟩ | ⟨b1, b2, _, b4⟩
+  · rcases hc with ⟨b1, rfl⟩ | ⟨_, hne, _⟩
+    · rw [eb] at b1; exact absurd b1 (by simp)
     · exact absurd e hne
-  · rcases hc with ⟨_, _, rfl⟩ | ⟨b1', _⟩
+  · rcases hc with ⟨_, rfl⟩ | ⟨b1', _⟩
     · simp at hx; subst hx; exact b3
     · rw [b1] at b1'; exact absurd b1' (by simp)
   · rcases hc with ⟨b1', _⟩ | ⟨_, _, _, _, hA'⟩
@@ -1079,7 +1126,7 @@ theorem resolveReason_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : Nat
     rename_i hbin
     rw [eB] at hbin
     rw [eR]
-    rcases hra with e | ⟨b1, b2, b3⟩ | ⟨b1, _⟩
+    rcases hra with ⟨_, e⟩ | ⟨b1, b3⟩ | ⟨b1, _⟩
     · exact absurd e hndec
     · obtain ⟨p1, p2, p3⟩ := hpre _ b3
       obtain ⟨a1, a2, a3, a4⟩ := DInv.analyze hb h p1 p2 p3
@@ -1089,7 +1136,7 @@ theorem resolveReason_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : Nat
       have e : (unres + if b = true then 1 else 0) = (if b = true then unres + 1 else unres) := by
         split <;> rfl
       rw [e] at a1
-      refine ⟨a1, by split <;> omega, ⟨[s0.reasonOf uip], ⟨huT, by omega, Or.inl ⟨b1, b2, rfl⟩⟩, ?_⟩,
+      refine ⟨a1, by split <;> omega, ⟨[s0.reasonOf uip], ⟨huT, by omega, Or.inl ⟨b1, rfl⟩⟩, ?_⟩,
         a3, fun i hi => (a4 i hi).imp_right (fun e => ⟨_, b3, e⟩)⟩
       intro x hx; simp at hx; subst hx; exact a2
     · rw [b1] at hbin; exact absurd hbin (by simp)
@@ -1097,11 +1144,11 @@ theorem resolveReason_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : Nat
     rename_i hbin
     rw [eB] at hbin
     rw [eR]
-    rcases hra with e | ⟨b1, _⟩ | ⟨b1, b2, b3, b4⟩
+    rcases hra with ⟨_, e⟩ | ⟨b1, _⟩ | ⟨b1, b2, bd, b4⟩
     · exact absurd e hndec
     · rw [b1] at hbin; exact absurd hbin (by simp)
-    generalize hrf : s0.reasonOf uip = ref at b2 b3 b4 hndec
-    have hr : ref ∈ s0.arena.chain 0 s0.arena.sizeWards := b2.1
+    generalize hrf : s0.reasonOf uip = ref at b2 bd b4 hndec
+    have hr : ref ∈ s0.arena.chain 0 s0.arena.sizeWards := b2
     have hsz : (s.arena.size ref).toNat = (s0.arena.size ref).toNat := by rw [h.af.arena.size ref hr]
     rw [hsz]
     have spec := analyzeReasonLits_spec hb ref hr uip (s0.arena.size ref).toNat (Nat.le_refl _)
@@ -1115,7 +1162,7 @@ theorem resolveReason_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : Nat
     have hAn : ∀ i, (s'.markClauseAsUsed ref).isAnalyzed i = s'.isAnalyzed i := by
       intro i; simp [isAnalyzed, abit, abits, markClauseAsUsed_asg]
     refine ⟨c1.markUsed ref hl' hr', c5, ⟨(s0.clauseL ref).filter (fun x => x != uip),
-      ⟨huT, by omega, Or.inr ⟨b1, by rw [hrf]; exact hndec, by rw [hrf]; exact b2, by rw [hrf]; exact b3,
+      ⟨huT, by omega, Or.inr ⟨b1, by rw [hrf]; exact hndec, by rw [hrf]; exact b2, by rw [hrf]; exact bd,
         fun x => by rw [hrf]; simp [List.mem_filter]⟩⟩, ?_⟩,
       fun i hi => by rw [hAn]; exact c3 i hi, fun i hi => ?_⟩
     · intro x hx
@@ -1357,14 +1404,14 @@ def dfuTail (s2 : Solver) (c : CRef) : Option CRef × Solver :=
   s.deduceLoop c (s.options.otfs != 0) conflictSize unresolved 0 s.asg.trail.size (s.asg.trail.size + 1)
 
 /-- The marking step before the conflict loop. -/
-theorem deduce_s1 {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} {L : Nat} (h : APre Φ s c L) :
+theorem deduce_s1 {s : Solver} {c : CRef} (hl : s.arena.Layout) (hc : ConflictOK s s c) :
     AF (dfuS1 s c) s ∧ (dfuS1 s c).clause = s.clause ∧ (∀ i b, (dfuS1 s c).abit i b = s.abit i b) ∧
     (dfuS1 s c).analyzed = s.analyzed := by
   have key : ∀ ref, c = .large ref → AF (s.markClauseAsUsed ref) s ∧ (s.markClauseAsUsed ref).clause = s.clause ∧
       (∀ i b, (s.markClauseAsUsed ref).abit i b = s.abit i b) ∧
       (s.markClauseAsUsed ref).analyzed = s.analyzed := by
     intro ref hr
-    refine ⟨markClauseAsUsed_af s ref h.base.inv.layout (h.conflict.chain ref hr),
+    refine ⟨markClauseAsUsed_af s ref hl (hc.chain ref hr),
       markClauseAsUsed_clause s ref, fun i b => by simp [abit, abits, markClauseAsUsed_asg],
       markClauseAsUsed_analyzed s ref⟩
   unfold dfuS1
@@ -1383,7 +1430,7 @@ theorem deduceFirstUip_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRe
       (DFinal s L (s.deduceFirstUipClause c).2 ∧
         ∀ k, k < s.crefSize c → DerFalse s (s.deduceFirstUipClause c).2.clause.view (s.crefLit c k))) := by
   have hb := h.base
-  obtain ⟨f1, c1, a1, l1⟩ := deduce_s1 h
+  obtain ⟨f1, c1, a1, l1⟩ := deduce_s1 hb.inv.layout h.conflict
   rw [deduceFirstUip_eq]
   generalize dfuS1 s c = s1 at f1 c1 a1 l1 ⊢
   -- the state with the placeholder for the UIP

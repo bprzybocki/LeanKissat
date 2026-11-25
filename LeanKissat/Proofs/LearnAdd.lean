@@ -11,9 +11,9 @@ open Arena
 /-- Extending the database with implied clauses (same assignment) preserves `SInv`. -/
 theorem sinv_extend {Φ : (Nat → Bool) → Prop} {s t : Solver} (hs : SInv Φ s)
     (ha : t.asg = s.asg) (hv : t.vars = s.vars) (hlev : t.level = s.level) (hf : t.frameTrail = s.frameTrail)
-    (hp : t.propagate = s.propagate) (ho : t.options = s.options)
+    (hp : t.propagate = s.propagate) (_ho : t.options = s.options)
     (hW : t.WatchStruct) (hL : t.arena.Layout)
-    (hlive : ∀ x, s.LiveRef x → t.LiveRef x) (hcl : ∀ x, s.LiveRef x → ∀ y, y ∈ t.clauseL x ↔ y ∈ s.clauseL x)
+    (hlive : ∀ x, s.LiveRef x → t.LiveRef x) (hcl : ∀ x, s.LiveRef x → t.clauseL x = s.clauseL x)
     (hbin : ∀ a b, s.BinWatched a b → t.BinWatched a b) (hdb : ∀ c, t.InDB c → s.InDB c ∨ Implied Φ c) :
     SInv Φ t := by
   have hcore : t.Core := by
@@ -51,8 +51,33 @@ theorem sinv_extend {Φ : (Nat → Bool) → Prop} {s t : Solver} (hs : SInv Φ 
     have eL : t.lvl = s.lvl := by funext l; simp [lvl, ha]
     intro l hlt hlv
     rw [eT] at hlt; rw [eL] at hlv
-    exact reasonAt_congr ha hlive hcl hbin (hs.reasons l hlt hlv)
-  refine ⟨hcore, hlvl, hW, hL, hreas, rootImplied_transfer ha hs.roots, ?_, ?_, by rw [ho]; exact hs.jump⟩
+    exact reasonAt_congr ha hlive (fun x hx y => by rw [hcl x hx]) hbin (hs.reasons l hlt hlv)
+      (fun x hx hm => by rw [hcl x hx]; exact hm)
+  refine ⟨hcore, hlvl, hW, hL, hreas, rootImplied_transfer ha hs.roots, ?_, ?_, hs.binImp.congr ha⟩
+  · have := hs.rsizes; unfold ReasonSizes at *; rw [ha, hv, show t.trailL = s.trailL by simp [trailL, ha]]
+    exact this
+  · intro c hc
+    rcases hdb c hc with h | h
+    · exact hs.db c h
+    · exact h
+
+/-- `sinv_extend` for the relaxed invariant: the chain is unchanged and every clause keeps its
+  literal set. -/
+theorem sinv_extendA {Φ : (Nat → Bool) → Prop} {s t : Solver} (hs : SInvA Φ s)
+    (ha : t.asg = s.asg) (hv : t.vars = s.vars) (hlev : t.level = s.level) (hf : t.frameTrail = s.frameTrail)
+    (hp : t.propagate = s.propagate)
+    (hW : t.WatchStruct) (hL : t.arena.Layout) (hr : t.refsL = s.refsL)
+    (hcl : ∀ x, x ∈ s.refsL → ∀ y, y ∈ t.clauseL x ↔ y ∈ s.clauseL x)
+    (hdbM : ∀ c, s.InDB c → ∃ c', t.InDB c' ∧ ∀ x ∈ c', x ∈ c)
+    (hdb : ∀ c, t.InDB c → s.InDB c ∨ Implied Φ c) :
+    SInvA Φ t := by
+  have hlvl : t.LevelOK := levelOK_congr ha hlev hf hp hs.levelOK
+  have eT : t.IsTrue = s.IsTrue := by funext l; simp [IsTrue, ha]
+  have eL : t.lvl = s.lvl := by funext l; simp [lvl, ha]
+  refine ⟨core_congr ha hv hs.core, hlvl, hW, hL, fun l hlt hlv => ?_, rootImplied_transfer ha hs.roots, ?_, ?_,
+    hs.binImp.congr ha⟩
+  · rw [eT] at hlt; rw [eL] at hlv
+    exact reasonAtA_congr ha hr hcl hdbM (hs.reasons l hlt hlv)
   · have := hs.rsizes; unfold ReasonSizes at *; rw [ha, hv, show t.trailL = s.trailL by simp [trailL, ha]]
     exact this
   · intro c hc
@@ -68,15 +93,15 @@ namespace Solver
 open Arena
 
 def quietTuple (s : Solver) := (s.asg, s.arena, s.watches, s.delayed, s.vars, s.level, s.frameTrail,
-  s.propagate, s.options, anaSide s)
+  s.propagate, s.options, anaSide s, s.marks, s.lastLearned, s.flags, s.queue, s.scores, s.stable)
 
 theorem Quiet.of_tuple {t s : Solver} (h : quietTuple t = quietTuple s) : Quiet t s := by
   simp only [quietTuple, Prod.mk.injEq] at h
-  obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10⟩ := h
-  exact ⟨⟨h1, h2, h3, h4, h5, h6, h7, h8, h9⟩, h10⟩
+  obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16⟩ := h
+  exact ⟨⟨h1, h2, h3, h4, h5, h6, h7, h8, h9⟩, h10, h11, h12, by rw [h13], h14, h15, h16⟩
 
 theorem incClause_quiet (s : Solver) (o r b : Bool) : Quiet (s.incClause o r b) s :=
-  ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl⟩
+  ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, ⟨rfl, rfl, rfl⟩⟩
 
 /-- The bookkeeping after watching a new redundant clause. -/
 def nlcTail (t : Solver) (res : Ref) : Solver :=
@@ -86,8 +111,18 @@ theorem nlcTail_quiet (t : Solver) (res : Ref) : Quiet (nlcTail t res) t := by
   unfold nlcTail
   apply (incClause_quiet _ _ _ _).trans
   split
-  · exact ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl⟩
+  · exact ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, ⟨rfl, rfl, rfl⟩⟩
   · exact Quiet.refl _
+
+theorem nlcTail_aux (t : Solver) (res : Ref) :
+    (nlcTail t res).marks = t.marks ∧ (nlcTail t res).lastLearned = t.lastLearned ∧
+    (nlcTail t res).arena = t.arena := by
+  unfold nlcTail incClause
+  split <;> (dsimp only; repeat' split) <;> exact ⟨rfl, rfl, rfl⟩
+
+theorem watchBlocking_aux (t : Solver) (a b : Lit) (r : Ref) :
+    (t.watchBlocking a b r).marks = t.marks ∧ (t.watchBlocking a b r).lastLearned = t.lastLearned ∧
+    (t.watchBlocking a b r).arena = t.arena := ⟨rfl, rfl, rfl⟩
 
 theorem newLargeClause_eq (s : Solver) (glue : UInt32) (lits : U32Vec) (b : Arena) (res : Ref)
     (h : s.arena.allocate true glue lits = (some res, b)) (hw : s.watching = true) :
@@ -103,6 +138,25 @@ theorem newLargeClause_none (s : Solver) (glue : UInt32) (lits : U32Vec) (b : Ar
     (h : s.arena.allocate true glue lits = (none, b)) :
     (s.newLargeClause false true glue lits).1 = INVALID_REF := by
   unfold newLargeClause; simp only [h]
+
+/-- Allocating a large clause appends its reference; marks and last-learned stay. -/
+theorem newLargeClause_aux {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInv Φ s) (hw : s.watching = true)
+    (glue : UInt32) (lits : U32Vec) (hn32 : lits.size < 2 ^ 32)
+    (hok : (s.newLargeClause false true glue lits).1 ≠ INVALID_REF) :
+    (s.newLargeClause false true glue lits).2.marks = s.marks ∧
+    (s.newLargeClause false true glue lits).2.lastLearned = s.lastLearned ∧
+    (s.newLargeClause false true glue lits).2.refsL = s.refsL ++ [(s.newLargeClause false true glue lits).1] := by
+  generalize hal : s.arena.allocate true glue lits = R
+  obtain ⟨o, b⟩ := R
+  cases o with
+  | none => exact absurd (newLargeClause_none s glue lits b hal) hok
+  | some res =>
+  rw [newLargeClause_eq s glue lits b res hal hw]
+  obtain ⟨_, _, hch⟩ := Arena.allocate_layout hs.layout hal hn32
+  obtain ⟨e1, e2, e3⟩ := nlcTail_aux ((({ s with arena := b } : Solver).watchBlocking (lits.get! 0) (lits.get! 1) res).watchBlocking
+    (lits.get! 1) (lits.get! 0) res) res
+  refine ⟨e1, e2, ?_⟩
+  unfold refsL; rw [e3]; exact hch
 
 theorem nodup_valid_length {s : Solver} (hW : s.WatchStruct) (L : List Lit) (hnd : L.Nodup)
     (hv : ∀ x ∈ L, s.ValidLit x) : L.length < 2 ^ 32 := by
@@ -163,7 +217,7 @@ theorem newLargeClause_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SI
       · exact Or.inr ⟨a, b', (w2 a b').mpr hab, rfl⟩
       · exact Or.inl ⟨res, (w3 res).mpr (Or.inr rfl), w5.symm⟩
   have hs0 : SInv Φ t0 := sinv_extend hs f1 f7 f4 f6 f5 f8 w1 (by rw [f2]; exact hLb)
-    (fun x hx => (w3 x).mpr (Or.inl hx)) (fun x hx y => by rw [w4 x hx]) (fun a b' h => (w2 a b').mpr h)
+    (fun x hx => (w3 x).mpr (Or.inl hx)) (fun x hx => w4 x hx) (fun a b' h => (w2 a b').mpr h)
     (fun c hc => by rcases (hdb c).mp hc with h | rfl; exact Or.inl h; exact Or.inr himp)
   have hq := nlcTail_quiet t0 res
   have hS := hq.same
@@ -239,8 +293,10 @@ theorem markAddedLiteral_importBits (s : Solver) (lit : Lit) : (s.markAddedLiter
   rfl
 theorem markAddedLiteral_notPorted (s : Solver) (lit : Lit) : (s.markAddedLiteral lit).notPorted = s.notPorted := by
   rfl
+theorem markAddedLiteral_exportMap (s : Solver) (lit : Lit) : (s.markAddedLiteral lit).exportMap = s.exportMap := by
+  rfl
 theorem markAddedLiteral_ana (s : Solver) (lit : Lit) : anaSide (s.markAddedLiteral lit) = anaSide s := by
-  simp only [anaSide, markAddedLiteral_importLit, markAddedLiteral_importBits, markAddedLiteral_vars,
+  simp only [anaSide, markAddedLiteral_exportMap, markAddedLiteral_importLit, markAddedLiteral_importBits, markAddedLiteral_vars,
     markAddedLiteral_notPorted, markAddedLiteral_clause, markAddedLiteral_analyzed, markAddedLiteral_removable,
     markAddedLiteral_poisoned, markAddedLiteral_shrinkable, markAddedLiteral_minimize, markAddedLiteral_levels,
     markAddedLiteral_options, markAddedLiteral_inconsistent, markAddedLiteral_overflowed,
@@ -251,7 +307,20 @@ theorem markAddedLiteral_quiet (s : Solver) (lit : Lit) : Quiet (s.markAddedLite
   ⟨⟨markAddedLiteral_asg s lit, markAddedLiteral_arena s lit, markAddedLiteral_watches s lit,
     markAddedLiteral_delayed s lit, markAddedLiteral_vars s lit, markAddedLiteral_level s lit,
     markAddedLiteral_frameTrail s lit, markAddedLiteral_propagate s lit, markAddedLiteral_options s lit⟩,
-   markAddedLiteral_ana s lit⟩
+   markAddedLiteral_ana s lit, rfl, rfl, actF_markAddedLiteral s lit, rfl, rfl, rfl⟩
+
+theorem newBinaryClauseAux_aux (s : Solver) (o w : Bool) (a b : Lit) :
+    (s.newBinaryClauseAux o w a b).marks = s.marks ∧ (s.newBinaryClauseAux o w a b).lastLearned = s.lastLearned ∧
+    (s.newBinaryClauseAux o w a b).arena = s.arena := by
+  have hw : ∀ t : Solver, ((t.markAddedLiteral a).markAddedLiteral b |>.incClause o false true).marks = t.marks ∧
+      ((t.markAddedLiteral a).markAddedLiteral b |>.incClause o false true).lastLearned = t.lastLearned ∧
+      ((t.markAddedLiteral a).markAddedLiteral b |>.incClause o false true).arena = t.arena := fun t => by
+    have q := (incClause_quiet _ o false true).trans ((markAddedLiteral_quiet _ b).trans (markAddedLiteral_quiet t a))
+    exact ⟨q.marks, q.ll, q.same.arena⟩
+  unfold newBinaryClauseAux
+  split
+  · exact hw (s.watchBinary a b)
+  · exact hw s
 
 /-- Adding the learned binary clause `a ∨ b` (watched). -/
 theorem newBinaryClause_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInv Φ s) {a b : Lit}
@@ -293,7 +362,7 @@ theorem newBinaryClause_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : S
       · exact Or.inr ⟨b, a, (w2 b a).mpr (Or.inr (Or.inr ⟨rfl, rfl⟩)), rfl⟩
   have himp' : Implied Φ [b, a] := himp.perm (fun x hx => by simp at hx ⊢; rcases hx with rfl | rfl <;> simp)
   have hs0 : SInv Φ (s.watchBinary a b) := sinv_extend hs rfl rfl rfl rfl rfl rfl w1 hs.layout
-    (fun x hx => hx) (fun x _ _ => Iff.rfl) (fun x y h => (w2 x y).mpr (Or.inl h))
+    (fun x hx => hx) (fun x _ => rfl) (fun x y h => (w2 x y).mpr (Or.inl h))
     (fun c hc => by
       rcases (hdb0 c).mp hc with h | rfl | rfl
       · exact Or.inl h

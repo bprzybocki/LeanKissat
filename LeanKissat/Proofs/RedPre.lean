@@ -33,7 +33,11 @@ theorem RF.af {t s : Solver} (h : RF t s) : AF t s := by
     e (fun x => x.options) (fun _ => rfl), e (fun x => x.importLit) (fun _ => rfl),
     e (fun x => x.inconsistent) (fun _ => rfl), e (fun x => x.conflictLit0) (fun _ => rfl),
     e (fun x => x.conflictLit1) (fun _ => rfl), e (fun x => x.watching) (fun _ => rfl),
-    e (fun x => x.probing) (fun _ => rfl), e (fun x => x.importBits) (fun _ => rfl)⟩
+    e (fun x => x.probing) (fun _ => rfl), e (fun x => x.importBits) (fun _ => rfl),
+    e (fun x => x.marks) (fun _ => rfl), e (fun x => x.lastLearned) (fun _ => rfl),
+    e (fun x => x.asg.unflushed) (fun _ => rfl), e (fun x => actF x.flags) (fun _ => rfl),
+    e (fun x => x.queue) (fun _ => rfl), e (fun x => x.scores) (fun _ => rfl), e (fun x => x.stable) (fun _ => rfl),
+    e (fun x => x.exportMap) (fun _ => rfl)⟩
 
 theorem RF.fields {t s : Solver} (h : RF t s) : t.asg = s.asg ∧ t.clause = s.clause ∧ t.notPorted = s.notPorted ∧
     t.overflowed = s.overflowed ∧ t.outOfResources = s.outOfResources ∧ t.watches = s.watches ∧
@@ -52,7 +56,8 @@ theorem RF.searchInv {Φ : (Nat → Bool) → Prop} {t s : Solver} (h : RF t s) 
   have hflg := hA.flg
   refine ⟨hA.sinv hs.inv, fun c hc => ?_, fun i b hb => ?_, by rw [f2]; exact hs.clauseEmpty,
     fun e => hs.incons (by rw [← Flg.inconsistent hflg]; exact e), by rw [Flg.watching hflg]; exact hs.watching,
-    by rw [Flg.options hflg]; exact hs.opts, hs.imp.flg hflg⟩
+    by rw [Flg.options hflg]; exact hs.opts, hs.imp.flg hflg, hs.marks.congr hA.marks,
+    hs.ll.congr hA.ll hA.refsL, ActInv.of_key hA.actKey hs.act⟩
   · unfold InvS; rw [hA.invSAt, f8]; exact hs.invS c ((hA.inDB c).mp hc)
   · unfold abit abits; rw [f1]; exact hs.clean i b hb
 
@@ -94,42 +99,19 @@ theorem RFN.searchInv {Φ : (Nat → Bool) → Prop} {t s : Solver} (h : RFN t s
 theorem RFN.irrMono {t s : Solver} (h : RFN t s) : IrrMono s t :=
   h.rf.af.irrMono.trans (sfr_notPorted t s.notPorted).irrMono
 
+theorem RF.imono {t s : Solver} (h : RF t s) : IMono s t := by
+  refine IMono.of h.af.irrMono ?_
+  have e : ∀ x : Solver, Flg (stripRF x) = Flg x := fun _ => rfl
+  rw [← e t, ← e s, h.strip]
+
+theorem RFN.imono {t s : Solver} (h : RFN t s) : IMono s t := by
+  refine IMono.of h.irrMono ?_
+  rw [← flg_stripRFN t, ← flg_stripRFN s, h.strip]
+
 theorem RFN.asg {t s : Solver} (h : RFN t s) : t.asg = s.asg := by
   have := congrArg Solver.asg h.strip; exact this
 
 /-! ### Marking reasons -/
-
-theorem reasonBit_set (w : UInt32) (m : Bool) :
-    ((if m then w ||| ClauseHeader.reasonBit else w &&& ~~~ClauseHeader.reasonBit) &&& ClauseHeader.reasonBit != 0)
-      = m := by
-  unfold ClauseHeader.reasonBit
-  cases m
-  · have : (w &&& ~~~((1 : UInt32) <<< 21)) &&& ((1 : UInt32) <<< 21) = 0 := by bv_k
-    simp only [Bool.false_eq_true, ite_false, this]; decide
-  · have : (w ||| ((1 : UInt32) <<< 21)) &&& ((1 : UInt32) <<< 21) = (1 : UInt32) <<< 21 := by bv_k
-    simp only [ite_true, this]; decide
-
-theorem setReason_reason (a : Arena) (h : a.Layout) {r x : Ref} (hr : r ∈ a.chain 0 a.sizeWards)
-    (hx : x ∈ a.chain 0 a.sizeWards) (m : Bool) :
-    (a.setReason r m).reason x = if x = r then m else a.reason x := by
-  have hb := h.mem_bounds hr
-  have hm := h.mult4
-  have hw := wardsOfClause_pos (a.size r).toNat
-  unfold reason flag setReason setFlag setWord0
-  by_cases e : x = r
-  · subst e
-    rw [ite_eq_left rfl]
-    show ((a.words.set! (base x) _).get! (base x) &&& _ != 0) = m
-    rw [U32Vec.get!_set!_self _ _ _ (by unfold base; omega)]
-    exact reasonBit_set _ m
-  · rw [ite_eq_right e]
-    show ((a.words.set! (base r) _).get! (base x) &&& _ != 0) = (a.word0 x &&& _ != 0)
-    rw [U32Vec.get!_set!_ne _ _ _ _ ((header_ne h hr hx).2.2.2 (Ne.symm e))]
-    rfl
-
-/-- The reasons that `mark_reason_clauses` marks. -/
-def MarkedR (s0 : Solver) (start : Ref) (l : Lit) : Prop :=
-  0 < s0.lvl l ∧ s0.binOf l = false ∧ s0.reasonOf l ≠ DECISION_REASON ∧ start ≤ s0.reasonOf l
 
 theorem markedR_chain {s0 : Solver} {Φ : (Nat → Bool) → Prop} (hs : SInv Φ s0) {start : Ref} {l : Lit}
     (hl : l ∈ s0.trailL) (hm : MarkedR s0 start l) : s0.reasonOf l ∈ s0.arena.chain 0 s0.arena.sizeWards :=
@@ -238,7 +220,7 @@ theorem setUsed_reason (a : Arena) (h : a.Layout) {c x : Ref} (hc : c ∈ a.chai
     (hx : x ∈ a.chain 0 a.sizeWards) (u : UInt32) : (a.setUsed c u).reason x = a.reason x := by
   have hb := h.mem_bounds hc
   have hm := h.mult4
-  have hw := wardsOfClause_pos (a.size c).toNat
+  have hw := wardsOfClause_pos (a.ext c)
   unfold reason flag setUsed setWord0
   by_cases e : x = c
   · subst e
@@ -414,21 +396,15 @@ theorem GSame.size (h : GSame a b start) (hl : a.Layout) {x : Ref} (hx : x ∈ a
   apply List.map_congr_left; intro k hk; simp at hk
   exact h.other _ (fun y hy => Ne.symm ((hne y hy).2.2.1 k hk))
 
-theorem GSame.chain (h : GSame a b start) (hl : a.Layout) : b.chain 0 b.sizeWards = a.chain 0 a.sizeWards := by
-  have hsw : b.sizeWards = a.sizeWards := by simp [sizeWards, h.wsize]
-  rw [hsw]
-  refine (chain_congr' hsw.symm _ 0 (fun x hx => ?_)).symm
-  have hsh := LayoutFrom.not_shrunken hl.chain x hx
-  exact ⟨(h.size hl hx).1.symm, hsh, by rw [(h.flags hx).2.1]; exact hsh⟩
+theorem GSame.chain (h : GSame a b start) (hl : a.Layout) : b.chain 0 b.sizeWards = a.chain 0 a.sizeWards :=
+  (chain_of_hdr hl h.wsize h.other (fun _ hx => (h.flags hx).2.1)).1
 
-theorem GSame.layout (h : GSame a b start) (hl : a.Layout) : b.Layout := by
-  have hsw : b.sizeWards = a.sizeWards := by simp [sizeWards, h.wsize]
-  refine ⟨?_, by rw [h.wsize, hsw]; exact hl.mult4, by rw [hsw]; exact hl.bound⟩
-  rw [h.chain hl]
-  apply layoutFrom_congr' hsw.symm _ 0 _ hl.chain
-  intro x hx
-  refine ⟨(h.size hl hx).1.symm, ?_⟩
-  rw [(h.flags hx).2.1]; exact LayoutFrom.not_shrunken hl.chain x hx
+theorem GSame.layout (h : GSame a b start) (hl : a.Layout) : b.Layout :=
+  (chain_of_hdr hl h.wsize h.other (fun _ hx => (h.flags hx).2.1)).2
+
+theorem GSame.ext (h : GSame a b start) (hl : a.Layout) :
+    ∀ x ∈ a.chain 0 a.sizeWards, b.ext x = a.ext x ∧ b.TermOK x :=
+  ext_of_hdr hl h.other (fun _ hx => (h.flags hx).2.1)
 
 theorem GSame.refl (a : Arena) (start : Ref) : GSame a a start := ⟨rfl, fun _ _ => rfl, fun _ _ => Or.inl rfl⟩
 
@@ -449,7 +425,7 @@ theorem setGarbage_gsame (hl : a.Layout) {r : Ref} (hr : r ∈ a.chain 0 a.sizeW
     (hred : a.redundant r = true) (hreas : a.reason r = false) : GSame a (a.setGarbage r true) start := by
   have hb := hl.mem_bounds hr
   have hm := hl.mult4
-  have hw := wardsOfClause_pos (a.size r).toNat
+  have hw := wardsOfClause_pos (a.ext r)
   have hget : ∀ j, (a.setGarbage r true).words.get! j = if base r = j then a.word0 r ||| ClauseHeader.garbageBit
       else a.words.get! j := by
     intro j
@@ -503,17 +479,15 @@ theorem markGarbageLoop_spec (start : Ref) (reds : Array Reducible) (n : Nat) (s
     intro h1 h2; rw [markGarbageLoop, ite_eq_right hi]; exact ⟨h1, h2⟩
 
 theorem _root_.LeanKissat.Arena.LayoutTo.congr_ss {a b : Arena} : ∀ {r : Ref} {e : Nat} {refs : List Ref},
-    LayoutTo a r e refs → (∀ x ∈ refs, a.size x = b.size x ∧ b.shrunken x = false) → LayoutTo b r e refs := by
+    LayoutTo a r e refs → (∀ x ∈ refs, b.ext x = a.ext x ∧ b.TermOK x) → LayoutTo b r e refs := by
   intro r e refs
   induction refs generalizing r with
   | nil => intro h _; exact h
   | cons r' rs ih =>
     intro h hq
-    obtain ⟨rfl, hlt, hsh, hnext, hrest⟩ := h
+    obtain ⟨rfl, hlt, _, hnext, hrest⟩ := h
     obtain ⟨e2, hshb⟩ := hq r' (List.mem_cons_self ..)
-    have hn : a.nextClause r' = b.nextClause r' := by
-      unfold nextClause
-      rw [actualWards_of_not_shrunken a r' hsh, actualWards_of_not_shrunken b r' hshb, e2]
+    have hn : a.nextClause r' = b.nextClause r' := nextClause_congr e2.symm
     refine ⟨rfl, hlt, hshb, by rw [← hn, hnext, e2], ?_⟩
     rw [← hn]
     exact ih hrest (fun x hx => hq x (List.mem_cons_of_mem _ hx))
@@ -522,7 +496,7 @@ theorem _root_.LeanKissat.Arena.LayoutTo.congr_ss {a b : Arena} : ∀ {r : Ref} 
 theorem gsame_colPre {Φ : (Nat → Bool) → Prop} {u v : Solver} {start : Ref} {P Q : List Ref}
     (h : ColPre Φ u start P Q) (h1 : stripRFN v = stripRFN u) (h2 : GSame u.arena v.arena start) :
     ColPre Φ v start P Q ∧ IrrMono u v ∧ (∀ i b, AnaBit b → v.abit i b = u.abit i b) ∧ v.clause = u.clause ∧
-      Flg v = Flg u := by
+      Flg v = Flg u ∧ (∀ c, v.InDB c → u.InDB c) := by
   have e : ∀ {α : Type} (g : Solver → α), (∀ x, g (stripRFN x) = g x) → g v = g u := by
     intro α g hg; rw [← hg v, ← hg u, h1]
   have ea : v.asg = u.asg := e (fun x => x.asg) (fun _ => rfl)
@@ -616,9 +590,9 @@ theorem gsame_colPre {Φ : (Nat → Bool) → Prop} {u v : Solver} {start : Ref}
     have hR := hs.reasons l ht hl'
     unfold ReasonAt at hR ⊢
     rw [hRo, hBo]
-    rcases hR with h0 | ⟨b1, b2, b3⟩ | ⟨b1, b2, b3, b4⟩
+    rcases hR with h0 | ⟨b1, b3⟩ | ⟨b1, b2, b3, b4⟩
     · exact Or.inl h0
-    · exact Or.inr (Or.inl ⟨b1, (eB _ _).mpr b2, (ante_congr ea).mpr b3⟩)
+    · exact Or.inr (Or.inl ⟨b1, (ante_congr ea).mpr b3⟩)
     · refine Or.inr (Or.inr ⟨b1, ⟨by rw [eRefs]; exact b2.1, ?_⟩, by rw [(hview _ b2.1).1]; exact b3,
         fun x hx hne => (ante_congr ea).mpr (b4 x (by rw [← (hview _ b2.1).1]; exact hx) hne)⟩)
       cases hg : v.arena.garbage (u.reasonOf l)
@@ -630,7 +604,7 @@ theorem gsame_colPre {Φ : (Nat → Bool) → Prop} {u v : Solver} {start : Ref}
             intro e
             have hb := hl.mem_bounds b2.1
             have hbd := hl.bound
-            have := wardsOfClause_pos (u.arena.size (u.reasonOf l)).toNat
+            have := wardsOfClause_pos (u.arena.ext (u.reasonOf l))
             have h4 : (u.reasonOf l).toNat < 2 ^ 31 := by omega
             rw [e] at h4; simp [DECISION_REASON] at h4
           have := h.rb l ht hl' b1 hdec hst
@@ -638,24 +612,22 @@ theorem gsame_colPre {Φ : (Nat → Bool) → Prop} {u v : Solver} {start : Ref}
   have hsv : SInv Φ v := ⟨hcore, hlev, hws, h2.layout hl, hreas,
     fun l ht hl' => by rw [hT] at ht; rw [hL] at hl'; exact hs.roots l ht hl',
     by have := hs.rsizes; unfold ReasonSizes at *; rw [ea, ev, hTr]; exact this,
-    fun c hc => hs.db c (hdbV c hc), by rw [Flg.options hflg]; exact hs.jump⟩
+    fun c hc => hs.db c (hdbV c hc), hs.binImp.congr ea⟩
   have hwP := fun x (hx : x ∈ P) => (show x ∈ u.refsL by rw [h.refs]; simp [hx])
   have hwQ := fun x (hx : x ∈ Q) => (show x ∈ u.refsL by rw [h.refs]; simp [hx])
   refine ⟨⟨hsv, fun c hc => ?_, by rw [eP, hTr]; exact h.prop,
-    h.lp.congr_ss (fun x hx => ⟨((h2.size hl (hwP x hx)).1).symm, by
-      rw [(h2.flags (hwP x hx)).2.1]; exact (h.lp.mem_bounds x hx).2.2⟩), by rw [eRefs]; exact h.refs,
+    h.lp.congr_ss (fun x hx => h2.ext hl x (hwP x hx)), by rw [eRefs]; exact h.refs,
     ?_, fun l ht hl' hb hd hst => ?_, fun l hl' => by rw [eE]; exact h.empty l (by rw [← ev]; exact hl')⟩,
-    ?_, fun i b _ => by unfold abit abits; rw [ea], eCl, hflg⟩
+    ?_, fun i b _ => by unfold abit abits; rw [ea], eCl, hflg, hdbV⟩
   · unfold InvS; rw [hInvS, eP]; exact h.invS c (hdbV c hc)
   · have hsw : v.arena.sizeWards = u.arena.sizeWards := by simp [sizeWards, h2.wsize]
     rw [hsw]
-    exact h.lq.congr_ss (fun x hx => ⟨((h2.size hl (hwQ x hx)).1).symm, by
-      rw [(h2.flags (hwQ x hx)).2.1]; exact (h.lq.mem_bounds x hx).2.2⟩)
+    exact h.lq.congr_ss (fun x hx => h2.ext hl x (hwQ x hx))
   · rw [hT] at ht; rw [hL] at hl'; rw [hBo] at hb; rw [hRo] at hd hst ⊢
     have := h.rb l ht hl' hb hd hst
     have hm := (reason_live hs.reasons ht hl' hb hd).1
     rw [(h2.flags hm).2.2.1]; exact this
-  · refine ⟨fun d hd => Or.inr ⟨d, ?_, fun _ h => h⟩, fun l hl' => ?_⟩
+  · refine ⟨fun d hd => Or.inr ⟨d, ?_, fun _ h => Or.inl h⟩, fun l hl' => ?_⟩
     · rcases hd with ⟨r, hr, hred, rfl⟩ | ⟨a, b, hab, rfl⟩
       · refine Or.inl ⟨r, ⟨by rw [eRefs]; exact hr.1, ?_⟩, by rw [(hview r hr.1).2.2.2.1]; exact hred,
           (hview r hr.1).1.symm⟩

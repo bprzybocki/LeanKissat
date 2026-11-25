@@ -116,7 +116,6 @@ structure SweepState where
   firstRedundant : Option Ref := none
   firstReducible : Option Ref := none
   lastIrredundant : Option Ref
-  flushed : UInt64 := 0
 
 /-- `last_irredundant` update for the clause at `src` that disappears. -/
 @[inline] def SweepState.dropLast (st : SweepState) (src first : Ref) : SweepState :=
@@ -139,27 +138,27 @@ structure SweepLits where
 /-- `lit` is true at the root level (C: `value > 0 && !level`). -/
 @[inline] def rootT (s : Solver) (x : Lit) : Bool := vTrue (s.value x) && s.level' x == 0
 
-/-- Keep the literal `lit` with value `tmp` (body of the literal loop of
-  `sparse_sweep_garbage_clauses`). -/
-@[inline] def SweepLits.keep (L : SweepLits) (tmp : Value) (lit : Lit) : SweepLits :=
+/-- Keep the literal `lit` with value `tmp`, written as `mlit` (body of the literal loop of
+  `sparse_sweep_garbage_clauses`; `mlit = kissat_map_literal (solver, lit, compact)`). -/
+@[inline] def SweepLits.keep (L : SweepLits) (tmp : Value) (lit mlit : Lit) : SweepLits :=
   let L := if vTrue tmp then
       { L with forced := if L.nonFalse == 0 then lit else INVALID_LIT, nonFalse := L.nonFalse + 1 }
     else if vFalse tmp then { L with other := lit } else L
-  let L := if L.mfirst == INVALID_LIT then { L with mfirst := lit }
-    else if L.msecond == INVALID_LIT then { L with msecond := lit } else L
-  { L with words := L.words.set! L.qpos lit, qpos := L.qpos + 1 }
+  let L := if L.mfirst == INVALID_LIT then { L with mfirst := mlit }
+    else if L.msecond == INVALID_LIT then { L with msecond := mlit } else L
+  { L with words := L.words.set! L.qpos mlit, qpos := L.qpos + 1 }
 
-/-- Literal loop of `sparse_sweep_garbage_clauses` (collect.c), `compact = false`: the
-  literals at `[srcBase + i, srcBase + n)` that are not false at the root level are
-  copied to `qpos`. Returns `false` at the first root-level true literal (the words
-  written so far are kept, as in C). -/
-def sweepLits (s : Solver) (srcBase n : Nat) (L : SweepLits) (i : Nat) : Bool × SweepLits :=
+/-- Literal loop of `sparse_sweep_garbage_clauses` (collect.c): the literals at
+  `[srcBase + i, srcBase + n)` that are not false at the root level are copied to `qpos`,
+  mapped by `m` (`kissat_map_literal`). Returns `false` at the first root-level true literal
+  (the words written so far are kept, as in C). -/
+def sweepLits (s : Solver) (m : Lit → Lit) (srcBase n : Nat) (L : SweepLits) (i : Nat) : Bool × SweepLits :=
   if i < n then
     let lit := L.words.get! (srcBase + i)
     let tmp := s.value lit
-    if s.rootF lit then sweepLits s srcBase n L (i + 1)
+    if s.rootF lit then sweepLits s m srcBase n L (i + 1)
     else if s.rootT lit then (false, L)
-    else sweepLits s srcBase n (L.keep tmp lit) (i + 1)
+    else sweepLits s m srcBase n (L.keep tmp lit (m lit)) (i + 1)
   else (true, L)
 termination_by n - i
 
@@ -192,7 +191,7 @@ def sweepLarge (s : Solver) (dst src : Ref) (newSize : Nat) (L : SweepLits) (st 
   (s, { st with dst := nextDst })
 
 /-- Sweep the clause at `src` (body of `sparse_sweep_garbage_clauses`). -/
-def sweepClause (s : Solver) (first : Ref) (st : SweepState) (src : Ref) : Solver × SweepState :=
+def sweepClause (s : Solver) (m : Lit → Lit) (first : Ref) (st : SweepState) (src : Ref) : Solver × SweepState :=
   if s.arena.garbage src then (s, st.dropLast src first) else
   let oldSize := (s.arena.size src).toNat
   let dst := st.dst
@@ -201,7 +200,7 @@ def sweepClause (s : Solver) (first : Ref) (st : SweepState) (src : Ref) : Solve
   let a := s.arena
   let s := { s with arena := default }
   let a := a.copyWord0 dst src
-  let r := sweepLits s (Arena.litPos src 0) oldSize { words := a.words, qpos := Arena.litPos dst 0 } 0
+  let r := sweepLits s m (Arena.litPos src 0) oldSize { words := a.words, qpos := Arena.litPos dst 0 } 0
   let L := r.2
   let s := { s with arena := { words := L.words } }
   -- `L.words` is the arena now; drop it from `L` so that later writes do not copy it.
@@ -217,24 +216,26 @@ def sweepClause (s : Solver) (first : Ref) (st : SweepState) (src : Ref) : Solve
 /-- Clause loop of `sparse_sweep_garbage_clauses` (collect.c).
   -- FUEL: every clause occupies at least one ward, so the arena size bounds the
   number of iterations. -/
-def sweepLoop (s : Solver) (first endRef : Ref) (st : SweepState) (src : Ref) : Nat → Solver × SweepState
+def sweepLoop (s : Solver) (m : Lit → Lit) (first endRef : Ref) (st : SweepState) (src : Ref) :
+    Nat → Solver × SweepState
   | 0 => (s, st)
   | fuel + 1 =>
     if src ≥ endRef then (s, st) else
     let next := s.arena.nextClause src
-    let r := s.sweepClause first st src
-    sweepLoop r.1 first endRef r.2 next fuel
+    let r := s.sweepClause m first st src
+    sweepLoop r.1 m first endRef r.2 next fuel
 
-/-- Port of `sparse_sweep_garbage_clauses` (collect.c), `compact = false`.
-  Returns the reference from which redundant clauses have to be moved to the end
-  (or `INVALID_REF`). -/
-def sparseSweepGarbageClauses (s : Solver) (start : Ref) : Ref × Solver :=
+/-- Port of `sparse_sweep_garbage_clauses` (collect.c); the clause literals are mapped by `m`
+  (`kissat_map_literal (solver, lit, compact)`: the identity unless compacting; the maps do not
+  change during the sweep). Returns the reference from which redundant clauses have to be moved
+  to the end (or `INVALID_REF`). -/
+def sparseSweepGarbageClauses (s : Solver) (start : Ref) (m : Lit → Lit) : Ref × Solver :=
   let endRef : Ref := UInt32.ofNat s.arena.sizeWards
   let st0 : SweepState :=
     { dst := start,
       lastIrredundant := if start != 0 then
         (if s.lastIrredundant == INVALID_REF then none else some s.lastIrredundant) else none }
-  let r := sweepLoop s start endRef st0 start s.arena.sizeWards
+  let r := sweepLoop s m start endRef st0 start s.arena.sizeWards
   let st := r.2
   let dst := st.dst
   let s := ((r.1.updateFirstReducibleEnd dst st.firstReducible).updateLastIrredundantEnd dst
@@ -357,102 +358,6 @@ def flushAllWatchedClausesMap (s : Solver) (start : Ref) : Solver := Id.run do
     s := s.flushWatchedClausesByLiteralMap (NOT lit) start
   return s
 
-/-- Port of `sparse_sweep_garbage_clauses` (collect.c), `compact = true`
-  (literals are mapped with `kissat_map_literal`).
-  -- FUEL: every clause occupies at least one ward, so the arena size bounds the
-  number of iterations. -/
-def sparseSweepGarbageClausesMap (s : Solver) (start : Ref) : Ref × Solver := Id.run do
-  let endRef : Ref := UInt32.ofNat s.arena.sizeWards
-  let begin : Ref := 0
-  let first := start
-  let mut st : SweepState :=
-    { dst := first,
-      lastIrredundant := if start != 0 then
-        (if s.lastIrredundant == INVALID_REF then none else some s.lastIrredundant) else none }
-  let mut s := s
-  let mut src := first
-  for _ in [0:s.arena.sizeWards] do
-    if src ≥ endRef then break
-    if s.arena.garbage src then
-      let next := s.arena.nextClause src
-      if st.lastIrredundant == some src then
-        st := { st with lastIrredundant := if first == begin then none else some first }
-      src := next
-      continue
-    let next := s.arena.nextClause src
-    let oldSize := (s.arena.size src).toNat
-    let srcBase := Arena.litPos src 0
-    let dst := st.dst
-    s := { s with arena := s.arena.copyWord0 dst src }
-    let mut qpos := Arena.litPos dst 0
-    let mut mfirst := INVALID_LIT
-    let mut msecond := INVALID_LIT
-    let mut forced := INVALID_LIT
-    let mut other := INVALID_LIT
-    let mut nonFalse := 0
-    let mut satisfied := false
-    for i in [0:oldSize] do
-      if satisfied then continue
-      let lit := s.arena.words.get! (srcBase + i)
-      let tmp := s.value lit
-      let level := if tmp != 0 then s.level' lit else INVALID_LEVEL
-      if vFalse tmp && level == 0 then
-        st := { st with flushed := st.flushed + 1 }
-      else if vTrue tmp && level == 0 then
-        satisfied := true
-      else
-        let mlit := s.mapLiteral lit
-        if vTrue tmp then
-          forced := if nonFalse == 0 then lit else INVALID_LIT
-          nonFalse := nonFalse + 1
-        else if vFalse tmp then
-          other := lit
-        if mfirst == INVALID_LIT then mfirst := mlit
-        else if msecond == INVALID_LIT then msecond := mlit
-        s := { s with arena := { words := s.arena.words.set! qpos mlit } }
-        qpos := qpos + 1
-    if satisfied then
-      if s.arena.redundant dst then s := DEC! s clauses_redundant
-      else s := DEC! s clauses_irredundant
-      if st.lastIrredundant == some src then
-        st := { st with lastIrredundant := if first == begin then none else some first }
-      src := next
-      continue
-    let newSize := qpos - Arena.litPos dst 0
-    if newSize == 2 then
-      s := INC! s clauses_binary
-      let redundant := s.arena.redundant dst
-      if redundant then s := DEC! s clauses_redundant
-      else s := DEC! s clauses_irredundant
-      s := s.watchBinary mfirst msecond
-      if s.arena.reason dst then
-        let fidx := IDX forced
-        s := s.setABit fidx ABits.binary true
-        s := { s with asg := { s.asg with aReason := s.asg.aReason.set! fidx.toNat other } }
-      if st.lastIrredundant == some src then
-        st := { st with lastIrredundant := if first == begin then none else some first }
-    else
-      s := { s with arena := ((s.arena.setSize dst (UInt32.ofNat newSize)).setShrunken dst false).setSearched dst 2 }
-      if s.arena.reason dst then s := s.updateLargeReason forced dst
-      let nextDst := s.arena.nextClause dst
-      if s.arena.redundant dst then
-        if st.firstReducible.isNone then st := { st with firstReducible := some dst }
-        if st.firstRedundant.isNone then st := { st with firstRedundant := some dst }
-      else
-        st := { st with lastIrredundant := some dst }
-      st := { st with dst := nextDst }
-    src := next
-  let dst := st.dst
-  s := s.updateFirstReducibleEnd dst st.firstReducible
-  s := s.updateLastIrredundantEnd dst st.lastIrredundant
-  s := s.resetLastLearned
-  let res :=
-    match st.firstRedundant, st.lastIrredundant with
-    | some fr, some li => if fr < li then fr else INVALID_REF
-    | _, _ => INVALID_REF
-  s := { s with arena := { words := s.arena.words.shrink (4 * dst.toNat) } }
-  return (res, s)
-
 /-- Port of `kissat_compacting` (collect.c). -/
 def compacting (s : Solver) : Bool :=
   if s.options.compact == 0 then false
@@ -466,7 +371,7 @@ def compacting (s : Solver) : Bool :=
 def sparseCollectCompact (s : Solver) (start : Ref) : Solver :=
   let (vars, mfixed, s) := s.compactLiterals
   let s := s.flushAllWatchedClausesMap start
-  let (move, s) := s.sparseSweepGarbageClausesMap start
+  let (move, s) := s.sparseSweepGarbageClauses start s.mapLiteral
   let s := s.finalizeCompacting vars mfixed
   let s := if move != INVALID_REF then s.moveRedundantClausesToTheEnd move else s
   s.rewatchClauses start
@@ -476,12 +381,11 @@ def sparseCollect (s : Solver) (compact : Bool) (start : Ref) : Solver :=
   if compact then s.sparseCollectCompact start else
   -- INC (garbage_collections), INC (sparse_gcs): METRIC
   let s := s.flushAllWatchedClauses start
-  let r := s.sparseSweepGarbageClauses start
-  -- Checked: irredundant clauses after the first redundant one are only produced by
-  -- procedures that are not ported (elimination, vivification, ...), so
-  -- `move_redundant_clauses_to_the_end` is not needed here.
-  if r.1 != INVALID_REF then { r.2 with notPorted := true } else
-  r.2.rewatchClauses start
+  let r := s.sparseSweepGarbageClauses start mapLiteralNoCompact
+  -- irredundant clauses after the first redundant one (on-the-fly subsumption turns
+  -- redundant reason clauses irredundant)
+  let s := if r.1 != INVALID_REF then r.2.moveRedundantClausesToTheEnd r.1 else r.2
+  s.rewatchClauses start
 
 end Solver
 end LeanKissat

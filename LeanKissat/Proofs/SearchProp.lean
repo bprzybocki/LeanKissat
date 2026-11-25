@@ -10,39 +10,6 @@ namespace LeanKissat
 namespace Solver
 open Arena
 
-theorem countP_eq_le_one (n : Nat) : ∀ (L : List Nat), L.Nodup → L.countP (fun x => x == n) ≤ 1 := by
-  intro L
-  induction L with
-  | nil => simp
-  | cons x xs ih =>
-    intro h
-    rw [List.nodup_cons] at h
-    by_cases e : x = n
-    · subst e
-      have : xs.countP (fun y => y == x) = 0 := by
-        rw [List.countP_eq_zero]; intro y hy; simp; intro e; subst e; exact h.1 hy
-      simp [this]
-    · have := ih h.2; simp [e]; omega
-
-theorem nodup_length_le : ∀ (n : Nat) (L : List Nat), L.Nodup → (∀ x ∈ L, x < n) → L.length ≤ n := by
-  intro n
-  induction n with
-  | zero => intro L _ hl; cases L with
-    | nil => simp
-    | cons x _ => have := hl x (by simp); omega
-  | succ n ih =>
-    intro L hnd hl
-    have h1 := ih (L.filter (fun x => x != n)) (hnd.filter _) (by
-      intro x hx
-      simp at hx
-      have := hl x hx.1; omega)
-    have h2 := List.length_eq_countP_add_countP (fun x => x != n) (l := L)
-    have h3 := countP_eq_le_one n L hnd
-    have h4 : L.countP (fun x => ¬ (x != n)) = L.countP (fun x => x == n) := by
-      apply List.countP_congr; intro x _; simp
-    rw [List.countP_eq_length_filter] at h2
-    omega
-
 /-- The base search invariant (the watch invariant is stated separately, relative to a
   propagation pointer). -/
 structure SInv (Φ : (Nat → Bool) → Prop) (s : Solver) : Prop where
@@ -54,11 +21,49 @@ structure SInv (Φ : (Nat → Bool) → Prop) (s : Solver) : Prop where
   roots : RootImplied Φ s
   rsizes : s.ReasonSizes
   db : DBImplied Φ s
-  jump : s.options.jumpreasons = 0
+  binImp : BinImplied Φ s
+
+/-- The invariant analysis starts from: `SInv` with the relaxed reasons `ReasonAtA`. -/
+structure SInvA (Φ : (Nat → Bool) → Prop) (s : Solver) : Prop where
+  core : s.Core
+  levelOK : s.LevelOK
+  ws : s.WatchStruct
+  layout : s.arena.Layout
+  reasons : ∀ l, s.IsTrue l → 0 < s.lvl l → s.ReasonAtA l
+  roots : RootImplied Φ s
+  rsizes : s.ReasonSizes
+  db : DBImplied Φ s
+  binImp : BinImplied Φ s
+
+theorem SInv.toA {Φ : (Nat → Bool) → Prop} {s : Solver} (h : SInv Φ s) : SInvA Φ s :=
+  ⟨h.core, h.levelOK, h.ws, h.layout, fun l ht hl => (h.reasons l ht hl).toA, h.roots, h.rsizes, h.db, h.binImp⟩
+
+/-- Literals without a strict reason (stale after on-the-fly strengthening) are on the current
+  decision level, which is at least 2. -/
+def StaleOK (s : Solver) : Prop :=
+  ∀ l, s.IsTrue l → 0 < s.lvl l → ¬ s.ReasonAt l → s.lvl l = s.level.toNat ∧ 2 ≤ s.lvl l
+
+theorem StaleOK.of_sinv {Φ : (Nat → Bool) → Prop} {s : Solver} (h : SInv Φ s) : StaleOK s :=
+  fun l ht hl hn => absurd (h.reasons l ht hl) hn
+
+/-- A literal below the current level has a strict reason. -/
+theorem StaleOK.strict {s : Solver} (h : StaleOK s) {l : Lit} (ht : s.IsTrue l) (hl : 0 < s.lvl l)
+    (hlt : s.lvl l < s.level.toNat) : s.ReasonAt l :=
+  Classical.byContradiction fun hn => by have := (h l ht hl hn).1; omega
+
+/-- With no stale literal, the relaxed invariant is the search invariant. -/
+theorem SInvA.toSInv {Φ : (Nat → Bool) → Prop} {s : Solver} (h : SInvA Φ s)
+    (hr : ∀ l, s.IsTrue l → 0 < s.lvl l → s.ReasonAt l) : SInv Φ s :=
+  ⟨h.core, h.levelOK, h.ws, h.layout, hr, h.roots, h.rsizes, h.db, h.binImp⟩
+
+/-- At level at most one there is no stale literal. -/
+theorem StaleOK.low {s : Solver} (h : StaleOK s) (hle : s.level.toNat ≤ 1) :
+    ∀ l, s.IsTrue l → 0 < s.lvl l → s.ReasonAt l :=
+  fun l ht hl => Classical.byContradiction fun hn => by have := h l ht hl hn; omega
 
 theorem SInv.trail_le {Φ : (Nat → Bool) → Prop} {s : Solver} (h : SInv Φ s) :
     s.trailL.length ≤ s.vars.toNat := by
-  have hnd := h.rsizes.2.2.2.2
+  have hnd := h.rsizes.nodup
   have := nodup_length_le s.vars.toNat ((s.trailL.map IDX).map UInt32.toNat)
     (List.Pairwise.map UInt32.toNat (fun a b hab e => hab (UInt32.toNat_inj.mp e)) hnd)
     (by
@@ -154,7 +159,7 @@ theorem Same'.sinv {Φ : (Nat → Bool) → Prop} (h : Same' t s) (hs : SInv Φ 
   have hW := hs.ws
   refine ⟨hcore, hl, ?_, by rw [h.arena]; exact hs.layout,
     reasonOK_transfer h.asg eLive eCl eB hs.reasons, rootImplied_transfer h.asg hs.roots, ?_, ?_,
-    by rw [h.options]; exact hs.jump⟩
+    hs.binImp.congr h.asg⟩
   · refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
     · intro l; simp only [watchesOf, h.watches]; exact hW.words l
     · simp only [eE, refsL, lit0, lit1, clauseL, h.arena]; exact hW.refOK
@@ -170,25 +175,157 @@ theorem Same'.sinv {Φ : (Nat → Bool) → Prop} (h : Same' t s) (hs : SInv Φ 
   · have := hs.rsizes; unfold ReasonSizes at *; rw [h.asg, h.vars, eTr]; exact this
   · intro c hc; exact hs.db c ((hdb c).mp hc)
 
-theorem Same.levelOK (h : Same t s) (hl : s.LevelOK) : t.LevelOK := by
-  have eT : t.IsTrue = s.IsTrue := by funext l; simp [IsTrue, h.asg]
-  have eL : t.lvl = s.lvl := by funext l; simp [lvl, h.asg]
-  have eTr : t.trailL = s.trailL := by simp [trailL, h.asg]
-  have eFr : t.framesL = s.framesL := by simp [framesL, h.frameTrail]
+theorem levelOK_congr (ha : t.asg = s.asg) (hlv : t.level = s.level) (hf : t.frameTrail = s.frameTrail)
+    (hp : t.propagate = s.propagate) (hl : s.LevelOK) : t.LevelOK := by
+  have eT : t.IsTrue = s.IsTrue := by funext l; simp [IsTrue, ha]
+  have eL : t.lvl = s.lvl := by funext l; simp [lvl, ha]
+  have eTr : t.trailL = s.trailL := by simp [trailL, ha]
+  have eFr : t.framesL = s.framesL := by simp [framesL, hf]
   have eP : t.pushLevel = s.pushLevel := by funext p; simp [pushLevel, eFr]
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-  · rw [eT, eL, h.level]; exact hl.trueLe
+  · rw [eT, eL, hlv]; exact hl.trueLe
   · rw [eTr, eL, eP]; exact hl.pushLe
   · rw [eFr]; exact hl.sorted
-  · rw [eFr, h.level]; exact hl.len
-  · rw [eFr, h.propagate]; exact hl.framesLe
-  · rw [eTr, h.propagate]; exact hl.propLe
+  · rw [eFr, hlv]; exact hl.len
+  · rw [eFr, hp]; exact hl.framesLe
+  · rw [eTr, hp]; exact hl.propLe
   · rw [eFr]; exact hl.strict
   · rw [eFr, eTr]; exact hl.framesLt
-  · rw [h.frameTrail]; exact hl.frames0
+  · rw [hf]; exact hl.frames0
+
+theorem core_congr {t v : Solver} (ha : t.asg = v.asg) (hv : t.vars = v.vars) (hc : v.Core) : t.Core := by
+  have e1 : ∀ l, t.IsTrue l ↔ v.IsTrue l := by intro l; simp [IsTrue, ha]
+  have e2 : ∀ l, t.IsFalse l ↔ v.IsFalse l := by intro l; simp [IsFalse, ha]
+  have e3 : ∀ l, t.lvl l = v.lvl l := by intro l; simp [lvl, ha]
+  have e4 : t.trailL = v.trailL := by simp [trailL, ha]
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
+  · intro l; rw [e1, e2, e2]; exact hc.valCons l
+  · intro l hl; rw [e1] at hl; rw [e4, e3]; exact hc.trueOnTrail l hl
+  · intro l hl; rw [e4] at hl; rw [e1]; exact hc.trailTrue l hl
+  · intro l; rw [e3, e3]; exact hc.lvlVar l
+  · unfold Sizes; rw [ha, hv]; exact hc.sizes
+  · intro j; rw [ha]; exact hc.domain j
+
+theorem Same.levelOK (h : Same t s) (hl : s.LevelOK) : t.LevelOK :=
+  levelOK_congr h.asg h.level h.frameTrail h.propagate hl
 
 theorem Same.sinv {Φ : (Nat → Bool) → Prop} (h : Same t s) (hs : SInv Φ s) : SInv Φ t :=
   h.same'.sinv hs (h.levelOK hs.levelOK)
+
+/-- Relaxed reasons transfer along equal assignments and an equivalent arena chain/database. -/
+theorem reasonAtA_congr {t v : Solver} (ha : t.asg = v.asg) (hr : t.refsL = v.refsL)
+    (hc : ∀ r, r ∈ v.refsL → ∀ x, x ∈ t.clauseL r ↔ x ∈ v.clauseL r)
+    (hdb : ∀ c, v.InDB c → ∃ c', t.InDB c' ∧ ∀ x ∈ c', x ∈ c) {l : Lit}
+    (h : v.ReasonAtA l) : t.ReasonAtA l := by
+  have eR : t.reasonOf = v.reasonOf := by funext l; simp [reasonOf, reasonIdx, ha]
+  have eB : t.binOf = v.binOf := by funext l; simp [binOf, isBinaryReason, abit, abits, ha]
+  unfold ReasonAtA
+  rw [eR, eB]
+  rcases h with e | ⟨b1, b3⟩ | ⟨b1, b2, ⟨d, hd, hds⟩, b4⟩
+  · exact Or.inl e
+  · exact Or.inr (Or.inl ⟨b1, (ante_congr ha).mpr b3⟩)
+  · obtain ⟨d', hd', hd's⟩ := hdb d hd
+    refine Or.inr (Or.inr ⟨b1, by rw [hr]; exact b2, ⟨d', hd', fun x hx => ?_⟩,
+      fun x hx hne => (ante_congr ha).mpr (b4 x ((hc _ b2 x).mp hx) hne)⟩)
+    rcases hds x (hd's x hx) with e | e | ⟨hf, h0⟩
+    · exact Or.inl e
+    · exact Or.inr (Or.inl ((hc _ b2 x).mpr e))
+    · exact Or.inr (Or.inr ⟨by unfold IsFalse at *; rw [ha]; exact hf, by unfold lvl at *; rw [ha]; exact h0⟩)
+
+/-- `Same'.sinv` for the relaxed invariant. -/
+theorem Same'.sinvA {Φ : (Nat → Bool) → Prop} (h : Same' t s) (hs : SInvA Φ s) (hl : t.LevelOK) :
+    SInvA Φ t := by
+  -- all fields but the reasons are the same as for `SInv`
+  have eT : t.IsTrue = s.IsTrue := by funext l; simp [IsTrue, h.asg]
+  have eL : t.lvl = s.lvl := by funext l; simp [lvl, h.asg]
+  have eTr : t.trailL = s.trailL := by simp [trailL, h.asg]
+  have hdb : ∀ c, t.InDB c ↔ s.InDB c := by
+    intro c; unfold InDB LiveRef refsL clauseL BinWatched entries watchesOf
+    rw [h.arena, h.watches]
+  have hW := hs.ws
+  have eE : t.entries = s.entries := by funext l; simp [entries, watchesOf, h.watches]
+  have eLive : ∀ r, t.LiveRef r ↔ s.LiveRef r := by intro r; simp [LiveRef, refsL, h.arena]
+  have eB : ∀ a b, t.BinWatched a b ↔ s.BinWatched a b := by intro a b; simp [BinWatched, eE]
+  refine ⟨core_congr h.asg h.vars hs.core, hl, ?_, by rw [h.arena]; exact hs.layout, fun l ht hlv => ?_,
+    rootImplied_transfer h.asg hs.roots, ?_, fun c hc => hs.db c ((hdb c).mp hc), hs.binImp.congr h.asg⟩
+  · refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+    · intro l; simp only [watchesOf, h.watches]; exact hW.words l
+    · simp only [eE, refsL, lit0, lit1, clauseL, h.arena]; exact hW.refOK
+    · intro r hr
+      rw [eLive] at hr
+      simp only [eE, lit0, lit1, clauseL, ValidLit, h.arena, h.vars]; exact hW.live r hr
+    · intro a b hab
+      rw [eB] at hab
+      simp only [BinWatched, eE, ValidLit, h.vars]; exact hW.bin a b hab
+    · rw [h.delayed]; exact hW.delayed
+    · rw [h.watches, h.vars]; exact hW.watchesSize
+    · rw [h.vars]; exact hW.varsBound
+  · rw [eT] at ht; rw [eL] at hlv
+    exact reasonAtA_congr h.asg (by simp [refsL, h.arena]) (fun r _ x => by simp [clauseL, h.arena])
+      (fun c hc => ⟨c, (hdb c).mpr hc, fun _ h => h⟩) (hs.reasons l ht hlv)
+  · have := hs.rsizes; unfold ReasonSizes at *; rw [h.asg, h.vars, eTr]; exact this
+
+theorem Same.sinvA {Φ : (Nat → Bool) → Prop} (h : Same t s) (hs : SInvA Φ s) : SInvA Φ t :=
+  h.same'.sinvA hs (h.levelOK hs.levelOK)
+
+/-- `StaleOK` transfers when strict reasons transfer back and the levels agree. -/
+theorem StaleOK.of_reasons {s t : Solver} (h : StaleOK s) (eT : t.IsTrue = s.IsTrue) (eL : t.lvl = s.lvl)
+    (hlev : t.level = s.level) (hr : ∀ l, s.IsTrue l → 0 < s.lvl l → s.ReasonAt l → t.ReasonAt l) :
+    StaleOK t := by
+  intro l ht hl hn
+  rw [eT] at ht; rw [eL] at hl ⊢; rw [hlev]
+  exact h l ht hl (fun hr' => hn (hr l ht hl hr'))
+
+theorem Same'.staleOK (h : Same' t s) (hst : StaleOK s) : StaleOK t := by
+  have eT : t.IsTrue = s.IsTrue := by funext l; simp [IsTrue, h.asg]
+  have eL : t.lvl = s.lvl := by funext l; simp [lvl, h.asg]
+  have eE : t.entries = s.entries := by funext l; simp [entries, watchesOf, h.watches]
+  refine hst.of_reasons eT eL h.level (fun l _ _ hr => ?_)
+  exact reasonAt_congr h.asg (fun r hr' => by simpa [LiveRef, refsL, h.arena] using hr')
+    (fun r _ x => by simp [clauseL, h.arena]) (fun a b hab => by simpa [BinWatched, eE] using hab) hr
+    (fun r _ hm => by simpa [clauseL, h.arena] using hm)
+
+theorem Same.staleOK (h : Same t s) (hst : StaleOK s) : StaleOK t := h.same'.staleOK hst
+
+/-- Literals without a strict reason are at trail positions at least `P` (they are the resolved
+  literals of earlier on-the-fly strengthening rounds). -/
+def StaleP (s : Solver) (P : Nat) : Prop :=
+  ∀ l, s.IsTrue l → 0 < s.lvl l → ¬ s.ReasonAt l → ∀ q, s.trailL[q]? = some l → P ≤ q
+
+theorem StaleP.of_strict {s : Solver} (h : ∀ l, s.IsTrue l → 0 < s.lvl l → s.ReasonAt l) (P : Nat) : StaleP s P :=
+  fun l ht hl hn => absurd (h l ht hl) hn
+
+theorem StaleP.of_reasons {s t : Solver} {P : Nat} (h : StaleP s P) (eT : t.IsTrue = s.IsTrue) (eL : t.lvl = s.lvl)
+    (eTr : t.trailL = s.trailL)
+    (hr : ∀ l, s.IsTrue l → 0 < s.lvl l → s.ReasonAt l → t.ReasonAt l) : StaleP t P := by
+  intro l ht hl hn q hq
+  rw [eT] at ht; rw [eL] at hl; rw [eTr] at hq
+  exact h l ht hl (fun hr' => hn (hr l ht hl hr')) q hq
+
+theorem Same'.staleP {P : Nat} (h : Same' t s) (hst : StaleP s P) : StaleP t P := by
+  have eT : t.IsTrue = s.IsTrue := by funext l; simp [IsTrue, h.asg]
+  have eL : t.lvl = s.lvl := by funext l; simp [lvl, h.asg]
+  have eE : t.entries = s.entries := by funext l; simp [entries, watchesOf, h.watches]
+  refine hst.of_reasons eT eL (by unfold trailL; rw [h.asg]) (fun l _ _ hr => ?_)
+  exact reasonAt_congr h.asg (fun r hr' => by simpa [LiveRef, refsL, h.arena] using hr')
+    (fun r _ x => by simp [clauseL, h.arena]) (fun a b hab => by simpa [BinWatched, eE] using hab) hr
+    (fun r _ hm => by simpa [clauseL, h.arena] using hm)
+
+/-- The conflict-level literals of the conflict `c` are before the stale literals. -/
+def StaleC (t : Solver) (c : CRef) : Prop :=
+  ∃ P, StaleP t P ∧ ∀ k, k < t.crefSize c → 0 < t.lvl (t.crefLit c k) → t.lvl (t.crefLit c k) = t.level.toNat →
+    ∃ q < P, t.trailL[q]? = some (NOT (t.crefLit c k))
+
+/-- Without stale literals the trail length is a bound. -/
+theorem StaleC.of_strict {s : Solver} (hc : s.Core) (h : ∀ l, s.IsTrue l → 0 < s.lvl l → s.ReasonAt l)
+    (c : CRef) (hf : ∀ k, k < s.crefSize c → s.IsFalse (s.crefLit c k)) : StaleC s c := by
+  refine ⟨s.trailL.length, StaleP.of_strict h _, fun k hk hl _ => ?_⟩
+  have ht : s.IsTrue (NOT (s.crefLit c k)) := by
+    have := (hc.valCons (NOT (s.crefLit c k))).1; rw [NOT_NOT] at this; exact this.mpr (hf k hk)
+  rcases hc.trueOnTrail _ ht with hm | hm
+  · obtain ⟨q, hq⟩ := List.mem_iff_getElem?.mp hm
+    exact ⟨q, (List.getElem?_eq_some_iff.mp hq).1, hq⟩
+  · rw [hc.lvlVar] at hm; omega
 
 end Congr
 
@@ -206,14 +343,15 @@ structure DBRel (s0 s : Solver) : Prop where
   word0 : ∀ r, s0.LiveRef r → s.arena.word0 r = s0.arena.word0 r
   bins : ∀ a b, s.BinWatched a b ↔ s0.BinWatched a b
   persist : ∀ l, s0.IsTrue l → s.IsTrue l ∧ s.lvl l = s0.lvl l
+  refs : s.refsL = s0.refsL
 
 theorem DBRel.refl (s : Solver) : DBRel s s :=
   ⟨fun _ => Iff.rfl, fun _ _ => List.Perm.refl _, fun _ _ => rfl, fun _ _ => Iff.rfl,
-   fun _ h => ⟨h, rfl⟩⟩
+   fun _ h => ⟨h, rfl⟩, rfl⟩
 
 theorem DBRel.trans {a b c : Solver} (h1 : DBRel a b) (h2 : DBRel b c) : DBRel a c := by
   refine ⟨fun r => (h2.live r).trans (h1.live r), fun r hr => ?_, fun r hr => ?_,
-    fun x y => (h2.bins x y).trans (h1.bins x y), fun l hl => ?_⟩
+    fun x y => (h2.bins x y).trans (h1.bins x y), fun l hl => ?_, h2.refs.trans h1.refs⟩
   · exact (h2.perm r ((h1.live r).mpr hr)).trans (h1.perm r hr)
   · rw [h2.word0 r ((h1.live r).mpr hr), h1.word0 r hr]
   · obtain ⟨h3, h4⟩ := h1.persist l hl
@@ -229,9 +367,34 @@ theorem DBRel.dbImplied {Φ : (Nat → Bool) → Prop} {s0 s : Solver} (h : DBRe
       (fun x hx => (h.perm r hl0).mem_iff.mpr hx)
   · exact hdb _ ((inDB_iff _ _).mpr (Or.inr ⟨x, y, (h.bins x y).mp hxy, rfl⟩))
 
+theorem DBAct.of_dbrel {a b : Solver} (h : DBRel a b) (hN : NSame a.flags a.asg b.flags b.asg a.vars.toNat)
+    (hv : b.vars = a.vars) (hG : DBAct a) : DBAct b := by
+  intro c hc x hx hxv
+  rw [hv] at hxv
+  rw [hN _ hxv]
+  rcases (inDB_iff _ c).mp hc with ⟨r, hl, rfl⟩ | ⟨y, z, hyz, rfl⟩
+  · have hl0 := (h.live r).mp hl
+    exact hG _ ((inDB_iff _ _).mpr (Or.inl ⟨r, hl0, rfl⟩)) x ((h.perm r hl0).mem_iff.mp hx) hxv
+  · exact hG _ ((inDB_iff _ _).mpr (Or.inr ⟨y, z, (h.bins y z).mp hyz, rfl⟩)) x hx hxv
+
+theorem ActStep.trans_db {a b c : Solver} (h1 : ActStep a b) (h2 : ActStep b c) (hdb : DBRel a b)
+    (hv : b.vars = a.vars) : ActStep a c := by
+  intro hG hA hD
+  obtain ⟨b1, b2, b3⟩ := h1 hG hA hD
+  rw [← hv] at b1 b3
+  obtain ⟨c1, c2, c3⟩ := h2 (DBAct.of_dbrel hdb b2 hv hG) b1 b3
+  rw [hv] at c1 c2 c3
+  exact ⟨c1, b2.trans c2, c3⟩
+
+theorem ActInv.of_step {s t : Solver} (h : ActInv s) (hst : ActStep s t) (hv : t.vars = s.vars)
+    (hdb : DBRel s t) : ActInv t := by
+  obtain ⟨c1, c2, c3⟩ := hst h.db h.core h.dec
+  rw [← hv] at c1 c3
+  exact ⟨c1, DBAct.of_dbrel hdb c2 hv h.db, c3⟩
+
 theorem PropOut.dbrel {Φ : (Nat → Bool) → Prop} {s0 : Solver} {i : Nat} {s1 : Solver}
     {res : Option CRef} (h : PropOut Φ s0 i s1 res) : DBRel s0 s1 :=
-  ⟨h.live, h.perm, h.word0, h.bins, h.persist⟩
+  ⟨h.live, h.perm, h.word0, h.bins, h.persist, h.refs⟩
 
 theorem trailL_getElem? (s : Solver) (i : Nat) (h : i < s.asg.trail.size) :
     s.trailL[i]? = some (s.asg.trail.get! i) := by
@@ -252,9 +415,9 @@ theorem propLit_step {Φ : (Nat → Bool) → Prop} {s : Solver} {i : Nat} (hs :
   have hctx : Ctx s i (s.asg.trail.get! i) :=
     ⟨hs.core, hs.levelOK, hs.ws, hs.layout, hat, hp, hinv,
      hs.rsizes.valid (hs.core.trailTrue _ (List.mem_of_getElem? hat))⟩
-  have po := propagateLiteral_spec (Φ := Φ) hctx ⟨hs.reasons, hs.roots, hs.db, hs.rsizes⟩ hs.jump
+  have po := propagateLiteral_spec (Φ := Φ) hctx ⟨hs.reasons, hs.roots, hs.db, hs.rsizes, hs.binImp⟩
   refine ⟨po, po.core, po.levelOK, po.ws, po.layout, po.reasons, po.roots, po.rsizes,
-    po.dbrel.dbImplied hs.db, by rw [po.frame.options]; exact hs.jump⟩
+    po.dbrel.dbImplied hs.db, po.binImp⟩
 
 theorem searchPropagateLoop_spec {Φ : (Nat → Bool) → Prop} (bound : Nat) (s : Solver) (i : Nat) :
     SInv Φ s → bound = s.vars.toNat → s.propagate ≤ i → i ≤ s.trailL.length →
@@ -264,7 +427,7 @@ theorem searchPropagateLoop_spec {Φ : (Nat → Bool) → Prop} (bound : Nat) (s
     ((∀ n, 2 * n ≤ s.asg.values.size → ActOK s.flags s.asg.values n → ActOK r.1.flags r.1.asg.values n) ∧
       r.1.asg.values.size = s.asg.values.size) ∧
     DBRel s r.1 ∧ (∃ ext, r.1.trailL = s.trailL ++ ext) ∧ i ≤ r.2.2 ∧
-    (r.2.1 = none → r.2.2 = r.1.trailL.length ∧ ∀ c, r.1.InDB c → r.1.InvSAt r.2.2 c) ∧
+    (r.2.1 = none → r.2.2 = r.1.trailL.length ∧ ∀ c, r.1.InDB c → r.1.InvSAt r.2.2 c) ∧ ActStep s r.1 ∧
     (∀ c, r.2.1 = some c → ConflictOK r.1 r.1 c ∧ i < r.2.2 ∧ r.2.2 ≤ r.1.trailL.length ∧
       ∀ d, r.1.InDB d → r.1.InvSAt (r.2.2 - 1) d) := by
   fun_induction searchPropagateLoop bound s i with
@@ -274,7 +437,7 @@ theorem searchPropagateLoop_spec {Φ : (Nat → Bool) → Prop} (bound : Nat) (s
     simp only [lit, hpl] at po
     obtain ⟨ext, hext⟩ := po.trail
     refine ⟨?_, po.frame, po.bits, ⟨po.act, po.vsize⟩, po.dbrel, po.trail, by simp, fun h => by simp only at h; simp [h] at hres,
-      fun c hc => ?_⟩
+      po.actR, fun c hc => ?_⟩
     · have := propLit_step hs hi.1 hp hinv
       simp only [lit, hpl] at this
       exact this.2
@@ -287,18 +450,18 @@ theorem searchPropagateLoop_spec {Φ : (Nat → Bool) → Prop} (bound : Nat) (s
     simp only [lit, hpl] at po hs'
     have hres' : res = none := by simpa using hres
     obtain ⟨ext, hext⟩ := po.trail
-    obtain ⟨h1, h2, hb2, ⟨ha2, hv2⟩, h3, ⟨ext2, h4⟩, h45, h5, h6⟩ := ih hs' (by rw [po.frame.vars]; exact hb)
+    obtain ⟨h1, h2, hb2, ⟨ha2, hv2⟩, h3, ⟨ext2, h4⟩, h45, h5, hact, h6⟩ := ih hs' (by rw [po.frame.vars]; exact hb)
       (by rw [po.frame.propagate]; omega)
       (by rw [hext]; simp; have := length_trailL s; omega)
       (po.invN hres')
     exact ⟨h1, h2.trans po.frame, po.bits.trans hb2,
       ⟨fun n hn ha => ha2 n (by rw [po.vsize]; exact hn) (po.act n hn ha), hv2.trans po.vsize⟩,
       po.dbrel.trans h3, ⟨ext ++ ext2, by rw [h4, hext]; simp⟩,
-      by omega, h5, fun c hc => by obtain ⟨a, b, c', d⟩ := h6 c hc; exact ⟨a, by omega, c', d⟩⟩
+      by omega, h5, po.actR.trans_db hact po.dbrel po.frame.vars, fun c hc => by obtain ⟨a, b, c', d⟩ := h6 c hc; exact ⟨a, by omega, c', d⟩⟩
   | case3 s i hi =>
     intro hs hb hp hil hinv
     refine ⟨hs, Frame.refl _, BitsShrink.refl _, ⟨fun _ _ h => h, rfl⟩, DBRel.refl _, ⟨[], by simp⟩, Nat.le_refl _, fun _ => ⟨?_, hinv⟩,
-      fun c hc => by simp at hc⟩
+      ActStep.refl _, fun c hc => by simp at hc⟩
     have := hs.trail_le
     have := length_trailL s
     simp only
@@ -345,7 +508,7 @@ theorem flush_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInv Φ s) 
     simp [flushTrail, trailL, U32Vec.clear, U32Vec.view_shrink]
   have hc := hs.core
   have hdb : ∀ c, s.flushTrail.InDB c ↔ s.InDB c := inDB_congr (t := s.flushTrail) (s := s) rfl rfl
-  refine ⟨⟨?_, ?_, WatchStruct.congr (t := s.flushTrail) (s := s) rfl rfl rfl rfl hs.ws, hs.layout, ?_, ?_, ?_, ?_, hs.jump⟩, ?_, rfl, eTr, ?_⟩
+  refine ⟨⟨?_, ?_, WatchStruct.congr (t := s.flushTrail) (s := s) rfl rfl rfl rfl hs.ws, hs.layout, ?_, ?_, ?_, ?_, hs.binImp.of_eq rfl rfl rfl rfl⟩, ?_, rfl, eTr, ?_⟩
   · refine ⟨hc.valCons, fun l hl => Or.inr (hlv0 l hl), fun l hl => by rw [eTr] at hl; simp at hl,
       hc.lvlVar, hc.sizes, hc.domain⟩
   · refine ⟨hL.trueLe, fun p l hp => by rw [eTr] at hp; simp at hp, hL.sorted, hL.len,
@@ -359,11 +522,12 @@ theorem flush_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInv Φ s) 
   · intro l hl hlv; rw [eL, hlv0 l hl] at hlv; simp at hlv
   · exact hs.roots
   · have := hs.rsizes
-    refine ⟨this.1, this.2.1, this.2.2.1, this.2.2.2.1, by rw [eTr]; simp⟩
+    refine ⟨this.1, this.2.1, this.2.2.1, by rw [eTr]; simp, ?_⟩
+    rw [ufCount_iff, eTr]; rfl
   · intro c hc'; exact hs.db c ((hdb c).mp hc')
   · exact ⟨fun r => Iff.rfl, fun r _ => List.Perm.refl _, fun r _ => rfl, fun a b => Iff.rfl,
-      fun l hl => ⟨hl, rfl⟩⟩
-  · intro c hc' w0 w1 rs heq k0 k1 hf0 hf1
+      fun l hl => ⟨hl, rfl⟩, rfl⟩
+  · intro c hc'
     have hP : ∀ w k, s.flushTrail.PropFalseAt 0 w k → s.PropFalseAt s.trailL.length w 0 ∧ k = 0 := by
       intro w k hf
       obtain ⟨hfw, ⟨p, _, hp, _⟩ | ⟨_, hlw, hk⟩⟩ := hf
@@ -374,11 +538,12 @@ theorem flush_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInv Φ s) 
           refine Or.inl ⟨p, hp, (List.getElem?_eq_some_iff.mp hp).1, ?_⟩
           unfold pushLevel; rw [hframes]; rfl
         · exact Or.inr ⟨hm, hlw, rfl⟩
-    obtain ⟨g0, e0⟩ := hP w0 k0 hf0
-    obtain ⟨g1, e1⟩ := hP w1 k1 hf1
-    obtain ⟨t, ht, htt, hlt⟩ := hinv c ((hdb c).mp hc') w0 w1 rs heq 0 0 g0 g1
-    subst e0 e1
-    exact ⟨t, ht, htt, hlt⟩
+    apply InvSAt.transport (fun k => k = 0) (fun a b ha hb => by subst ha; subst hb; rfl) ?_ ?_
+      (hinv c ((hdb c).mp hc'))
+    · intro w k hf
+      obtain ⟨g, e⟩ := hP w k hf
+      subst e; exact ⟨g, rfl, rfl⟩
+    · intro x k _ hx _; exact ⟨hx, rfl⟩
 
 end Solver
 end LeanKissat
@@ -417,6 +582,7 @@ structure SPOut (Φ : (Nat → Bool) → Prop) (s0 s : Solver) (res : Option CRe
   importLit : s.importLit = s0.importLit
   options : s.options = s0.options
   none : res = none → s.propagate = s.trailL.length ∧ ∀ c, s.InDB c → s.InvS c
+  act : ActStep s0 s
   some : ∀ c, res = some c → ConflictOK s s c ∧ 1 ≤ s.propagate ∧ s.propagate ≤ s.trailL.length ∧
     (∀ d, s.InDB d → s.InvSAt (s.propagate - 1) d) ∧ (s.level = 0 → s.inconsistent = true) ∧
     s0.propagate < s.propagate
@@ -440,7 +606,8 @@ theorem searchPropFinish_eq (saved : Nat) (s2 : Solver) (c : Option CRef) (i : N
 theorem dbrel_same {t s : Solver} (h : Same' t s) : DBRel s t := by
   have eE : t.entries = s.entries := by funext l; simp [entries, watchesOf, h.watches]
   refine ⟨fun r => by simp [LiveRef, refsL, h.arena], fun r _ => by simp [clauseL, h.arena],
-    fun r _ => by rw [h.arena], fun a b => by simp [BinWatched, eE], fun l hl => ?_⟩
+    fun r _ => by rw [h.arena], fun a b => by simp [BinWatched, eE], fun l hl => ?_,
+    by unfold refsL; rw [h.arena]⟩
   have e1 : t.IsTrue l = s.IsTrue l := by simp [IsTrue, h.asg]
   have e2 : t.lvl l = s.lvl l := by simp [lvl, h.asg]
   rw [e1, e2]; exact ⟨hl, rfl⟩
@@ -548,6 +715,12 @@ theorem spTail_some {Φ : (Nat → Bool) → Prop} (saved : Nat) (s : Solver) (c
     rw [invSAt_congr hS.asg hS.frameTrail, hS.propagate]
     exact hinv d ((hS.inDB d).mp hd)
 
+theorem spTail_key (saved : Nat) (c : Option CRef) (s : Solver) : actKey (spTail saved c s).1 = actKey s := by
+  unfold spTail updateConflictsAndTrail updateSearchPropagationStatistics
+  cases c with
+  | none => simp only; split <;> rfl
+  | some c => simp only; split <;> split <;> split <;> rfl
+
 theorem searchPropagate_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInv Φ s)
     (hinv : ∀ c, s.InDB c → s.InvS c) :
     SPOut Φ s s.searchPropagate.1 s.searchPropagate.2 := by
@@ -558,16 +731,18 @@ theorem searchPropagate_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : S
     (Nat.le_refl _) hs.levelOK.propLe hinv
   have hdbT : DBRel s ({ s with ticks := 0 } : Solver) :=
     ⟨fun _ => Iff.rfl, fun _ _ => List.Perm.refl _, fun _ _ => rfl, fun _ _ => Iff.rfl,
-     fun _ h => ⟨h, rfl⟩⟩
-  have hfrT : Frame ({ s with ticks := 0 } : Solver) s := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+     fun _ h => ⟨h, rfl⟩, rfl⟩
+  have hfrT : Frame ({ s with ticks := 0 } : Solver) s := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   have hlenT : ({ s with ticks := 0 } : Solver).trailL = s.trailL := rfl
   generalize searchPropagateLoop s.vars.toNat { s with ticks := 0 } s.propagate = r at L ⊢
   obtain ⟨s2, conflict, i⟩ := r
-  obtain ⟨h1, hfr, -, -, hdb, ⟨ext, hext⟩, hge, hnone, hsome⟩ := L
+  obtain ⟨h1, hfr, -, -, hdb, ⟨ext, hext⟩, hge, hnone, hact, hsome⟩ := L
   simp only at h1 hfr hdb hext hge hnone hsome
   rw [hlenT] at hext
   have hfr2 := hfr.trans hfrT
   have hdb2 := hdbT.trans hdb
+  have hactT : ActStep s s2 :=
+    ActStep.trans_db (b := { s with ticks := 0 }) (ActStep.of_key rfl) hact hdbT rfl
   rw [searchPropFinish_eq]
   have hlen : s.trailL.length ≤ s2.trailL.length := by rw [hext]; simp
   have hp0 := hs.levelOK.propLe
@@ -587,8 +762,8 @@ theorem searchPropagate_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : S
       (fun c hc => by
         unfold InvS; rw [invSAt_congr e3.asg e3.frameTrail, e3p]
         exact hinvi c ((inDB_congr e3.watches e3.arena c).mp hc))
-    refine ⟨g1, hdb3.trans g2, ?_, ?_, ?_, ?_, ?_, fun _ => ⟨g8, g9⟩, fun c hc => by
-      simp [spTail] at hc⟩
+    refine ⟨g1, hdb3.trans g2, ?_, ?_, ?_, ?_, ?_, fun _ => ⟨g8, g9⟩, hactT.key_right (by
+      rw [spTail_key, ← hs3]; rfl), fun c hc => by simp [spTail] at hc⟩
     · rw [g3, e3.vars, hfr2.vars]
     · rw [g4, e3.level, hfr2.level]
     · rw [g5, e3.frameTrail, hfr2.frameTrail]
@@ -605,7 +780,7 @@ theorem searchPropagate_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : S
         rw [invSAt_congr e3.asg e3.frameTrail, e3p]
         exact hinvi d ((inDB_congr e3.watches e3.arena d).mp hd))
     refine ⟨g1, hdb3.trans g2, ?_, ?_, ?_, ?_, ?_, fun h => by simp [spTail] at h,
-      fun c' hc' => ?_⟩
+      hactT.key_right (by rw [spTail_key, ← hs3]; rfl), fun c' hc' => ?_⟩
     · rw [g3, e3.vars, hfr2.vars]
     · rw [g4, e3.level, hfr2.level]
     · rw [g5, e3.frameTrail, hfr2.frameTrail]
@@ -621,22 +796,47 @@ namespace Solver
 
 /-! ### Monotonicity of the irredundant database (SAT direction) -/
 
+/-- `x` is in `d` or false at the root of `t`. -/
+def InR (t : Solver) (d : List Lit) (x : Lit) : Prop := x ∈ d ∨ t.RootTrue (NOT x)
+
 /-- Every irredundant clause of `s` is satisfied at the root of `t` or subsumed by an
-  irredundant clause of `t`; root-true literals stay root-true. -/
+  irredundant clause of `t`, both up to root-false literals (on-the-fly subsumption keeps a
+  strengthened clause whose first literal may be false at the root); root-true literals stay
+  root-true. -/
 structure IrrMono (s t : Solver) : Prop where
-  irr : ∀ d, s.InIrrDB d → (∃ x ∈ d, t.RootTrue x) ∨ ∃ d', t.InIrrDB d' ∧ ∀ x ∈ d', x ∈ d
+  irr : ∀ d, s.InIrrDB d → (∃ x, t.RootTrue x ∧ t.InR d x) ∨ ∃ d', t.InIrrDB d' ∧ ∀ x ∈ d', t.InR d x
   roots : ∀ l, s.RootTrue l → t.RootTrue l
 
+/-- `IrrMono` from exact subsumption. -/
+theorem IrrMono.mk' {s t : Solver}
+    (irr : ∀ d, s.InIrrDB d → (∃ x ∈ d, t.RootTrue x) ∨ ∃ d', t.InIrrDB d' ∧ ∀ x ∈ d', x ∈ d)
+    (roots : ∀ l, s.RootTrue l → t.RootTrue l) : IrrMono s t := by
+  refine ⟨fun d hd => ?_, roots⟩
+  rcases irr d hd with ⟨x, hx, hr⟩ | ⟨d', hd', hsub⟩
+  · exact Or.inl ⟨x, hr, Or.inl hx⟩
+  · exact Or.inr ⟨d', hd', fun x hx => Or.inl (hsub x hx)⟩
+
 theorem IrrMono.refl (s : Solver) : IrrMono s s :=
-  ⟨fun d hd => Or.inr ⟨d, hd, fun _ h => h⟩, fun _ h => h⟩
+  ⟨fun d hd => Or.inr ⟨d, hd, fun _ h => Or.inl h⟩, fun _ h => h⟩
+
+theorem InR.trans {b c : Solver} {d d' : List Lit} {x : Lit} (hr : ∀ l, b.RootTrue l → c.RootTrue l)
+    (h1 : c.InR d' x) (h2 : ∀ y ∈ d', b.InR d y) : c.InR d x := by
+  rcases h1 with h | h
+  · rcases h2 x h with h' | h'
+    · exact Or.inl h'
+    · exact Or.inr (hr _ h')
+  · exact Or.inr h
+
+theorem InR.mono {b c : Solver} {d : List Lit} {x : Lit} (hr : ∀ l, b.RootTrue l → c.RootTrue l)
+    (h : b.InR d x) : c.InR d x := h.imp_right (hr _)
 
 theorem IrrMono.trans {a b c : Solver} (h1 : IrrMono a b) (h2 : IrrMono b c) : IrrMono a c := by
   refine ⟨fun d hd => ?_, fun l hl => h2.roots l (h1.roots l hl)⟩
-  rcases h1.irr d hd with ⟨x, hx, hr⟩ | ⟨d', hd', hsub⟩
-  · exact Or.inl ⟨x, hx, h2.roots x hr⟩
-  · rcases h2.irr d' hd' with ⟨x, hx, hr⟩ | ⟨d'', hd'', hsub'⟩
-    · exact Or.inl ⟨x, hsub x hx, hr⟩
-    · exact Or.inr ⟨d'', hd'', fun x hx => hsub x (hsub' x hx)⟩
+  rcases h1.irr d hd with ⟨x, hr, hx⟩ | ⟨d', hd', hsub⟩
+  · exact Or.inl ⟨x, h2.roots x hr, hx.mono h2.roots⟩
+  · rcases h2.irr d' hd' with ⟨x, hr, hx⟩ | ⟨d'', hd'', hsub'⟩
+    · exact Or.inl ⟨x, hr, hx.trans h2.roots hsub⟩
+    · exact Or.inr ⟨d'', hd'', fun x hx => (hsub' x hx).trans h2.roots hsub⟩
 
 theorem redundant_of_word0 {a b : Arena} {r : Ref} (h : a.word0 r = b.word0 r) :
     a.redundant r = b.redundant r := by
@@ -652,8 +852,8 @@ theorem IrrMono.of_large {s t : Solver}
   refine ⟨fun d hd => Or.inr ?_, hr⟩
   rcases hd with ⟨r, h1, h2, rfl⟩ | ⟨a, b, h1, rfl⟩
   · obtain ⟨g1, g2, g3⟩ := hl r h1 h2
-    exact ⟨_, Or.inl ⟨r, g1, g2, rfl⟩, g3⟩
-  · exact ⟨_, Or.inr ⟨a, b, hb a b h1, rfl⟩, fun _ h => h⟩
+    exact ⟨_, Or.inl ⟨r, g1, g2, rfl⟩, fun x hx => Or.inl (g3 x hx)⟩
+  · exact ⟨_, Or.inr ⟨a, b, hb a b h1, rfl⟩, fun _ h => Or.inl h⟩
 
 theorem IrrMono.of_eq {s t : Solver} (ha : t.asg = s.asg) (har : t.arena = s.arena)
     (hw : t.watches = s.watches) : IrrMono s t := by
@@ -784,6 +984,23 @@ theorem searchPropagate_importBits {Φ : (Nat → Bool) → Prop} {s : Solver} (
   rw [searchPropFinish_eq, spTail_importBits]
   exact hfr.importBits
 
+theorem spTail_exportMap (saved : Nat) (c : Option CRef) (u : Solver) :
+    (spTail saved c u).1.exportMap = u.exportMap := by
+  unfold spTail updateConflictsAndTrail; cases c <;> dsimp only <;> repeat' split
+  all_goals rfl
+
+theorem searchPropagate_exportMap {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInv Φ s)
+    (hinv : ∀ c, s.InDB c → s.InvS c) : s.searchPropagate.1.exportMap = s.exportMap := by
+  rw [searchPropagate_eq]
+  have L := searchPropagateLoop_spec (Φ := Φ) s.vars.toNat { s with ticks := 0 } s.propagate
+    (Same.sinv (t := { s with ticks := 0 }) (s := s) ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ hs) rfl
+    (Nat.le_refl _) hs.levelOK.propLe hinv
+  generalize searchPropagateLoop s.vars.toNat { s with ticks := 0 } s.propagate = r at L ⊢
+  obtain ⟨s2, conflict, i⟩ := r
+  obtain ⟨-, hfr, -⟩ := L
+  rw [searchPropFinish_eq, spTail_exportMap]
+  exact hfr.exportMap
+
 theorem spTail_flags_values (saved : Nat) (c : Option CRef) (u : Solver) :
     (spTail saved c u).1.flags = u.flags ∧ (spTail saved c u).1.asg.values = u.asg.values := by
   unfold spTail updateConflictsAndTrail; cases c <;> dsimp only <;> repeat' split
@@ -815,25 +1032,28 @@ namespace Solver
 theorem spTail_nf (saved : Nat) (c : Option CRef) (u : Solver) :
     (spTail saved c u).1.overflowed = u.overflowed ∧ (spTail saved c u).1.outOfResources = u.outOfResources ∧
     (spTail saved c u).1.notPorted = u.notPorted ∧ (spTail saved c u).1.marks = u.marks ∧
-    (spTail saved c u).1.flags = u.flags := by
+    (spTail saved c u).1.flags = u.flags ∧ (spTail saved c u).1.lastLearned = u.lastLearned ∧
+    (spTail saved c u).1.arena = u.arena := by
   unfold spTail updateConflictsAndTrail; cases c <;> dsimp only <;> repeat' split
-  all_goals exact ⟨rfl, rfl, rfl, rfl, rfl⟩
+  all_goals exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 theorem searchPropagate_nf {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInv Φ s)
     (hinv : ∀ c, s.InDB c → s.InvS c) :
     s.searchPropagate.1.overflowed = s.overflowed ∧ s.searchPropagate.1.outOfResources = s.outOfResources ∧
-    s.searchPropagate.1.notPorted = s.notPorted ∧ s.searchPropagate.1.marks = s.marks := by
+    s.searchPropagate.1.notPorted = s.notPorted ∧ s.searchPropagate.1.marks = s.marks ∧
+    s.searchPropagate.1.lastLearned = s.lastLearned ∧ s.searchPropagate.1.refsL = s.refsL := by
   rw [searchPropagate_eq]
   have L := searchPropagateLoop_spec (Φ := Φ) s.vars.toNat { s with ticks := 0 } s.propagate
     (Same.sinv (t := { s with ticks := 0 }) (s := s) ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ hs) rfl
     (Nat.le_refl _) hs.levelOK.propLe hinv
   generalize searchPropagateLoop s.vars.toNat { s with ticks := 0 } s.propagate = r at L ⊢
   obtain ⟨s2, conflict, i⟩ := r
-  obtain ⟨-, hfr, -⟩ := L
+  obtain ⟨-, hfr, -, -, hdb, -⟩ := L
   rw [searchPropFinish_eq]
-  obtain ⟨f1, f2, f3, f4, -⟩ := spTail_nf s.propagate conflict { s2 with propagate := i }
-  rw [f1, f2, f3, f4]
-  exact ⟨hfr.overflowed, hfr.outOfResources, hfr.notPorted, hfr.marks⟩
+  obtain ⟨f1, f2, f3, f4, -, f6, f7⟩ := spTail_nf s.propagate conflict { s2 with propagate := i }
+  rw [f1, f2, f3, f4, f6]
+  refine ⟨hfr.overflowed, hfr.outOfResources, hfr.notPorted, hfr.marks, hfr.lastLearned, ?_⟩
+  unfold refsL; rw [f7]; exact hdb.refs
 
 end Solver
 end LeanKissat

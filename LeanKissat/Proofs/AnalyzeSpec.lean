@@ -1,5 +1,8 @@
 import LeanKissat.Proofs.Analysis
 import LeanKissat.Proofs.FailedLit
+import LeanKissat.Proofs.Loop
+import LeanKissat.Proofs.Eager
+import LeanKissat.Proofs.OtfsStep
 
 /-!
 # Conflict analysis (`analyze`)
@@ -108,6 +111,111 @@ namespace LeanKissat
 namespace Solver
 open Arena
 
+/-! ### Bumping keeps the decision structures -/
+
+theorem isActive_actF (s : Solver) (x : UInt32) : s.isActive x = actF s.flags x.toNat := rfl
+
+theorem foldl_mtf_ok {G : UInt32 → Prop} (act : UInt32 → Bool) (val : UInt32 → Bool)
+    (hG : ∀ x, act x = true → G x) : ∀ (L : List (UInt32 × UInt32)) (q : Queue), Queue.QOK G q →
+    Queue.QOK G (L.foldl (fun q x => if act x.1 then q.moveToFront x.1 (val x.1) else q) q) ∧
+      (L.foldl (fun q x => if act x.1 then q.moveToFront x.1 (val x.1) else q) q).prev.size = q.prev.size ∧
+      (L.foldl (fun q x => if act x.1 then q.moveToFront x.1 (val x.1) else q) q).next.size = q.next.size := by
+  intro L
+  induction L with
+  | nil => intro q h; exact ⟨h, rfl, rfl⟩
+  | cons x L ih =>
+    intro q h
+    simp only [List.foldl]
+    by_cases hx : act x.1 = true
+    · rw [ite_eq_left hx]
+      obtain ⟨m1, m2⟩ := Queue.moveToFront_sizes q x.1 (val x.1)
+      obtain ⟨k1, k2, k3⟩ := ih _ (Queue.moveToFront_ok h (hG _ hx) _)
+      exact ⟨k1, k2.trans m1, k3.trans m2⟩
+    · rw [ite_eq_right hx]; exact ih q h
+
+theorem dec_of_queue {f : U32Vec} {a : Asg} {n : Nat} {q q' : Queue} {h : Heap} {st : Bool}
+    (hd : DecF f a n q h st) (hq : Queue.QOK (goodV f a n) q') (hp : q'.prev.size = q.prev.size)
+    (hn : q'.next.size = q.next.size) : DecF f a n q' h st :=
+  ⟨hq, by rw [hp, hn]; exact hd.qsize, hd.wf, hd.hsize, hd.hvars, hd.sound, hd.complete⟩
+
+/-- The heap facts kept by score bumping. -/
+def HOK (n : Nat) (h0 h : Heap) : Prop := Heap.WF h ∧ n ≤ h.pos.size ∧ h.vars ≤ n ∧ h.cont = h0.cont
+
+theorem rescalePair_hok {n : Nat} {h0 h : Heap} (hh : HOK n h0 h) (f : Float) : HOK n h0 (rescalePair h f).1 := by
+  unfold rescalePair
+  dsimp only
+  obtain ⟨e1, e2, e3, _⟩ := Heap.rescale_eq h (1.0 / (if h.maxScore < f then f else h.maxScore))
+  exact ⟨Heap.WF.of_eq e1 e2 e3 hh.1, by rw [e2]; exact hh.2.1, by rw [e3]; exact hh.2.2.1,
+    by rw [Heap.cont_of_eq e2 e3]; exact hh.2.2.2⟩
+
+theorem bumpVarPair_hok {n : Nat} {h0 h : Heap} (hh : HOK n h0 h) (f : Float) {idx : UInt32}
+    (hi : idx.toNat < n) : HOK n h0 (bumpVarPair h f idx).1 := by
+  unfold bumpVarPair
+  dsimp only
+  obtain ⟨u1, u2, _, _, _, u6, u7⟩ := Heap.update_spec h hh.1 idx (h.getScore idx + f)
+    (by have := hh.2.1; omega)
+  have h1 : HOK n h0 (h.update idx (h.getScore idx + f)) :=
+    ⟨u1, by rw [u2]; exact hh.2.1, by have := hh.2.2.1; omega, by funext v; rw [u6]; exact congrFun hh.2.2.2 v⟩
+  split
+  · exact rescalePair_hok h1 f
+  · exact h1
+
+theorem bumpScoresLoop_hok (s : Solver) {n : Nat} (hb : ∀ x, s.isActive x = true → x.toNat < n) (h0 : Heap)
+    (m : Nat) : ∀ k i (h : Heap) (f : Float), m - i = k → HOK n h0 h → HOK n h0 (s.bumpScoresLoop h f i m).1 := by
+  intro k
+  induction k with
+  | zero =>
+    intro i h f hk hh
+    unfold bumpScoresLoop
+    rw [dite_eq_right (by omega)]; exact hh
+  | succ k ih =>
+    intro i h f hk hh
+    unfold bumpScoresLoop
+    rw [dite_eq_left (by omega)]
+    dsimp only
+    have key : ∀ p : Heap × Float, HOK n h0 p.1 → HOK n h0 (s.bumpScoresLoop p.1 p.2 (i + 1) m).1 :=
+      fun p hp => ih (i + 1) p.1 p.2 (by omega) hp
+    apply key
+    split
+    · rename_i ha; exact bumpVarPair_hok hh f (hb _ ha)
+    · exact hh
+
+theorem bumpIncPair_hok {n : Nat} {h0 h : Heap} (hh : HOK n h0 h) (d : Nat) (f : Float) :
+    HOK n h0 (bumpIncPair d h f).1 := by
+  unfold bumpIncPair
+  dsimp only
+  split
+  · exact rescalePair_hok hh _
+  · exact hh
+
+/-- Bumping the analyzed variables keeps the decision structures. -/
+theorem bumpAnalyzed_dec {s : Solver} {n : Nat} (hA : ActF s.flags s.asg n)
+    (hd : DecF s.flags s.asg n s.queue s.scores s.stable) :
+    DecF s.flags s.asg n s.bumpAnalyzed.queue s.bumpAnalyzed.scores s.stable := by
+  have hb : ∀ x, s.isActive x = true → x.toNat < n := fun x hx => hA.bound _ hx
+  unfold bumpAnalyzed
+  split
+  · have hG : ∀ x, s.isActive x = true → goodV s.flags s.asg n x := fun x hx =>
+      ⟨hb x hx, by unfold nvF; rw [← isActive_actF, hx]; rfl⟩
+    unfold moveAnalyzedToFront
+    dsimp only
+    rw [← Array.foldl_toList]
+    refine dec_of_queue hd ?_ ?_ ?_
+    · exact (foldl_mtf_ok s.isActive (fun i => s.value (LIT i) != 0) hG _ _ hd.queue).1
+    · exact (foldl_mtf_ok s.isActive (fun i => s.value (LIT i) != 0) hG _ _ hd.queue).2.1
+    · exact (foldl_mtf_ok s.isActive (fun i => s.value (LIT i) != 0) hG _ _ hd.queue).2.2
+  · unfold bumpAnalyzedVariableScores
+    dsimp only
+    have h1 := bumpScoresLoop_hok { s with scores := {} } hb s.scores s.analyzed.size _ 0 s.scores s.scinc rfl
+      ⟨hd.wf, hd.hsize, hd.hvars, rfl⟩
+    have h2 := bumpIncPair_hok h1 s.options.decay
+      ({ s with scores := {} }.bumpScoresLoop s.scores s.scinc 0 s.analyzed.size).2
+    generalize (bumpIncPair s.options.decay ({ s with scores := {} }.bumpScoresLoop s.scores s.scinc 0
+      s.analyzed.size).1 ({ s with scores := {} }.bumpScoresLoop s.scores s.scinc 0 s.analyzed.size).2).1 = H at h2
+    obtain ⟨w1, w2, w3, w4⟩ := h2
+    refine ⟨hd.queue, hd.qsize, w1, w2, w3, fun v hv => hd.sound v (by rw [← w4]; exact hv),
+      fun hst v hv ha hu => by rw [w4]; exact hd.complete hst v hv ha hu⟩
+
 theorem bumpAnalyzed_cases (s : Solver) :
     (∃ q, s.bumpAnalyzed = { s with queue := q }) ∨ (∃ h f, s.bumpAnalyzed = { s with scores := h, scinc := f }) := by
   unfold bumpAnalyzed
@@ -116,32 +224,33 @@ theorem bumpAnalyzed_cases (s : Solver) :
   · right; exact ⟨_, _, rfl⟩
 
 theorem bumpAnalyzed_frame (s : Solver) :
-    AF s.bumpAnalyzed s ∧ anaSide s.bumpAnalyzed = anaSide s ∧ (∀ i b, s.bumpAnalyzed.abit i b = s.abit i b) ∧
+    AF s.bumpAnalyzed { s with queue := s.bumpAnalyzed.queue, scores := s.bumpAnalyzed.scores } ∧ anaSide s.bumpAnalyzed = anaSide s ∧ (∀ i b, s.bumpAnalyzed.abit i b = s.abit i b) ∧
     Same s.bumpAnalyzed s := by
   rcases bumpAnalyzed_cases s with ⟨q, e⟩ | ⟨h, f, e⟩
   · rw [e]; exact ⟨af_rfl, rfl, fun _ _ => rfl, ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩⟩
   · rw [e]; exact ⟨af_rfl, rfl, fun _ _ => rfl, ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩⟩
 
 theorem finishAnalysis_spec (s : Solver) (hl : Listed s) :
-    AF s.finishAnalysis s ∧ (∀ i, s.finishAnalysis.isAnalyzed i = false) ∧
+    AF s.finishAnalysis { s with queue := s.finishAnalysis.queue, scores := s.finishAnalysis.scores } ∧ (∀ i, s.finishAnalysis.isAnalyzed i = false) ∧
     (∀ i c, c ≠ ABits.analyzed → AnaBit c → s.finishAnalysis.abit i c = s.abit i c) ∧
     s.finishAnalysis.clause = s.clause ∧ (anaSide s.finishAnalysis).2.2 = (anaSide s).2.2 ∧
     s.finishAnalysis.propagate = s.propagate := by
   unfold finishAnalysis
   split
-  · have hq : AF (if (!s.probing && s.options.bump != 0) = true then s.bumpAnalyzed else s) s ∧
+  · have hq : AF (if (!s.probing && s.options.bump != 0) = true then s.bumpAnalyzed else s)
+        { s with queue := (if (!s.probing && s.options.bump != 0) = true then s.bumpAnalyzed else s).queue, scores := (if (!s.probing && s.options.bump != 0) = true then s.bumpAnalyzed else s).scores } ∧
         anaSide (if (!s.probing && s.options.bump != 0) = true then s.bumpAnalyzed else s) = anaSide s ∧
         (∀ i b, (if (!s.probing && s.options.bump != 0) = true then s.bumpAnalyzed else s).abit i b = s.abit i b) := by
       split
       · obtain ⟨a, b, c, _⟩ := bumpAnalyzed_frame s; exact ⟨a, b, c⟩
-      · exact ⟨AF.refl _, rfl, fun _ _ => rfl⟩
+      · exact ⟨af_rfl, rfl, fun _ _ => rfl⟩
     obtain ⟨q1, q2, q3⟩ := hq
     generalize (if (!s.probing && s.options.bump != 0) = true then s.bumpAnalyzed else s) = s1 at q1 q2 q3
     have hl1 : Listed s1 := Listed.of_le hl (fun i b _ h => by rw [← q3]; exact h) (by unfold anaRest; rw [q2])
     obtain ⟨r1, r2, r3, r4⟩ := resetOnlyAnalyzed_spec s1 hl1
     have hcl1 : s1.clause = s.clause := by have := q2; simp only [anaSide, Prod.mk.injEq] at this; exact this.1
-    refine ⟨r1.trans q1, r2, fun i c hc hc' => by rw [r3 i c hc hc', q3], by rw [r4, hcl1], ?_, by
-      rw [r1.propagate, q1.propagate]⟩
+    refine ⟨by rw [r1.queue, r1.scores]; exact r1.trans q1, r2, fun i c hc hc' => by rw [r3 i c hc hc', q3],
+      by rw [r4, hcl1], ?_, by rw [r1.propagate, q1.propagate]⟩
     have e : (anaSide s1.resetOnlyAnalyzedLiterals).2.2 = (anaSide s1).2.2 := by
       have := (clearBitsUp_gen s1.analyzed ABits.analyzed anaBit_analyzed s1.analyzed.size s1 0).2.1
       show (anaSide (s1.clearBitsUp s1.analyzed ABits.analyzed 0 s1.analyzed.size)).2.2 = _
@@ -149,7 +258,7 @@ theorem finishAnalysis_spec (s : Solver) (hl : Listed s) :
     rw [e, q2]
   · rename_i h0
     have hsz : s.analyzed.size = 0 := by simpa using h0
-    refine ⟨AF.refl _, fun i => ?_, fun _ _ _ _ => rfl, rfl, rfl, rfl⟩
+    refine ⟨af_rfl, fun i => ?_, fun _ _ _ _ => rfl, rfl, rfl, rfl⟩
     cases e : s.isAnalyzed i
     · rfl
     · exfalso
@@ -158,17 +267,29 @@ theorem finishAnalysis_spec (s : Solver) (hl : Listed s) :
       have hv : s.analyzed.view = [] := List.eq_nil_of_length_eq_zero (by simp [hsz])
       rw [hv] at this; simp at this
 
+theorem finishAnalysis_dec {s : Solver} {n : Nat} (hA : ActF s.flags s.asg n)
+    (hd : DecF s.flags s.asg n s.queue s.scores s.stable) :
+    DecF s.flags s.asg n s.finishAnalysis.queue s.finishAnalysis.scores s.stable := by
+  unfold finishAnalysis
+  split
+  · have hq : DecF s.flags s.asg n (if (!s.probing && s.options.bump != 0) = true then s.bumpAnalyzed else s).queue
+        (if (!s.probing && s.options.bump != 0) = true then s.bumpAnalyzed else s).scores s.stable := by
+      split
+      · exact bumpAnalyzed_dec hA hd
+      · exact hd
+    generalize (if (!s.probing && s.options.bump != 0) = true then s.bumpAnalyzed else s) = s1 at hq
+    have e := (clearBitsUp_gen s1.analyzed ABits.analyzed anaBit_analyzed s1.analyzed.size s1 0).1
+    show DecF _ _ _ (s1.clearBitsUp s1.analyzed ABits.analyzed 0 s1.analyzed.size).queue
+      (s1.clearBitsUp s1.analyzed ABits.analyzed 0 s1.analyzed.size).scores _
+    rw [e.queue, e.scores]; exact hq
+  · exact hd
+
 end Solver
 end LeanKissat
 
 namespace LeanKissat
 namespace Solver
 open Arena
-
-theorem analyzeReasonSideLiterals_off (s : Solver) (h : s.options.bumpreasons = 0) :
-    s.analyzeReasonSideLiterals = s := by
-  unfold analyzeReasonSideLiterals
-  rw [ite_eq_left (by simp [h])]
 
 /-- The analysis result (unless flagged): invariants, clean bookkeeping except `analyzed` marks. -/
 structure AOut (Φ : (Nat → Bool) → Prop) (s0 t : Solver) : Prop where
@@ -179,6 +300,10 @@ structure AOut (Φ : (Nat → Bool) → Prop) (s0 t : Solver) : Prop where
   clauseEmpty : t.clause.size = 0
   incons : Flg t = Flg s0
   mono : IrrMono s0 t
+  marks : t.marks = s0.marks
+  ll : LLOK s0 → LLOK t
+  refs : ∀ r ∈ s0.refsL, r ∈ t.refsL
+  act : ActInv s0 → ActInv t
 
 /-- Resetting after learning. -/
 theorem resetAnalysis_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInv Φ s) (hinv : ∀ c, s.InDB c → s.InvS c)
@@ -203,7 +328,8 @@ theorem resetAnalysis_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SIn
   have hbit : ∀ i b, AnaBit b → b ≠ ABits.removable → s2.abit i b = s.abit i b := by
     intro i b hb hne; rw [hab, r3 i b hne hb]
   have hrem : ∀ i, s2.abit i ABits.removable = false := by intro i; rw [hab]; exact r2 i
-  refine ⟨⟨hAF.sinv hs, fun c hc => ?_, ?_, fun i b hb' => ?_, hcl2, hAF.flg, hAF.irrMono⟩, fun i => hbit i _ anaBit_analyzed (by decide),
+  refine ⟨⟨hAF.sinv hs, fun c hc => ?_, ?_, fun i b hb' => ?_, hcl2, hAF.flg, hAF.irrMono, hAF.marks, fun hl => hl.congr hAF.ll hAF.refsL,
+    fun r hr => by rw [hAF.refsL]; exact hr, ActInv.of_key hAF.actKey⟩, fun i => hbit i _ anaBit_analyzed (by decide),
     by rw [hana2, r5], hAF⟩
   · unfold InvS; rw [hAF.invSAt, hAF.propagate]; exact hinv c ((hAF.inDB c).mp hc)
   · intro b hb i hi
@@ -234,15 +360,201 @@ theorem resetAnalysis_flags (s : Solver) :
   unfold resetAnalysisButNotAnalyzedLiterals resetRemovable resetLevels
   exact ⟨this.2.2.2.2.2.2.2.2.2.1, this.2.2.2.2.2.2.2.2.2.2.2.2.1⟩
 
-theorem learnDeduced_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {c : CRef} {L : Nat} (hA : APre Φ s0 c L)
-    (hP : ∀ d, s0.InDB d → s0.InvSAt (s0.framesL[L - 1]!) d) (hw : s0.watching = true)
-    (hes : s0.options.eagersubsume = 0) (hbr : s0.options.bumpreasons = 0) :
-    (s0.deduceFirstUipClause c).2.learnDeduced.overflowed = true ∨
-    (s0.deduceFirstUipClause c).2.learnDeduced.outOfResources = true ∨
-    AOut Φ s0 (s0.deduceFirstUipClause c).2.learnDeduced := by
-  have hb := hA.base
-  obtain ⟨_, hd⟩ := deduceFirstUip_spec hA
-  generalize (s0.deduceFirstUipClause c).2 = s1 at hd ⊢
+/-! ### `analyze_reason_side_literals` (`bumpreasons`) -/
+
+/-- What bumping reason-side literals preserves: everything but `analyzed`, its bits,
+  the statistics and the delay counter. -/
+structure BRInv (s t : Solver) : Prop where
+  af : AF t s
+  clause : t.clause = s.clause
+  bits : ∀ i c, c ≠ ABits.analyzed → AnaBit c → t.abit i c = s.abit i c
+  poisoned : t.poisoned = s.poisoned
+  removable : t.removable = s.removable
+  shrinkable : t.shrinkable = s.shrinkable
+  listed : Listed t
+
+theorem setABit_analyzed_other (s : Solver) (idx i : UInt32) (on : Bool) (c : UInt8) (hc : c ≠ ABits.analyzed)
+    (hb : AnaBit c) : (s.setABit idx ABits.analyzed on).abit i c = s.abit i c := by
+  by_cases hsz : idx.toNat < s.asg.aBits.size
+  · rw [abit_setABit s idx i _ c on hsz]
+    · have : ¬ (idx = i ∧ ABits.analyzed = c) := fun h => hc h.2.symm
+      simp [this]
+    · rcases hb with rfl | rfl | rfl | rfl
+      · exact absurd rfl hc
+      all_goals exact Or.inr ⟨by decide, by decide⟩
+  · unfold abit abits; rw [setABit_bits]; simp [hsz]
+
+theorem setABit_analyzed_true (s : Solver) (idx i : UInt32) (h : (s.setABit idx ABits.analyzed true).abit i ABits.analyzed = true) :
+    idx = i ∨ s.abit i ABits.analyzed = true := by
+  by_cases hsz : idx.toNat < s.asg.aBits.size
+  · rw [abit_setABit s idx i _ _ true hsz (Or.inl ⟨rfl, by decide⟩)] at h
+    by_cases e : idx = i
+    · exact Or.inl e
+    · simp [e] at h; exact Or.inr h
+  · unfold abit abits at h ⊢; rw [setABit_bits] at h; simp [hsz] at h; exact Or.inr (by simpa using h)
+
+theorem setABit_analyzed_false (s : Solver) (idx i : UInt32) (h : (s.setABit idx ABits.analyzed false).abit i ABits.analyzed = true) :
+    idx ≠ i ∧ s.abit i ABits.analyzed = true := by
+  by_cases hsz : idx.toNat < s.asg.aBits.size
+  · rw [abit_setABit s idx i _ _ false hsz (Or.inl ⟨rfl, by decide⟩)] at h
+    by_cases e : idx = i
+    · simp [e] at h
+    · simp [e] at h; exact ⟨e, h⟩
+  · have h' := h
+    unfold abit abits at h'; rw [setABit_bits] at h'; simp [hsz] at h'
+    refine ⟨fun e => ?_, by unfold abit abits; simpa using h'⟩
+    subst e
+    have : s.asg.aBits.get! idx.toNat = 0 := by
+      unfold ByteArray.get!; simp [hsz]; rfl
+    rw [this] at h'; simp at h'
+
+theorem BRInv.refl (s : Solver) (h : Listed s) : BRInv s s :=
+  ⟨AF.refl _, rfl, fun _ _ _ _ => rfl, rfl, rfl, rfl, h⟩
+
+theorem BRInv.quiet {s t u : Solver} (h : BRInv s t) (e1 : AF u t) (e2 : u.clause = t.clause)
+    (e3 : u.asg = t.asg) (e4 : anaSide u = anaSide t) : BRInv s u := by
+  have e4' := e4; simp only [anaSide, Prod.mk.injEq] at e4'
+  refine ⟨e1.trans h.af, e2.trans h.clause, fun i c hc hb => ?_, e4'.2.2.2.1.trans h.poisoned,
+    e4'.2.2.1.trans h.removable, e4'.2.2.2.2.1.trans h.shrinkable, ?_⟩
+  · unfold abit abits; rw [e3]; exact h.bits i c hc hb
+  · intro c hc i hi
+    unfold abit abits at hi; rw [e3] at hi
+    have := h.listed c hc i hi
+    unfold anaList at this ⊢; rw [e4'.2.1, e4'.2.2.1, e4'.2.2.2.1, e4'.2.2.2.2.1]; exact this
+
+theorem BRInv.push {s t : Solver} (h : BRInv s t) (idx : UInt32) : BRInv s (t.pushAnalyzed idx) := by
+  refine ⟨(pushAnalyzed_af t idx).trans h.af, h.clause, fun i c hc hb => ?_, h.poisoned, h.removable,
+    h.shrinkable, ?_⟩
+  · show (t.setABit idx ABits.analyzed true).abit i c = _
+    rw [setABit_analyzed_other t idx i true c hc hb]; exact h.bits i c hc hb
+  · intro c hc i hi
+    have e1 : (t.pushAnalyzed idx).analyzed = t.analyzed.push idx := rfl
+    have e2 : (t.pushAnalyzed idx).poisoned = t.poisoned := rfl
+    have e3 : (t.pushAnalyzed idx).shrinkable = t.shrinkable := rfl
+    have e4 : (t.pushAnalyzed idx).removable = t.removable := rfl
+    by_cases hca : c = ABits.analyzed
+    · subst hca
+      have hi' : (t.setABit idx ABits.analyzed true).abit i ABits.analyzed = true := hi
+      simp only [anaList, e1, ite_true, U32Vec.view_push, List.mem_append, List.mem_singleton]
+      rcases setABit_analyzed_true t idx i hi' with e | e
+      · exact Or.inr e.symm
+      · have := h.listed _ anaBit_analyzed i e; simp only [anaList, ite_true] at this; exact Or.inl this
+    · have hi' : (t.setABit idx ABits.analyzed true).abit i c = true := hi
+      rw [setABit_analyzed_other t idx i true c hca hc] at hi'
+      have := h.listed c hc i hi'
+      unfold anaList at this ⊢; simp only [hca, ite_false, e2, e3, e4] at this ⊢; exact this
+
+theorem BRInv.pop {s t : Solver} (h : BRInv s t) :
+    BRInv s { (t.setABit t.analyzed.back! ABits.analyzed false) with analyzed := t.analyzed.pop } := by
+  have hq : AF { (t.setABit t.analyzed.back! ABits.analyzed false) with analyzed := t.analyzed.pop } t :=
+    AF.trans_left (setABit_af t _ _ false analyzed_bin) af_rfl
+  refine ⟨hq.trans h.af, h.clause, fun i c hc hb => ?_, h.poisoned, h.removable, h.shrinkable, ?_⟩
+  · show (t.setABit _ ABits.analyzed false).abit i c = _
+    rw [setABit_analyzed_other t _ i false c hc hb]; exact h.bits i c hc hb
+  · intro c hc i hi
+    by_cases hca : c = ABits.analyzed
+    · subst hca
+      have hi' : (t.setABit t.analyzed.back! ABits.analyzed false).abit i ABits.analyzed = true := hi
+      obtain ⟨hne, hold⟩ := setABit_analyzed_false t _ i hi'
+      have hm := h.listed _ anaBit_analyzed i hold
+      simp only [anaList, ite_true] at hm ⊢
+      show i ∈ (t.analyzed.shrink (t.analyzed.size - 1)).view
+      rw [U32Vec.view_shrink]
+      have hlen : t.analyzed.view.length = t.analyzed.size := U32Vec.length_view _
+      have hpos : 0 < t.analyzed.size := by
+        rcases Nat.eq_zero_or_pos t.analyzed.size with e | e
+        · rw [e] at hlen; rw [List.eq_nil_of_length_eq_zero hlen] at hm; simp at hm
+        · exact e
+      have hback : t.analyzed.back! = t.analyzed.view[t.analyzed.size - 1]'(by omega) := by
+        unfold U32Vec.back!
+        rw [U32Vec.get!_eq_view, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by omega), Option.getD_some]
+      have hsplit := List.take_append_drop (t.analyzed.size - 1) t.analyzed.view
+      have hdrop : t.analyzed.view.drop (t.analyzed.size - 1) = [t.analyzed.back!] := by
+        rw [hback]
+        apply List.ext_getElem
+        · simp; omega
+        · intro n h1 h2
+          simp at h2; subst h2
+          simp
+      rw [← hsplit, hdrop] at hm
+      rcases List.mem_append.mp hm with hm | hm
+      · exact hm
+      · simp at hm; exact absurd hm.symm hne
+    · have hi' : (t.setABit t.analyzed.back! ABits.analyzed false).abit i c = true := hi
+      rw [setABit_analyzed_other t _ i false c hca hc] at hi'
+      have := h.listed c hc i hi'
+      unfold anaList at this ⊢; simp only [hca, ite_false] at this ⊢; exact this
+
+theorem arslCore_inv (s : Solver) (hl : Listed s) : BRInv s s.analyzeReasonSideLiteralsCore := by
+  unfold analyzeReasonSideLiteralsCore
+  dsimp only [Id.run]
+  have h0 := BRInv.refl s hl
+  split
+  · exact h0.quiet af_rfl rfl rfl rfl
+  split
+  · exact h0
+  refine id_bind_inv (P := BRInv s) (Q := BRInv s) ?_ ?_
+  · apply forIn_range_inv (BRInv s) _ _ ?_ _ h0
+    intro i t ht
+    split
+    · split
+      · split
+        · split
+          · exact ht.push _
+          · exact ht.push _
+        · split
+          · exact ht
+          · exact ht
+      · refine id_bind_inv (P := fun x => BRInv s (ForInStep.value x)) (Q := BRInv s) ?_ ?_
+        · apply forIn_range_inv (BRInv s) _ _ ?_ _ ?_
+          · intro j u hu
+            split
+            · exact hu
+            · split
+              · split
+                · exact hu.push _
+                · exact hu.push _
+              · split
+                · exact hu
+                · exact hu
+          · exact ht.quiet af_rfl rfl rfl rfl
+        · intro u hu; split
+          · exact hu
+          · exact hu
+    · split
+      · exact ht
+      · exact ht
+  · intro t ht
+    split
+    · refine id_bind_inv (P := BRInv s) (Q := BRInv s) ?_ ?_
+      · apply forIn_range_inv (BRInv s) _ _ ?_ _ ht
+        intro _ u hu; exact hu.pop
+      · intro u hu; exact hu.quiet af_rfl rfl rfl rfl
+    · split
+      · exact ht
+      · exact ht.quiet af_rfl rfl rfl rfl
+
+theorem analyzeReasonSideLiterals_mout {s0 : Solver} {B0 : List Lit} {s : Solver} (h : MOut s0 B0 s) :
+    MOut s0 B0 s.analyzeReasonSideLiterals := by
+  unfold analyzeReasonSideLiterals
+  split
+  · exact h
+  · have I := arslCore_inv s h.listed
+    generalize s.analyzeReasonSideLiteralsCore = t at I
+    refine ⟨I.af.trans h.af, ?_, ?_, I.listed, fun i => ?_, fun i => ?_⟩
+    · rw [I.clause]; exact h.lits
+    · rw [I.clause]; exact h.der
+    · unfold isSh; rw [I.bits i _ (by decide) anaBit_shrinkable]; exact h.noSh i
+    · rw [I.bits i _ (by decide) anaBit_poisoned]; exact h.noPoison i
+
+/-- Learning a deduced first-UIP clause. -/
+theorem learnDeduced_of {Φ : (Nat → Bool) → Prop} {s0 : Solver} {c : CRef} {L : Nat} (hb : DBase Φ s0 L)
+    (hconf : ConflictOK s0 s0 c)
+    (hS0 : SInvA Φ s0) (hst0 : StaleOK s0) (hP : ∀ d, s0.InDB d → s0.InvSAt (s0.framesL[L - 1]!) d) (hw : s0.watching = true)
+    (hmk : MarksClean s0) (hll : LLOK s0) {s1 : Solver}
+    (hd : s1.overflowed = true ∨
+      (DFinal s0 L s1 ∧ ∀ k, k < s0.crefSize c → DerFalse s0 s1.clause.view (s0.crefLit c k))) :
+    s1.learnDeduced.overflowed = true ∨ s1.learnDeduced.outOfResources = true ∨ AOut Φ s0 s1.learnDeduced := by
   unfold learnDeduced
   split
   · left; assumption
@@ -255,18 +567,21 @@ theorem learnDeduced_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {c : CRef
   split
   · left; assumption
   rename_i hov2
-  rcases MV with h' | M
+  rcases MV with h' | M0
   · exact absurd h' hov2
-  rw [analyzeReasonSideLiterals_off s2 (by rw [M.af.options]; exact hbr)]
+  have M := analyzeReasonSideLiterals_mout M0
+  generalize s2.analyzeReasonSideLiterals = s2 at M ⊢
   have hlev : s2.level.toNat = L := by rw [M.af.level, hb.level]
-  have hs2 : SInv Φ s2 := M.af.sinv hb.inv
+  have hs2 : SInvA Φ s2 := M.af.sinvA hS0
+  have hst2 : StaleOK s2 := M.af.staleOK hst0
   have hfr2 : s2.framesL = s0.framesL := by unfold framesL; rw [M.af.frameTrail]
   have hfl := framesL_last hs2 hlev hb.pos
   have hLP : LPre Φ s2 (s2.framesL[L - 1]'(by rw [hs2.levelOK.len, hlev]; have := hb.pos; omega)) := by
-    refine ⟨hs2, by rw [M.af.watching]; exact hw, ?_, fun d hd' => ?_, hfl.2, ?_, fun y hy => ?_⟩
+    refine ⟨hs2, hst2, by rw [M.af.watching]; exact hw, ?_, fun d hd' => ?_, hfl.2, ?_, fun y hy => ?_,
+      hmk.congr M.af.marks, hll.congr M.af.ll M.af.refsL⟩
     · intro e; rw [e] at hlev; have := hb.pos; simp at hlev; omega
     · rw [← hfl.1, hfr2, M.af.invSAt]; exact hP d ((M.af.inDB d).mp hd')
-    · apply implied_of_derFalse hb.inv.db hb.inv.roots hb.inv.core.valCons hb.inv.core.lvlVar (hA.conflict.implied hb.inv)
+    · apply implied_of_derFalse hb.inv.db hb.inv.binImp hb.inv.roots hb.inv.core.valCons hb.inv.core.lvlVar (hconf.implied hb.inv.db)
       intro y hy
       simp only [List.mem_map, List.mem_range] at hy
       obtain ⟨k, hk, rfl⟩ := hy
@@ -274,7 +589,7 @@ theorem learnDeduced_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {c : CRef
     · have := (M.lits y hy).1
       have hv := hb.valid_false this
       unfold ValidLit at *; rw [M.af.vars]; exact hv
-  have hLR := learnClause_spec hLP (by rw [M.af.options]; exact hes)
+  have hLR := learnClause_spec hLP
   generalize s2.learnClause = s3 at hLR ⊢
   have hfl3 := resetAnalysis_flags s3
   rcases hLR with h' | h' | lo
@@ -294,7 +609,20 @@ theorem learnDeduced_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {c : CRef
     have r := (resetAnalysis_spec lo.inv lo.invS hl3 hoth).1
     have hinc3 : Flg s3 = Flg s0 := (flg_of_anaRest lo.rest).trans M.af.flg
     exact ⟨r.inv, r.invS, r.listed, r.others, r.clauseEmpty, r.incons.trans hinc3,
-      (M.af.irrMono.trans lo.mono).trans r.mono⟩
+      (M.af.irrMono.trans lo.mono).trans r.mono, r.marks.trans (lo.marks.trans M.af.marks),
+      fun hl => r.ll (lo.ll (hl.congr M.af.ll M.af.refsL)), fun x hx => r.refs x (lo.refs x (by rw [M.af.refsL]; exact hx)),
+      fun ha => r.act (lo.act (fun y hy => by
+        have hy' := M.lits y hy
+        rw [M.af.act]; exact act_of_false ha.core hb.inv.core (hb.valid_false hy'.1) hy'.1 hy'.2)
+        (ActInv.of_key M.af.actKey ha))⟩
+
+theorem learnDeduced_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {c : CRef} {L : Nat} (hA : APre Φ s0 c L)
+    (hS0 : SInvA Φ s0) (hst0 : StaleOK s0) (hP : ∀ d, s0.InDB d → s0.InvSAt (s0.framesL[L - 1]!) d) (hw : s0.watching = true)
+    (hmk : MarksClean s0) (hll : LLOK s0) :
+    (s0.deduceFirstUipClause c).2.learnDeduced.overflowed = true ∨
+    (s0.deduceFirstUipClause c).2.learnDeduced.outOfResources = true ∨
+    AOut Φ s0 (s0.deduceFirstUipClause c).2.learnDeduced :=
+  learnDeduced_of hA.base hA.conflict hS0 hst0 hP hw hmk hll (deduceFirstUip_spec hA).2
 
 end Solver
 end LeanKissat
@@ -308,9 +636,8 @@ structure AStepPre (Φ : (Nat → Bool) → Prop) (s : Solver) (c : CRef) : Prop
   cpre : CPre Φ s c
   clean : ∀ i b, AnaBit b → s.abit i b = false
   clauseEmpty : s.clause.size = 0
-  otfs : s.options.otfs = 0
-  eager : s.options.eagersubsume = 0
-  bumpreasons : s.options.bumpreasons = 0
+  marks : MarksClean s
+  ll : LLOK s
 
 /-- The search invariants after a successful analysis. -/
 structure CleanOut (Φ : (Nat → Bool) → Prop) (s0 t : Solver) : Prop where
@@ -320,6 +647,10 @@ structure CleanOut (Φ : (Nat → Bool) → Prop) (s0 t : Solver) : Prop where
   clauseEmpty : t.clause.size = 0
   incons : Flg t = Flg s0
   mono : IrrMono s0 t
+  marks : t.marks = s0.marks
+  ll : LLOK s0 → LLOK t
+  refs : ∀ r ∈ s0.refsL, r ∈ t.refsL
+  act : ActInv s0 → ActInv t
 
 theorem finish_flags (s : Solver) :
     s.finishAnalysis.overflowed = s.overflowed ∧ s.finishAnalysis.outOfResources = s.outOfResources := by
@@ -346,9 +677,21 @@ theorem listed_of_clean {s : Solver} (h : ∀ i b, AnaBit b → s.abit i b = fal
 /-- The finishing step turns an analysis result into a clean state. -/
 theorem finish_clean {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (h : AOut Φ s0 t) : CleanOut Φ s0 t.finishAnalysis := by
   obtain ⟨f1, f2, f3, f4, _, f6⟩ := finishAnalysis_spec t h.listed
-  refine ⟨f1.sinv h.inv, fun c hc => ?_, fun i b hb => ?_, by rw [f4]; exact h.clauseEmpty,
-    f1.flg.trans h.incons, h.mono.trans f1.irrMono⟩
-  · unfold InvS; rw [f1.invSAt, f6]; exact h.invS c ((f1.inDB c).mp hc)
+  generalize hm : ({ t with queue := t.finishAnalysis.queue, scores := t.finishAnalysis.scores } : Solver) = m at f1
+  have hS : Same m t := by rw [← hm]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  have hflg : Flg m = Flg t := by rw [← hm]; rfl
+  have hmk : m.marks = t.marks := by rw [← hm]
+  have hll : m.lastLearned = t.lastLearned := by rw [← hm]
+  have hrf : m.refsL = t.refsL := by unfold refsL; rw [hS.arena]
+  have hact : ActInv t → ActInv m := fun ha => by
+    rw [← hm]
+    exact ⟨ha.core, ha.db, finishAnalysis_dec ha.core ha.dec⟩
+  refine ⟨f1.sinv (hS.sinv h.inv), fun c hc => ?_, fun i b hb => ?_, by rw [f4]; exact h.clauseEmpty,
+    f1.flg.trans (hflg.trans h.incons), h.mono.trans ((IrrMono.of_eq hS.asg hS.arena hS.watches).trans f1.irrMono),
+    f1.marks.trans (hmk.trans h.marks), fun hl => (h.ll hl).congr (f1.ll.trans hll) (f1.refsL.trans hrf),
+    fun r hr => by rw [f1.refsL, hrf]; exact h.refs r hr, fun ha => ActInv.of_key f1.actKey (hact (h.act ha))⟩
+  · unfold InvS; rw [f1.invSAt, f6, hS.invSAt]
+    exact h.invS c ((hS.inDB c).mp ((f1.inDB c).mp hc))
   · by_cases e : b = ABits.analyzed
     · subst e; exact f2 i
     · rw [f3 i b e hb]
@@ -357,6 +700,185 @@ theorem finish_clean {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (h : AOut Φ
       · exact h.others i _ (Or.inl rfl)
       · exact h.others i _ (Or.inr (Or.inl rfl))
       · exact h.others i _ (Or.inr (Or.inr rfl))
+
+/-! ### The next analysis round after on-the-fly strengthening -/
+
+theorem StaleC.same {s t : Solver} {c : CRef} (h : Same' t s)
+    (hc01 : t.conflictLit0 = s.conflictLit0 ∧ t.conflictLit1 = s.conflictLit1) (hs : StaleC s c) : StaleC t c := by
+  obtain ⟨P, hP, hc⟩ := hs
+  have eS : t.crefSize c = s.crefSize c := by cases c <;> simp [crefSize, h.arena]
+  have eL : ∀ k, t.crefLit c k = s.crefLit c k := by
+    intro k; cases c <;> simp [crefLit, h.arena, hc01.1, hc01.2]
+  have elv : t.lvl = s.lvl := by funext l; simp [lvl, h.asg]
+  refine ⟨P, h.staleP hP, fun k hk hl hlL => ?_⟩
+  rw [eS] at hk; rw [eL] at hl hlL ⊢
+  rw [elv, h.level] at hlL; rw [elv] at hl
+  obtain ⟨q, hq, he⟩ := hc k hk hl hlL
+  exact ⟨q, hq, by unfold trailL; rw [h.asg]; exact he⟩
+
+theorem AF.conflictOK {t s : Solver} (h : AF t s) {c : CRef} (hc : ConflictOK s s c) : ConflictOK t t c := by
+  cases c with
+  | binConflict =>
+    obtain ⟨hb, h0, h1⟩ := hc
+    refine ⟨by rw [h.c0, h.c1, h.binWatched]; exact hb, by rw [h.c0, h.isFalse]; exact h0, by rw [h.c1, h.isFalse]; exact h1⟩
+  | large r =>
+    obtain ⟨hl, hf⟩ := hc
+    refine ⟨(h.liveRef r).mpr hl, fun x hx => ?_⟩
+    rw [h.clauseL r hl.1] at hx; rw [h.isFalse]; exact hf x hx
+
+theorem AF.staleC {t s : Solver} (h : AF t s) {c : CRef} (hc : ConflictOK s s c) (hs : StaleC s c) : StaleC t c := by
+  obtain ⟨P, hP, hcP⟩ := hs
+  have hch := hc.chain
+  refine ⟨P, h.staleP hP, fun k hk hl0 hlL => ?_⟩
+  rw [h.crefSize c hch] at hk
+  rw [h.crefLit c hch hk, h.lvl] at hl0 hlL
+  rw [h.level] at hlL
+  obtain ⟨q, hq, hqe⟩ := hcP k hk hl0 hlL
+  exact ⟨q, hq, by rw [h.trailL, h.crefLit c hch hk]; exact hqe⟩
+
+theorem resetAnalysis_af (s : Solver) (hl : Listed s) :
+    AF s.resetAnalysisButNotAnalyzedLiterals s ∧ s.resetAnalysisButNotAnalyzedLiterals.clause.size = 0 ∧
+    (∀ i, s.resetAnalysisButNotAnalyzedLiterals.abit i ABits.removable = false) ∧
+    (∀ i b, AnaBit b → b ≠ ABits.removable → s.resetAnalysisButNotAnalyzedLiterals.abit i b = s.abit i b) ∧
+    s.resetAnalysisButNotAnalyzedLiterals.analyzed = s.analyzed := by
+  obtain ⟨r1, r2, r3, _, r5, _, _, _⟩ := resetRemovable_spec s hl
+  unfold resetAnalysisButNotAnalyzedLiterals
+  generalize s.resetRemovable = s1 at r1 r2 r3 r5
+  have e : AF ({ s1.resetLevels with clause := s1.resetLevels.clause.clear } : Solver) s1 := by
+    unfold resetLevels; exact af_rfl
+  refine ⟨e.trans r1, by unfold resetLevels; simp [U32Vec.clear, U32Vec.size_shrink], fun i => by
+    unfold resetLevels; exact r2 i, fun i b hb hne => by unfold resetLevels; exact r3 i b hne hb, by
+    unfold resetLevels; exact r5⟩
+
+theorem incConflicts_af (s : Solver) : AF (INC! s conflicts) s := af_rfl
+
+theorem updateTierLimits_af (s : Solver) : AF s.updateTierLimits s := by
+  unfold updateTierLimits computeAndSetTierLimits
+  exact af_rfl
+
+/-- Updating the tier limits when due. -/
+def otfsTier (s : Solver) : Solver :=
+  if s.stats.conflicts > s.limits.glueConflicts then s.updateTierLimits else s
+
+/-- The tail of `analyzeStep` after a strengthened conflict. -/
+def otfsNext (s : Solver) : Solver :=
+  (otfsTier (INC! s.resetAnalysisButNotAnalyzedLiterals conflicts)).finishAnalysis
+
+/-- The relation between the start of an analysis step and the next round. -/
+structure CRel (s t : Solver) : Prop where
+  incons : Flg t = Flg s
+  mono : IrrMono s t
+  marks : t.marks = s.marks
+  ll : LLOK s → LLOK t
+  refs : ∀ r ∈ s.refsL, r ∈ t.refsL
+  act : ActInv s → ActInv t
+
+theorem CRel.trans {a b c : Solver} (h1 : CRel a b) (h2 : CRel b c) : CRel a c :=
+  ⟨h2.incons.trans h1.incons, h1.mono.trans h2.mono, h2.marks.trans h1.marks, fun h => h2.ll (h1.ll h),
+   fun r hr => h2.refs r (h1.refs r hr), fun h => h2.act (h1.act h)⟩
+
+theorem CRel.cleanOut {Φ : (Nat → Bool) → Prop} {s t u : Solver} (h1 : CRel s t) (h2 : CleanOut Φ t u) : CleanOut Φ s u :=
+  ⟨h2.inv, h2.invS, h2.clean, h2.clauseEmpty, h2.incons.trans h1.incons, h1.mono.trans h2.mono,
+   h2.marks.trans h1.marks, fun h => h2.ll (h1.ll h), fun r hr => h2.refs r (h1.refs r hr), fun h => h2.act (h1.act h)⟩
+
+theorem AF.crel {t s : Solver} (h : AF t s) : CRel s t :=
+  ⟨h.flg, h.irrMono, h.marks, fun hl => hl.congr h.ll h.refsL, fun r hr => by rw [h.refsL]; exact hr,
+   fun ha => ActInv.of_key h.actKey ha⟩
+
+theorem ONext.crel {Φ : (Nat → Bool) → Prop} {s t : Solver} {c : CRef} {L : Nat} (h : ONext Φ s t c L) : CRel s t := by
+  have hflg : Flg t = Flg s := by
+    unfold Flg; rw [h.fr.options, h.fr.inconsistent, h.fr.watching, h.fr.probing, h.fr.importLit, h.fr.importBits,
+      h.fr.vars, h.fr.exportMap]
+  exact ⟨hflg, h.mono, h.fr.marks, fun hl => hl.congr h.fr.ll h.refs, fun r hr => by rw [h.refs]; exact hr, h.act⟩
+
+/-- The next analysis round after on-the-fly strengthening. -/
+theorem otfs_finish {Φ : (Nat → Bool) → Prop} {s3 t : Solver} {c : CRef} {L : Nat} (N : ONext Φ s3 t c L)
+    (hlev : t.level.toNat = L) (hpos : 0 < L) (hlt : t.level < INVALID_LEVEL) (hw : t.watching = true)
+    (hlisted : Listed t) (hoth : ∀ i b, (b = ABits.poisoned ∨ b = ABits.shrinkable) → t.abit i b = false)
+    (hmk : MarksClean t) (hll : LLOK t) :
+    AStepPre Φ (otfsNext t) c ∧ CRel t (otfsNext t) := by
+  obtain ⟨r1, r2, r3, r4, r5⟩ := resetAnalysis_af t hlisted
+  unfold otfsNext
+  generalize t.resetAnalysisButNotAnalyzedLiterals = t5 at r1 r2 r3 r4 r5
+  -- the bits after the reset
+  have hb5 : ∀ i b, AnaBit b → t5.abit i b = true → b = ABits.analyzed ∧ t.isAnalyzed i = true := by
+    intro i b hb hi
+    by_cases e : b = ABits.removable
+    · subst e; rw [r3] at hi; exact absurd hi (by simp)
+    · rw [r4 i b hb e] at hi
+      rcases hb with rfl | rfl | rfl | rfl
+      · exact ⟨rfl, hi⟩
+      · rw [hoth i _ (Or.inl rfl)] at hi; exact absurd hi (by simp)
+      · exact absurd rfl e
+      · rw [hoth i _ (Or.inr rfl)] at hi; exact absurd hi (by simp)
+  have hl5 : Listed t5 := by
+    intro b hb i hi
+    obtain ⟨rfl, ha⟩ := hb5 i b hb hi
+    have := hlisted _ anaBit_analyzed i ha
+    simp [anaList] at this ⊢; rw [r5]; exact this
+  -- the statistics and tier limits
+  have e7 : AF (otfsTier (INC! t5 conflicts)) t5 ∧ (otfsTier (INC! t5 conflicts)).asg = t5.asg ∧
+      anaSide (otfsTier (INC! t5 conflicts)) = anaSide t5 := by
+    unfold otfsTier
+    split
+    · refine ⟨(updateTierLimits_af _).trans (incConflicts_af _), ?_, ?_⟩
+      · unfold updateTierLimits computeAndSetTierLimits; rfl
+      · unfold updateTierLimits computeAndSetTierLimits anaSide; rfl
+    · exact ⟨incConflicts_af _, rfl, by unfold anaSide; rfl⟩
+  obtain ⟨a7, a7asg, a7ana⟩ := e7
+  generalize otfsTier (INC! t5 conflicts) = t7 at a7 a7asg a7ana
+  have A7 : AF t7 t := a7.trans r1
+  have hab7 : ∀ i b, t7.abit i b = t5.abit i b := by intro i b; unfold abit abits; rw [a7asg]
+  have hl7 : Listed t7 := Listed.of_le hl5 (fun i b _ h' => by rw [← hab7]; exact h')
+    (by unfold anaRest; rw [a7ana])
+  obtain ⟨f1, f2, f3, f4, _, _⟩ := finishAnalysis_spec t7 hl7
+  generalize hm : ({ t7 with queue := t7.finishAnalysis.queue, scores := t7.finishAnalysis.scores } : Solver) = m at f1
+  have hS : Same m t7 := by rw [← hm]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  have hmc : m.conflictLit0 = t7.conflictLit0 ∧ m.conflictLit1 = t7.conflictLit1 := by rw [← hm]; exact ⟨rfl, rfl⟩
+  -- the invariants for `t7`, `m` and the result
+  have hinv7 := A7.sinvA N.inv
+  have hst7 := A7.staleOK N.stale
+  have hcf7 := A7.conflictOK N.conflict
+  have hstp7 := A7.staleC N.conflict N.stp
+  have hcfm : ConflictOK m m c := by
+    cases c with
+    | binConflict =>
+      obtain ⟨hb, h0, h1⟩ := hcf7
+      refine ⟨?_, ?_, ?_⟩
+      · rw [hmc.1, hmc.2]; unfold BinWatched entries watchesOf at *; rw [hS.watches]; exact hb
+      · rw [hmc.1]; unfold IsFalse at *; rw [hS.asg]; exact h0
+      · rw [hmc.2]; unfold IsFalse at *; rw [hS.asg]; exact h1
+    | large r =>
+      obtain ⟨hl, hf⟩ := hcf7
+      refine ⟨by unfold LiveRef refsL at *; rw [hS.arena]; exact hl, fun x hx => ?_⟩
+      rw [clauseL_eq_litsL, hS.arena] at hx
+      have := hf x hx; unfold IsFalse at *; rw [hS.asg]; exact this
+  have hstpm : StaleC m c := hstp7.same hS.same' hmc
+  have hinvm := hS.sinvA hinv7
+  have hcr1 : CRel t7 m := by
+    refine ⟨by rw [← hm]; rfl, IrrMono.of_eq hS.asg hS.arena hS.watches, by rw [← hm], fun hl => by rw [← hm]; exact hl,
+      fun r hr => by rw [← hm]; exact hr, fun ha => ?_⟩
+    rw [← hm]; exact ⟨ha.core, ha.db, finishAnalysis_dec ha.core ha.dec⟩
+  have hcr : CRel t t7.finishAnalysis := A7.crel.trans (hcr1.trans f1.crel)
+  have hlevu : t7.finishAnalysis.level.toNat = L := by rw [f1.level, hS.level, A7.level, hlev]
+  have hinvu := f1.sinvA hinvm
+  obtain ⟨hfr1, hfr2⟩ := framesL_last hinvu hlevu hpos
+  refine ⟨⟨⟨hinvu, f1.staleOK (hS.staleOK hst7), f1.staleC hcfm hstpm, f1.conflictOK hcfm,
+    ⟨_, hfr2, fun d hd => ?_⟩, by rw [f1.level, hS.level, A7.level]; exact hlt,
+    by rw [f1.watching, show m.watching = t7.watching by rw [← hm], A7.watching]; exact hw⟩,
+    fun i b hb => ?_, ?_, hmk.congr hcr.marks, hcr.ll hll⟩, hcr⟩
+  · rw [← hfr1, show t7.finishAnalysis.framesL = t.framesL by unfold framesL; rw [f1.frameTrail, hS.frameTrail, A7.frameTrail],
+      f1.invSAt, hS.invSAt, A7.invSAt]
+    exact N.invP d ((A7.inDB d).mp ((hS.inDB d).mp ((f1.inDB d).mp hd)))
+  · by_cases e : b = ABits.analyzed
+    · subst e; exact f2 i
+    · rw [f3 i b e hb]
+      cases h' : t7.abit i b
+      · rfl
+      · rw [hab7] at h'; exact absurd (hb5 i b hb h').1 e
+  · rw [f4]
+    have : t7.clause = t5.clause := by have := a7ana; unfold anaSide at this; simp only [Prod.mk.injEq] at this; exact this.1
+    rw [this]; exact r2
 
 end Solver
 end LeanKissat
@@ -367,8 +889,16 @@ open Arena
 
 /-- The outcome of an analysis step. -/
 def AStepOut (Φ : (Nat → Bool) → Prop) (s : Solver) (r : (Int ⊕ CRef) × Solver) : Prop :=
-  (r.1 = .inl (-1) → ¬ ∃ β, Φ β) ∧ (r.1 = .inl 1 ∨ r.1 = .inl (-1)) ∧
-  (r.1 ≠ .inl (-1) → r.2.overflowed = true ∨ r.2.outOfResources = true ∨ CleanOut Φ s r.2)
+  (r.1 = .inl (-1) → ¬ ∃ β, Φ β) ∧
+  (r.1 = .inl 1 ∨ r.1 = .inl (-1) ∨ ∃ c', r.1 = .inr c' ∧ AStepPre Φ r.2 c' ∧ CRel s r.2) ∧
+  (r.1 = .inl 1 → r.2.overflowed = true ∨ r.2.outOfResources = true ∨ CleanOut Φ s r.2)
+
+theorem SInvA.levelLt {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInvA Φ s) : s.level < INVALID_LEVEL := by
+  have h1 := nodup_length_le s.trailL.length s.framesL (hs.levelOK.strict.imp (fun h => Nat.ne_of_lt h))
+    hs.levelOK.framesLt
+  rw [hs.levelOK.len] at h1
+  have := hs.trail_le; have := hs.ws.varsBound
+  rw [UInt32.lt_iff_toNat_lt]; unfold INVALID_LEVEL; simp; omega
 
 theorem analyzeStep_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} (h : AStepPre Φ s c) :
     AStepOut Φ s (s.analyzeStep c) := by
@@ -391,7 +921,10 @@ theorem analyzeStep_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} 
         · have := lo.bits i b hb e; rw [h.clean i b hb] at this; exact absurd this (by simp)
       have hinc : Flg s1 = Flg s := flg_of_anaRest lo.rest
       exact finish_clean ⟨lo.inv, lo.invS, listed_of_clean hcl1, fun i b hb => hcl1 i b
-        (by rcases hb with rfl | rfl | rfl <;> simp [AnaBit]), by rw [hcl]; exact h.clauseEmpty, hinc, lo.mono⟩
+        (by rcases hb with rfl | rfl | rfl <;> simp [AnaBit]), by rw [hcl]; exact h.clauseEmpty, hinc, lo.mono,
+        lo.marks, lo.ll, lo.refs, lo.act (fun y hy => by
+          rw [show s.clause.view = [] from List.eq_nil_of_length_eq_zero (by simp [h.clauseEmpty])] at hy
+          simp at hy)⟩
     · have : forced = false := h1; rw [this] at hf; exact absurd hf (by simp)
   rename_i hf
   have hff : forced = false := by simpa using hf
@@ -407,7 +940,7 @@ theorem analyzeStep_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} 
   · -- conflict on the root level
     rename_i h0
     have h0' : cl = 0 := by simpa using h0
-    refine ⟨fun _ => ?_, Or.inr rfl, fun e => absurd rfl e⟩
+    refine ⟨fun _ => ?_, Or.inr (Or.inl rfl), fun e => by simp at e⟩
     rcases hco with ⟨_, _, _, hu⟩ | ⟨h1, _⟩ | ⟨h1, _⟩ | ⟨_, hpos, _⟩
     · exact hu
     · have : forced = true := h1; rw [hff] at this; exact absurd this (by simp)
@@ -432,7 +965,7 @@ theorem analyzeStep_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} 
     rename_i h1
     have h1' : cl = 1 := by simpa using h1
     have hFP : FPre Φ s1 c := by
-      refine ⟨hap.inv, by rw [hap.level, h1']; rfl, hap.conflict, fun d hd => ?_, hclean1,
+      refine ⟨hap.inv.toSInv (hap.stale.low (by rw [hap.level, h1']; decide)), by rw [hap.level, h1']; rfl, hap.conflict, fun d hd => ?_, hclean1,
         by rw [hcl1]; exact h.clauseEmpty, listed_of_clean hclean1⟩
       have := hap.invP d hd; rw [h1'] at this; exact this
     refine ⟨fun e => by simp at e, Or.inl rfl, fun _ => ?_⟩
@@ -441,26 +974,62 @@ theorem analyzeStep_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} 
     · right; right
       have hinc : Flg s1 = Flg s := flg_of_anaSide hap.ana
       exact finish_clean ⟨fo.inv, fo.invS, fo.listed, fo.others, fo.clauseEmpty, fo.incons.trans hinc,
-        hap.mono.trans fo.mono⟩
-  · -- first-UIP learning
-    have hA : APre Φ s1 c cl.toNat := ⟨⟨hap.inv, by rw [hap.level], hpos⟩, hap.conflict, hclean1,
-      by rw [hcl1]; exact h.clauseEmpty, hap.hasL, by rw [hopt1]; exact h.otfs⟩
-    have hd := (deduceFirstUip_spec hA).1
-    have hL := learnDeduced_spec hA hap.invP (by rw [hw1]; exact h.cpre.watching) (by rw [hopt1]; exact h.eager)
-      (by rw [hopt1]; exact h.bumpreasons)
-    generalize s1.deduceFirstUipClause c = D at hd hL ⊢
+        hap.mono.trans fo.mono, fo.marks.trans hap.marks,
+        fun hl => hl.congr (fo.ll.trans hap.ll) (by rw [fo.refs, hap.refs]),
+        fun r hr => by rw [fo.refs, hap.refs]; exact hr, fun ha => fo.act (hap.act ha)⟩
+  · -- first-UIP deduction
+    rename_i h1
+    have hL2 : 2 ≤ cl.toNat := by
+      have : cl ≠ 1 := by simpa using h1
+      have : cl.toNat ≠ 1 := fun e => this (UInt32.toNat_inj.mp (by simpa using e))
+      omega
+    have hA : APreO Φ s1 c cl.toNat := ⟨⟨hap.inv, by rw [hap.level], hpos⟩, hap.conflict, hclean1,
+      by rw [hcl1]; exact h.clauseEmpty, hap.hasL, hap.stp⟩
+    have hcr1 : CRel s s1 := ⟨flg_of_anaSide hap.ana, hap.mono, hap.marks, fun hl => hl.congr hap.ll hap.refs,
+      fun r hr => by rw [hap.refs]; exact hr, hap.act⟩
+    obtain ⟨P, hP, hD⟩ := deduceFirstUip_specO hA
+    generalize s1.deduceFirstUipClause c = D at hD ⊢
     obtain ⟨o, s2⟩ := D
-    dsimp only at hd hL ⊢
-    subst hd
-    dsimp only
-    refine ⟨fun e => by simp at e, Or.inl rfl, fun _ => ?_⟩
-    rcases hL with h' | h' | ao
-    · left; rw [(finish_flags _).1]; exact h'
-    · right; left; rw [(finish_flags _).2]; exact h'
-    · right; right
-      have hinc : Flg s1 = Flg s := flg_of_anaSide hap.ana
-      have c := finish_clean ao
-      exact ⟨c.inv, c.invS, c.clean, c.clauseEmpty, c.incons.trans hinc, hap.mono.trans c.mono⟩
+    rcases hD with ⟨ho, hd⟩ | ⟨s3, uip, p, u, rr, O, hpP, hcov, hsub, he⟩
+    · simp only at ho hd
+      subst ho
+      dsimp only
+      have hL := learnDeduced_of hA.base hap.conflict hap.inv hap.stale hap.invP (by rw [hw1]; exact h.cpre.watching)
+        (h.marks.congr hap.marks) (h.ll.congr hap.ll hap.refs) hd
+      refine ⟨fun e => by simp at e, Or.inl rfl, fun _ => ?_⟩
+      rcases hL with h' | h' | ao
+      · left; rw [(finish_flags _).1]; exact h'
+      · right; left; rw [(finish_flags _).2]; exact h'
+      · right; right
+        exact hcr1.cleanOut (finish_clean ao)
+    · obtain ⟨c', hc', N⟩ := otfs_tail_next hA.base hap.stale hP hap.invP hL2 hap.conflict O hpP hcov hsub
+      rw [he]
+      generalize otfsTail s3 c (List.filter (fun x => s1.lvl x != 0) (confL s1 c)).length rr uip = T at hc' N
+      obtain ⟨o', t⟩ := T
+      simp only at hc' N
+      subst hc'
+      show AStepOut Φ s (.inr c', otfsNext t)
+      have hAF := O.dinv.af
+      have hlev : t.level.toNat = cl.toNat := by rw [N.fr.level, hAF.level, hap.level]
+      have hbits : ∀ i b, t.abit i b = s3.abit i b := by intro i b; unfold abit abits; rw [N.fr.asg]
+      have hlisted : Listed t := by
+        intro b hb i hi
+        rw [hbits] at hi
+        rcases hb with rfl | rfl | rfl | rfl
+        · have := O.dinv.list i hi; simp [anaList]; rw [N.fr.analyzed]; exact this
+        · rw [O.dinv.others i _ (Or.inl rfl)] at hi; exact absurd hi (by simp)
+        · rw [O.dinv.others i _ (Or.inr (Or.inl rfl))] at hi; exact absurd hi (by simp)
+        · rw [O.dinv.others i _ (Or.inr (Or.inr rfl))] at hi; exact absurd hi (by simp)
+      have hoth : ∀ i b, (b = ABits.poisoned ∨ b = ABits.shrinkable) → t.abit i b = false := by
+        intro i b hb; rw [hbits]
+        rcases hb with rfl | rfl
+        · exact O.dinv.others i _ (Or.inl rfl)
+        · exact O.dinv.others i _ (Or.inr (Or.inr rfl))
+      have hcr3 : CRel s1 t := hAF.crel.trans N.crel
+      obtain ⟨F1, F2⟩ := otfs_finish N hlev hpos N.inv.levelLt
+        (by rw [N.fr.watching, hAF.watching, hw1]; exact h.cpre.watching) hlisted hoth
+        ((h.marks.congr hap.marks).congr hcr3.marks) (hcr3.ll (h.ll.congr hap.ll hap.refs))
+      exact ⟨fun e => by simp at e, Or.inr (Or.inr ⟨c', rfl, F1, (hcr1.trans hcr3).trans F2⟩), fun e => by simp at e⟩
 
 end Solver
 end LeanKissat
@@ -470,7 +1039,7 @@ namespace Solver
 open Arena
 
 theorem modifyAverages_quiet (s : Solver) (f : Averages → Averages) : Quiet (s.modifyAverages f) s :=
-  ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl⟩
+  ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, ⟨rfl, rfl, rfl⟩⟩
 
 theorem Quiet.astepPre {Φ : (Nat → Bool) → Prop} {s t : Solver} {c : CRef} (h : AStepPre Φ s c) (hq : Quiet t s)
     (hc01 : t.conflictLit0 = s.conflictLit0 ∧ t.conflictLit1 = s.conflictLit1) : AStepPre Φ t c := by
@@ -492,11 +1061,12 @@ theorem Quiet.astepPre {Φ : (Nat → Bool) → Prop} {s t : Solver} {c : CRef} 
       refine ⟨by unfold LiveRef refsL at *; rw [hS.arena]; exact hl, fun x hx => ?_⟩
       rw [clauseL_eq_litsL, hS.arena] at hx
       have := hf x hx; unfold IsFalse at *; rw [hS.asg]; exact this
-  refine ⟨⟨hS.sinv hcp.inv, hconf, fun d hd => ?_, ?_, by rw [hS.level]; exact hcp.levelLt, by rw [hw]; exact hcp.watching⟩,
+  obtain ⟨P, hPle, hPinv⟩ := hcp.wi
+  refine ⟨⟨hS.sinvA hcp.inv, hS.staleOK hcp.stale, hcp.stp.same hS.same' hc01, hconf, ⟨P, ?_, fun d hd => ?_⟩, by rw [hS.level]; exact hcp.levelLt, by rw [hw]; exact hcp.watching⟩,
     fun i b hb => by rw [hq.abit]; exact h.clean i b hb, by rw [hq.clause]; exact h.clauseEmpty,
-    by rw [hopt]; exact h.otfs, by rw [hopt]; exact h.eager, by rw [hopt]; exact h.bumpreasons⟩
-  · rw [invSAt_congr hS.asg hS.frameTrail, hS.propagate]; exact hcp.invP d ((hS.inDB d).mp hd)
-  · rw [show t.framesL = s.framesL by unfold framesL; rw [hS.frameTrail], hS.propagate]; exact hcp.framesLe
+    h.marks.congr hq.marks, h.ll.congr hq.ll (by unfold refsL; rw [hS.arena])⟩
+  · rw [show t.framesL = s.framesL by unfold framesL; rw [hS.frameTrail]]; exact hPle
+  · rw [invSAt_congr hS.asg hS.frameTrail]; exact hPinv d ((hS.inDB d).mp hd)
 
 /-- Conflict analysis (`kissat_analyze`) in the `--plain` configuration. -/
 theorem analyze_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} (h : AStepPre Φ s c)
@@ -520,27 +1090,50 @@ theorem analyze_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} (h :
   generalize (if !s.probing then s.updateAnalysisAverages else s) = s1 at hq hc01 ⊢
   have h1 := hq.astepPre h hc01
   have hinc1 : Flg s1 = Flg s := flg_of_anaSide hq.ana
-  -- the analysis loop runs exactly one step
-  have hloop : ∀ fuel, s1.analyzeLoop c (fuel + 1) = match s1.analyzeStep c with
-      | (.inl r, t) => (r, t) | (.inr c', t) => t.analyzeLoop c' fuel := fun fuel => rfl
-  generalize hf : s1.arena.words.size = n
-  rw [hloop n]
-  obtain ⟨o1, o2, o3⟩ := analyzeStep_spec h1
-  generalize s1.analyzeStep c = R at o1 o2 o3 ⊢
+  -- the analysis loop: each round either finishes or continues with a strengthened conflict
+  have hcr0 : CRel s s1 := ⟨hinc1, IrrMono.of_eq hq.same.asg hq.same.arena hq.same.watches, hq.marks,
+    fun hl => hl.congr hq.ll (by unfold refsL; rw [hq.same.arena]),
+    fun r hr => by unfold refsL at *; rw [hq.same.arena]; exact hr, fun ha => ActInv.of_key hq.actKey ha⟩
+  have hloop : ∀ fuel (t : Solver) (c : CRef), AStepPre Φ t c → CRel s t →
+      ((t.analyzeLoop c fuel).1 = -1 → ¬ ∃ β, Φ β) ∧ ((t.analyzeLoop c fuel).1 = 1 ∨ (t.analyzeLoop c fuel).1 = -1) ∧
+      ((t.analyzeLoop c fuel).1 = 1 → (t.analyzeLoop c fuel).2.overflowed = true ∨
+        (t.analyzeLoop c fuel).2.outOfResources = true ∨ CleanOut Φ s (t.analyzeLoop c fuel).2) := by
+    intro fuel
+    induction fuel with
+    | zero => intro t c _ _; exact ⟨fun e => by simp [analyzeLoop] at e, Or.inl rfl, fun _ => Or.inl rfl⟩
+    | succ n ih =>
+      intro t c ht hr
+      have hstep := analyzeStep_spec ht
+      have e : t.analyzeLoop c (n + 1) = match t.analyzeStep c with
+          | (.inl r, t') => (r, t') | (.inr c', t') => t'.analyzeLoop c' n := rfl
+      rw [e]
+      generalize t.analyzeStep c = R at hstep ⊢
+      obtain ⟨rr, t'⟩ := R
+      obtain ⟨o1, o2, o3⟩ := hstep
+      dsimp only at o1 o2 o3
+      rcases o2 with e | e | ⟨c', e, hpre, hcr⟩
+      · subst e
+        dsimp only
+        refine ⟨fun e => by simp at e, Or.inl rfl, fun _ => ?_⟩
+        rcases o3 rfl with h' | h' | co
+        · exact Or.inl h'
+        · exact Or.inr (Or.inl h')
+        · exact Or.inr (Or.inr (hr.cleanOut co))
+      · subst e
+        dsimp only
+        exact ⟨fun _ => o1 rfl, Or.inr rfl, fun e => by simp at e⟩
+      · subst e
+        dsimp only
+        exact ih t' c' hpre (hr.trans hcr)
+  obtain ⟨l1, l2, l3⟩ := hloop (s1.arena.words.size + 1) s1 c h1 hcr0
+  generalize s1.analyzeLoop c (s1.arena.words.size + 1) = R at l1 l2 l3 ⊢
   obtain ⟨r, t⟩ := R
-  dsimp only at o1 o2 o3 ⊢
-  rcases o2 with e | e
+  dsimp only at l1 l2 l3 ⊢
+  rcases l2 with e | e
   · subst e
-    dsimp only
-    refine ⟨fun e => by simp at e, Or.inl rfl, fun _ => ?_⟩
-    rcases o3 (by simp) with h' | h' | co
-    · exact Or.inl h'
-    · exact Or.inr (Or.inl h')
-    · exact Or.inr (Or.inr ⟨co.inv, co.invS, co.clean, co.clauseEmpty, co.incons.trans hinc1,
-        (IrrMono.of_eq hq.same.asg hq.same.arena hq.same.watches).trans co.mono⟩)
+    exact ⟨fun e => by simp at e, Or.inl rfl, fun _ => l3 rfl⟩
   · subst e
-    dsimp only
-    exact ⟨fun _ => o1 rfl, Or.inr rfl, fun e => by simp at e⟩
+    exact ⟨fun _ => l1 rfl, Or.inr rfl, fun e => by simp at e⟩
 
 end Solver
 end LeanKissat

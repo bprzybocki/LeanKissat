@@ -84,7 +84,7 @@ theorem db_satisfied {s : Solver} (hvc : ValCons s) (htt : TrueOnTrail s) (hlv :
       · exact h'
     obtain ⟨k0, h0⟩ := propFalse_of_complete hvc htt hlv hprop (hf w0 (by simp))
     obtain ⟨k1, h1⟩ := propFalse_of_complete hvc htt hlv hprop (hf w1 (by simp))
-    obtain ⟨t, ht, htt', _⟩ := hwi _ hc w0 w1 rest rfl k0 k1 h0 h1
+    obtain ⟨t, ht, htt', _⟩ := (hwi _ hc).1 w0 w1 rest rfl k0 k1 h0 h1
     exact hno ⟨t, ht, htt'⟩
 
 /-- Main consequence: a complete state yields a model of the input. -/

@@ -132,6 +132,7 @@ theorem rw_step {t : Solver} {start : Ref} {s : Solver} {Dn M : List Ref} {ref :
   have hm4 := hlay.mult4
   have hbd := hlay.bound
   have hwf := wardsOfClause_fits (t.arena.size ref).toNat
+  have hwm := wardsOfClause_mono (size_le_ext t.arena ref)
   have hreg := hI.todo ref (by simp)
   obtain ⟨e0, e1, e2, e3⟩ := clause_eq_of_eqOn hreg.symm
   replace e0 := e0.symm; replace e1 := e1.symm; replace e2 := e2.symm; replace e3 := e3.symm
@@ -152,6 +153,7 @@ theorem rw_step {t : Solver} {start : Ref} {s : Solver} {Dn M : List Ref} {ref :
       EqOn (s.rwArena ref) s.arena (4 * n.toNat) (4 * n.toNat + 4 * wardsOfClause (t.arena.size n).toNat) := by
     intro n hn hne j h1 h3
     apply hout j
+    have := wardsOfClause_mono (size_le_ext t.arena n)
     rcases hN.disjoint n hn ref href hne with h | h <;> omega
   -- the literals of the rewatched clause are valid
   have hl0 : (s.rwArena ref).lit ref 0 ∈ t.arena.litsL ref := by

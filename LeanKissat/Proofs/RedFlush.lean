@@ -36,6 +36,39 @@ theorem strip_deleteBinary (s : Solver) (a b : Lit) : strip (s.deleteBinary a b)
   simp only [ite_true]
   exact (show strip { u with stats := _ } = strip u from rfl).trans (h2.trans h1)
 
+theorem actF_deleteBinary (s : Solver) (a b : Lit) : actF (s.deleteBinary a b).flags = actF s.flags := by
+  unfold deleteBinary decClause
+  dsimp only
+  simp only [ite_true]
+  show actF ((s.markRemovedLiteral a).markRemovedLiteral b).flags = _
+  rw [actF_markRemovedLiteral, actF_markRemovedLiteral]
+
+theorem actF_flushLoop (lit : Lit) (litFixed : Value) (start : Ref) (ws : WVec) :
+    ∀ (s : Solver) (out : WVec) (p : Nat), actF (flushLoop lit litFixed start ws s out p).1.flags = actF s.flags := by
+  intro s out p
+  fun_induction flushLoop lit litFixed start ws s out p with
+  | case1 s out p hp head hb other hf ih =>
+    simp only [dite_eq_ite] at ih
+    rw [ih]; split
+    · exact actF_deleteBinary _ _ _
+    · rfl
+  | case2 => assumption
+  | case3 => assumption
+  | case4 => assumption
+  | case5 => rfl
+
+theorem actF_flushAllLoop (start : Ref) (n : Nat) :
+    ∀ (s : Solver) (i : Nat), actF (flushAllLoop start n s i).flags = actF s.flags := by
+  intro s i
+  fun_induction flushAllLoop start n s i with
+  | case1 s i hi lit ih =>
+    rw [ih]
+    show actF ((flushLoop (NOT lit) _ start _ (s.flushWatchedClausesByLiteral lit start) WVec.empty 0).1).flags = _
+    rw [actF_flushLoop]
+    show actF ((flushLoop lit _ start _ s WVec.empty 0).1).flags = _
+    rw [actF_flushLoop]
+  | case2 => rfl
+
 theorem fixedValue_congr {s t : Solver} (h : t.asg = s.asg) (l : Lit) : t.fixedValue l = s.fixedValue l := by
   simp [fixedValue, value, level', h]
 

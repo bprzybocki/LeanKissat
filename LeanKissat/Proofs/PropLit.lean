@@ -1,4 +1,6 @@
 import LeanKissat.Proofs.PropJust
+import LeanKissat.Proofs.Sizes
+import LeanKissat.Proofs.Active
 
 /-!
 # `propagateLiteral` on the concrete solver
@@ -25,20 +27,23 @@ structure Frame (s t : Solver) : Prop where
   outOfResources : s.outOfResources = t.outOfResources
   notPorted : s.notPorted = t.notPorted
   marks : s.marks = t.marks
+  lastLearned : s.lastLearned = t.lastLearned
+  exportMap : s.exportMap = t.exportMap
 
-theorem Frame.refl (s : Solver) : Frame s s := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+theorem Frame.refl (s : Solver) : Frame s s := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 theorem Frame.trans {s t u : Solver} (h1 : Frame s t) (h2 : Frame t u) : Frame s u :=
   ⟨h1.vars.trans h2.vars, h1.level.trans h2.level, h1.frameTrail.trans h2.frameTrail,
    h1.propagate.trans h2.propagate, h1.importLit.trans h2.importLit, h1.options.trans h2.options,
    h1.inconsistent.trans h2.inconsistent, h1.clause.trans h2.clause, h1.watching.trans h2.watching,
    h1.probing.trans h2.probing, h1.importBits.trans h2.importBits, h1.overflowed.trans h2.overflowed,
-   h1.outOfResources.trans h2.outOfResources, h1.notPorted.trans h2.notPorted, h1.marks.trans h2.marks⟩
+   h1.outOfResources.trans h2.outOfResources, h1.notPorted.trans h2.notPorted, h1.marks.trans h2.marks,
+   h1.lastLearned.trans h2.lastLearned, h1.exportMap.trans h2.exportMap⟩
 
 theorem Frame.symm {s t : Solver} (h : Frame s t) : Frame t s :=
   ⟨h.vars.symm, h.level.symm, h.frameTrail.symm, h.propagate.symm, h.importLit.symm,
    h.options.symm, h.inconsistent.symm, h.clause.symm, h.watching.symm, h.probing.symm, h.importBits.symm,
-   h.overflowed.symm, h.outOfResources.symm, h.notPorted.symm, h.marks.symm⟩
+   h.overflowed.symm, h.outOfResources.symm, h.notPorted.symm, h.marks.symm, h.lastLearned.symm, h.exportMap.symm⟩
 
 /-- Analysis bytes only lose bits (an assignment resets them to `0` or `binary`). -/
 def BitsShrink (a' a : Asg) : Prop :=
@@ -67,7 +72,7 @@ theorem assign_bitsShrink (a : Asg) (probing : Bool) (k : UInt32) (bb : Bool) (x
   · left; rfl
 
 theorem frame_markFixed (s : Solver) (l : Lit) : Frame (s.markFixedLiteral l) s := by
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
     (simp [markFixedLiteral, deactivateVariable, setVarFlag]; try (split <;> rfl))
 
 theorem PS.step_frame (probing jump : Bool) (lv : UInt32) (notLit : Lit) (st : PS) (e : WEntry) :
@@ -78,7 +83,7 @@ theorem PS.step_frame (probing jump : Bool) (lv : UInt32) (notLit : Lit) (st : P
     split
     · exact Frame.refl _
     split
-    · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
     · simp only; split
       · exact frame_markFixed _ _
       · exact Frame.refl _
@@ -182,7 +187,9 @@ theorem assign_values_size (a : Asg) (probing : Bool) (k : UInt32) (bb : Bool) (
   simp [Asg.assign]
 
 theorem PS.step_shape (probing jump : Bool) (lv : UInt32) (notLit : Lit) (st : PS) (e : WEntry) :
-    ((PS.step probing jump lv notLit st e).s.flags = st.s.flags ∧ (PS.step probing jump lv notLit st e).a = st.a) ∨
+    ((PS.step probing jump lv notLit st e).s.flags = st.s.flags ∧ (PS.step probing jump lv notLit st e).s.queue = st.s.queue ∧
+      (PS.step probing jump lv notLit st e).s.scores = st.s.scores ∧ (PS.step probing jump lv notLit st e).s.marks = st.s.marks ∧
+      (PS.step probing jump lv notLit st e).s.size = st.s.size ∧ (PS.step probing jump lv notLit st e).a = st.a) ∨
     (∃ (x : Lit) (k : UInt32) (bb : Bool) (rr : UInt32), (PS.step probing jump lv notLit st e).s = st.s ∧
       (PS.step probing jump lv notLit st e).a = st.a.assign probing k bb x rr) ∨
     (∃ (x : Lit) (k : UInt32) (bb : Bool) (rr : UInt32),
@@ -192,9 +199,9 @@ theorem PS.step_shape (probing jump : Bool) (lv : UInt32) (notLit : Lit) (st : P
   | bin b =>
     unfold PS.step; simp only
     split
-    · exact Or.inl ⟨rfl, rfl⟩
+    · exact Or.inl ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
     split
-    · exact Or.inl ⟨rfl, rfl⟩
+    · exact Or.inl ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
     · dsimp only
       split
       · exact Or.inr (Or.inr ⟨_, _, _, _, rfl, rfl⟩)
@@ -205,13 +212,56 @@ theorem PS.step_shape (probing jump : Bool) (lv : UInt32) (notLit : Lit) (st : P
     all_goals first
       | exact Or.inr (Or.inr ⟨_, _, _, _, rfl, rfl⟩)
       | exact Or.inr (Or.inl ⟨_, _, _, _, rfl, rfl⟩)
-      | exact Or.inl ⟨rfl, rfl⟩
+      | exact Or.inl ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+/-- The solver-side sizes kept by a propagation step. -/
+def PSz (t s : Solver) : Prop :=
+  t.size = s.size ∧ s.marks.size ≤ t.marks.size ∧ s.flags.size ≤ t.flags.size ∧
+    s.queue.prev.size ≤ t.queue.prev.size ∧ s.queue.next.size ≤ t.queue.next.size ∧ s.scores.pos.size ≤ t.scores.pos.size
+
+/-- Equal assignment array sizes. -/
+def ASz (a b : Asg) : Prop :=
+  a.values.size = b.values.size ∧ a.aLevel.size = b.aLevel.size ∧ a.aReason.size = b.aReason.size ∧
+    a.aBits.size = b.aBits.size
+
+theorem PSz.refl (s : Solver) : PSz s s := ⟨rfl, Nat.le_refl _, Nat.le_refl _, Nat.le_refl _, Nat.le_refl _, Nat.le_refl _⟩
+
+theorem PSz.trans {a b c : Solver} (h1 : PSz a b) (h2 : PSz b c) : PSz a c := by
+  obtain ⟨a1, a2, a3, a4, a5, a6⟩ := h1; obtain ⟨b1, b2, b3, b4, b5, b6⟩ := h2
+  exact ⟨a1.trans b1, by omega, by omega, by omega, by omega, by omega⟩
+
+theorem PSz.of_sz {t s : Solver} (h : SzMono t s) : PSz t s := ⟨h.size, h.marks, h.flags, h.qprev, h.qnext, h.hpos⟩
+
+theorem ASz.refl (a : Asg) : ASz a a := ⟨rfl, rfl, rfl, rfl⟩
+
+theorem ASz.trans {a b c : Asg} (h1 : ASz a b) (h2 : ASz b c) : ASz a c :=
+  ⟨h1.1.trans h2.1, h1.2.1.trans h2.2.1, h1.2.2.1.trans h2.2.2.1, h1.2.2.2.trans h2.2.2.2⟩
+
+theorem PS.step_sz (probing jump : Bool) (lv : UInt32) (notLit : Lit) (st : PS) (e : WEntry) :
+    PSz (PS.step probing jump lv notLit st e).s st.s ∧ ASz (PS.step probing jump lv notLit st e).a st.a := by
+  rcases PS.step_shape probing jump lv notLit st e with ⟨f, q, sc, m, sz, a⟩ | ⟨x, k, bb, rr, hs, ha⟩ |
+      ⟨x, k, bb, rr, hs, ha⟩
+  · unfold PSz; rw [f, q, sc, m, sz, a]; exact ⟨PSz.refl _, ASz.refl _⟩
+  · rw [hs, ha]; exact ⟨PSz.refl _, asg_assign_sizes _ _ _ _ _ _⟩
+  · rw [hs, ha]; exact ⟨PSz.of_sz (markFixed_sz _ _), asg_assign_sizes _ _ _ _ _ _⟩
+
+theorem PS.run_sz (probing jump : Bool) (lv : UInt32) (notLit : Lit) :
+    ∀ (es : List WEntry) (st : PS), PSz (PS.run probing jump lv notLit st es).s st.s ∧
+      ASz (PS.run probing jump lv notLit st es).a st.a := by
+  intro es; induction es with
+  | nil => intro st; exact ⟨PSz.refl _, ASz.refl _⟩
+  | cons e es ih =>
+    intro st; unfold PS.run; split
+    · exact ⟨PSz.refl _, ASz.refl _⟩
+    · obtain ⟨h1, h2⟩ := ih (PS.step probing jump lv notLit st e)
+      obtain ⟨g1, g2⟩ := PS.step_sz probing jump lv notLit st e
+      exact ⟨h1.trans g1, h2.trans g2⟩
 
 theorem PS.step_active (probing jump : Bool) (lv : UInt32) (notLit : Lit) (st : PS) (e : WEntry) (n : Nat)
     (hsz : 2 * n ≤ st.a.values.size) (h : ActOK st.s.flags st.a.values n) :
     ActOK (PS.step probing jump lv notLit st e).s.flags (PS.step probing jump lv notLit st e).a.values n ∧
     (PS.step probing jump lv notLit st e).a.values.size = st.a.values.size := by
-  rcases PS.step_shape probing jump lv notLit st e with ⟨e1, e2⟩ | ⟨x, k, bb, rr, e1, e2⟩ | ⟨x, k, bb, rr, e1, e2⟩
+  rcases PS.step_shape probing jump lv notLit st e with ⟨e1, -, -, -, -, e2⟩ | ⟨x, k, bb, rr, e1, e2⟩ | ⟨x, k, bb, rr, e1, e2⟩
   · rw [e1, e2]; exact ⟨h, rfl⟩
   · rw [e1, e2]; exact ⟨actOK_assign st.s st.a n hsz h _ _ _ _ _ false, assign_values_size _ _ _ _ _ _⟩
   · rw [e1, e2]; exact ⟨actOK_assign st.s st.a n hsz h _ _ _ _ _ true, assign_values_size _ _ _ _ _ _⟩
@@ -229,6 +279,117 @@ theorem PS.run_active (probing jump : Bool) (lv : UInt32) (notLit : Lit) (n : Na
     · exact h
     · obtain ⟨h1, h2⟩ := PS.step_active probing jump lv notLit st e n hsz h
       exact ih _ (by rw [h2]; exact hsz) h1
+
+/-! ### Activity along a run -/
+
+/-- Activity facts along a propagation run (flags of the cold solver, spec assignment). -/
+def ActRun (s0 : Solver) (st : PS) : Prop :=
+  ActF st.s.flags st.a s0.vars.toNat ∧ NSame s0.flags s0.asg st.s.flags st.a s0.vars.toNat ∧
+  DecF st.s.flags st.a s0.vars.toNat st.s.queue st.s.scores st.s.stable
+
+theorem act_assign_step {s0 : Solver} {i : Nat} {lit : Lit} {st : PS} {done rest : List WEntry} {e : WEntry}
+    {bey : Bool} (H : StepHyp s0 i lit st done rest e bey) (hA : ActRun s0 st) (hG : DBAct s0) {x : Lit}
+    (hx : (V s0 st).ValidLit x) (hun : ¬ (V s0 st).IsTrue x ∧ ¬ (V s0 st).IsFalse x)
+    (hdb : ∃ c, s0.InDB c ∧ x ∈ c) (probing : Bool) (k : UInt32) (bb : Bool) (rr : UInt32) (st' : PS)
+    (hs : st'.s = (if k == 0 then st.s.markFixedLiteral x else st.s))
+    (ha : st'.a = st.a.assign probing k bb x rr) : ActRun s0 st' := by
+  obtain ⟨c, hc, hxc⟩ := hdb
+  have hN : nvF st.s.flags st.a (IDX x).toNat = false := by
+    rw [hA.2.1 _ hx]; exact hG c hc x hxc hx
+  obtain ⟨hf, hk⟩ := actF_fix st.s x k
+  have r := actF_assignS (s := V s0 st) hA.1 H.run.core hx hun hN probing k bb rr hf hk
+  have hsz := H.run.core.sizes
+  have h1 := validLit_lt hx
+  have h2 := validLit_lt (validLit_not hx)
+  have hd := DecF.assign (s := st.s) (a := st.a) (n := s0.vars.toNat) (x := x) hA.2.2 hx hN
+    (by unfold Sizes at hsz; exact Nat.lt_of_lt_of_le h1 hsz.1)
+    (by unfold Sizes at hsz; exact Nat.lt_of_lt_of_le h2 hsz.1) probing k bb rr r.2
+  unfold ActRun; rw [hs, ha]
+  exact ⟨r.1, hA.2.1.trans r.2, hd⟩
+
+theorem act_step {s0 : Solver} {i : Nat} {lit : Lit} {st : PS} {done rest : List WEntry} {e : WEntry}
+    {bey : Bool} (H : StepHyp s0 i lit st done rest e bey) (hA : ActRun s0 st) (hG : DBAct s0)
+    (probing jump : Bool) (lv : UInt32) : ActRun s0 (PS.step probing jump lv (NOT lit) st e) := by
+  cases e with
+  | bin b =>
+    have hbw : s0.BinWatched (NOT lit) b := H.mem
+    obtain ⟨_, _, hvb, _⟩ := H.ctx.ws.bin _ _ hbw
+    unfold PS.step
+    simp only
+    by_cases h1 : vTrue (st.a.values.get! b.toNat) = true
+    · rw [ite_eq_left h1]; exact ⟨hA.1, hA.2⟩
+    rw [ite_eq_right h1]
+    by_cases h2 : vFalse (st.a.values.get! b.toNat) = true
+    · rw [ite_eq_left h2]; exact ⟨hA.1, hA.2⟩
+    rw [ite_eq_right h2]
+    exact act_assign_step H hA hG hvb
+      ⟨fun h => h1 ((isTrue_iff_vTrue _ _).mp h), fun h => h2 ((isFalse_iff_vFalse _ _).mp h)⟩
+      ⟨[NOT lit, b], Or.inr ⟨_, _, hbw, rfl⟩, by simp⟩ probing lv true _ _ rfl rfl
+  | large b r =>
+    unfold PS.step
+    simp only
+    by_cases hbt : vTrue (st.a.values.get! b.toNat) = true
+    · rw [ite_eq_left hbt]; exact ⟨hA.1, hA.2⟩
+    rw [ite_eq_right hbt]
+    have hr0 := (H.ctx.ws.refOK _ _ _ H.mem).1
+    have hgeq : st.arena.garbage r = s0.arena.garbage r := by
+      unfold garbage flag; rw [H.run.arena.word0 r hr0]
+    by_cases hg : st.arena.garbage r = true
+    · rw [ite_eq_left hg]; exact ⟨hA.1, hA.2⟩
+    rw [ite_eq_right hg]
+    have F := H.largeFacts (by rw [← hgeq]; simpa using hg)
+    by_cases hot : vTrue (st.a.values.get! (st.arena.lit r 0 ^^^ st.arena.lit r 1 ^^^ NOT lit).toNat) = true
+    · rw [ite_eq_left hot]; exact ⟨hA.1, hA.2⟩
+    rw [ite_eq_right hot]
+    generalize (if findReplacement st.arena st.a.values r (st.arena.searched r).toNat
+        (st.arena.size r).toNat < (st.arena.size r).toNat then
+        findReplacement st.arena st.a.values r (st.arena.searched r).toNat (st.arena.size r).toNat
+      else if findReplacement st.arena st.a.values r 2 (st.arena.searched r).toNat <
+        (st.arena.searched r).toNat then findReplacement st.arena st.a.values r 2 (st.arena.searched r).toNat
+      else (st.arena.size r).toNat) = R
+    by_cases hR : R < (st.arena.size r).toNat
+    · rw [ite_eq_left hR]; exact ⟨hA.1, hA.2⟩
+    rw [ite_eq_right hR]
+    by_cases h1 : (st.a.values.get! (st.arena.lit r 0 ^^^ st.arena.lit r 1 ^^^ NOT lit).toNat != 0) = true
+    · rw [ite_eq_left h1]; exact ⟨hA.1, hA.2⟩
+    rw [ite_eq_right h1]
+    generalize hother : st.arena.lit r 0 ^^^ st.arena.lit r 1 ^^^ NOT lit = other at h1 ⊢
+    have hw := F.watch
+    rw [hother] at hw
+    have hmem : other ∈ st.arena.litsL r := by
+      rcases hw with ⟨_, h⟩ | ⟨_, h⟩
+      · rw [← h]; exact lit_mem_litsL _ _ _ (by have := F.size3; omega)
+      · rw [← h]; exact lit_mem_litsL _ _ _ (by have := F.size3; omega)
+    have hv0 : st.a.values.get! other.toNat = 0 := by simpa using h1
+    have hun : ¬ (V s0 st).IsTrue other ∧ ¬ (V s0 st).IsFalse other := by
+      constructor
+      · intro h; have : st.a.values.get! other.toNat = VAL_TRUE := h; rw [hv0] at this; simp [VAL_TRUE] at this
+      · intro h; have : st.a.values.get! other.toNat = VAL_FALSE := h; rw [hv0] at this; simp [VAL_FALSE] at this
+    have hmem0 : other ∈ s0.clauseL r := (H.run.arena.perm r hr0).mem_iff.mp hmem
+    exact act_assign_step H hA hG (F.valid other hmem) hun ⟨_, Or.inl ⟨r, F.live0, rfl⟩, hmem0⟩
+      probing _ false r _ rfl rfl
+
+theorem run_act {s0 : Solver} {i : Nat} {lit : Lit} (hctx : Ctx s0 i lit) (hG : DBAct s0) (probing jump : Bool)
+    {lv : UInt32} (hlv : lv.toNat = s0.lvl lit) :
+    ∀ (es : List WEntry) (st : PS) (done : List WEntry), RunInv s0 i (NOT lit) st done false →
+    s0.entries (NOT lit) = done ++ es → ActRun s0 st → ActRun s0 (PS.run probing jump lv (NOT lit) st es) := by
+  have hlv' : lv.toNat ≤ s0.level.toNat := by
+    rw [hlv]; exact hctx.levelOK.trueLe lit hctx.litTrue
+  intro es
+  induction es with
+  | nil => intro st done _ _ hA; exact hA
+  | cons e es ih =>
+    intro st done h hsplit hA
+    by_cases hres : st.res.isSome
+    · rw [PS.run_of_res st hres]; exact hA
+    · have hres' : st.res = none := by simpa using hres
+      rw [PS.run_cons_none st hres']
+      have H : StepHyp s0 i lit st done es e false := ⟨hctx.toS, h, fun _ => hres', hsplit⟩
+      have hstep : RunInv s0 i (NOT lit) (PS.step probing jump lv (NOT lit) st e) (done ++ [e]) false := by
+        cases e with
+        | bin b => exact step_bin H probing jump hlv'
+        | large b r => exact step_large H probing jump lv
+      exact ih _ _ hstep (by rw [hsplit]; simp) (act_step H hA hG probing jump lv)
 
 /-- Delayed entries targeting watch list index `j`. -/
 def delayedAt (dl : List (Lit × Lit × Ref)) (j : Nat) : List WEntry :=
@@ -400,9 +561,15 @@ theorem propFinish_props (W : Array WVec) (n : Lit) (ws : WVec) (p q : Nat) (a :
     out.1.watches = watchLargeDelayedLoop delayed
       (W.set! n.toNat ((copyRest ws p q).1.shrink (copyRest ws p q).2)) 0 ∧
     out.1.delayed = delayed.clear ∧ Frame out.1 s' ∧
-    out.1.conflictLit0 = s'.conflictLit0 ∧ out.1.conflictLit1 = s'.conflictLit1 ∧ out.1.flags = s'.flags := by
+    out.1.conflictLit0 = s'.conflictLit0 ∧ out.1.conflictLit1 = s'.conflictLit1 ∧ out.1.flags = s'.flags ∧
+    out.1.queue = s'.queue ∧ out.1.scores = s'.scores ∧ out.1.stable = s'.stable := by
   intro out
-  exact ⟨rfl, rfl, rfl, rfl, rfl, ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl⟩
+  exact ⟨rfl, rfl, rfl, rfl, rfl, ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl,
+    rfl, rfl, rfl⟩
+
+theorem propFinish_size (W : Array WVec) (n : Lit) (ws : WVec) (p q : Nat) (a : Asg)
+    (arena : Arena) (delayed : U32Vec) (s' : Solver) (ticks : UInt64) (res : Option CRef) :
+    (propFinish W n ⟨ws, p, q, a, arena, delayed, s', ticks, res⟩).1.size = s'.size := rfl
 
 section Transfer
 variable {t v : Solver}
@@ -426,7 +593,7 @@ theorem reasonOK_transfer (ha : t.asg = v.asg) (hl : ∀ r, t.LiveRef r ↔ v.Li
   intro l hlt hlv
   rw [eT] at hlt; rw [eL] at hlv
   exact reasonAt_congr ha (fun r h => (hl r).mpr h) (fun r _ x => by rw [hc]) (fun a b h => (hb a b).mpr h)
-    (h l hlt hlv)
+    (h l hlt hlv) (fun r _ hm => by rw [hc]; exact hm)
 
 theorem rootImplied_transfer {Φ : (Nat → Bool) → Prop} (ha : t.asg = v.asg) (h : RootImplied Φ v) :
     RootImplied Φ t := by
@@ -455,23 +622,26 @@ structure PropOut (Φ : (Nat → Bool) → Prop) (s0 : Solver) (i : Nat) (s1 : S
   reasons : s1.ReasonOK
   roots : RootImplied Φ s1
   rsizes : s1.ReasonSizes
+  binImp : BinImplied Φ s1
+  refs : s1.refsL = s0.refsL
   invC : ∀ c, s1.InDB c → s1.InvSAt i c
   invN : res = none → ∀ c, s1.InDB c → s1.InvSAt (i + 1) c
   conflict : ∀ c, res = some c → ConflictOK s1 s1 c
   bits : BitsShrink s1.asg s0.asg
   act : ∀ n, 2 * n ≤ s0.asg.values.size → ActOK s0.flags s0.asg.values n → ActOK s1.flags s1.asg.values n
   vsize : s1.asg.values.size = s0.asg.values.size
+  actR : ActStep s0 s1
+  sz : SzMono s1 s0
 
 theorem sameView_of {t v : Solver} (ha : t.asg = v.asg) (har : t.arena = v.arena)
     (hf : t.frameTrail = v.frameTrail) (hp : t.propagate = v.propagate) (hv : t.vars = v.vars) :
     SameView t v := ⟨ha, har, hf, hp, hv⟩
 
 theorem propagateLiteral_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {i : Nat} {lit : Lit}
-    (hctx : Ctx s i lit) (hjc : JCtx Φ s) (hjump : s.options.jumpreasons = 0) :
+    (hctx : Ctx s i lit) (hjc : JCtx Φ s) :
     PropOut Φ s i (s.propagateLiteral none false lit).1 (s.propagateLiteral none false lit).2 := by
   rw [propagateLiteral_eq]
-  have hjf : (s.options.jumpreasons != 0 && s.classification.bigbig) = false := by simp [hjump]
-  rw [hjf]
+  generalize (s.options.jumpreasons != 0 && s.classification.bigbig) = jump
   generalize hcold : ({ s with asg := {}, arena := {}, delayed := .empty, watches := #[] } : Solver) = cold
   have hprob : cold.probing = s.probing := by rw [← hcold]
   generalize hlv : s.asg.aLevel.get! (IDX lit).toNat = lv
@@ -481,20 +651,20 @@ theorem propagateLiteral_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {i : N
     ⟨rfl, Nat.le_refl _, Nat.zero_le _, rfl, by simp only [List.drop_zero]; exact hctx.ws.words (NOT lit), by simp [encodeWatches]⟩
   have hdl0 : s.delayed.view = flatDelayed [] := by
     apply List.eq_nil_of_length_eq_zero; simp [hctx.ws.delayed]
-  have hcorr := propLoop_spec s.probing false lv (NOT lit) _ _ 0 0 s.asg s.arena s.delayed cold
+  have hcorr := propLoop_spec s.probing jump lv (NOT lit) _ _ 0 0 s.asg s.arena s.delayed cold
     (1 + cacheLines (UInt64.ofNat (s.watches[(NOT lit).toNat]!).size)) none [] [] hrel hdl0
   simp only [List.drop_zero] at hcorr
   have hentries : parseWatches (s.watches[(NOT lit).toNat]!).data.toList = s.entries (NOT lit) := rfl
   rw [hentries] at hcorr
   have hinit : (⟨[], s.asg, s.arena, [], cold, none⟩ : PS) = PS.init s cold := rfl
   rw [hinit] at hcorr
-  obtain ⟨hR, hW, hJ⟩ := run_all hctx hjc s.probing hlv' (s.entries (NOT lit)) (PS.init s cold) []
-    (RunInv.init hctx cold) (WSInv.init s hctx.ws (NOT lit) cold) (JustInv.init hjc cold) rfl
+  obtain ⟨hR, hW, hJ⟩ := run_all hctx hjc s.probing jump hlv' (s.entries (NOT lit)) (PS.init s cold) []
+    (RunInv.init hctx.toS cold false) (WSInv.init s hctx.ws (NOT lit) cold) (JustInv.init hjc cold) rfl
   simp only [List.nil_append] at hR
-  have hfr := PS.run_frame s.probing false lv (NOT lit) (s.entries (NOT lit)) (PS.init s cold)
-  have hbits := PS.run_bits s.probing false lv (NOT lit) (s.entries (NOT lit)) (PS.init s cold)
-  have hact := PS.run_active s.probing false lv (NOT lit)
-  have hvs : ∀ (es : List WEntry) (st : PS), (PS.run s.probing false lv (NOT lit) st es).a.values.size = st.a.values.size := by
+  have hfr := PS.run_frame s.probing jump lv (NOT lit) (s.entries (NOT lit)) (PS.init s cold)
+  have hbits := PS.run_bits s.probing jump lv (NOT lit) (s.entries (NOT lit)) (PS.init s cold)
+  have hact := PS.run_active s.probing jump lv (NOT lit)
+  have hvs : ∀ (es : List WEntry) (st : PS), (PS.run s.probing jump lv (NOT lit) st es).a.values.size = st.a.values.size := by
     intro es; induction es with
     | nil => intro st; rfl
     | cons e es ih => intro st; unfold PS.run; split
@@ -502,12 +672,19 @@ theorem propagateLiteral_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {i : N
                       · rw [ih]; exact (PS.step_active _ _ _ _ st e 0 (by omega) (fun v hv => absurd hv (by omega))).2
   have hvs1 := hvs (s.entries (NOT lit)) (PS.init s cold)
   have hact1 := fun n => hact n (s.entries (NOT lit)) (PS.init s cold)
-  generalize PS.run s.probing false lv (NOT lit) (PS.init s cold) (s.entries (NOT lit)) = st
-    at hcorr hR hW hJ hfr hbits hvs1 hact1
+  have hactR : DBAct s → ActF s.flags s.asg s.vars.toNat → DecF s.flags s.asg s.vars.toNat s.queue s.scores s.stable →
+      ActRun s (PS.run s.probing jump lv (NOT lit) (PS.init s cold) (s.entries (NOT lit))) := by
+    intro hG hA hD
+    refine run_act hctx hG s.probing jump hlv' (s.entries (NOT lit)) (PS.init s cold) []
+      (RunInv.init hctx.toS cold false) rfl ?_
+    rw [← hcold]; exact ⟨hA, NSame.refl _ _ _, hD⟩
+  have hsz1 := PS.run_sz s.probing jump lv (NOT lit) (s.entries (NOT lit)) (PS.init s cold)
+  generalize PS.run s.probing jump lv (NOT lit) (PS.init s cold) (s.entries (NOT lit)) = st
+    at hcorr hR hW hJ hfr hbits hvs1 hact1 hactR hsz1
   have hfr' : Frame st.s s := by
     refine hfr.trans ?_
-    rw [← hcold]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-  generalize propLoop none false s.probing false lv (NOT lit) (s.watches[(NOT lit).toNat]!) 0 0
+    rw [← hcold]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  generalize propLoop none false s.probing jump lv (NOT lit) (s.watches[(NOT lit).toNat]!) 0 0
     s.asg s.arena s.delayed cold (1 + cacheLines (UInt64.ofNat (s.watches[(NOT lit).toNat]!).size))
     none = R at hcorr
   obtain ⟨ws, p, q, a, arena, delayed, s', ticks, res⟩ := R
@@ -516,11 +693,13 @@ theorem propagateLiteral_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {i : N
   subst ha harena hs' hres
   have hfin := propFinish_props (s.watches.set! (NOT lit).toNat WVec.empty) (NOT lit) ws p q st.a
     st.arena delayed st.s ticks st.res
+  have hfsz := propFinish_size (s.watches.set! (NOT lit).toNat WVec.empty) (NOT lit) ws p q st.a
+    st.arena delayed st.s ticks st.res
   generalize propFinish (s.watches.set! (NOT lit).toNat WVec.empty) (NOT lit)
-    ⟨ws, p, q, st.a, st.arena, delayed, st.s, ticks, st.res⟩ = out at hfin ⊢
+    ⟨ws, p, q, st.a, st.arena, delayed, st.s, ticks, st.res⟩ = out at hfin hfsz ⊢
   obtain ⟨s1, res⟩ := out
-  obtain ⟨e2, ea, ear, ew, ed, efr, ec0, ec1, efl⟩ := hfin
-  simp only at e2 ea ear ew ed efr ec0 ec1 efl ⊢
+  obtain ⟨e2, ea, ear, ew, ed, efr, ec0, ec1, efl, eq1, esc, est⟩ := hfin
+  simp only at e2 ea ear ew ed efr ec0 ec1 efl eq1 esc est ⊢
   subst e2
   have hfrs : Frame s1 s := efr.trans hfr'
   -- the virtual solver
@@ -574,10 +753,25 @@ theorem propagateLiteral_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {i : N
   have hpush : ∀ p', s1.pushLevel p' = s.pushLevel p' := by
     intro p'; unfold pushLevel framesL; rw [hfrs.frameTrail]
   refine ⟨hfrs, hc1, ?lv, ?ws, by rw [ear]; exact hA.layout, ⟨ext, hext1⟩, hpersist,
-    fun r => (eLive r).trans (hA.liveRef r), ?perm, ?w0, hbins, ?rs, ?roots, ?rsz, ?invC, ?invN, ?conf,
+    fun r => (eLive r).trans (hA.liveRef r), ?perm, ?w0, hbins, ?rs, ?roots, ?rsz, ?binImp, ?refs, ?invC, ?invN, ?conf,
     by rw [ea]; exact hbits, fun n hn ha => by
       rw [ea, efl]; rw [← hcold] at hact1
-      have := hact1 n hn ha; exact this, by rw [ea]; exact hvs1⟩
+      have := hact1 n hn ha; exact this, by rw [ea]; exact hvs1, fun hG hA hD => by
+      have := hactR hG hA hD; unfold ActRun at this; rw [ea, efl, eq1, esc, est]; exact this, ?sz⟩
+  case sz =>
+    obtain ⟨⟨z1, -, z3, z4, z5, z6⟩, ⟨a1, a2, a3, a4⟩⟩ := hsz1
+    have hinit : (PS.init s cold).s = cold := rfl
+    have hinitA : (PS.init s cold).a = s.asg := rfl
+    rw [hinit] at z1 z3 z4 z5 z6; rw [hinitA] at a1 a2 a3 a4
+    have c1 : cold.size = s.size := by rw [← hcold]
+    have c3 : cold.flags = s.flags := by rw [← hcold]
+    have c4 : cold.queue = s.queue := by rw [← hcold]
+    have c6 : cold.scores = s.scores := by rw [← hcold]
+    rw [c3] at z3; rw [c4] at z4 z5; rw [c6] at z6
+    refine ⟨by simp only at hfsz; rw [hfsz, z1, c1], by rw [ea, a1]; exact Nat.le_refl _, by rw [ea, a2]; exact Nat.le_refl _,
+      by rw [ea, a3]; exact Nat.le_refl _, by rw [ea, a4]; exact Nat.le_refl _, by rw [ew, fw.1]; simp,
+      by rw [hfrs.marks]; exact Nat.le_refl _, by rw [efl]; exact z3, by rw [eq1]; exact z4, by rw [eq1]; exact z5,
+      by rw [esc]; exact z6⟩
   case lv =>
     have hL := hctx.levelOK
     refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
@@ -634,7 +828,9 @@ theorem propagateLiteral_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {i : N
   case rs => exact reasonOK_transfer ea eLive eCl hbinsV hJ.1
   case roots => exact rootImplied_transfer ea hJ.2.1
   case rsz =>
-    have := hJ.2.2; unfold ReasonSizes at *; rw [ea, hfrs.vars, eTr]; exact this
+    have := hJ.2.2.1; unfold ReasonSizes at *; rw [ea, hfrs.vars, eTr]; exact this
+  case binImp => exact hJ.2.2.2.congr (by rw [ea]; rfl)
+  case refs => unfold refsL; rw [ear]; exact hA.chain
   case invC =>
     intro c hc
     rw [hsv.invSAt]
@@ -645,7 +841,7 @@ theorem propagateLiteral_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {i : N
     exact hR.invNext hctx hres c ((hDB c).mp hc)
   case conf =>
     intro c hc
-    have := hR.conflict c hc
+    have := hR.conflict rfl c hc
     cases c with
     | binConflict =>
       obtain ⟨h1, h2, h3⟩ := this

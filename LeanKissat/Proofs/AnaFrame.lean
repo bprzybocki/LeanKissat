@@ -34,10 +34,18 @@ structure AF (t s : Solver) : Prop where
   watching : t.watching = s.watching
   probing : t.probing = s.probing
   importBits : t.importBits = s.importBits
+  marks : t.marks = s.marks
+  ll : t.lastLearned = s.lastLearned
+  unflushed : t.asg.unflushed = s.asg.unflushed
+  act : actF t.flags = actF s.flags
+  queue : t.queue = s.queue
+  scores : t.scores = s.scores
+  stable : t.stable = s.stable
+  exportMap : t.exportMap = s.exportMap
 
 theorem AF.refl (s : Solver) : AF s s :=
   ⟨rfl, rfl, rfl, rfl, rfl, fun _ => rfl, rfl, Arena.Same.refl _, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-   rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+   rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 theorem AF.trans {a b c : Solver} (h1 : AF a b) (h2 : AF b c) : AF a c :=
   ⟨h1.values.trans h2.values, h1.trail.trans h2.trail, h1.aLevel.trans h2.aLevel,
@@ -47,13 +55,18 @@ theorem AF.trans {a b c : Solver} (h1 : AF a b) (h2 : AF b c) : AF a c :=
    h1.vars.trans h2.vars, h1.level.trans h2.level, h1.frameTrail.trans h2.frameTrail,
    h1.propagate.trans h2.propagate, h1.options.trans h2.options, h1.importLit.trans h2.importLit,
    h1.inconsistent.trans h2.inconsistent, h1.c0.trans h2.c0, h1.c1.trans h2.c1,
-   h1.watching.trans h2.watching, h1.probing.trans h2.probing, h1.importBits.trans h2.importBits⟩
+   h1.watching.trans h2.watching, h1.probing.trans h2.probing, h1.importBits.trans h2.importBits,
+   h1.marks.trans h2.marks, h1.ll.trans h2.ll, h1.unflushed.trans h2.unflushed, h1.act.trans h2.act,
+   h1.queue.trans h2.queue, h1.scores.trans h2.scores, h1.stable.trans h2.stable,
+   h1.exportMap.trans h2.exportMap⟩
 
 section
 variable {t s : Solver} (h : AF t s)
 include h
 
 theorem AF.isTrue : t.IsTrue = s.IsTrue := by funext l; simp [IsTrue, h.values]
+theorem AF.actKey' (hd : ∀ c, t.InDB c ↔ s.InDB c) : actKey t = actKey s :=
+  actKey_eq h.act h.values h.unassigned h.aLevel h.vars h.queue h.scores h.stable hd
 theorem AF.isFalse : t.IsFalse = s.IsFalse := by funext l; simp [IsFalse, h.values]
 theorem AF.lvl : t.lvl = s.lvl := by funext l; simp [Solver.lvl, h.aLevel]
 theorem AF.trailL : t.trailL = s.trailL := by simp [Solver.trailL, h.trail]
@@ -82,6 +95,7 @@ theorem AF.inDB : ∀ c, t.InDB c ↔ s.InDB c := by
   · rintro (⟨r, hl, rfl⟩ | hb)
     · exact Or.inl ⟨r, (h.liveRef r).mpr hl, (h.arena.lits r hl.1).symm⟩
     · exact Or.inr hb
+theorem AF.actKey : actKey t = actKey s := h.actKey' h.inDB
 theorem AF.framesL : t.framesL = s.framesL := by simp [Solver.framesL, h.frameTrail]
 theorem AF.pushLevel : t.pushLevel = s.pushLevel := by funext p; simp [Solver.pushLevel, h.framesL]
 theorem AF.propFalseAt : t.PropFalseAt = s.PropFalseAt := by
@@ -156,34 +170,127 @@ theorem AF.sinv {Φ : (Nat → Bool) → Prop} (hs : SInv Φ s) : SInv Φ t := b
     rw [h.isTrue] at hl; rw [h.lvl] at hlv
     have := hs.reasons l hl hlv
     unfold ReasonAt at *
-    rw [h.reasonOf, h.binOf, h.binWatched, h.ante]
+    rw [h.reasonOf, h.binOf, h.ante]
     rcases this with e | hb | ⟨b1, b2, b3, b4⟩
     · exact Or.inl e
     · exact Or.inr (Or.inl hb)
     · exact Or.inr (Or.inr ⟨b1, (h.liveRef _).mpr b2, by rw [h.clauseL _ b2.1]; exact b3,
         fun x hx hne => b4 x (by rw [h.clauseL _ b2.1] at hx; exact hx) hne⟩)
-  refine ⟨hcore, hlevel, hws, h.arena.layout hs.layout, hreasons, ?_, ?_, ?_, by rw [h.options]; exact hs.jump⟩
+  refine ⟨hcore, hlevel, hws, h.arena.layout hs.layout, hreasons, ?_, ?_, ?_,
+    hs.binImp.of_eq h.isTrue h.lvl h.binOf h.reasonOf⟩
   · intro l hl hlv; rw [h.isTrue] at hl; rw [h.lvl] at hlv; exact hs.roots l hl hlv
   · have := hs.rsizes
     unfold ReasonSizes at *
-    rw [h.vars, h.aReason, h.bitsSize, h.values, h.unassigned, h.trailL]; exact this
+    rw [h.vars, h.aReason, h.bitsSize, h.values, h.trailL,
+      Asg.UFCount_eq h.trail h.aLevel h.unflushed]; exact this
   · intro c hc'; exact hs.db c ((h.inDB c).mp hc')
+
+theorem AF.sinvA {Φ : (Nat → Bool) → Prop} (hs : SInvA Φ s) : SInvA Φ t := by
+  have hc := hs.core
+  have hL := hs.levelOK
+  have hW := hs.ws
+  have hcore : t.Core := by
+    refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
+    · intro l; rw [h.isTrue, h.isFalse]; exact hc.valCons l
+    · intro l hl; rw [h.isTrue] at hl; rw [h.trailL, h.lvl]; exact hc.trueOnTrail l hl
+    · intro l hl; rw [h.trailL] at hl; rw [h.isTrue]; exact hc.trailTrue l hl
+    · intro l; rw [h.lvl]; exact hc.lvlVar l
+    · unfold Sizes; rw [h.values, h.aLevel, h.vars]; exact hc.sizes
+    · intro j; rw [h.values]; exact hc.domain j
+  have hlevel : t.LevelOK := by
+    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+    · rw [h.isTrue, h.lvl, h.level]; exact hL.trueLe
+    · rw [h.trailL, h.lvl, h.pushLevel]; exact hL.pushLe
+    · rw [h.framesL]; exact hL.sorted
+    · rw [h.framesL, h.level]; exact hL.len
+    · rw [h.framesL, h.propagate]; exact hL.framesLe
+    · rw [h.trailL, h.propagate]; exact hL.propLe
+    · rw [h.framesL]; exact hL.strict
+    · rw [h.framesL, h.trailL]; exact hL.framesLt
+    · rw [h.frameTrail]; exact hL.frames0
+  have hws : t.WatchStruct := by
+    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+    · intro l; simp only [watchesOf, h.watches]; exact hW.words l
+    · intro l b r hm
+      rw [h.entries] at hm
+      obtain ⟨h1, h2⟩ := hW.refOK l b r hm
+      refine ⟨by rw [h.refsL]; exact h1, fun hg => ?_⟩
+      have hg' : s.arena.garbage r = false := by rw [← (h.arena.flags h1).1]; exact hg
+      obtain ⟨h3, h4⟩ := h2 hg'
+      have e := h.arena.lits r h1
+      have hsz := h.arena.size r h1
+      have h3sz := (hW.live r ⟨h1, hg'⟩).1
+      unfold lit0 lit1 at *
+      refine ⟨?_, by show b ∈ t.arena.litsL r; rw [e]; exact h4⟩
+      have e0 := lit_eq_of_litsL_eq e (k := 0) (by rw [hsz]; omega)
+      have e1 := lit_eq_of_litsL_eq e (k := 1) (by rw [hsz]; omega)
+      rw [e0, e1]; exact h3
+    · intro r hr
+      have hr' := (h.liveRef r).mp hr
+      obtain ⟨h1, h2, h3, h4, h5, h6, h7⟩ := hW.live r hr'
+      have e := h.arena.lits r hr'.1
+      have hsz := h.arena.size r hr'.1
+      have hse := h.arena.searched r hr'.1
+      have e0 := lit_eq_of_litsL_eq e (k := 0) (by rw [hsz]; omega)
+      have e1 := lit_eq_of_litsL_eq e (k := 1) (by rw [hsz]; omega)
+      have ec : t.clauseL r = s.clauseL r := h.clauseL r hr'.1
+      have el0 : t.lit0 r = s.lit0 r := e0
+      have el1 : t.lit1 r = s.lit1 r := e1
+      refine ⟨by rw [hsz]; exact h1, by rw [ec]; exact h2, by rw [hse]; exact h3,
+        by rw [hse, hsz]; exact h4, by rw [h.entries, el0]; exact h5, by rw [h.entries, el1]; exact h6,
+        fun x hx => by rw [ec] at hx; unfold ValidLit; rw [h.vars]; exact h7 x hx⟩
+    · intro a b hab
+      rw [h.binWatched] at hab
+      unfold ValidLit; rw [h.binWatched, h.vars]; exact hW.bin a b hab
+    · rw [h.delayed]; exact hW.delayed
+    · rw [h.watches, h.vars]; exact hW.watchesSize
+    · rw [h.vars]; exact hW.varsBound
+  have hreasons : ∀ l, t.IsTrue l → 0 < t.lvl l → t.ReasonAtA l := by
+    intro l hl hlv
+    rw [h.isTrue] at hl; rw [h.lvl] at hlv
+    have := hs.reasons l hl hlv
+    unfold ReasonAtA at *
+    rw [h.reasonOf, h.binOf, h.ante]
+    rcases this with e | hb | ⟨b1, b2, ⟨d, hd, hds⟩, b4⟩
+    · exact Or.inl e
+    · exact Or.inr (Or.inl hb)
+    · exact Or.inr (Or.inr ⟨b1, by rw [h.refsL]; exact b2,
+        ⟨d, (h.inDB d).mpr hd, by rw [h.clauseL _ b2, h.isFalse, h.lvl]; exact hds⟩,
+        fun x hx hne => b4 x (by rw [h.clauseL _ b2] at hx; exact hx) hne⟩)
+  refine ⟨hcore, hlevel, hws, h.arena.layout hs.layout, hreasons, ?_, ?_, ?_,
+    hs.binImp.of_eq h.isTrue h.lvl h.binOf h.reasonOf⟩
+  · intro l hl hlv; rw [h.isTrue] at hl; rw [h.lvl] at hlv; exact hs.roots l hl hlv
+  · have := hs.rsizes
+    unfold ReasonSizes at *
+    rw [h.vars, h.aReason, h.bitsSize, h.values, h.trailL,
+      Asg.UFCount_eq h.trail h.aLevel h.unflushed]; exact this
+  · intro c hc'; exact hs.db c ((h.inDB c).mp hc')
+
+theorem AF.staleOK (hs : StaleOK s) : StaleOK t := by
+  refine hs.of_reasons (by funext l; rw [h.isTrue]) (by funext l; rw [h.lvl]) h.level (fun l _ _ hr => ?_)
+  unfold ReasonAt at *
+  rw [h.reasonOf, h.binOf, h.ante]
+  rcases hr with e | hb | ⟨b1, b2, b3, b4⟩
+  · exact Or.inl e
+  · exact Or.inr (Or.inl hb)
+  · exact Or.inr (Or.inr ⟨b1, (h.liveRef _).mpr b2, by rw [h.clauseL _ b2.1]; exact b3,
+      fun x hx hne => b4 x (by rw [h.clauseL _ b2.1] at hx; exact hx) hne⟩)
 
 theorem AF.antecedents : t.Antecedents = s.Antecedents := by
   funext l A
   unfold Antecedents
-  rw [h.isTrue, h.lvl, h.binOf, h.binWatched, h.reasonOf]
+  rw [h.isTrue, h.lvl, h.binOf, h.reasonOf]
   apply propext
   constructor
-  · rintro ⟨a1, a2, hb | ⟨b1, b2, b3, b4, b5⟩⟩
+  · rintro ⟨a1, a2, hb | ⟨b1, b2, b3, ⟨d, hd, hds⟩, b5⟩⟩
     · exact ⟨a1, a2, Or.inl hb⟩
-    · have b3' := (h.liveRef _).mp b3
-      rw [h.clauseL _ b3'.1] at b4 b5
-      exact ⟨a1, a2, Or.inr ⟨b1, b2, b3', b4, b5⟩⟩
-  · rintro ⟨a1, a2, hb | ⟨b1, b2, b3, b4, b5⟩⟩
+    · have b3' : s.reasonOf l ∈ s.refsL := by rw [← h.refsL]; exact b3
+      rw [h.clauseL _ b3', h.isFalse] at hds; rw [h.clauseL _ b3'] at b5
+      exact ⟨a1, a2, Or.inr ⟨b1, b2, b3', ⟨d, (h.inDB d).mp hd, hds⟩, b5⟩⟩
+  · rintro ⟨a1, a2, hb | ⟨b1, b2, b3, ⟨d, hd, hds⟩, b5⟩⟩
     · exact ⟨a1, a2, Or.inl hb⟩
-    · exact ⟨a1, a2, Or.inr ⟨b1, b2, (h.liveRef _).mpr b3, by rw [h.clauseL _ b3.1]; exact b4,
-        by rw [h.clauseL _ b3.1]; exact b5⟩⟩
+    · exact ⟨a1, a2, Or.inr ⟨b1, b2, by rw [h.refsL]; exact b3,
+        ⟨d, (h.inDB d).mpr hd, by rw [h.clauseL _ b3, h.isFalse]; exact hds⟩, by rw [h.clauseL _ b3]; exact b5⟩⟩
 
 theorem AF.derFalse {K : List Lit} {y : Lit} : t.DerFalse K y ↔ s.DerFalse K y := by
   constructor

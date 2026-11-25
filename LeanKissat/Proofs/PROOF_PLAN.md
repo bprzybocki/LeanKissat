@@ -30,7 +30,10 @@ for all options, assuming `CNF.ValidVars F`.
    watches `w0 = lits[0]`, `w1 = lits[1]`: if *both* are false and both negations
    are at propagated trail positions `q0, q1 < propagate`, then `C` contains a true
    literal `t` with `level t ≤ max (pushLevel q0) (pushLevel q1)`. Binary clauses: the
-   same with "both false and propagated" impossible. Exceptions: the current conflict
+   same with "both false and propagated" impossible, and if the second literal is
+   false at the root and propagated (push level `k`), the clause has a true literal
+   of level at most `k` (`flush_large_watches` in `dense.c` deletes binary clauses
+   with an assigned literal, asserting they are satisfied). Exceptions: the current conflict
    clause and unvisited watches of the literal being propagated when a conflict is
    found (repaired by the subsequent backtrack, since every trail position
    `≥ frame[newLevel+1].trail` is re-propagated).
@@ -72,7 +75,7 @@ Proven (no `sorry`):
   permutations), the watch invariant; visit conditions; conflicts are all-false DB clauses.
 * `PropWatch`: watch-list structure (`WSA`) across a round (replacement, delayed watches).
 * `Justify`/`PropJust`: reasons (`ReasonOK`), root implications (`RootImplied`), value range,
-  `unassigned` counter, trail nodup (`ReasonSizes`) across a round (`--plain`: jumpreasons=0).
+  `unassigned` counter, trail nodup (`ReasonSizes`) across a round.
 * `PropLit`: `propagateLiteral_spec` (concrete code, watch flushing, delayed watches).
 * `SearchProp`: `SInv`, `searchPropagateLoop_spec`, `searchPropagate_spec` (flush at root,
   conflict bookkeeping; `inconsistent` set on root conflicts).
@@ -93,7 +96,7 @@ Code changes for provability (behavior-preserving, difftested `--plain`, `--basi
 `--shrink=0..2`, `--minimize=0`): recursive `minimizeDown`, `sortWrite` (sorting split into
 `sortStarts`/`sortWrite`/`sortRestore`), `U32Vec.replicate` via `pushN`, functional
 `analyzeStep` (`minimizeDeduced`, `learnDeduced`, `finishAnalysis`; flagged states skip learning).
-* Learning (done, `learnClause_spec` in `LearnRef`, eagersubsume = 0): `AssignSInv` (`assign_sinv`: assignments outside propagation),
+* Learning (done, `learnClause_spec` in `Eager`): `AssignSInv` (`assign_sinv`: assignments outside propagation),
   `BacktrackConflict` (`backtrackAfterConflict_spec`), `LearnSpec` (`learnedClauseOK_spec`),
   `Allocate` (`allocate_layout`: arena append keeps the layout), `WatchAdd` (watch-list pushes,
   `watchBinary_ws`, `allocWatch_ws`), `LearnAdd` (`sinv_extend`, `newLargeClause_spec`).
@@ -114,8 +117,11 @@ Code changes for provability (behavior-preserving, difftested `--plain`, `--basi
   unassigned and others false after backtracking; failed-literal walk: analyzed literal found,
   no decision resolved, binary reason literal not on the root level, `failed` the only level-1
   decision, units unassigned before assigning.
-* `AnalyzeSpec`: `analyze_spec` (`--plain`: otfs = eagersubsume = bumpreasons = 0): result 20 ⇒
+* `AnalyzeSpec`: `analyze_spec`: result 20 ⇒
   UNSAT; result 0 ⇒ flagged, or `SInv`, watch invariant, clean analysis bits, empty clause.
+  The analysis loop (`analyzeLoop`) runs a round per conflict produced by on-the-fly
+  strengthening: `analyzeStep_spec` returns either a final outcome or the precondition
+  `AStepPre` of the next round with the relation `CRel` to the start of the step.
   Refactors: field-only bump updates (`bumpVarPair`, `moveAnalyzedToFront` fold), resets via
   `clearBitsUp`, `zeroUsed`, `analyzeReasonSideLiteralsCore`, `updateAnalysisAverages`;
   `AF` now also fixes `watching`/`probing`.
@@ -155,10 +161,186 @@ Code changes for provability (behavior-preserving, difftested `--plain`, `--basi
   has no conflict (C assert); `update_large_reason` moves the reason of the forced literal from the
   old position, `forced`/`other` valid, not binary (C asserts, strengthened); swept clauses have
   more than one literal (C assert); garbage candidates are redundant, non-reason and at or after
-  `start`; `move_redundant_clauses_to_the_end` is replaced by a stop in the non-compacting collector
-  (irredundant clauses after redundant ones only come from unported procedures).
+  `start`.
+  `move_redundant_clauses_to_the_end` (`RedMove`, `move_spec`): runs when the sweep finds an
+  irredundant clause after a redundant one (on-the-fly subsumption turns redundant reason clauses
+  irredundant). The sweep output `SwOut` carries `rb` (swept clauses have no reason bit) and the
+  sweep result is `INVALID_REF` or a swept clause. Marking (`markLoop_move`) sets the reason bit of
+  exactly the large reasons from the move start on (`MvCtx.mark`); the two copy loops
+  (`moveIrr_spec`, `moveRed_spec`, step `move_step`) keep `MvI`: the moved clauses form a segment,
+  each a copy of a swept clause with the same key bits, size, literals and no reason bit, and the
+  reasons of the true literals point to the new positions (the forced literal of a marked clause is
+  its only true literal). `mvI_swOut` rebuilds `SwOut` with the moved part permuted.
+
+* Options beyond `--plain` (Part 1). `PlainConfig` now only assumes `compact = 0`;
+  the soundness theorems hold for every value of the other options.
+  Covered (difftested against C Kissat with each option enabled on top of `--plain`):
+  * `chrono`: covered by the original proofs (the trail model allows out-of-order levels).
+  * `restartreusetrail`: `reuseTrail_spec` (the reused level is at most the current level),
+    `backtrackLe_spec`, `restart_spec` (`SearchStep`).
+  * `reorder`, mode switching (`stable` ≠ 2): `reorder_sf`, `switchSearchMode_sf` (only scores,
+    queue, limits and averages change). The search loop takes the procedure specifications as
+    `ProcsOK` (`reduce`, `reorder`, `rephase`, `probe`, `eliminate`).
+  * `bumpreasons`: `analyzeReasonSideLiterals_mout` (`AnalyzeSpec`): bumping reason-side literals
+    only grows the `analyzed` stack (invariant `BRInv`); generic loop lemmas in `Loop`.
+  * `jumpreasons`: a binary reason is no longer required to be a watched clause. `ReasonAt`'s binary
+    case only requires the antecedent condition, and `SInv.binImp : BinImplied Φ s` states that
+    `[l, reasonOf l]` is implied (a resolvent of watched binary clauses when reasons are jumped;
+    `Implied.resolve2`, `assignBinary_reason`). Decisions are recorded as non-binary
+    (`ReasonAt`'s first case).
+  * `eagersubsume`: `eager_spec` (`Eager`). `SearchInv` gained `marks : MarksClean s` (all marks
+    are zero between conflicts) and `ll : LLOK s` (valid `last_learned` entries are clause
+    references); `learnedClauseOK_spec` restores the marks exactly. Learning returns `UF`: the
+    asserting literal is true and assigned at the root, by a binary reason, or by the new clause
+    `ref`, whose size is the learned clause size. A subsumed clause contains the asserting literal
+    (count of marked literals, no duplicates on either side) and is strictly larger than the
+    learned clause, so it is no reason; marking it as garbage keeps `SInv`. The option value is
+    unbounded: entries past the `last_learned` array read the default reference `0`, which is
+    either a clause reference or not redundant (`zero_ref`).
+  * `rephase` with the walking phase: `rephase_ok` (`Rephase`), `walk_ok` (`Warmup`),
+    `walkingPhase_spec` (`Walk`). Warming up (`warmup_spec`, `Warmup`) propagates beyond conflicts
+    (`propagateLiteralB_spec`, `PropBeyond`): the run invariant takes a flag `bey` under which the
+    visit and conflict conditions are dropped, and the watch invariant is kept at pointer `0`
+    (root-level literals only; with an empty root trail every warm-up assignment is above the root,
+    `step_unflushed`), which survives conflicts; the final backtrack to the root restores an empty
+    trail (`frames0_zero`). The dense mode (`flush_large_watches`, the walker's counters,
+    `resume_sparse_mode`) is specified on parsed watch lists; `RebuildPre.searchInv` rebuilds
+    `SearchInv` for the state with new phases, arena and watches. Deleted binary clauses are
+    root-satisfied by the binary root condition of the watch invariant; satisfied irredundant
+    large clauses are marked garbage; the re-propagation in `resume_sparse_mode` runs on an empty
+    trail. `walk_np`: the walk never clears `notPorted` (needed for the flagged path after
+    `kissat_backtrack_propagate_and_flush_trail`).
+    New invariants: `ReasonSizes` states `unflushed` = number of root-level trail literals
+    (`Asg.UFCount`; C asserts it in `kissat_flush_trail`); the search loop carries
+    `inconsistent = false` (`StepOut`, `ProcOK`, `ReduceOK`, `IrrMonoI` in `Lucky`); `ProcOK`
+    receives `level = 0 → unflushed = 0`, which holds after a conflict-free search propagation.
+    Port refactors (difftested): `walkMid` = `importDecisionPhases` + `connectBinaryCounters` +
+    `connectLargeCounters` + `walkSearch` (`walkLimit`, `saveFinalMinimum`, `exportBestValues`).
+  * `tumble`: with `tumble ≠ 0`, `kissat_reserve` only sizes the per-variable arrays and `kissat_add`
+    imports variables lazily (the next internal index) and activates the clause literals.
+    * Activity (`Active`): variables that occur only in trivial or satisfied clauses are imported but
+      never activated, and `unassigned` counts active unassigned variables only. The activity
+      invariant `ActInv` has three parts:
+      * `ActF`: `unassigned + #assigned + #never-activated = vars`; variables assigned above the
+        root level are active; active variables are below `vars`.
+      * `DBAct`: database literals are not never-activated.
+      * `DecF`: the VMTF queue's search pointer, last element and the links of good (not
+        never-activated) variables are `DISCONNECT` or good (`QueueSpec`). The score heap is
+        consistent (`HeapSpec`), contains only good variables, and in stable mode contains every
+        active unassigned variable.
+    * Decisions: C has no assertion that the decision variable is active. The proof derives it:
+      in stable mode from heap completeness and `unassigned ≠ 0` (the heap loop pops assigned
+      variables only); in focused mode from the queue invariant; random decisions check
+      `isActive` (`decide_parts`, `Decide`).
+    * Heuristic steps: `SFr` carries `dec : DecStep` (heuristic changes keep `DecF`). `SFrF` drops it
+      for steps through intermediate states, e.g. switching to stable mode before
+      `kissat_update_scores` restores completeness (`toStable_sf`, `startMode_sf` for `stable = 2`).
+    * Where `ActInv` is kept: bumping (`bumpAnalyzed_dec`), reorder, collection (`CollOut.dbMem`),
+      restart with trail reuse, lucky phases (the flipped literal is active by `ActF`) and
+      activation (`activateLiteral_actInv`, `ImportAct`). Learned clauses, failed-literal units and
+      forced literals use literals that are false above the root, hence active. A satisfying
+      assignment only assigns the database variables (`dbAssigned_of_complete`).
+    * Import map: `ImportOK` states that the map is well formed: an imported external variable maps
+      to a positive internal literal below `vars`, is not eliminated, and the map is injective.
+      Search steps keep `importLit`/`importBits` (`IMono` = `IrrMono` plus `IMap`, threaded
+      through `SATState`, `ReduceOK`, `ProcOK`, `StepOut`, lucky, rephase and walk).
+    * Models (`Final`): `PhiF ι F` is the set of assignments satisfying `F` through a map `ι` of CNF
+      variables to internal variables; `cnfLit s l` is the literal under the solver's own map, and
+      `Agree ι s` relates the two. UNSAT uses `extMap` (the final import map, extended injectively to
+      variables not imported; `unsat_ext`); SAT reads the model through the solver's own map.
+    * Clause addition (`ImportBase`, `ImportAct`, `ImportAdd`): `ImpBase Φ s` is generic in `Φ`;
+      `ImpStruct N s` holds the facts that do not depend on `Φ` (array capacities `CapOK` for the
+      `N` declared variables, `vars` = number of imported variables, import bits). The literal phase
+      (`LitPhase`, in terms of the solver's own map) moves its base state along each import
+      (`import_step`, `newVar_base`); activation commutes with the clause buffer
+      (`activateLiterals_cfr`) and is applied to the base. Between clauses the invariant is
+      `ImpGood F N s`: `ImpBase (PhiF ι F) s` for every `ι` agreeing with the import map
+      (`addClause_spec`). The import map only grows (`MapExt`), so coverage of earlier clauses is
+      kept.
+    * Capacities (`Sizes`, `ImportCap`): no add-phase operation shrinks an array (`SzMono`, including
+      search propagation, `searchPropagate_sz`), and a new import in range never needs to enlarge
+      them (`ImpStruct.room`, counting imported variables).
+    * Reserve: `init_reserve_spec` (`tumble = 0`, all variables imported and activated) and
+      `init_reserve_lazy` (`tumble ≠ 0`).
+    Port visibility changes (no behavior change): `Heap.fillPos`, `Heap.pushN`, `Queue.resizeVec`.
+  * `otfs` (on-the-fly strengthening and subsumption, `strengthen.c`, the strengthening branch of
+    `kissat_deduce_first_uip_clause`):
+    * Counting (`OtfsCount`, `OtfsDeduce`): `resolvent_size` is the length of the clause tail plus
+      the unresolved conflict-level literals (`DCnt`); `antecedent_size` counts the non-root
+      literals of the reason other than the resolved literal (`antL`, `nrc`). When
+      `resolvent_size < antecedent_size`, the resolvent (`resolventL`: the clause tail and the
+      pending conflict-level literals) and `antL` have the same literals (`subset_of_count`, both
+      duplicate free). Every analyzed literal is derivable from the resolvent (`derive_mid`), so
+      `antL`, and hence the strengthened clause, is implied (`OPoint.implied`). In the first round a
+      strengthened clause smaller than the conflict is contained in the conflict (`first_sub`).
+    * Shrunken clauses (`ArenaLayout`): a clause shrunk in place keeps its extent; the extent
+      `Arena.ext` runs up to the `INVALID_LIT` terminator (`TermOK`), and the layout is stated with
+      it (`ext_shrunk`, `shrink_layout`).
+    * Relaxed reasons: the resolved literal keeps its old reason, which no longer contains it
+      (large) or is garbage (binary). `ReasonAtA` (case 3: the reason is a clause reference and some
+      database clause is contained in the literal, the reason's literals and root-false literals)
+      is the reason invariant of analysis (`SInvA`); `StaleOK` states that literals without a strict
+      reason are on the current level, at least 2, so the backtrack at the end of analysis removes
+      them. `StaleP`/`StaleC`: they lie on the trail at or after a position `P` before which all
+      conflict-level literals of the current conflict are, so the deduction never resolves them
+      (`uip_strict`, `DPos`).
+    * Watched reasons: `ReasonAt` (case 3) requires the literal to be one of the two watches of its
+      reason (`l ∈ (clauseL r).take 2`), which `large_on_the_fly_strengthen` asserts. Propagation
+      only moves the watches of clauses without a true watch (`replace_take2`); learned and forced
+      clauses assign their first literal; rewatching after reduction sorts the only non-false
+      literal of a reason to the front.
+    * Strengthening (`OtfsArena`, `OtfsWatch`, `OtfsLarge`, `OtfsBinary`, `OtfsSubsume`, `OtfsStep`):
+      `large_arena` (the arena effect step by step: `otfsFilter_spec`, `otfsHighest_spec`,
+      `lgS1`…`lgS7`), `large_watches` (`findSet_spec` for the blocking-literal update), `large_next`
+      and `bin_next` (the invariants of the next round, `ONext`: one watch of the new conflict is on
+      the conflict level, so it satisfies the watch invariant at the start of the level),
+      `subsume_next`, `otfs_tail_next`, `otfs_finish`. The conflict level stays the same in later
+      rounds.
+    * `IrrMono` allows the subsuming clause to have extra root-false literals (`InR`): the
+      strengthened clause keeps its first watch, which may be false at the root.
+    Port refactor (difftested): `largeOnTheFlyStrengthen` with `otfsFilter`, `otfsHighest`,
+    `otfsFindWatch`.
+    Faithfulness fix: the non-compacting collector stopped (`notPorted`) when the sweep found an
+    irredundant clause after a redundant one, assuming only unported procedures produce that. On-the-fly
+    subsumption of an irredundant conflict by a redundant large reason does (`strengthen.c`), so the
+    collector now calls `move_redundant_clauses_to_the_end` as C does (`RedMove`). Not observed in
+    the difftests or on the benchmark sample (the `moved` metric of a metrics build of C Kissat
+    stays 0 there).
+
+  * `compact` (not verified yet; `PlainConfig` keeps `compact = 0`). Preparation done:
+    * The search loop allows the internal formula to change at a reduce (compaction renames the
+      internal variables): `ReduceOK` and the step outcome give `∃ Φ'` with `Cont Φ s Φ' t`
+      (refuting `Φ'` refutes `Φ`; `CovRel s t`: the coverage `CovS F` of every input `F` by the
+      irredundant clauses, under the solver's own import map, carries over). `SATState` keeps
+      `CovRel s0 t`; `sat_final` reads the model through the final import map.
+    * The search-time `ImportOK` is weakened to what survives compaction (imported external variables
+      map to possibly negated internal literals below `vars`, not eliminated) plus `ExportOK` (the
+      export map inverts the import map on the internal variables); the import phase keeps the strong
+      `ImportOKS`. `Flg` and the analysis/propagation/activation frames include `exportMap`.
+    * The sparse sweep takes the literal map of `kissat_map_literal (solver, lit, compact)` as a
+      parameter (port refactor, difftested): one implementation for both paths, as in C. The proofs
+      are generic in the map (`MapOK`, `SwOutm`, `sweep_specm`); `move_redundant_clauses_to_the_end`
+      is proven (`RedMove`).
+    Remaining: `compact_literals` classifies variables by their `fixed`/`active`/`eliminated` flags,
+    which no invariant tracks yet. Needed global invariants (threaded through assignment, backtracking,
+    activation, import): the `fixed` flag holds exactly for the root-assigned variables and no
+    variable is eliminated; fixed variables are unlinked from the queue and not in the heap; every
+    imported external variable whose internal variable is fixed is recorded in the `units` stack with
+    its value (needed when compaction runs more than once: `compact_units` remaps them); the import
+    map is injective on non-fixed internal variables. Then the compaction itself: `compact_literals`,
+    the compacting flush, the sweep with the map, `finalize_compacting` (trail, per-variable arrays,
+    units, queue, heap, frames, export map, sizes), the move and rewatch, and the transfer of every
+    invariant to the renamed state with `Φ' β' := ∃ β, Φ β ∧ β agrees with β' through the map`.
 
 ### Findings (not bugs, implicit invariants made explicit)
+* `kissat_resume_sparse_mode` re-propagates the root trail after the walk. If that found a
+  conflict, C would set `inconsistent` and continue the search loop (`kissat_rephase` does not check
+  it). It cannot happen because the trail is empty at the walk: `unflushed` counts the root-level
+  trail literals (asserted in `kissat_flush_trail`), and a conflict-free search propagation at the
+  root flushes the trail.
+* `flush_large_watches` deletes binary clauses with an assigned literal (only asserted to be
+  satisfied). They are root-satisfied by the binary root condition of the watch invariant at a
+  fully propagated root.
 * `shrink_along_binary` (shrink.c) ignores a failing `shrink_literal` on the binary reason
   literal. This is sound only because a binary reason literal always has the same level as
   the implied literal (binary propagation and `kissat_assign_binary` use the level of the other

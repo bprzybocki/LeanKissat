@@ -459,7 +459,7 @@ theorem moveWatch_ws {s : Solver} (hW : s.WatchStruct) (hl : s.arena.Layout) {r 
   generalize hhl : s.arena.lit r j = hl' at ht
   generalize hoth : s.arena.lit r (1 - i) = other at ht
   have hrr : r.toNat < 2 ^ 31 := by
-    have := hl.mem_bounds hr.1; have := hl.bound; have := wardsOfClause_pos (s.arena.size r).toNat; omega
+    have := hl.mem_bounds hr.1; have := hl.bound; have := wardsOfClause_pos (s.arena.ext r); omega
   -- distinctness from the clause being duplicate free
   have hnd := g2
   have hget : ∀ k (hk : k < (s.arena.size r).toNat), (s.clauseL r)[k]'(by unfold clauseL; simp; omega) = s.arena.lit r k := by

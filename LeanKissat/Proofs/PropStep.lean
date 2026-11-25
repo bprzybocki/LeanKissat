@@ -25,45 +25,45 @@ theorem V_a (s0 : Solver) (st : PS) : (V s0 st).asg = st.a := rfl
 theorem V_arena (s0 : Solver) (st : PS) : (V s0 st).arena = st.arena := rfl
 
 /-- Only `a`, `arena`, `res` and (under a conflict) `s` of a spec state matter. -/
-theorem RunInv.congr {s0 : Solver} {i : Nat} {n : Lit} {st st' : PS} {d : List WEntry}
-    (h : RunInv s0 i n st d) (ha : st'.a = st.a) (har : st'.arena = st.arena)
-    (hr : st'.res = none) (hr0 : st.res = none) : RunInv s0 i n st' d := by
+theorem RunInv.congr {s0 : Solver} {i : Nat} {n : Lit} {st st' : PS} {d : List WEntry} {bey : Bool}
+    (h : RunInv s0 i n st d bey) (ha : st'.a = st.a) (har : st'.arena = st.arena)
+    (hr : bey = false → st'.res = none) (hr0 : bey = false → st.res = none) : RunInv s0 i n st' d bey := by
   have hV : V s0 st' = V s0 st := by simp [V, ha, har]
-  refine ⟨?_, ?_, ?_, ?_, har ▸ h.arena, ?_, fun _ => ?_, har ▸ h.untouched, ?_, ?_⟩ <;>
+  refine ⟨?_, ?_, ?_, ?_, har ▸ h.arena, ?_, fun hb _ => ?_, har ▸ h.untouched, ?_, ?_⟩ <;>
     (try rw [hV])
   · exact h.core
   · exact h.trail
   · exact h.extLevel
   · exact h.persist
   · exact h.inv
-  · exact h.visit hr0
+  · exact h.visit hb (hr0 hb)
   · exact h.frames
-  · intro c hc; simp [hr] at hc
+  · intro hb c hc; simp [hr hb] at hc
 
 /-- Keep entry `e` without changing the assignment or arena. -/
-theorem RunInv.keep {s0 : Solver} {i : Nat} {n : Lit} {st : PS} {d : List WEntry}
-    (h : RunInv s0 i n st d) (hr0 : st.res = none) (e : WEntry) (st' : PS)
-    (ha : st'.a = st.a) (har : st'.arena = st.arena) (hr : st'.res = none)
-    (hv : VisitOK s0 (V s0 st) n e) : RunInv s0 i n st' (d ++ [e]) := by
+theorem RunInv.keep {s0 : Solver} {i : Nat} {n : Lit} {st : PS} {d : List WEntry} {bey : Bool}
+    (h : RunInv s0 i n st d bey) (hr0 : bey = false → st.res = none) (e : WEntry) (st' : PS)
+    (ha : st'.a = st.a) (har : st'.arena = st.arena) (hr : bey = false → st'.res = none)
+    (hv : VisitOK s0 (V s0 st) n e) : RunInv s0 i n st' (d ++ [e]) bey := by
   have h' := h.congr ha har hr hr0
   have hV : V s0 st' = V s0 st := by simp [V, ha, har]
   refine ⟨h'.core, h'.trail, h'.extLevel, h'.persist, h'.arena, h'.inv, ?_, ?_, h'.frames,
     h'.conflict⟩
-  · intro _ e' he'
+  · intro hb _ e' he'
     rw [hV]
     rcases List.mem_append.mp he' with he' | he'
-    · exact h.visit hr0 e' he'
+    · exact h.visit hb (hr0 hb) e' he'
     · rw [List.mem_singleton.mp he']; exact hv
   · intro r hr' hn
     exact h'.untouched r hr' (fun b hb => hn b (List.mem_append_left _ hb))
 
 /-- Record a conflict (assignment and arena unchanged). -/
-theorem RunInv.conflict' {s0 : Solver} {i : Nat} {n : Lit} {st : PS} {d : List WEntry}
-    (h : RunInv s0 i n st d) (_hr0 : st.res = none) (e : WEntry) (st' : PS) (c : CRef)
+theorem RunInv.conflict' {s0 : Solver} {i : Nat} {n : Lit} {st : PS} {d : List WEntry} {bey : Bool}
+    (h : RunInv s0 i n st d bey) (_hr0 : bey = false → st.res = none) (e : WEntry) (st' : PS) (c : CRef)
     (ha : st'.a = st.a) (har : st'.arena = st.arena) (hr : st'.res = some c)
-    (hc : ConflictOK (V s0 st) st'.s c) : RunInv s0 i n st' (d ++ [e]) := by
+    (hc : bey = false → ConflictOK (V s0 st) st'.s c) : RunInv s0 i n st' (d ++ [e]) bey := by
   have hV : V s0 st' = V s0 st := by simp [V, ha, har]
-  refine ⟨?_, ?_, ?_, ?_, har ▸ h.arena, ?_, fun hn => by simp [hr] at hn, ?_, ?_, ?_⟩ <;>
+  refine ⟨?_, ?_, ?_, ?_, har ▸ h.arena, ?_, fun _ hn => by simp [hr] at hn, ?_, ?_, ?_⟩ <;>
     (try rw [hV])
   · exact h.core
   · exact h.trail
@@ -73,18 +73,18 @@ theorem RunInv.conflict' {s0 : Solver} {i : Nat} {n : Lit} {st : PS} {d : List W
   · intro r hr' hn; rw [har]
     exact h.untouched r hr' (fun b hb => hn b (List.mem_append_left _ hb))
   · exact h.frames
-  · intro c' hc'; rw [hr] at hc'; cases hc'; exact hc
+  · intro hb c' hc'; rw [hr] at hc'; cases hc'; exact hc hb
 
 /-- Level bound for true literals of the virtual solver. -/
-theorem RunInv.lvl_true {s0 : Solver} {i : Nat} {n : Lit} {st : PS} {d : List WEntry}
-    (h : RunInv s0 i n st d) (hl : s0.LevelOK) {t : Lit} (ht : (V s0 st).IsTrue t) :
+theorem RunInv.lvl_true {s0 : Solver} {i : Nat} {n : Lit} {st : PS} {d : List WEntry} {bey : Bool}
+    (h : RunInv s0 i n st d bey) (hl : s0.LevelOK) {t : Lit} (ht : (V s0 st).IsTrue t) :
     (V s0 st).lvl t ≤ s0.level.toNat := by
   by_cases h0 : s0.IsTrue t
   · rw [(h.persist t h0).2]; exact hl.trueLe t h0
   · exact h.extLevel t ht h0
 
-theorem RunInv.lvl_false {s0 : Solver} {i : Nat} {n : Lit} {st : PS} {d : List WEntry}
-    (h : RunInv s0 i n st d) (hl : s0.LevelOK) {t : Lit} (ht : (V s0 st).IsFalse t) :
+theorem RunInv.lvl_false {s0 : Solver} {i : Nat} {n : Lit} {st : PS} {d : List WEntry} {bey : Bool}
+    (h : RunInv s0 i n st d bey) (hl : s0.LevelOK) {t : Lit} (ht : (V s0 st).IsFalse t) :
     (V s0 st).lvl t ≤ s0.level.toNat := by
   have ht' : (V s0 st).IsTrue (NOT t) := by
     have := (h.core.valCons (NOT t)).1.mpr; rw [NOT_NOT] at this; exact this ht
@@ -152,26 +152,26 @@ open Arena
 
 /-- Hypotheses of a single step. -/
 structure StepHyp (s0 : Solver) (i : Nat) (lit : Lit) (st : PS) (done rest : List WEntry)
-    (e : WEntry) : Prop where
-  ctx : Ctx s0 i lit
-  run : RunInv s0 i (NOT lit) st done
-  res : st.res = none
+    (e : WEntry) (bey : Bool) : Prop where
+  ctx : CtxS s0 i lit
+  run : RunInv s0 i (NOT lit) st done bey
+  res : bey = false → st.res = none
   split : s0.entries (NOT lit) = done ++ e :: rest
 
-theorem StepHyp.mem {s0 : Solver} {i : Nat} {lit : Lit} {st : PS} {done rest : List WEntry}
-    {e : WEntry} (H : StepHyp s0 i lit st done rest e) : e ∈ s0.entries (NOT lit) := by
+theorem StepHyp.mem {s0 : Solver} {bey : Bool} {i : Nat} {lit : Lit} {st : PS} {done rest : List WEntry}
+    {e : WEntry} (H : StepHyp s0 i lit st done rest e bey) : e ∈ s0.entries (NOT lit) := by
   rw [H.split]; simp
 
-theorem StepHyp.notLitFalse {s0 : Solver} {i : Nat} {lit : Lit} {st : PS}
-    {done rest : List WEntry} {e : WEntry} (H : StepHyp s0 i lit st done rest e) :
+theorem StepHyp.notLitFalse {s0 : Solver} {bey : Bool} {i : Nat} {lit : Lit} {st : PS}
+    {done rest : List WEntry} {e : WEntry} (H : StepHyp s0 i lit st done rest e bey) :
     (V s0 st).IsFalse (NOT lit) :=
   (H.run.core.valCons lit).1.mp (H.run.persist lit H.ctx.litTrue).1
 
-theorem step_bin {s0 : Solver} {i : Nat} {lit : Lit} {st : PS} {done rest : List WEntry}
-    {b : Lit} (H : StepHyp s0 i lit st done rest (.bin b)) (probing jump : Bool) {lv : UInt32}
+theorem step_bin {s0 : Solver} {bey : Bool} {i : Nat} {lit : Lit} {st : PS} {done rest : List WEntry}
+    {b : Lit} (H : StepHyp s0 i lit st done rest (.bin b) bey) (probing jump : Bool) {lv : UInt32}
     (hlv : lv.toNat ≤ s0.level.toNat) :
     RunInv s0 i (NOT lit) (PS.step probing jump lv (NOT lit) st (.bin b))
-      (done ++ [.bin b]) := by
+      (done ++ [.bin b]) bey := by
   have hbw : s0.BinWatched (NOT lit) b := H.mem
   obtain ⟨_, _, hvb, _⟩ := H.ctx.ws.bin _ _ hbw
   unfold PS.step
@@ -183,14 +183,14 @@ theorem step_bin {s0 : Solver} {i : Nat} {lit : Lit} {st : PS} {done rest : List
   by_cases h2 : vFalse (st.a.values.get! b.toNat) = true
   · rw [ite_eq_left h2]
     exact H.run.conflict' H.res _ _ .binConflict rfl rfl rfl
-      ⟨hbw, H.notLitFalse, (isFalse_iff_vFalse _ _).mpr h2⟩
+      (fun _ => ⟨hbw, H.notLitFalse, (isFalse_iff_vFalse _ _).mpr h2⟩)
   rw [ite_eq_right h2]
   have hun : ¬ (V s0 st).IsTrue b ∧ ¬ (V s0 st).IsFalse b :=
     ⟨fun h => h1 ((isTrue_iff_vTrue _ _).mp h), fun h => h2 ((isFalse_iff_vFalse _ _).mp h)⟩
   refine RunInv.congr (st := { st with a := st.a.assign probing lv true b _ })
     ?_ rfl rfl H.res H.res
-  refine H.run.assign H.ctx.lt_len H.res hvb hun hlv _ ?_ ?_
-  · intro _
+  refine H.run.assign H.ctx.iLe H.res hvb hun hlv _ ?_ ?_
+  · intro _ _
     show (V s0 st).withAssign _ _ _ _ _ |>.IsTrue b
     exact (assign_isTrue H.run.core.sizes hvb b).mpr (Or.inl rfl)
   · intro r _ hn b' hb'; exact hn b' (List.mem_append_left _ hb')
@@ -224,8 +224,8 @@ theorem lit_mem_litsL (a : Arena) (r : Ref) (k : Nat) (hk : k < (a.size r).toNat
     a.lit r k ∈ a.litsL r := by
   unfold litsL; exact List.mem_map.mpr ⟨k, List.mem_range.mpr hk, rfl⟩
 
-theorem StepHyp.largeFacts {s0 : Solver} {i : Nat} {lit : Lit} {st : PS}
-    {done rest : List WEntry} {b : Lit} {r : Ref} (H : StepHyp s0 i lit st done rest (.large b r))
+theorem StepHyp.largeFacts {s0 : Solver} {bey : Bool} {i : Nat} {lit : Lit} {st : PS}
+    {done rest : List WEntry} {b : Lit} {r : Ref} (H : StepHyp s0 i lit st done rest (.large b r) bey)
     (hg : s0.arena.garbage r = false) : LargeFacts s0 lit st done b r := by
   obtain ⟨hr, hlive⟩ := H.ctx.ws.refOK _ _ _ H.mem
   obtain ⟨hw, hb⟩ := hlive hg
@@ -328,8 +328,8 @@ theorem replaced_watches {a : Arena} (h : a.Layout) {x0 : Ref} (hx0 : x0 ∈ a.c
   · rw [← getElem_litsL _ _ _ (by omega : 1 < ((a.replaceArena x0 R other notLit).litsL x0).length)]
     simp [hL, show ¬ R = 1 by omega]
 
-theorem RunInv.lit_eq {s0 : Solver} {i : Nat} {n : Lit} {st : PS} {d : List WEntry}
-    (h : RunInv s0 i n st d) (hws : s0.WatchStruct) {r : Ref} (hl : s0.LiveRef r)
+theorem RunInv.lit_eq {s0 : Solver} {i : Nat} {n : Lit} {st : PS} {d : List WEntry} {bey : Bool}
+    (h : RunInv s0 i n st d bey) (hws : s0.WatchStruct) {r : Ref} (hl : s0.LiveRef r)
     {a' : Arena} (hL : a'.litsL r = st.arena.litsL r) (hsz : a'.size r = st.arena.size r) :
     a'.lit r 0 = st.arena.lit r 0 ∧ a'.lit r 1 = st.arena.lit r 1 := by
   have h3 := (hws.live r hl).1
@@ -362,14 +362,14 @@ end setArena
 
 theorem V_eq (s0 : Solver) (st : PS) : V s0 st = { s0 with asg := st.a, arena := st.arena } := rfl
 
-theorem step_replace {s0 : Solver} {i : Nat} {lit : Lit} {st : PS} {done rest : List WEntry}
-    {b : Lit} {r : Ref} (H : StepHyp s0 i lit st done rest (.large b r))
+theorem step_replace {s0 : Solver} {bey : Bool} {i : Nat} {lit : Lit} {st : PS} {done rest : List WEntry}
+    {b : Lit} {r : Ref} (H : StepHyp s0 i lit st done rest (.large b r) bey)
     (F : LargeFacts s0 lit st done b r) (R : Nat) (hR2 : 2 ≤ R) (hRs : R < (st.arena.size r).toNat)
     (hnf : vFalse (st.a.values.get! (st.arena.lit r R).toNat) = false) (dl : List (Lit × Lit × Ref)) :
     RunInv s0 i (NOT lit)
       { st with
         arena := st.arena.replaceArena r R (st.arena.lit r 0 ^^^ st.arena.lit r 1 ^^^ NOT lit) (NOT lit)
-        delayed := dl } (done ++ [.large b r]) := by
+        delayed := dl } (done ++ [.large b r]) bey := by
   generalize hother : st.arena.lit r 0 ^^^ st.arena.lit r 1 ^^^ NOT lit = other
   have hw := F.watch
   rw [hother] at hw
@@ -388,7 +388,7 @@ theorem step_replace {s0 : Solver} {i : Nat} {lit : Lit} {st : PS} {done rest : 
   have hV : V s0 { st with arena := a', delayed := dl } = { V s0 st with arena := a' } := rfl
   have hlive : ∀ r'', ({ V s0 st with arena := a' } : Solver).LiveRef r'' ↔ s0.LiveRef r'' :=
     fun r'' => hrel.liveRef (st := { st with arena := a', delayed := dl }) r''
-  refine ⟨?_, ?_, ?_, ?_, hrel, ?_, ?_, ?_, ?_, fun c hc => by simp [H.res] at hc⟩ <;>
+  refine ⟨?_, ?_, ?_, ?_, hrel, ?_, ?_, ?_, ?_, fun hb c hc => by simp [H.res hb] at hc⟩ <;>
     simp only [hV]
   · rw [core_setArena]; exact H.run.core
   · rw [trailL_setArena]; exact H.run.trail
@@ -400,17 +400,23 @@ theorem step_replace {s0 : Solver} {i : Nat} {lit : Lit} {st : PS} {done rest : 
     · have hl0 := (hlive r'').mp hl''
       by_cases e : r'' = r
       · subst e
-        intro w0 w1 rs heq k0 k1 _ h1
-        have := (litsL_cons2 heq).2
-        rw [hw1] at this
-        rw [← this] at h1
-        exact absurd h1.1 hRnf
+        refine ⟨fun w0 w1 rs heq k0 k1 _ h1 => ?_, fun a b hab => ?_⟩
+        · have := (litsL_cons2 heq).2
+          rw [hw1] at this
+          rw [← this] at h1
+          exact absurd h1.1 hRnf
+        · exfalso
+          have hl := congrArg List.length hab
+          have h3 := F.size3
+          have hsz := W.size r'' (by rw [H.run.arena.chain]; exact hl0.1)
+          simp only [length_litsL, List.length_cons, List.length_nil] at hl
+          rw [hsz] at hl; omega
       · rw [(W.others r'' (by rw [H.run.arena.chain]; exact hl0.1) e).1]
         exact H.run.inv _ ((inDB_iff _ _).mpr (Or.inl ⟨r'', (H.run.arena.liveRef r'').mpr hl0, rfl⟩))
     · exact H.run.inv _ ((inDB_iff _ _).mpr (Or.inr hbin))
-  · intro _ e' he'
+  · intro hb _ e' he'
     rcases List.mem_append.mp he' with hd | hs
-    · have hv := H.run.visit H.res e' hd
+    · have hv := H.run.visit hb (H.res hb) e' hd
       cases e' with
       | bin b' => exact hv
       | large b' r'' =>
@@ -438,8 +444,8 @@ theorem step_replace {s0 : Solver} {i : Nat} {lit : Lit} {st : PS} {done rest : 
     exact ⟨h1.trans h3, h2.trans h4⟩
   · exact H.run.frames
 
-theorem LargeFacts.false_except {s0 : Solver} {i : Nat} {lit : Lit} {st : PS}
-    {done rest : List WEntry} {b : Lit} {r : Ref} (H : StepHyp s0 i lit st done rest (.large b r))
+theorem LargeFacts.false_except {s0 : Solver} {bey : Bool} {i : Nat} {lit : Lit} {st : PS}
+    {done rest : List WEntry} {b : Lit} {r : Ref} (H : StepHyp s0 i lit st done rest (.large b r) bey)
     (F : LargeFacts s0 lit st done b r)
     (hall : ∀ k, 2 ≤ k → k < (st.arena.size r).toNat →
       vFalse (st.a.values.get! (st.arena.lit r k).toNat) = true) :
@@ -464,16 +470,16 @@ theorem value_false_of {s : Solver} (hc : s.Core) {l : Lit}
   · simp [h, vTrue, VAL_TRUE] at h2
   · exact h
 
-theorem step_conflict {s0 : Solver} {i : Nat} {lit : Lit} {st : PS} {done rest : List WEntry}
-    {b : Lit} {r : Ref} (H : StepHyp s0 i lit st done rest (.large b r))
+theorem step_conflict {s0 : Solver} {bey : Bool} {i : Nat} {lit : Lit} {st : PS} {done rest : List WEntry}
+    {b : Lit} {r : Ref} (H : StepHyp s0 i lit st done rest (.large b r) bey)
     (F : LargeFacts s0 lit st done b r)
     (hall : ∀ k, 2 ≤ k → k < (st.arena.size r).toNat →
       vFalse (st.a.values.get! (st.arena.lit r k).toNat) = true)
     (h1 : (st.a.values.get! (st.arena.lit r 0 ^^^ st.arena.lit r 1 ^^^ NOT lit).toNat != 0) = true)
     (h2 : ¬ vTrue (st.a.values.get! (st.arena.lit r 0 ^^^ st.arena.lit r 1 ^^^ NOT lit).toNat) = true)
     (st' : PS) (ha : st'.a = st.a) (har : st'.arena = st.arena) (hr : st'.res = some (.large r)) :
-    RunInv s0 i (NOT lit) st' (done ++ [.large b r]) := by
-  refine H.run.conflict' H.res _ st' _ ha har hr ⟨(H.run.arena.liveRef r).mpr F.live0, ?_⟩
+    RunInv s0 i (NOT lit) st' (done ++ [.large b r]) bey := by
+  refine H.run.conflict' H.res _ st' _ ha har hr (fun _ => ⟨(H.run.arena.liveRef r).mpr F.live0, ?_⟩)
   intro x hx
   have hx' : x ∈ st.arena.litsL r := hx
   unfold litsL at hx'
@@ -483,8 +489,8 @@ theorem step_conflict {s0 : Solver} {i : Nat} {lit : Lit} {st : PS} {done rest :
   · rw [e]; exact value_false_of H.run.core h1 h2
   · exact F.false_except H hall k hk e
 
-theorem step_unit {s0 : Solver} {i : Nat} {lit : Lit} {st : PS} {done rest : List WEntry}
-    {b : Lit} {r : Ref} (H : StepHyp s0 i lit st done rest (.large b r))
+theorem step_unit {s0 : Solver} {bey : Bool} {i : Nat} {lit : Lit} {st : PS} {done rest : List WEntry}
+    {b : Lit} {r : Ref} (H : StepHyp s0 i lit st done rest (.large b r) bey)
     (F : LargeFacts s0 lit st done b r)
     (hall : ∀ k, 2 ≤ k → k < (st.arena.size r).toNat →
       vFalse (st.a.values.get! (st.arena.lit r k).toNat) = true)
@@ -493,8 +499,8 @@ theorem step_unit {s0 : Solver} {i : Nat} {lit : Lit} {st : PS} {done rest : Lis
     (ha : st'.a = st.a.assign probing
       (asgAssignmentLevel st.arena st.a.aLevel (st.arena.lit r 0 ^^^ st.arena.lit r 1 ^^^ NOT lit) r 0
         (st.arena.size r).toNat 0) false (st.arena.lit r 0 ^^^ st.arena.lit r 1 ^^^ NOT lit) r)
-    (har : st'.arena = st.arena) (hr : st'.res = none) :
-    RunInv s0 i (NOT lit) st' (done ++ [.large b r]) := by
+    (har : st'.arena = st.arena) (hr : bey = false → st'.res = none) :
+    RunInv s0 i (NOT lit) st' (done ++ [.large b r]) bey := by
   have hfe := F.false_except H hall
   generalize hother : st.arena.lit r 0 ^^^ st.arena.lit r 1 ^^^ NOT lit = other at h1 ha hfe
   have hw := F.watch
@@ -516,8 +522,8 @@ theorem step_unit {s0 : Solver} {i : Nat} {lit : Lit} {st : PS} {done rest : Lis
   have hvalid := F.valid other hmem
   generalize asgAssignmentLevel st.arena st.a.aLevel other r 0 (st.arena.size r).toNat 0 = al at ha hlev
   refine RunInv.congr (st := { st with a := st.a.assign probing al false other r }) ?_ ha har hr H.res
-  refine H.run.assign H.ctx.lt_len H.res hvalid hun (UInt32.le_iff_toNat_le.mp hlev) _ ?_ ?_
-  · intro _ _
+  refine H.run.assign H.ctx.iLe H.res hvalid hun (UInt32.le_iff_toNat_le.mp hlev) _ ?_ ?_
+  · intro _ _ _
     right
     refine ⟨other, hmem, (assign_isTrue H.run.core.sizes hvalid other).mpr (Or.inl rfl), ?_⟩
     rw [assign_lvl H.run.core.sizes hvalid]
@@ -525,11 +531,11 @@ theorem step_unit {s0 : Solver} {i : Nat} {lit : Lit} {st : PS} {done rest : Lis
     exact UInt32.le_iff_toNat_le.mp hlev
   · intro r' _ hn b' hb'; exact hn b' (List.mem_append_left _ hb')
 
-theorem step_large {s0 : Solver} {i : Nat} {lit : Lit} {st : PS} {done rest : List WEntry}
-    {b : Lit} {r : Ref} (H : StepHyp s0 i lit st done rest (.large b r)) (probing jump : Bool)
+theorem step_large {s0 : Solver} {bey : Bool} {i : Nat} {lit : Lit} {st : PS} {done rest : List WEntry}
+    {b : Lit} {r : Ref} (H : StepHyp s0 i lit st done rest (.large b r) bey) (probing jump : Bool)
     (lv : UInt32) :
     RunInv s0 i (NOT lit) (PS.step probing jump lv (NOT lit) st (.large b r))
-      (done ++ [.large b r]) := by
+      (done ++ [.large b r]) bey := by
   unfold PS.step
   simp only
   by_cases hbt : vTrue (st.a.values.get! b.toNat) = true
@@ -584,12 +590,12 @@ namespace Solver
 open Arena
 
 /-- After a conflict only the output list changes. -/
-theorem RunInv.extend_conflict {s0 : Solver} {i : Nat} {n : Lit} {st : PS} {d : List WEntry}
-    (h : RunInv s0 i n st d) (hres : st.res.isSome) (more : List WEntry) (st' : PS)
+theorem RunInv.extend_conflict {s0 : Solver} {i : Nat} {n : Lit} {st : PS} {d : List WEntry} {bey : Bool}
+    (h : RunInv s0 i n st d bey) (hres : st.res.isSome) (more : List WEntry) (st' : PS)
     (ha : st'.a = st.a) (har : st'.arena = st.arena) (hr : st'.res = st.res) (hs : st'.s = st.s) :
-    RunInv s0 i n st' (d ++ more) := by
+    RunInv s0 i n st' (d ++ more) bey := by
   have hV : V s0 st' = V s0 st := by simp [V, ha, har]
-  refine ⟨?_, ?_, ?_, ?_, har ▸ h.arena, ?_, fun hn => by rw [hr] at hn; simp [hn] at hres, ?_, ?_, ?_⟩ <;>
+  refine ⟨?_, ?_, ?_, ?_, har ▸ h.arena, ?_, fun _ hn => by rw [hr] at hn; simp [hn] at hres, ?_, ?_, ?_⟩ <;>
     (try rw [hV])
   · exact h.core
   · exact h.trail
@@ -599,13 +605,13 @@ theorem RunInv.extend_conflict {s0 : Solver} {i : Nat} {n : Lit} {st : PS} {d : 
   · intro r hr' hn; rw [har]
     exact h.untouched r hr' (fun b hb => hn b (List.mem_append_left _ hb))
   · exact h.frames
-  · intro c hc; rw [hr] at hc; rw [hs]; exact h.conflict c hc
+  · intro hb c hc; rw [hr] at hc; rw [hs]; exact h.conflict hb c hc
 
 theorem run_inv {s0 : Solver} {i : Nat} {lit : Lit} (hctx : Ctx s0 i lit) (probing jump : Bool)
     {lv : UInt32} (hlv : lv.toNat ≤ s0.level.toNat) :
-    ∀ (es : List WEntry) (st : PS) (done : List WEntry), RunInv s0 i (NOT lit) st done →
+    ∀ (es : List WEntry) (st : PS) (done : List WEntry), RunInv s0 i (NOT lit) st done false →
     s0.entries (NOT lit) = done ++ es →
-    RunInv s0 i (NOT lit) (PS.run probing jump lv (NOT lit) st es) (done ++ es) := by
+    RunInv s0 i (NOT lit) (PS.run probing jump lv (NOT lit) st es) (done ++ es) false := by
   intro es
   induction es with
   | nil => intro st done h _; simpa [PS.run] using h
@@ -616,9 +622,9 @@ theorem run_inv {s0 : Solver} {i : Nat} {lit : Lit} (hctx : Ctx s0 i lit) (probi
       exact h.extend_conflict hres _ _ rfl rfl rfl rfl
     · have hres' : st.res = none := by simpa using hres
       rw [PS.run_cons_none st hres']
-      have H : StepHyp s0 i lit st done es e := ⟨hctx, h, hres', hsplit⟩
+      have H : StepHyp s0 i lit st done es e false := ⟨hctx.toS, h, fun _ => hres', hsplit⟩
       have hstep : RunInv s0 i (NOT lit) (PS.step probing jump lv (NOT lit) st e)
-          (done ++ [e]) := by
+          (done ++ [e]) false := by
         cases e with
         | bin b => exact step_bin H probing jump hlv
         | large b r => exact step_large H probing jump lv
@@ -640,7 +646,7 @@ theorem countRef_mem (r : Ref) : ∀ (L : List WEntry), 0 < countRef r L → ∃
 
 /-- A database clause watched by `NOT lit` is satisfied at the end of the round. -/
 theorem RunInv.watched_sat {s0 : Solver} {i : Nat} {lit : Lit} {st : PS} (hctx : Ctx s0 i lit)
-    (h : RunInv s0 i (NOT lit) st (s0.entries (NOT lit))) (hres : st.res = none)
+    (h : RunInv s0 i (NOT lit) st (s0.entries (NOT lit)) false) (hres : st.res = none)
     {c : List Lit} (hc : (V s0 st).InDB c) {w0 w1 : Lit} {rs : List Lit} (heq : c = w0 :: w1 :: rs)
     (hw : w0 = NOT lit ∨ w1 = NOT lit) :
     ∃ t ∈ c, (V s0 st).IsTrue t ∧ (V s0 st).lvl t ≤ s0.level.toNat := by
@@ -662,7 +668,7 @@ theorem RunInv.watched_sat {s0 : Solver} {i : Nat} {lit : Lit} {st : PS} (hctx :
           rw [← this]; omega
       exact hn (countRef_mem r _ this)
     obtain ⟨b, hb⟩ := hentry
-    rcases h.visit hres _ hb hl0 with ⟨n0, n1⟩ | ⟨t, ht, htt, hlt⟩
+    rcases h.visit rfl hres _ hb hl0 with ⟨n0, n1⟩ | ⟨t, ht, htt, hlt⟩
     · exfalso
       rcases hw with hw | hw
       · exact n0 (by unfold lit0; simp only [V_arena]; rw [e0, hw])
@@ -671,15 +677,15 @@ theorem RunInv.watched_sat {s0 : Solver} {i : Nat} {lit : Lit} {st : PS} (hctx :
   · simp only [List.cons.injEq] at heq
     obtain ⟨rfl, rfl, _⟩ := heq
     rcases hw with rfl | rfl
-    · have htt : (V s0 st).IsTrue y := h.visit hres (.bin y) hxy
+    · have htt : (V s0 st).IsTrue y := h.visit rfl hres (.bin y) hxy
       exact ⟨y, by simp, htt, h.lvl_true hctx.levelOK htt⟩
     · have hyx := (hctx.ws.bin _ _ hxy).1
-      have htt : (V s0 st).IsTrue x := h.visit hres (.bin x) hyx
+      have htt : (V s0 st).IsTrue x := h.visit rfl hres (.bin x) hyx
       exact ⟨x, by simp, htt, h.lvl_true hctx.levelOK htt⟩
 
 /-- Advancing the propagation pointer past `lit`. -/
 theorem RunInv.propFalse_succ {s0 : Solver} {i : Nat} {lit : Lit} {st : PS} {d : List WEntry}
-    (hctx : Ctx s0 i lit) (h : RunInv s0 i (NOT lit) st d) {w : Lit} {k : Nat}
+    (hctx : Ctx s0 i lit) (h : RunInv s0 i (NOT lit) st d false) {w : Lit} {k : Nat}
     (hf : (V s0 st).PropFalseAt (i + 1) w k) :
     (V s0 st).PropFalseAt i w k ∨ (w = NOT lit ∧ k = s0.level.toNat) := by
   obtain ⟨hfw, ⟨p, hp, hlt, hk⟩ | hroot⟩ := hf
@@ -700,12 +706,20 @@ theorem RunInv.propFalse_succ {s0 : Solver} {i : Nat} {lit : Lit} {st : PS} {d :
 
 /-- The watch invariant at the next pointer after a conflict-free round. -/
 theorem RunInv.invNext {s0 : Solver} {i : Nat} {lit : Lit} {st : PS} (hctx : Ctx s0 i lit)
-    (h : RunInv s0 i (NOT lit) st (s0.entries (NOT lit))) (hres : st.res = none) :
+    (h : RunInv s0 i (NOT lit) st (s0.entries (NOT lit)) false) (hres : st.res = none) :
     ∀ c, (V s0 st).InDB c → (V s0 st).InvSAt (i + 1) c := by
-  intro c hc w0 w1 rs heq k0 k1 h0 h1
+  intro c hc
+  have hbin : ∀ a b, c = [a, b] → ∀ k, (V s0 st).PropFalseAt (i + 1) b k → (V s0 st).lvl b = 0 →
+      ∃ t ∈ c, (V s0 st).IsTrue t ∧ (V s0 st).lvl t ≤ k := by
+    intro a b heq k hb hl
+    rcases h.propFalse_succ hctx hb with hb' | ⟨hwb, hkb⟩
+    · exact (h.inv c hc).2 a b heq k hb' hl
+    · obtain ⟨t, ht, htt, hlt⟩ := h.watched_sat hctx hres hc (w0 := a) (w1 := b) (rs := []) heq (Or.inr hwb)
+      exact ⟨t, ht, htt, by omega⟩
+  refine ⟨fun w0 w1 rs heq k0 k1 h0 h1 => ?_, hbin⟩
   rcases h.propFalse_succ hctx h0 with h0' | ⟨hw0, hk0⟩
   · rcases h.propFalse_succ hctx h1 with h1' | ⟨hw1, hk1⟩
-    · exact h.inv c hc w0 w1 rs heq k0 k1 h0' h1'
+    · exact (h.inv c hc).1 w0 w1 rs heq k0 k1 h0' h1'
     · obtain ⟨t, ht, htt, hlt⟩ := h.watched_sat hctx hres hc heq (Or.inr hw1)
       exact ⟨t, ht, htt, by omega⟩
   · obtain ⟨t, ht, htt, hlt⟩ := h.watched_sat hctx hres hc heq (Or.inl hw0)

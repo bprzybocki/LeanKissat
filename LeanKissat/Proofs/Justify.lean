@@ -27,6 +27,20 @@ theorem litVal_NOT (β : Nat → Bool) (l : Lit) : litVal β (NOT l) = !litVal �
 def Implied (Φ : (Nat → Bool) → Prop) (c : List Lit) : Prop :=
   ∀ β, Φ β → ∃ x ∈ c, litVal β x = true
 
+/-- Binary resolution on `o`. -/
+theorem Implied.resolve2 {Φ : (Nat → Bool) → Prop} {x o r : Lit} (h1 : Implied Φ [x, o])
+    (h2 : Implied Φ [NOT o, r]) : Implied Φ [x, r] := by
+  intro β hβ
+  obtain ⟨y, hy, hv⟩ := h1 β hβ
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at hy
+  rcases hy with rfl | rfl
+  · exact ⟨y, by simp, hv⟩
+  · obtain ⟨z, hz, hv'⟩ := h2 β hβ
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hz
+    rcases hz with rfl | rfl
+    · rw [litVal_NOT, hv] at hv'; simp at hv'
+    · exact ⟨z, by simp, hv'⟩
+
 /-- Every database clause is implied. -/
 def DBImplied (Φ : (Nat → Bool) → Prop) (s : Solver) : Prop := ∀ c, s.InDB c → Implied Φ c
 
@@ -57,6 +71,11 @@ theorem Implied.unit {Φ : (Nat → Bool) → Prop} {c : List Lit} (h : Implied 
 def reasonOf (s : Solver) (l : Lit) : UInt32 := s.reasonIdx (IDX l)
 def binOf (s : Solver) (l : Lit) : Bool := s.isBinaryReason (IDX l)
 
+theorem reasonOf_NOT (s : Solver) (l : Lit) : s.reasonOf (NOT l) = s.reasonOf l := by
+  simp [reasonOf, IDX_NOT]
+theorem binOf_NOT (s : Solver) (l : Lit) : s.binOf (NOT l) = s.binOf l := by
+  simp [binOf, IDX_NOT]
+
 /-- `a` is on the trail before `b`. -/
 def Before (s : Solver) (a b : Lit) : Prop := [a, b].Sublist s.trailL
 
@@ -65,11 +84,14 @@ def Before (s : Solver) (a b : Lit) : Prop := [a, b].Sublist s.trailL
 def Ante (s : Solver) (l x : Lit) : Prop :=
   s.IsFalse x ∧ s.lvl x ≤ s.lvl l ∧ (0 < s.lvl x → s.Before (NOT x) l)
 
-/-- The reason of the true literal `l` justifies it. -/
+/-- The reason of the true literal `l` justifies it. A binary reason is the other literal
+  of an implied binary clause (`BinImplied`): a watched binary clause, or with
+  `jumpreasons` a resolvent of watched binary clauses. A large reason clause watches the
+  literal (it is one of the first two literals; `large_on_the_fly_strengthen` relies on this). -/
 def ReasonAt (s : Solver) (l : Lit) : Prop :=
-  s.reasonOf l = DECISION_REASON ∨
-  (s.binOf l = true ∧ s.BinWatched l (s.reasonOf l) ∧ s.Ante l (s.reasonOf l)) ∨
-  (s.binOf l = false ∧ s.LiveRef (s.reasonOf l) ∧ l ∈ s.clauseL (s.reasonOf l) ∧
+  (s.binOf l = false ∧ s.reasonOf l = DECISION_REASON) ∨
+  (s.binOf l = true ∧ s.Ante l (s.reasonOf l)) ∨
+  (s.binOf l = false ∧ s.LiveRef (s.reasonOf l) ∧ l ∈ (s.clauseL (s.reasonOf l)).take 2 ∧
     ∀ x ∈ s.clauseL (s.reasonOf l), x ≠ l → s.Ante l x)
 
 theorem ante_congr {s t : Solver} (ha : t.asg = s.asg) {l x : Lit} : t.Ante l x ↔ s.Ante l x := by
@@ -79,31 +101,93 @@ theorem ante_congr {s t : Solver} (ha : t.asg = s.asg) {l x : Lit} : t.Ante l x 
 theorem reasonAt_congr {s t : Solver} (ha : t.asg = s.asg)
     (hl : ∀ r, s.LiveRef r → t.LiveRef r)
     (hc : ∀ r, s.LiveRef r → ∀ x, x ∈ t.clauseL r ↔ x ∈ s.clauseL r)
-    (hb : ∀ a b, s.BinWatched a b → t.BinWatched a b) {l : Lit} (h : s.ReasonAt l) :
+    (_hb : ∀ a b, s.BinWatched a b → t.BinWatched a b) {l : Lit} (h : s.ReasonAt l)
+    (hw : ∀ r, s.LiveRef r → l ∈ (s.clauseL r).take 2 → l ∈ (t.clauseL r).take 2) :
     t.ReasonAt l := by
   have eR : t.reasonOf = s.reasonOf := by funext l; simp [reasonOf, reasonIdx, ha]
   have eB : t.binOf = s.binOf := by funext l; simp [binOf, isBinaryReason, abit, abits, ha]
   unfold ReasonAt
   rw [eR, eB]
-  rcases h with e | ⟨b1, b2, b3⟩ | ⟨b1, b2, b3, b4⟩
+  rcases h with e | ⟨b1, b3⟩ | ⟨b1, b2, b3, b4⟩
   · exact Or.inl e
-  · exact Or.inr (Or.inl ⟨b1, hb _ _ b2, (ante_congr ha).mpr b3⟩)
-  · exact Or.inr (Or.inr ⟨b1, hl _ b2, (hc _ b2 l).mpr b3,
+  · exact Or.inr (Or.inl ⟨b1, (ante_congr ha).mpr b3⟩)
+  · exact Or.inr (Or.inr ⟨b1, hl _ b2, hw _ b2 b3,
       fun x hx hne => (ante_congr ha).mpr (b4 x ((hc _ b2 x).mp hx) hne)⟩)
+
+/-- `ReasonAt` where a large reason clause need not contain the literal: after on-the-fly
+  strengthening removed it, the literal stays assigned until the analysis backtracks. Every
+  literal of such a clause is false before the literal, so resolving on it is still sound. -/
+def ReasonAtA (s : Solver) (l : Lit) : Prop :=
+  (s.binOf l = false ∧ s.reasonOf l = DECISION_REASON) ∨
+  (s.binOf l = true ∧ s.Ante l (s.reasonOf l)) ∨
+  (s.binOf l = false ∧ s.reasonOf l ∈ s.refsL ∧
+    (∃ d, s.InDB d ∧ ∀ x ∈ d, x = l ∨ x ∈ s.clauseL (s.reasonOf l) ∨ (s.IsFalse x ∧ s.lvl x = 0)) ∧
+    ∀ x ∈ s.clauseL (s.reasonOf l), x ≠ l → s.Ante l x)
+
+theorem ReasonAt.toA {s : Solver} {l : Lit} (h : s.ReasonAt l) : s.ReasonAtA l := by
+  rcases h with e | e | ⟨b1, b2, _, b4⟩
+  · exact Or.inl e
+  · exact Or.inr (Or.inl e)
+  · exact Or.inr (Or.inr ⟨b1, b2.1, ⟨_, Or.inl ⟨_, b2, rfl⟩, fun x hx => Or.inr (Or.inl hx)⟩, b4⟩)
+
+theorem clauseL_take2 (s : Solver) (r : Ref) (h : 2 ≤ (s.arena.size r).toNat) :
+    (s.clauseL r).take 2 = [s.arena.lit r 0, s.arena.lit r 1] := by
+  unfold clauseL
+  rw [← List.map_take, List.take_range, Nat.min_eq_left h]; rfl
+
+theorem mem_take2 {s : Solver} {r : Ref} (h : 2 ≤ (s.arena.size r).toNat) {l : Lit} :
+    l ∈ (s.clauseL r).take 2 ↔ l = s.arena.lit r 0 ∨ l = s.arena.lit r 1 := by
+  rw [clauseL_take2 s r h]; simp
 
 /-- Every true literal above the root level is justified by its reason. -/
 def ReasonOK (s : Solver) : Prop := ∀ l, s.IsTrue l → 0 < s.lvl l → s.ReasonAt l
+
+/-- The binary reason clauses of the true literals above the root level are implied. -/
+def BinImplied (Φ : (Nat → Bool) → Prop) (s : Solver) : Prop :=
+  ∀ l, s.IsTrue l → 0 < s.lvl l → s.binOf l = true → Implied Φ [l, s.reasonOf l]
+
+theorem BinImplied.of_eq {Φ : (Nat → Bool) → Prop} {s t : Solver} (eT : t.IsTrue = s.IsTrue)
+    (eL : t.lvl = s.lvl) (eB : t.binOf = s.binOf) (eR : t.reasonOf = s.reasonOf)
+    (h : BinImplied Φ s) : BinImplied Φ t := by
+  unfold BinImplied; rw [eR, eB, eT, eL]; exact h
+
+theorem BinImplied.congr {Φ : (Nat → Bool) → Prop} {s t : Solver} (ha : t.asg = s.asg)
+    (h : BinImplied Φ s) : BinImplied Φ t := by
+  have eR : t.reasonOf = s.reasonOf := by funext l; simp [reasonOf, reasonIdx, ha]
+  have eB : t.binOf = s.binOf := by funext l; simp [binOf, isBinaryReason, abit, abits, ha]
+  have eT : t.IsTrue = s.IsTrue := by funext l; simp [IsTrue, ha]
+  have eL : t.lvl = s.lvl := by funext l; simp [lvl, ha]
+  unfold BinImplied; rw [eR, eB, eT, eL]; exact h
+
+/-- `unflushed` counts the root-level literals on the trail (C asserts
+  `SIZE_ARRAY (solver->trail) == solver->unflushed` in `kissat_flush_trail`, and
+  `kissat_trail_flushed` after `kissat_resume_sparse_mode`). -/
+def _root_.LeanKissat.Asg.UFCount (a : Asg) : Prop :=
+  a.trail.view.countP (fun l => a.aLevel.get! (IDX l).toNat == 0) = a.unflushed.toNat
 
 /-- The per-variable reason arrays cover all variables, and literals of variables
   beyond `vars` are unassigned. -/
 def ReasonSizes (s : Solver) : Prop :=
   s.vars.toNat ≤ s.asg.aReason.size ∧ s.vars.toNat ≤ s.asg.aBits.size ∧
   (∀ j, 2 * s.vars.toNat ≤ j → s.asg.values.get! j = 0) ∧
-  -- `unassigned` counts the unassigned variables
-  s.asg.unassigned.toNat +
-    (List.range s.vars.toNat).countP (fun v => s.asg.values.get! (2 * v) != 0) = s.vars.toNat ∧
   -- the trail assigns each variable at most once
-  (s.trailL.map IDX).Nodup
+  (s.trailL.map IDX).Nodup ∧
+  s.asg.UFCount
+
+theorem _root_.LeanKissat.Asg.UFCount_eq {a b : Asg} (ht : a.trail = b.trail) (hl : a.aLevel = b.aLevel)
+    (hu : a.unflushed = b.unflushed) : a.UFCount = b.UFCount := by
+  unfold Asg.UFCount; rw [ht, hl, hu]
+
+theorem ufCount_iff (s : Solver) :
+    s.asg.UFCount ↔ s.trailL.countP (fun l => s.lvl l == 0) = s.asg.unflushed.toNat := by
+  unfold Asg.UFCount trailL
+  have : (fun l => s.asg.aLevel.get! (IDX l).toNat == 0) = (fun l => s.lvl l == 0) := by
+    funext l; unfold lvl
+    rw [Bool.eq_iff_iff, beq_iff_eq, beq_iff_eq, ← UInt32.toNat_inj]; rfl
+  rw [this]
+
+theorem ReasonSizes.nodup {s : Solver} (h : s.ReasonSizes) : (s.trailL.map IDX).Nodup := h.2.2.2.1
+theorem ReasonSizes.ufc {s : Solver} (h : s.ReasonSizes) : s.asg.UFCount := h.2.2.2.2
 
 /-- True literals are valid. -/
 theorem ReasonSizes.valid {s : Solver} (h : s.ReasonSizes) {l : Lit} (hl : s.IsTrue l) :
@@ -122,6 +206,39 @@ namespace Solver
 section
 variable {s : Solver} {probing : Bool} {level : UInt32} {binary : Bool} {lit : Lit}
   {reason : UInt32}
+
+theorem countP_eq_le_one (n : Nat) : ∀ (L : List Nat), L.Nodup → L.countP (fun x => x == n) ≤ 1 := by
+  intro L
+  induction L with
+  | nil => simp
+  | cons x xs ih =>
+    intro h
+    rw [List.nodup_cons] at h
+    by_cases e : x = n
+    · subst e
+      have : xs.countP (fun y => y == x) = 0 := by
+        rw [List.countP_eq_zero]; intro y hy; simp; intro e; subst e; exact h.1 hy
+      simp [this]
+    · have := ih h.2; simp [e]; omega
+
+theorem nodup_length_le : ∀ (n : Nat) (L : List Nat), L.Nodup → (∀ x ∈ L, x < n) → L.length ≤ n := by
+  intro n
+  induction n with
+  | zero => intro L _ hl; cases L with
+    | nil => simp
+    | cons x _ => have := hl x (by simp); omega
+  | succ n ih =>
+    intro L hnd hl
+    have h1 := ih (L.filter (fun x => x != n)) (hnd.filter _) (by
+      intro x hx
+      simp at hx
+      have := hl x hx.1; omega)
+    have h2 := List.length_eq_countP_add_countP (fun x => x != n) (l := L)
+    have h3 := countP_eq_le_one n L hnd
+    have h4 : L.countP (fun x => ¬ (x != n)) = L.countP (fun x => x == n) := by
+      apply List.countP_congr; intro x _; simp
+    rw [List.countP_eq_length_filter] at h2
+    omega
 
 theorem countP_range_update (p q : Nat → Bool) (v : Nat) (hq : q v = true) (hp : p v = false)
     (he : ∀ w, w ≠ v → q w = p w) :
@@ -172,7 +289,14 @@ theorem assign_reasonSizes (h : s.ReasonSizes) (hc : s.Core) (hl : s.ValidLit li
     · exact e
     · exact absurd e hnt
     · exact absurd e hnf
-  obtain ⟨r1, r2, r3, r4, r5⟩ := h
+  have hvalT : ∀ l ∈ s.trailL, s.ValidLit l := fun l hl' => h.valid (hc.trailTrue l hl')
+  have hneT : ∀ l ∈ s.trailL, IDX l ≠ IDX lit := by
+    intro l hl' e
+    rcases (IDX_eq_iff l lit).mp e with rfl | rfl
+    · exact hun.1 (hc.trailTrue _ hl')
+    · have := hc.trailTrue _ hl'
+      exact hun.2 (by have := (hc.valCons (NOT lit)).1.mp this; rwa [NOT_NOT] at this)
+  obtain ⟨r1, r2, r3, r5, r6⟩ := h
   refine ⟨?_, ?_, ?_, ?_, ?_⟩
   · simp only [withAssign, Asg.assign, U32Vec.size_set!]; exact r1
   · simp only [withAssign, Asg.assign, ByteArray.size_set!']; exact r2
@@ -180,37 +304,6 @@ theorem assign_reasonSizes (h : s.ReasonSizes) (hc : s.Core) (hl : s.ValidLit li
     rw [hv] at hj
     rw [hval, ite_eq_right (by omega), ite_eq_right (by omega)]
     exact r3 j hj
-  · rw [hv]
-    have hvar : (IDX lit).toNat < s.vars.toNat := hl
-    have hcnt := countP_range_update (fun v => s.asg.values.get! (2 * v) != 0)
-      (fun v => (s.withAssign probing level binary lit reason).asg.values.get! (2 * v) != 0)
-      (IDX lit).toNat
-      (by
-        rcases two_mul_idx lit with e | e <;> rw [e, hval]
-        · rw [ite_eq_right (lit_toNat_ne_not lit), ite_eq_left rfl]; decide
-        · rw [ite_eq_left rfl]; decide)
-      (by
-        rcases two_mul_idx lit with e | e <;> rw [e]
-        · rw [hx0]; rfl
-        · rw [hnx0]; rfl)
-      (by
-        intro w hw
-        have e1 : 2 * w ≠ (NOT lit).toNat := by
-          intro e; apply hw; have := IDX_toNat (NOT lit); rw [IDX_NOT] at this; omega
-        have e2 : 2 * w ≠ lit.toNat := by
-          intro e; apply hw; have := IDX_toNat lit; omega
-        rw [hval, ite_eq_right e1, ite_eq_right e2])
-      s.vars.toNat hvar
-    -- the unassigned counter
-    have hlt : (List.range s.vars.toNat).countP (fun v => s.asg.values.get! (2 * v) != 0) <
-        s.vars.toNat := by
-      have := List.countP_le_length (p := fun v => (s.withAssign probing level binary lit reason).asg.values.get! (2 * v) != 0) (l := List.range s.vars.toNat)
-      simp at this; omega
-    have hu : 1 ≤ s.asg.unassigned.toNat := by omega
-    show (s.asg.unassigned - 1).toNat + _ = _
-    rw [UInt32.toNat_sub_of_le _ _ (by rw [UInt32.le_iff_toNat_le]; simpa using hu)]
-    have : (1 : UInt32).toNat = 1 := rfl
-    rw [this, hcnt]; omega
   · rw [assign_trailL, List.map_append, List.nodup_append]
     refine ⟨r5, by simp, ?_⟩
     intro a ha b hb
@@ -221,6 +314,48 @@ theorem assign_reasonSizes (h : s.ReasonSizes) (hc : s.Core) (hl : s.ValidLit li
     · exact hun.1 (hc.trailTrue _ hl')
     · have := hc.trailTrue _ hl'
       exact hun.2 (by have := (hc.valCons (NOT lit)).1.mp this; rwa [NOT_NOT] at this)
+  · -- the unflushed counter
+    have hvar : (IDX lit).toNat < s.vars.toNat := hl
+    have hlen : s.trailL.length + 1 ≤ s.vars.toNat := by
+      have hnd : ((lit :: s.trailL).map IDX).Nodup := by
+        rw [List.map_cons, List.nodup_cons]
+        refine ⟨fun hm => ?_, r5⟩
+        obtain ⟨l, hl', e⟩ := List.mem_map.mp hm
+        exact hneT l hl' e
+      have := nodup_length_le s.vars.toNat (((lit :: s.trailL).map IDX).map UInt32.toNat)
+        (List.Pairwise.map (R := fun a b : UInt32 => a ≠ b) (S := fun a b : Nat => a ≠ b) UInt32.toNat
+          (fun a b hab e => hab (UInt32.toNat_inj.mp e)) hnd)
+        (by
+          intro x hx
+          simp only [List.map_map, List.mem_map, Function.comp, List.mem_cons] at hx
+          obtain ⟨l, hl', rfl⟩ := hx
+          rcases hl' with rfl | hl'
+          · exact hvar
+          · exact hvalT l hl')
+      simpa using this
+    have hcnt : s.trailL.countP (fun l => s.lvl l == 0) ≤ s.trailL.length := List.countP_le_length
+    have hu := (ufCount_iff s).mp r6
+    have hvb : s.vars.toNat < 2 ^ 32 := s.vars.toNat_lt
+    rw [ufCount_iff, assign_trailL, List.countP_append]
+    have e1 : s.trailL.countP (fun l => (s.withAssign probing level binary lit reason).lvl l == 0) =
+        s.trailL.countP (fun l => s.lvl l == 0) := by
+      apply List.countP_congr; intro l hl'
+      rw [assign_lvl hs hl, ite_eq_right (hneT l hl')]
+    rw [e1, hu]
+    show _ = (s.asg.unflushed + (level == 0).toUInt32).toNat
+    rw [List.countP_singleton, assign_lvl hs hl, ite_eq_left rfl, UInt32.toNat_add]
+    by_cases hz : level = 0
+    · subst hz
+      have : ((0 : UInt32) == 0).toUInt32 = 1 := rfl
+      rw [this]
+      have : (1 : UInt32).toNat = 1 := rfl
+      rw [this, Nat.mod_eq_of_lt (by omega)]; simp
+    · have h0 : (level == 0) = false := by simpa using hz
+      have h1 : (level.toNat == 0) = false := by
+        simp only [beq_eq_false_iff_ne]; intro e; exact hz (UInt32.toNat_inj.mp e)
+      rw [h0, h1]
+      have : (false.toUInt32).toNat = 0 := rfl
+      rw [this, Nat.add_zero, Nat.mod_eq_of_lt (UInt32.toNat_lt _)]; simp
 
 theorem assign_reasonOf_ne (l : Lit) (hne : IDX l ≠ IDX lit) :
     (s.withAssign probing level binary lit reason).reasonOf l = s.reasonOf l := by

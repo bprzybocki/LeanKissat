@@ -3,7 +3,7 @@ import LeanKissat.Proofs.ImportAdd
 /-!
 # Main theorems
 
-For the options of the `--plain` configuration, `solveCNF` is sound:
+For the options covered by the proofs, `solveCNF` is sound:
 * result 20 (UNSAT) implies that `F` is unsatisfiable;
 * result 10 (SAT) implies that the reported model satisfies `F`.
 -/
@@ -12,11 +12,9 @@ namespace LeanKissat
 open Std.Sat
 open Solver
 
-/-- The options the proofs rely on (all set by `--plain`). -/
+/-- The options the proofs rely on (`otfs = compact = 0`; all other options are arbitrary). -/
 structure PlainConfig (o : Options) : Prop where
   plain : PlainOpts o
-  jump : o.jumpreasons = 0
-  tumble : o.tumble = 0
 
 theorem foldl_max_ge (L : List (Literal Nat)) : ∀ m, m ≤ L.foldl (fun m l => max m (l.1 + 1)) m := by
   induction L with
@@ -76,12 +74,14 @@ theorem maxVar_spec (F : CNF Nat) :
   omega
 
 /-- The state after adding the clauses `L` (a prefix of the input). -/
-def ImpAll (F : CNF Nat) (L : List (CNF.Clause Nat)) (s : Solver) : Prop :=
-  (s.inconsistent = true ∧ ¬ ∃ β, PhiF F β) ∨ (Flagged s ∧ s.inconsistent = false) ∨
-  (ImpBase F s ∧ ∀ c ∈ L, CovC s c)
+def ImpAll (F : CNF Nat) (N : Nat) (L : List (CNF.Clause Nat)) (s : Solver) : Prop :=
+  (s.inconsistent = true ∧ F.Unsat) ∨ (Flagged s ∧ s.inconsistent = false) ∨
+  (ImpGood F N s ∧ ∀ c ∈ L, CovC s c ∧ ∀ l ∈ c.literals, s.Imported (l.1 + 1))
 
-theorem importAll (F : CNF Nat) : ∀ (M : List (CNF.Clause Nat)), (∀ c ∈ M, c ∈ F.clauses.toList) →
-    ∀ (L : List (CNF.Clause Nat)) (s : Solver), ImpAll F L s → ImpAll F (L ++ M) (M.foldl addClause s) := by
+theorem importAll (F : CNF Nat) (N : Nat) (hN : ∀ c ∈ F.clauses.toList, ∀ l ∈ c.literals, l.1 + 1 ≤ N)
+    (hF : ∀ c ∈ F.clauses.toList, ∀ l ∈ c.literals, l.1 < 2 ^ 30) :
+    ∀ (M : List (CNF.Clause Nat)), (∀ c ∈ M, c ∈ F.clauses.toList) →
+    ∀ (L : List (CNF.Clause Nat)) (s : Solver), ImpAll F N L s → ImpAll F N (L ++ M) (M.foldl addClause s) := by
   intro M
   induction M with
   | nil => intro _ L s h; simpa using h
@@ -91,37 +91,78 @@ theorem importAll (F : CNF Nat) : ∀ (M : List (CNF.Clause Nat)), (∀ c ∈ M,
     have hcs : ∀ c' ∈ cs, c' ∈ F.clauses.toList := fun c' h' => hM c' (List.mem_cons_of_mem _ h')
     have := ih hcs (L ++ [c]) (addClause s c) ?_
     · simpa using this
-    rcases h with ⟨hi, hu⟩ | ⟨hf, hi⟩ | ⟨hb, hcov⟩
+    rcases h with ⟨hi, hu⟩ | ⟨hf, hi⟩ | ⟨hg, hcov⟩
     · have k := addClause_bad s c (Or.inl hi)
       exact Or.inl ⟨by rw [k.1]; exact hi, hu⟩
     · have k := addClause_bad s c (Or.inr hf)
       refine Or.inr (Or.inl ⟨?_, by rw [k.1]; exact hi⟩)
       obtain ⟨e1, e2, e3, e4⟩ := k
       unfold Flagged at *; rw [e2, e3, e4]; exact hf
-    · rcases addClause_spec hb hc with h' | h' | ⟨hb', hm, hcv⟩
+    · rcases addClause_spec hg hc (hN c hc) hF with h' | h' | ⟨hg', hm, hme, hcv, himp⟩
       · exact Or.inl h'
       · exact Or.inr (Or.inl h')
-      · refine Or.inr (Or.inr ⟨hb', fun c' hc' => ?_⟩)
+      · refine Or.inr (Or.inr ⟨hg', fun c' hc' => ?_⟩)
         rcases List.mem_append.mp hc' with hc' | hc'
-        · exact (hcov c' hc').mono hm hb.search.inv.core hb'.search.inv.core
-        · simp at hc'; subst hc'; exact hcv
+        · obtain ⟨h1, h2⟩ := hcov c' hc'
+          exact ⟨h1.mono hm hg.base.search.inv.core hg'.base.search.inv.core
+            (fun l hl => cnfLit_ext hme (h2 l hl)), fun l hl => (hme _ (h2 l hl)).1⟩
+        · simp at hc'; subst hc'; exact ⟨hcv, himp⟩
 
-theorem reserved_impBase {F : CNF Nat} {opts : Options} {s : Solver} (hr : Reserved s opts F.maxVar)
-    (hc : PlainConfig opts) : ImpBase F s := by
+theorem reserved_actInv {opts : Options} {n : Nat} {s : Solver} (hr : Reserved s opts n) : ActInv s := by
   have hf := hr.fresh
-  have hsinv : SInv (PhiF F) s := hf.sinv (by rw [hr.options]; exact hc.jump)
-  refine ⟨⟨hsinv, fun d hd => absurd hd (hf.not_inDB d), fun i b _ => by unfold abit abits; simp [hf.aBits],
-      hr.clause, fun e => by rw [hr.inconsistent] at e; simp at e, hr.watching, by rw [hr.options]; exact hc.plain,
-      hr.imp⟩, hf.level, by rw [hf.propagate, hf.trailL]; rfl, hr.marks, by rw [hr.vars]; exact hr.marksSize,
-    hr.cs, hr.ct, hr.csh, ?_, by rw [hr.options]; exact hc.tumble, ?_, hr.inconsistent, ?_⟩
-  · intro v hv
-    left; have := hr.active v (by rw [← hr.vars]; exact hv)
+  have hA : ∀ v, asgF s.asg v = false := by intro v; unfold asgF; simp [hf.values]
+  have hact : ∀ v, v < s.vars.toNat → actF s.flags v = true := by
+    intro v hv
+    have := hr.active v (by rw [← hr.vars]; exact hv)
     unfold isActive varFlags at this
     have e : (UInt32.ofNat v).toNat = v := by have := hf.small; simp; omega
     rw [e] at this; exact this
-  · intro c hcF l hl; rw [hr.vars]; exact (maxVar_spec F).1 c hcF l hl
-  · obtain ⟨n1, n2, n3⟩ := hr.notFlagged
-    intro h; unfold Flagged at h; rw [n1, n2, n3] at h; simp at h
+  have hN : ∀ v, v < s.vars.toNat → nvF s.flags s.asg v = false := by
+    intro v hv; unfold nvF; rw [hact v hv]; rfl
+  refine ⟨⟨?_, fun v _ h1 _ => by rw [hA] at h1; exact absurd h1 (by simp), hr.bound⟩,
+    fun c hc => absurd hc (hf.not_inDB c), hr.dec⟩
+  have e1 : cntAF s.asg s.vars.toNat = 0 := List.countP_eq_zero.mpr (fun v _ => by simp [hA v])
+  have e2 : cntNF s.flags s.asg s.vars.toNat = 0 :=
+    List.countP_eq_zero.mpr (fun v hv => by simp [hN v (List.mem_range.mp hv)])
+  rw [e1, e2, hf.unassigned]; rfl
+
+theorem reserved_impBase {Φ : (Nat → Bool) → Prop} {opts : Options} {n : Nat} {s : Solver} (hr : Reserved s opts n)
+    (hc : PlainConfig opts) : ImpBase Φ s := by
+  have hf := hr.fresh
+  have hsinv : SInv Φ s := hf.sinv
+  refine ⟨⟨hsinv, fun d hd => absurd hd (hf.not_inDB d), fun i b _ => by unfold abit abits; simp [hf.aBits],
+      hr.clause, fun e => by rw [hr.inconsistent] at e; simp at e, hr.watching, by rw [hr.options]; exact hc.plain,
+      hr.imp.weak hr.exp, hr.marks, fun i hi hne => absurd (hr.ll i hi) hne, reserved_actInv hr⟩, hf.level,
+    by rw [hf.propagate, hf.trailL]; rfl, hr.marks, hr.cs, hr.ct, hr.csh, hr.inconsistent, ?_, hr.ll⟩
+  obtain ⟨n1, n2, n3⟩ := hr.notFlagged
+  intro h; unfold Flagged at h; rw [n1, n2, n3] at h; simp at h
+
+theorem countP_interval (k : Nat) : ∀ N, k ≤ N →
+    (List.range (N + 1)).countP (fun e => Decidable.decide (1 ≤ e ∧ e ≤ k)) = k := by
+  have key : ∀ N, (List.range (N + 1)).countP (fun e => Decidable.decide (1 ≤ e ∧ e ≤ k)) = min k N := by
+    intro N
+    induction N with
+    | zero => simp
+    | succ N ih =>
+      rw [List.range_succ, List.countP_append, ih]
+      by_cases h : N + 1 ≤ k
+      · simp [h]; omega
+      · simp [h]; omega
+  intro N hN; rw [key]; omega
+
+theorem reserved_good {F : CNF Nat} {opts : Options} {k N : Nat} {s : Solver} (hr : Reserved s opts k)
+    (hcap : CapOK N s) (hk : k ≤ N) (htum : opts.tumble = 0 → k = N) (hc : PlainConfig opts) : ImpGood F N s := by
+  have hcnt : s.nImp N = k := by
+    unfold nImp
+    rw [← countP_interval k N hk]
+    apply List.countP_congr
+    intro e _
+    have : s.impB e = true ↔ 1 ≤ e ∧ e ≤ k := by
+      rw [impB_iff]; exact ⟨hr.range e, fun ⟨h1, h2⟩ => hr.all e h1 h2⟩
+    simp [this]
+  refine ⟨⟨hcap, hr.imp, hr.bsize, fun e he => ⟨(hr.range e he).1, by have := (hr.range e he).2; omega⟩, hr.bits,
+    by rw [hr.vars, hcnt], fun ht e h1 h2 => hr.all e h1 (by rw [htum (by rw [← hr.options]; exact ht)]; exact h2)⟩,
+    fun _ _ => reserved_impBase hr hc⟩
 
 theorem search_flagged {P : Procedures} (hpre : ∀ s, (P.preprocess s).1 = 0 ∧ Flagged (P.preprocess s).2)
     {s : Solver} (hf : Flagged s) (hi : s.inconsistent = false) : (search P s).1 = 0 := by
@@ -164,41 +205,56 @@ theorem procedures_hyps :
     (∀ s, (procedures.preprocess s).1 = 0 ∧ Flagged (procedures.preprocess s).2) :=
   ⟨fun _s => ⟨rfl, Or.inr (Or.inr rfl)⟩, fun _s => ⟨rfl, Or.inr (Or.inr rfl)⟩, fun _s => ⟨rfl, Or.inr (Or.inr rfl)⟩⟩
 
+theorem procsOK {Φ : (Nat → Bool) → Prop} (hred : ReduceOK Φ Solver.reduce)
+    (hreph : ProcOK Φ Solver.rephase rephasing) : ProcsOK Φ procedures :=
+  ⟨hred, reorder_ok _, hreph, procedures_hyps.1, procedures_hyps.2.1⟩
+
 /-- The state handed to `kissat_search` after importing `F`. -/
 theorem import_spec {opts : Options} {F : CNF Nat} (hc : PlainConfig opts) (hv : CNF.ValidVars F) :
-    ImpAll F F.clauses.toList (F.clauses.foldl addClause ((Solver.init opts).reserve F.maxVar)) := by
+    ImpAll F F.maxVar F.clauses.toList (F.clauses.foldl addClause ((Solver.init opts).reserve F.maxVar)) := by
   have hn := (maxVar_spec F).2 hv
-  have hr := init_reserve_spec opts F.maxVar hn hc.tumble
-  have hb := reserved_impBase hr hc
-  have := importAll F F.clauses.toList (fun c h => h) [] _ (Or.inr (Or.inr ⟨hb, fun c hc => by simp at hc⟩))
+  have hF : ∀ c ∈ F.clauses.toList, ∀ l ∈ c.literals, l.1 < 2 ^ 30 := by
+    intro c hc l hl; have := (maxVar_spec F).1 c hc l hl; omega
+  have hg : ImpGood F F.maxVar ((Solver.init opts).reserve F.maxVar) := by
+    by_cases ht : opts.tumble = 0
+    · obtain ⟨hr, hcap⟩ := init_reserve_spec opts F.maxVar hn ht
+      exact reserved_good hr hcap (Nat.le_refl _) (fun _ => rfl) hc
+    · obtain ⟨hr, hcap⟩ := init_reserve_lazy opts F.maxVar hn ht
+      exact reserved_good hr hcap (Nat.zero_le _) (fun h => absurd h ht) hc
+  have := importAll F F.maxVar (fun c hc l hl => (maxVar_spec F).1 c hc l hl) hF F.clauses.toList (fun c h => h) [] _
+    (Or.inr (Or.inr ⟨hg, fun c hc => by simp at hc⟩))
   rw [← Array.foldl_toList]; simpa using this
 
-/-- Soundness of UNSAT answers (`--plain`; assuming the reduce procedure keeps the invariants). -/
+/-- Soundness of UNSAT answers (assuming the reduce and rephase procedures keep the invariants). -/
 theorem solveCNF_unsat {opts : Options} {F : CNF Nat} (hc : PlainConfig opts) (hv : CNF.ValidVars F)
-    (hred : ReduceOK (PhiF F) Solver.reduce) : (solveCNF opts F).1 = 20 → F.Unsat := by
+    (hred : ∀ Φ, ReduceOK Φ Solver.reduce) (hreph : ∀ Φ, ProcOK Φ Solver.rephase rephasing) :
+    (solveCNF opts F).1 = 20 → F.Unsat := by
   intro h20
-  have hF : ∀ c ∈ F.clauses.toList, ∀ l ∈ c.literals, l.1 < 2 ^ 31 := by
+  have hF : ∀ c ∈ F.clauses.toList, ∀ l ∈ c.literals, l.1 < 2 ^ 30 := by
     have := (maxVar_spec F).2 hv; intro c hc l hl; have := (maxVar_spec F).1 c hc l hl; omega
-  obtain ⟨hp1, hp2, hp3⟩ := procedures_hyps
+  obtain ⟨_, _, hp3⟩ := procedures_hyps
   unfold solveCNF at h20
   dsimp only at h20
-  rcases import_spec hc hv with ⟨_, hu⟩ | ⟨hf, hi⟩ | ⟨hb, _⟩
-  · exact unsat_of_phiF hF hu
+  rcases import_spec hc hv with ⟨_, hu⟩ | ⟨hf, hi⟩ | ⟨hg, _⟩
+  · exact hu
   · rw [search_flagged hp3 hf hi] at h20; simp at h20
-  · exact unsat_of_phiF hF ((kissatSearch_spec (P := procedures) hred hp1 hp2 hp3 hb.search).1 h20)
+  · have hb := hg.base
+    exact unsat_ext hg.1.imp (by have := hg.1.vars_le; have := hg.1.cap.small; omega) hF
+      ((kissatSearch_spec (P := procedures) (fun _ => procsOK (hred _) (hreph _)) hp3 hb.search).1 h20)
 
-/-- Soundness of SAT answers (`--plain`; assuming the reduce procedure keeps the invariants). -/
+/-- Soundness of SAT answers (assuming the reduce and rephase procedures keep the invariants). -/
 theorem solveCNF_sat {opts : Options} {F : CNF Nat} (hc : PlainConfig opts) (hv : CNF.ValidVars F)
-    (hred : ReduceOK (PhiF F) Solver.reduce) : (solveCNF opts F).1 = 10 → F.Sat (modelOf (solveCNF opts F).2) := by
+    (hred : ∀ Φ, ReduceOK Φ Solver.reduce) (hreph : ∀ Φ, ProcOK Φ Solver.rephase rephasing) :
+    (solveCNF opts F).1 = 10 → F.Sat (modelOf (solveCNF opts F).2) := by
   intro h10
-  have hF : ∀ c ∈ F.clauses.toList, ∀ l ∈ c.literals, l.1 < 2 ^ 31 := by
-    have := (maxVar_spec F).2 hv; intro c hc l hl; have := (maxVar_spec F).1 c hc l hl; omega
-  obtain ⟨hp1, hp2, hp3⟩ := procedures_hyps
+  obtain ⟨_, _, hp3⟩ := procedures_hyps
   unfold solveCNF at h10 ⊢
   dsimp only at h10 ⊢
-  rcases import_spec hc hv with ⟨hi, _⟩ | ⟨hf, hi⟩ | ⟨hb, hcov⟩
+  rcases import_spec hc hv with ⟨hi, _⟩ | ⟨hf, hi⟩ | ⟨hg, hcov⟩
   · unfold search at h10; rw [ite_eq_left hi] at h10; simp at h10
   · rw [search_flagged hp3 hf hi] at h10; simp at h10
-  · exact sat_final ((kissatSearch_spec (P := procedures) hred hp1 hp2 hp3 hb.search).2 h10) hb.search.inv hcov hF
+  · have hb := hg.base
+    obtain ⟨Φ', hS⟩ := (kissatSearch_spec (P := procedures) (fun _ => procsOK (hred _) (hreph _)) hp3 hb.search).2 h10
+    exact sat_final hS (covS_of_coveredI hb.search.inv (fun c hc => (hcov c hc).1) (fun c hc => (hcov c hc).2))
 
 end LeanKissat

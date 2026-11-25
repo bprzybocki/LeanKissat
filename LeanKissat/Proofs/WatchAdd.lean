@@ -169,7 +169,7 @@ theorem _root_.LeanKissat.Arena.Alloc.ref_not_old {a b : Arena} {r : Ref} {red :
     (h : Alloc a b r red glue lits) (hl : a.Layout) {x : Ref} (hx : x ∈ a.chain 0 a.sizeWards) : x ≠ r := by
   intro e; subst e
   have h1 := hl.mem_bounds hx
-  have h2 := wardsOfClause_pos (a.size x).toNat
+  have h2 := wardsOfClause_pos (a.ext x)
   have h3 := h.ref
   omega
 

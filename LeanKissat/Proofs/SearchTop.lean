@@ -7,7 +7,6 @@ import LeanKissat.Proofs.Lucky
 namespace LeanKissat
 namespace Solver
 
-theorem conflictsPlus_sf (s : Solver) (d : UInt64) : SFr (s.conflictsPlus d).2 s := by sf_fields
 
 theorem initConflictLimit_sf (s : Solver) (n : Nat) (b : Bool) : SFr (s.initConflictLimit n b).2 s := by
   unfold initConflictLimit; exact conflictsPlus_sf _ _
@@ -45,34 +44,42 @@ theorem initLimits_sf (s : Solver) : SFr s.initLimits s := by
 theorem classify_sf (s : Solver) : SFr s.classify s := by
   unfold classify; dsimp only; split <;> sf_rfl
 
-theorem updateScoresLoop_sf (n : Nat) : ∀ (s : Solver) (i : Nat), SFr (updateScoresLoop n s i) s := by
-  intro s i
-  fun_induction updateScoresLoop n s i with
-  | case1 s i hi idx s' ih =>
-    exact ih.trans (by simp only [s']; split <;> sf_rfl)
-  | case2 s i hi => exact SFr.refl _
-
 theorem initTier_sf (s : Solver) (st : Nat) : SFr (s.initTier st) s := by
   unfold initTier; split
   · dsimp only; split <;> sf_rfl
   · exact SFr.refl _
 
 theorem setSeed_sf (u : Solver) : SFr u.setSeed u := by unfold setSeed; sf_rfl
-theorem initAverages_sf (u : Solver) : SFr u.initAverages u := by unfold initAverages; sf_rfl
-theorem searchesInc_sf (u : Solver) : SFr u.searchesInc u := by unfold searchesInc; sf_rfl
-theorem initReluctant_sf (u : Solver) : SFr u.initReluctant u := by unfold initReluctant; sf_rfl
-theorem stableInit_sf (u : Solver) : SFr u.stableInit u := by
-  unfold stableInit; split
-  · exact (updateScoresLoop_sf _ _ _).trans (initReluctant_sf u)
-  · exact SFr.refl _
+theorem searchesInc_fields (u : Solver) : SFrF u.searchesInc u := by
+  unfold searchesInc; exact ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, rfl⟩
 theorem initTiers_sf (u : Solver) : SFr u.initTiers u := (initTier_sf _ _).trans (initTier_sf _ _)
 
-theorem startSearch_sf (s : Solver) : SFr s.startSearch s := by
-  unfold startSearch
-  exact (setSeed_sf _).trans ((initLimits_sf _).trans ((initTiers_sf _).trans ((stableInit_sf _).trans
-    ((classify_sf _).trans ((initAverages_sf _).trans (searchesInc_sf _))))))
+/-- The initial mode of `start_search` (stable iff `stable = 2`), with `kissat_update_scores`
+  in stable mode. -/
+theorem startMode_sf (s : Solver) (hn : s.vars.toNat < 2 ^ 30) :
+    SFr s.searchesInc.initAverages.classify.stableInit s := by
+  have hF : SFrF s.searchesInc.initAverages.classify s :=
+    (classify_sf _).fields.trans ((initAverages_sf _).fields.trans (searchesInc_fields s))
+  have hX : s.searchesInc.initAverages.classify.queue = s.queue ∧
+      s.searchesInc.initAverages.classify.scores = s.scores ∧
+      s.searchesInc.initAverages.classify.flags = s.flags ∧ s.searchesInc.initAverages.classify.vars = s.vars := by
+    unfold classify initAverages searchesInc modifyAverages; dsimp only; split <;> exact ⟨rfl, rfl, rfl, rfl⟩
+  generalize s.searchesInc.initAverages.classify = X at hF hX
+  obtain ⟨hq, hh, hf, hv⟩ := hX
+  unfold stableInit
+  split
+  · rename_i hst
+    exact stableScores_sf s _ ((initReluctant_sf _).fields.trans hF) hq hh hf hv hst hn
+  · rename_i hst
+    exact toFocused_sf hF hq hh (by simpa using hst)
 
-theorem stopSearch_sf (s : Solver) : SFr s.stopSearch s := by unfold stopSearch; sf_rfl
+theorem startSearch_sf (s : Solver) (hn : s.vars.toNat < 2 ^ 30) : SFr s.startSearch s := by
+  unfold startSearch
+  exact (setSeed_sf _).trans ((initLimits_sf _).trans ((initTiers_sf _).trans (startMode_sf s hn)))
+
+theorem stopSearch_sf (s : Solver) : SFr s.stopSearch s := by
+  unfold stopSearch
+  exact toFocused_sf ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, rfl⟩ rfl rfl rfl
 
 end Solver
 end LeanKissat
@@ -171,42 +178,43 @@ theorem SATState.sfr {Φ : (Nat → Bool) → Prop} {s0 t u : Solver} (h : SATSt
     SATState Φ s0 u :=
   ⟨hu.same.sinv h.inv, fun c hc => by unfold InvS; rw [hu.same.invSAt, hu.same.propagate]; exact h.invS c ((hu.same.inDB c).mp hc),
    by rw [hu.same.propagate, h.prop]; simp [trailL, hu.same.asg], by rw [hu.same.asg]; exact h.unassigned,
-   h.mono.trans hu.irrMono, h.imp.flg hu.flg⟩
+   h.cov.trans (hu.imono.cov (hu.same.sinv h.inv).core), h.imp.flg hu.flg,
+   h.act.of_dec hu.act hu.same.asg hu.same.vars hu.same.inDB hu.dec⟩
 
 /-- The tail of `kissat_search` after the lucky and preprocessing phases. -/
-theorem searchTail_spec {Φ : (Nat → Bool) → Prop} {P : Procedures} (hred : ReduceOK Φ P.reduce)
-    (hprobe : ∀ s, (P.probe s).1 = 0 ∧ Flagged (P.probe s).2)
-    (helim : ∀ s, (P.eliminate s).1 = 0 ∧ Flagged (P.eliminate s).2)
-    {s0 t : Solver} (h : Flagged t ∨ (SearchInv Φ t ∧ IrrMono s0 t)) :
+theorem searchTail_spec {Φ : (Nat → Bool) → Prop} {P : Procedures} (hP : ∀ Φ, ProcsOK Φ P)
+    {s0 t : Solver} (h : Flagged t ∨ (SearchInv Φ t ∧ IMono s0 t ∧ t.inconsistent = false)) :
     let r := (let s := t.classify
       if s.searching then
         let s := s.startSearch
         match searchLoop P s (stepBound s) 0 with
         | (r, s') => (r, s'.stopSearch)
       else (0, s))
-    (r.1 = 20 → ¬ ∃ β, Φ β) ∧ (r.1 = 10 → SATState Φ s0 r.2) := by
+    (r.1 = 20 → ¬ ∃ β, Φ β) ∧ (r.1 = 10 → ∃ Φ', SATState Φ' s0 r.2) := by
   intro r
   simp only [r]
   split
-  · have hsf := (startSearch_sf t.classify).trans (classify_sf t)
-    have hfm := (startSearch_fm t.classify).trans (classify_fm t)
-    generalize t.classify.startSearch = u at hsf hfm
-    rcases h with hf | ⟨h1, m⟩
-    · rw [searchLoop_flagged P (hfm.flagged hf)]
+  · have hfm := (startSearch_fm t.classify).trans (classify_fm t)
+    rcases h with hf | ⟨h1, m, hc⟩
+    · generalize t.classify.startSearch = u at hfm
+      rw [searchLoop_flagged P (hfm.flagged hf)]
       exact ⟨fun e => by simp at e, fun e => by simp at e⟩
-    · have hu := hsf.searchInv h1
-      obtain ⟨l1, l2⟩ := searchLoop_spec hred hprobe helim u (stepBound u) 0 hu
+    · have hsf := (startSearch_sf t.classify (by rw [(classify_sf t).same.vars]; exact h1.inv.ws.varsBound)).trans
+        (classify_sf t)
+      generalize t.classify.startSearch = u at hsf hfm
+      have hu := hsf.searchInv h1
+      obtain ⟨l1, l2⟩ := searchLoop_spec hP u (stepBound u) 0 Φ hu (by rw [Flg.inconsistent hsf.flg]; exact hc)
       generalize searchLoop P u (stepBound u) 0 = R at l1 l2
       obtain ⟨r1, v⟩ := R
-      exact ⟨fun e => l1 e, fun e => ((l2 e).trans_left (m.trans hsf.irrMono)).sfr (stopSearch_sf v)⟩
+      exact ⟨fun e => l1 e, fun e => by
+        obtain ⟨Φ', hS⟩ := l2 e
+        exact ⟨Φ', (hS.trans_left ((m.trans hsf.imono).cov hu.inv.core)).sfr (stopSearch_sf v)⟩⟩
   · exact ⟨fun e => by simp at e, fun e => by simp at e⟩
 
-theorem kissatSearch_spec {Φ : (Nat → Bool) → Prop} {P : Procedures} (hred : ReduceOK Φ P.reduce)
-    (hprobe : ∀ s, (P.probe s).1 = 0 ∧ Flagged (P.probe s).2)
-    (helim : ∀ s, (P.eliminate s).1 = 0 ∧ Flagged (P.eliminate s).2)
+theorem kissatSearch_spec {Φ : (Nat → Bool) → Prop} {P : Procedures} (hP : ∀ Φ, ProcsOK Φ P)
     (hpre : ∀ s, (P.preprocess s).1 = 0 ∧ Flagged (P.preprocess s).2)
     {s : Solver} (h : SearchInv Φ s) :
-    ((search P s).1 = 20 → ¬ ∃ β, Φ β) ∧ ((search P s).1 = 10 → SATState Φ s (search P s).2) := by
+    ((search P s).1 = 20 → ¬ ∃ β, Φ β) ∧ ((search P s).1 = 10 → ∃ Φ', SATState Φ' s (search P s).2) := by
   unfold search
   by_cases hi : s.inconsistent = true
   · rw [ite_eq_left hi]; exact ⟨fun _ => h.incons hi, fun e => by simp at e⟩
@@ -214,23 +222,29 @@ theorem kissatSearch_spec {Φ : (Nat → Bool) → Prop} {P : Procedures} (hred 
   have L1 : LuckyOut Φ s (if s.options.luckyearly != 0 then s.lucky else (0, s)) := by
     split
     · exact lucky_spec h
-    · exact ⟨fun e => by simp at e, fun e => by simp at e, fun _ => Or.inr ⟨h, IrrMono.refl _⟩⟩
+    · exact ⟨fun e => by simp at e, fun e => by simp at e, fun _ => Or.inr ⟨h, IMono.refl _, id⟩⟩
   generalize (if s.options.luckyearly != 0 then s.lucky else (0, s)) = R at L1
   obtain ⟨r1, s1⟩ := R
   obtain ⟨a1, a2, a3⟩ := L1
   dsimp only at a1 a2 a3 ⊢
   by_cases h1 : r1 ≠ 0
-  · rw [ite_eq_left (by simpa using h1)]; exact ⟨a2, a1⟩
+  · rw [ite_eq_left (by simpa using h1)]; exact ⟨a2, fun e => ⟨Φ, a1 e⟩⟩
   have h1 : r1 = 0 := Decidable.not_not.mp h1
   rw [ite_eq_right (by simp [h1])]
-  have G1 := a3 h1
+  have hi' : s.inconsistent = false := by simpa using hi
+  have G1 : Flagged s1 ∨ (SearchInv Φ s1 ∧ IMono s s1 ∧ s1.inconsistent = false) := by
+    rcases a3 h1 with f | ⟨x, y, z⟩
+    · exact Or.inl f
+    · exact Or.inr ⟨x, y, z hi'⟩
   have L2 : (if s1.options.preprocess != 0 && s1.options.probe != 0 && s1.options.preprocessprobe != 0 then
       P.preprocess s1 else (0, s1)).1 = 0 ∧
       (Flagged (if s1.options.preprocess != 0 && s1.options.probe != 0 && s1.options.preprocessprobe != 0 then
         P.preprocess s1 else (0, s1)).2 ∨
       (SearchInv Φ (if s1.options.preprocess != 0 && s1.options.probe != 0 && s1.options.preprocessprobe != 0 then
-        P.preprocess s1 else (0, s1)).2 ∧ IrrMono s (if s1.options.preprocess != 0 && s1.options.probe != 0 &&
-        s1.options.preprocessprobe != 0 then P.preprocess s1 else (0, s1)).2)) := by
+        P.preprocess s1 else (0, s1)).2 ∧ IMono s (if s1.options.preprocess != 0 && s1.options.probe != 0 &&
+        s1.options.preprocessprobe != 0 then P.preprocess s1 else (0, s1)).2 ∧
+        (if s1.options.preprocess != 0 && s1.options.probe != 0 && s1.options.preprocessprobe != 0 then
+        P.preprocess s1 else (0, s1)).2.inconsistent = false)) := by
     split
     · exact ⟨(hpre s1).1, Or.inl (hpre s1).2⟩
     · exact ⟨rfl, G1⟩
@@ -241,7 +255,7 @@ theorem kissatSearch_spec {Φ : (Nat → Bool) → Prop} {P : Procedures} (hred 
   dsimp only at b1 G2 ⊢
   rw [ite_eq_right (by simp [b1])]
   have L3 : LuckyOut Φ s (if s2.options.luckylate != 0 then s2.lucky else (0, s2)) := by
-    rcases G2 with hf | ⟨g1, g2⟩
+    rcases G2 with hf | ⟨g1, g2, g3⟩
     · have : (if s2.options.luckylate != 0 then s2.lucky else (0, s2)) = (0, s2) := by
         split
         · exact lucky_flagged s2 hf
@@ -249,20 +263,23 @@ theorem kissatSearch_spec {Φ : (Nat → Bool) → Prop} {P : Procedures} (hred 
       rw [this]; exact ⟨fun e => by simp at e, fun e => by simp at e, fun _ => Or.inl hf⟩
     · split
       · obtain ⟨c1, c2, c3⟩ := lucky_spec g1
-        refine ⟨fun e => (c1 e).trans_left g2, c2, fun e => ?_⟩
-        rcases c3 e with hf | ⟨x, y⟩
+        refine ⟨fun e => (c1 e).trans_left (g2.cov g1.inv.core), c2, fun e => ?_⟩
+        rcases c3 e with hf | ⟨x, y, z⟩
         · exact Or.inl hf
-        · exact Or.inr ⟨x, g2.trans y⟩
-      · exact ⟨fun e => by simp at e, fun e => by simp at e, fun _ => Or.inr ⟨g1, g2⟩⟩
+        · exact Or.inr ⟨x, g2.trans y, fun _ => z g3⟩
+      · exact ⟨fun e => by simp at e, fun e => by simp at e, fun _ => Or.inr ⟨g1, g2, fun _ => g3⟩⟩
   generalize (if s2.options.luckylate != 0 then s2.lucky else (0, s2)) = R at L3
   obtain ⟨r3, s3⟩ := R
   obtain ⟨c1, c2, c3⟩ := L3
   dsimp only at c1 c2 c3 ⊢
   by_cases h3 : r3 ≠ 0
-  · rw [ite_eq_left (by simpa using h3)]; exact ⟨c2, c1⟩
+  · rw [ite_eq_left (by simpa using h3)]; exact ⟨c2, fun e => ⟨Φ, c1 e⟩⟩
   have h3 : r3 = 0 := Decidable.not_not.mp h3
   rw [ite_eq_right (by simp [h3])]
-  exact searchTail_spec hred hprobe helim (c3 h3)
+  exact searchTail_spec hP (by
+    rcases c3 h3 with f | ⟨x, y, z⟩
+    · exact Or.inl f
+    · exact Or.inr ⟨x, y, z hi'⟩)
 
 end Solver
 end LeanKissat

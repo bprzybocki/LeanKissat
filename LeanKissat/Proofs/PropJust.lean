@@ -41,16 +41,17 @@ structure JCtx (Φ : (Nat → Bool) → Prop) (s0 : Solver) : Prop where
   roots : RootImplied Φ s0
   db : DBImplied Φ s0
   sizes : s0.ReasonSizes
+  binImp : BinImplied Φ s0
 
 def JustInv (Φ : (Nat → Bool) → Prop) (s0 : Solver) (st : PS) : Prop :=
-  (V s0 st).ReasonOK ∧ RootImplied Φ (V s0 st) ∧ (V s0 st).ReasonSizes
+  (V s0 st).ReasonOK ∧ RootImplied Φ (V s0 st) ∧ (V s0 st).ReasonSizes ∧ BinImplied Φ (V s0 st)
 
 theorem JustInv.init {Φ : (Nat → Bool) → Prop} {s0 : Solver} (h : JCtx Φ s0) (cold : Solver) :
-    JustInv Φ s0 (PS.init s0 cold) := ⟨h.reasons, h.roots, h.sizes⟩
+    JustInv Φ s0 (PS.init s0 cold) := ⟨h.reasons, h.roots, h.sizes, h.binImp⟩
 
 /-- Database clauses of the virtual solver are implied. -/
 theorem RunInv.dbImplied {Φ : (Nat → Bool) → Prop} {s0 : Solver} {i : Nat} {n : Lit} {st : PS}
-    {d : List WEntry} (h : RunInv s0 i n st d) (hj : JCtx Φ s0) : DBImplied Φ (V s0 st) := by
+    {d : List WEntry} {bey : Bool} (h : RunInv s0 i n st d bey) (hj : JCtx Φ s0) : DBImplied Φ (V s0 st) := by
   intro c hc
   rcases (inDB_iff _ c).mp hc with ⟨r, hl, rfl⟩ | ⟨x, y, hxy, rfl⟩
   · have hl0 := (h.arena.liveRef r).mp hl
@@ -60,8 +61,10 @@ theorem RunInv.dbImplied {Φ : (Nat → Bool) → Prop} {s0 : Solver} {i : Nat} 
 
 /-- Only the arena changed (by clause permutations). -/
 theorem JustInv.arena {Φ : (Nat → Bool) → Prop} {s0 : Solver} {i : Nat} {n : Lit}
-    {st st' : PS} {d d' : List WEntry} (h : JustInv Φ s0 st) (hr : RunInv s0 i n st d)
-    (hr' : RunInv s0 i n st' d') (ha : st'.a = st.a) : JustInv Φ s0 st' := by
+    {st st' : PS} {d d' : List WEntry} {bey bey' : Bool} (h : JustInv Φ s0 st) (hr : RunInv s0 i n st d bey)
+    (hr' : RunInv s0 i n st' d' bey') (ha : st'.a = st.a)
+    (hw : ∀ r, (V s0 st).LiveRef r → (∃ l ∈ ((V s0 st).clauseL r).take 2, (V s0 st).IsTrue l) →
+      ((V s0 st').clauseL r).take 2 = ((V s0 st).clauseL r).take 2) : JustInv Φ s0 st' := by
   have hlive : ∀ r, (V s0 st').LiveRef r ↔ (V s0 st).LiveRef r := fun r =>
     (hr'.arena.liveRef r).trans (hr.arena.liveRef r).symm
   have hmem : ∀ r, (V s0 st).LiveRef r → ∀ x, x ∈ (V s0 st').clauseL r ↔ x ∈ (V s0 st).clauseL r := by
@@ -76,12 +79,13 @@ theorem JustInv.arena {Φ : (Nat → Bool) → Prop} {s0 : Solver} {i : Nat} {n 
   have eR : (V s0 st').reasonOf = (V s0 st).reasonOf := by funext l; simp [reasonOf, reasonIdx, V, ha]
   have eW : (V s0 st').BinWatched = (V s0 st).BinWatched := rfl
   have eS : (V s0 st').ReasonSizes = (V s0 st).ReasonSizes := by simp [ReasonSizes, trailL, V, ha]
-  obtain ⟨h1, h2, h3⟩ := h
-  refine ⟨?_, ?_, by rw [eS]; exact h3⟩
+  obtain ⟨h1, h2, h3, h4⟩ := h
+  refine ⟨?_, ?_, by rw [eS]; exact h3, h4.congr (by simp [V, ha])⟩
   · intro l hl hlv
     rw [eT] at hl; rw [eL] at hlv
     exact reasonAt_congr (by simp [V, ha]) (fun r h => (hlive r).mpr h)
       (fun r h x => hmem r h x) (fun a b h => h) (h1 l hl hlv)
+      (fun r hr hm => by rw [hw r hr ⟨l, hm, hl⟩]; exact hm)
   · intro l hl hlv
     rw [eT] at hl; rw [eL] at hlv
     exact h2 l hl hlv
@@ -133,12 +137,12 @@ theorem ante_assign_new {W : Solver} {probing : Bool} {k : UInt32} {bb : Bool} {
   exact List.Sublist.append (List.singleton_sublist.mpr hmem) (List.Sublist.refl _)
 
 theorem JustInv.assign {Φ : (Nat → Bool) → Prop} {s0 : Solver} {i : Nat} {n : Lit} {st : PS}
-    {d : List WEntry} (h : JustInv Φ s0 st) (hr : RunInv s0 i n st d)
+    {d : List WEntry} {bey : Bool} (h : JustInv Φ s0 st) (hr : RunInv s0 i n st d bey)
     {probing : Bool} {k : UInt32} {bb : Bool} {x : Lit} {rr : UInt32}
     (hx : (V s0 st).ValidLit x) (hun : ¬ (V s0 st).IsTrue x ∧ ¬ (V s0 st).IsFalse x)
-    (hnew : k ≠ 0 → (rr = DECISION_REASON ∨
-      (bb = true ∧ (V s0 st).BinWatched x rr ∧ (V s0 st).IsFalse rr ∧ (V s0 st).lvl rr ≤ k.toNat) ∨
-      (bb = false ∧ (V s0 st).LiveRef rr ∧ x ∈ (V s0 st).clauseL rr ∧
+    (hnew : k ≠ 0 → ((bb = false ∧ rr = DECISION_REASON) ∨
+      (bb = true ∧ Implied Φ [x, rr] ∧ (V s0 st).IsFalse rr ∧ (V s0 st).lvl rr ≤ k.toNat) ∨
+      (bb = false ∧ (V s0 st).LiveRef rr ∧ x ∈ ((V s0 st).clauseL rr).take 2 ∧
         ∀ y ∈ (V s0 st).clauseL rr, y ≠ x → (V s0 st).IsFalse y ∧ (V s0 st).lvl y ≤ k.toNat)))
     (hroot : k = 0 → Implied Φ [x]) :
     JustInv Φ s0 { st with a := st.a.assign probing k bb x rr } := by
@@ -146,8 +150,8 @@ theorem JustInv.assign {Φ : (Nat → Bool) → Prop} {s0 : Solver} {i : Nat} {n
   rw [V_withAssign]
   generalize hW : V s0 st = W at hx hun hnew
   have hc : W.Core := hW ▸ hr.core
-  obtain ⟨h1, h2, h3⟩ := h
-  rw [hW] at h1 h2 h3
+  obtain ⟨h1, h2, h3, h4⟩ := h
+  rw [hW] at h1 h2 h3 h4
   have hs := hc.sizes
   have hold : ∀ l, (W.withAssign probing k bb x rr).IsTrue l → l ≠ x → W.IsTrue l ∧ IDX l ≠ IDX x := by
     intro l hl hne
@@ -164,26 +168,26 @@ theorem JustInv.assign {Φ : (Nat → Bool) → Prop} {s0 : Solver} {i : Nat} {n
   have eW : (W.withAssign probing k bb x rr).BinWatched = W.BinWatched := rfl
   have eLive : (W.withAssign probing k bb x rr).LiveRef = W.LiveRef := rfl
   have eCl : (W.withAssign probing k bb x rr).clauseL = W.clauseL := rfl
-  refine ⟨?_, ?_, assign_reasonSizes h3 hc hx hun⟩
+  refine ⟨?_, ?_, assign_reasonSizes h3 hc hx hun, ?_⟩
   · intro l hl hlv
     unfold ReasonAt
-    rw [eW, eLive, eCl]
+    rw [eLive, eCl]
     by_cases e : l = x
     · subst e
       have hk : k ≠ 0 := by intro e; rw [hlvx, e] at hlv; simp at hlv
       rw [assign_reasonOf_self h3 hx hk, assign_binOf_self h3 hx hk]
-      rcases hnew hk with e | ⟨b1, b2, b3, b4⟩ | ⟨b1, b2, b3, b4⟩
+      rcases hnew hk with e | ⟨b1, _, b3, b4⟩ | ⟨b1, b2, b3, b4⟩
       · exact Or.inl e
-      · exact Or.inr (Or.inl ⟨b1, b2, ante_assign_new hc hx hun b3 b4⟩)
+      · exact Or.inr (Or.inl ⟨b1, ante_assign_new hc hx hun b3 b4⟩)
       · refine Or.inr (Or.inr ⟨b1, b2, b3, fun y hy hne => ?_⟩)
         obtain ⟨g1, g2⟩ := b4 y hy hne
         exact ante_assign_new hc hx hun g1 g2
     · obtain ⟨hl', hidx⟩ := hold l hl e
       rw [assign_reasonOf_ne l hidx, assign_binOf_ne l hidx]
       rw [hlvl l hidx] at hlv
-      rcases h1 l hl' hlv with e | ⟨b1, b2, b3⟩ | ⟨b1, b2, b3, b4⟩
+      rcases h1 l hl' hlv with e | ⟨b1, b3⟩ | ⟨b1, b2, b3, b4⟩
       · exact Or.inl e
-      · exact Or.inr (Or.inl ⟨b1, b2, ante_assign_old hc hx hun (hlvl l hidx) b3⟩)
+      · exact Or.inr (Or.inl ⟨b1, ante_assign_old hc hx hun (hlvl l hidx) b3⟩)
       · exact Or.inr (Or.inr ⟨b1, b2, b3, fun y hy hne =>
           ante_assign_old hc hx hun (hlvl l hidx) (b4 y hy hne)⟩)
   · intro l hl hlv
@@ -194,6 +198,21 @@ theorem JustInv.assign {Φ : (Nat → Bool) → Prop} {s0 : Solver} {i : Nat} {n
     · obtain ⟨hl', hidx⟩ := hold l hl e
       rw [hlvl l hidx] at hlv
       exact h2 l hl' hlv
+  · intro l hl hlv hb
+    by_cases e : l = x
+    · subst e
+      have hk : k ≠ 0 := by intro e; rw [hlvx, e] at hlv; simp at hlv
+      rw [assign_reasonOf_self h3 hx hk]
+      rw [assign_binOf_self h3 hx hk] at hb
+      rcases hnew hk with ⟨b1, _⟩ | ⟨_, b2, _, _⟩ | ⟨b1, _, _, _⟩
+      · rw [b1] at hb; simp at hb
+      · exact b2
+      · rw [b1] at hb; simp at hb
+    · obtain ⟨hl', hidx⟩ := hold l hl e
+      rw [hlvl l hidx] at hlv
+      rw [assign_binOf_ne l hidx] at hb
+      rw [assign_reasonOf_ne l hidx]
+      exact h4 l hl' hlv hb
 
 theorem JustInv.same {Φ : (Nat → Bool) → Prop} {s0 : Solver} {st st' : PS}
     (h : JustInv Φ s0 st) (ha : st'.a = st.a) (har : st'.arena = st.arena) : JustInv Φ s0 st' := by
@@ -204,17 +223,46 @@ theorem mem_litsL_iff {a : Arena} {r : Ref} {y : Lit} :
     y ∈ a.litsL r ↔ ∃ k, k < (a.size r).toNat ∧ a.lit r k = y := by
   unfold litsL; simp
 
-theorem just_step {Φ : (Nat → Bool) → Prop} {s0 : Solver} {i : Nat} {lit : Lit} {st : PS}
-    {done rest : List WEntry} {e : WEntry} (H : StepHyp s0 i lit st done rest e)
-    (hj : JustInv Φ s0 st) (hjc : JCtx Φ s0) (probing : Bool) {lv : UInt32}
+/-- A replacement only moves the watches of a clause with no true watch. -/
+theorem replace_take2 {s0 : Solver} {bey : Bool} {i : Nat} {lit : Lit} {st : PS} {done rest : List WEntry}
+    {b : Lit} {r : Ref} (H : StepHyp s0 i lit st done rest (.large b r) bey)
+    (F : LargeFacts s0 lit st done b r) (R : Nat) (hR2 : 2 ≤ R) (hRs : R < (st.arena.size r).toNat)
+    (hot : ¬ vTrue (st.a.values.get! (st.arena.lit r 0 ^^^ st.arena.lit r 1 ^^^ NOT lit).toNat) = true)
+    (dl : List (Lit × Lit × Ref)) :
+    ∀ r', (V s0 st).LiveRef r' → (∃ l ∈ ((V s0 st).clauseL r').take 2, (V s0 st).IsTrue l) →
+      ((V s0 { st with
+        arena := (st.arena.replaceArena r R (st.arena.lit r 0 ^^^ st.arena.lit r 1 ^^^ NOT lit) (NOT lit))
+        delayed := dl }).clauseL r').take 2 = ((V s0 st).clauseL r').take 2 := by
+  intro r' hl' ⟨l, hm, ht⟩
+  generalize hother : st.arena.lit r 0 ^^^ st.arena.lit r 1 ^^^ NOT lit = other at hot ⊢
+  have hw := F.watch
+  rw [hother] at hw
+  obtain ⟨W, _, _, _⟩ := replace_writeOK H.run.arena.layout F.chain hR2 hRs other (NOT lit) hw
+  by_cases e : r' = r
+  · subst e; exfalso
+    have h2 : 2 ≤ ((V s0 st).arena.size r').toNat := by rw [V_arena]; have := F.size3; omega
+    rw [mem_take2 h2, V_arena] at hm
+    have hlo : l = NOT lit ∨ l = other := by
+      rcases hw with ⟨h0, h1⟩ | ⟨h1, h0⟩ <;> rcases hm with e | e <;> rw [e] <;> simp [h0, h1]
+    rcases hlo with rfl | rfl
+    · exact (H.run.core.valCons _).2 ⟨ht, H.notLitFalse⟩
+    · exact hot ((isTrue_iff_vTrue _ _).mp ht)
+  · have hch : r' ∈ st.arena.chain 0 st.arena.sizeWards := by
+      rw [H.run.arena.chain]; exact ((H.run.arena.liveRef r').mp hl').1
+    show List.take 2 ((st.arena.replaceArena r R other (NOT lit)).litsL r') = List.take 2 (st.arena.litsL r')
+    rw [(W.others r' hch e).1]
+
+theorem just_step {Φ : (Nat → Bool) → Prop} {s0 : Solver} {bey : Bool} {i : Nat} {lit : Lit} {st : PS}
+    {done rest : List WEntry} {e : WEntry} (H : StepHyp s0 i lit st done rest e bey)
+    (hj : JustInv Φ s0 st) (hjc : JCtx Φ s0) (probing jump : Bool) {lv : UInt32}
     (hlv : lv.toNat = s0.lvl lit) :
-    JustInv Φ s0 (PS.step probing false lv (NOT lit) st e) := by
+    JustInv Φ s0 (PS.step probing jump lv (NOT lit) st e) := by
   cases e with
   | bin b =>
     have hbw : s0.BinWatched (NOT lit) b := H.mem
     obtain ⟨hbw', _, hvb, _⟩ := H.ctx.ws.bin _ _ hbw
     unfold PS.step
-    simp only [Bool.false_and, Bool.false_eq_true, ite_false]
+    simp only
     split
     · exact hj.same rfl rfl
     split
@@ -222,22 +270,49 @@ theorem just_step {Φ : (Nat → Bool) → Prop} {s0 : Solver} {i : Nat} {lit : 
     rename_i h1 h2
     have hun : ¬ (V s0 st).IsTrue b ∧ ¬ (V s0 st).IsFalse b :=
       ⟨fun h => h1 ((isTrue_iff_vTrue _ _).mp h), fun h => h2 ((isFalse_iff_vFalse _ _).mp h)⟩
-    refine JustInv.same (st := { st with a := st.a.assign probing lv true b (NOT lit) }) ?_ rfl rfl
-    refine hj.assign H.run hvb hun ?_ ?_
-    · intro _
-      refine Or.inr (Or.inl ⟨rfl, hbw', H.notLitFalse, ?_⟩)
-      rw [H.run.core.lvlVar, (H.run.persist lit H.ctx.litTrue).2, hlv]; exact Nat.le_refl _
-    · intro hz
-      have h0 : s0.lvl lit = 0 := by rw [← hlv, hz]; rfl
-      have hlitI := hjc.roots lit H.ctx.litTrue h0
-      have hcI := hjc.db _ ((inDB_iff _ _).mpr (Or.inr ⟨_, _, hbw, rfl⟩))
-      refine hcI.unit (fun y hy hne => ?_)
-      simp at hy
-      rcases hy with rfl | rfl
-      · rw [NOT_NOT]; exact hlitI
-      · exact absurd rfl hne
+    have hcI : Implied Φ [b, NOT lit] :=
+      (hjc.db _ ((inDB_iff _ _).mpr (Or.inr ⟨_, _, hbw, rfl⟩))).perm (by intro x hx; simp only [List.mem_cons, List.not_mem_nil, or_false] at hx ⊢; exact hx.symm)
+    obtain ⟨hlitT, hlitL⟩ := H.run.persist lit H.ctx.litTrue
+    have key : ∀ rr : UInt32, (rr = NOT lit ∨ (lv ≠ 0 ∧ (V s0 st).binOf lit = true ∧
+        rr = (V s0 st).reasonOf lit)) → JustInv Φ s0 { st with a := st.a.assign probing lv true b rr } := by
+      intro rr hrr
+      refine hj.assign H.run hvb hun ?_ ?_
+      · intro _
+        rcases hrr with rfl | ⟨hlv0, hbl, rfl⟩
+        · refine Or.inr (Or.inl ⟨rfl, hcI, H.notLitFalse, ?_⟩)
+          rw [H.run.core.lvlVar, hlitL, hlv]; exact Nat.le_refl _
+        · have hpos : 0 < (V s0 st).lvl lit := by
+            rw [hlitL, ← hlv]; have : lv.toNat ≠ 0 := fun e => hlv0 (UInt32.toNat_inj.mp (by simpa using e)); omega
+          have hra := hj.1 lit hlitT hpos
+          rcases hra with ⟨hb0, _⟩ | ⟨_, ha⟩ | ⟨hb0, _⟩
+          · rw [hb0] at hbl; simp at hbl
+          · have hI2 : Implied Φ [NOT (NOT lit), (V s0 st).reasonOf lit] := by
+              rw [NOT_NOT]; exact hj.2.2.2 lit hlitT hpos hbl
+            refine Or.inr (Or.inl ⟨rfl, hcI.resolve2 hI2, ha.1, ?_⟩)
+            have := ha.2.1; rw [hlitL] at this; rw [hlv]; exact this
+          · rw [hb0] at hbl; simp at hbl
+      · intro hz
+        rcases hrr with rfl | ⟨hlv0, _⟩
+        · have h0 : s0.lvl lit = 0 := by rw [← hlv, hz]; rfl
+          have hlitI := hjc.roots lit H.ctx.litTrue h0
+          refine hcI.unit (fun y hy hne => ?_)
+          simp at hy
+          rcases hy with rfl | rfl
+          · exact absurd rfl hne
+          · rw [NOT_NOT]; exact hlitI
+        · exact absurd hz hlv0
+    refine JustInv.same (st := { st with a := st.a.assign probing lv true b _ }) (key _ ?_) rfl rfl
+    split
+    · rename_i hc
+      simp only [Bool.and_eq_true, bne_iff_ne, ne_eq] at hc
+      refine Or.inr ⟨hc.1.2, ?_, ?_⟩
+      · show ((V s0 st).asg.aBits.get! (IDX lit).toNat &&& ABits.binary != 0) = true
+        simp only [V]; rw [← IDX_NOT]; simpa using hc.2
+      · show _ = (V s0 st).asg.aReason.get! (IDX lit).toNat
+        simp only [V]; rw [IDX_NOT]
+    · exact Or.inl rfl
   | large b r =>
-    have hR := step_large H probing false lv
+    have hR := step_large H probing jump lv
     unfold PS.step at hR ⊢
     simp only at hR ⊢
     by_cases hbt : vTrue (st.a.values.get! b.toNat) = true
@@ -262,7 +337,8 @@ theorem just_step {Φ : (Nat → Bool) → Prop} {s0 : Solver} {i : Nat} {lit : 
         (st.arena.searched r).toNat then findReplacement st.arena st.a.values r 2 (st.arena.searched r).toNat
       else (st.arena.size r).toNat) = R at SS hR ⊢
     by_cases hRs : R < (st.arena.size r).toNat
-    · rw [ite_eq_left hRs] at hR ⊢; exact hj.arena H.run hR rfl
+    · rw [ite_eq_left hRs] at hR ⊢
+      exact hj.arena H.run hR rfl (replace_take2 H F R (SS.1 hRs).1 hRs hot _)
     rw [ite_eq_right hRs] at hR ⊢
     have hall := SS.2 hRs
     by_cases h1 : (st.a.values.get! (st.arena.lit r 0 ^^^ st.arena.lit r 1 ^^^ NOT lit).toNat != 0) = true
@@ -294,7 +370,12 @@ theorem just_step {Φ : (Nat → Bool) → Prop} {s0 : Solver} {i : Nat} {lit : 
     refine JustInv.same (st := { st with a := st.a.assign probing al false other r }) ?_ rfl rfl
     refine hj.assign H.run hvalid hun ?_ ?_
     · intro _
-      exact Or.inr (Or.inr ⟨rfl, hlive, hmem, hothers⟩)
+      have hm2 : other ∈ ((V s0 st).clauseL r).take 2 := by
+        rw [mem_take2 (by rw [V_arena]; have := F.size3; omega), V_arena]
+        rcases hw with ⟨_, h⟩ | ⟨_, h⟩
+        · exact Or.inr h.symm
+        · exact Or.inl h.symm
+      exact Or.inr (Or.inr ⟨rfl, hlive, hm2, hothers⟩)
     · intro hz
       have hcI := H.run.dbImplied hjc _ ((inDB_iff _ _).mpr (Or.inl ⟨r, hlive, rfl⟩))
       refine hcI.unit (fun y hy hne => ?_)
@@ -305,13 +386,13 @@ theorem just_step {Φ : (Nat → Bool) → Prop} {s0 : Solver} {i : Nat} {lit : 
       exact hj.2.1 (NOT y) ht (by rw [H.run.core.lvlVar]; simpa using hl)
 
 theorem run_all {Φ : (Nat → Bool) → Prop} {s0 : Solver} {i : Nat} {lit : Lit}
-    (hctx : Ctx s0 i lit) (hjc : JCtx Φ s0) (probing : Bool)
+    (hctx : Ctx s0 i lit) (hjc : JCtx Φ s0) (probing jump : Bool)
     {lv : UInt32} (hlv : lv.toNat = s0.lvl lit) :
-    ∀ (es : List WEntry) (st : PS) (done : List WEntry), RunInv s0 i (NOT lit) st done →
+    ∀ (es : List WEntry) (st : PS) (done : List WEntry), RunInv s0 i (NOT lit) st done false →
     WSInv s0 (NOT lit) st es → JustInv Φ s0 st → s0.entries (NOT lit) = done ++ es →
-    RunInv s0 i (NOT lit) (PS.run probing false lv (NOT lit) st es) (done ++ es) ∧
-    WSInv s0 (NOT lit) (PS.run probing false lv (NOT lit) st es) [] ∧
-    JustInv Φ s0 (PS.run probing false lv (NOT lit) st es) := by
+    RunInv s0 i (NOT lit) (PS.run probing jump lv (NOT lit) st es) (done ++ es) false ∧
+    WSInv s0 (NOT lit) (PS.run probing jump lv (NOT lit) st es) [] ∧
+    JustInv Φ s0 (PS.run probing jump lv (NOT lit) st es) := by
   have hlv' : lv.toNat ≤ s0.level.toNat := by
     rw [hlv]; exact hctx.levelOK.trueLe lit hctx.litTrue
   intro es
@@ -324,13 +405,13 @@ theorem run_all {Φ : (Nat → Bool) → Prop} {s0 : Solver} {i : Nat} {lit : Li
       exact ⟨h.extend_conflict hres _ _ rfl rfl rfl rfl, hw.flush, hj.same rfl rfl⟩
     · have hres' : st.res = none := by simpa using hres
       rw [PS.run_cons_none st hres']
-      have H : StepHyp s0 i lit st done es e := ⟨hctx, h, hres', hsplit⟩
-      have hstep : RunInv s0 i (NOT lit) (PS.step probing false lv (NOT lit) st e)
-          (done ++ [e]) := by
+      have H : StepHyp s0 i lit st done es e false := ⟨hctx.toS, h, fun _ => hres', hsplit⟩
+      have hstep : RunInv s0 i (NOT lit) (PS.step probing jump lv (NOT lit) st e)
+          (done ++ [e]) false := by
         cases e with
-        | bin b => exact step_bin H probing false hlv'
-        | large b r => exact step_large H probing false lv
-      have := ih _ _ hstep (ws_step H hw probing false lv) (just_step H hj hjc probing hlv)
+        | bin b => exact step_bin H probing jump hlv'
+        | large b r => exact step_large H probing jump lv
+      have := ih _ _ hstep (ws_step H hw probing jump lv) (just_step H hj hjc probing jump hlv)
         (by rw [hsplit]; simp)
       simpa using this
 

@@ -37,7 +37,7 @@ theorem RF.af {t s : Solver} (h : RF t s) : AF t s := by
     e (fun x => x.marks) (fun _ => rfl), e (fun x => x.lastLearned) (fun _ => rfl),
     e (fun x => x.asg.unflushed) (fun _ => rfl), e (fun x => actF x.flags) (fun _ => rfl),
     e (fun x => x.queue) (fun _ => rfl), e (fun x => x.scores) (fun _ => rfl), e (fun x => x.stable) (fun _ => rfl),
-    e (fun x => x.exportMap) (fun _ => rfl)⟩
+    e (fun x => x.exportMap) (fun _ => rfl), e (fun x => fxS x.flags) (fun _ => rfl), e (fun x => x.units) (fun _ => rfl)⟩
 
 theorem RF.fields {t s : Solver} (h : RF t s) : t.asg = s.asg ∧ t.clause = s.clause ∧ t.notPorted = s.notPorted ∧
     t.overflowed = s.overflowed ∧ t.outOfResources = s.outOfResources ∧ t.watches = s.watches ∧
@@ -56,7 +56,7 @@ theorem RF.searchInv {Φ : (Nat → Bool) → Prop} {t s : Solver} (h : RF t s) 
   have hflg := hA.flg
   refine ⟨hA.sinv hs.inv, fun c hc => ?_, fun i b hb => ?_, by rw [f2]; exact hs.clauseEmpty,
     fun e => hs.incons (by rw [← Flg.inconsistent hflg]; exact e), by rw [Flg.watching hflg]; exact hs.watching,
-    by rw [Flg.options hflg]; exact hs.opts, hs.imp.flg hflg, hs.marks.congr hA.marks,
+    hs.imp.flg hflg, hs.marks.congr hA.marks,
     hs.ll.congr hA.ll hA.refsL, ActInv.of_key hA.actKey hs.act⟩
   · unfold InvS; rw [hA.invSAt, f8]; exact hs.invS c ((hA.inDB c).mp hc)
   · unfold abit abits; rw [f1]; exact hs.clean i b hb
@@ -592,7 +592,7 @@ theorem gsame_colPre {Φ : (Nat → Bool) → Prop} {u v : Solver} {start : Ref}
     rw [hRo, hBo]
     rcases hR with h0 | ⟨b1, b3⟩ | ⟨b1, b2, b3, b4⟩
     · exact Or.inl h0
-    · exact Or.inr (Or.inl ⟨b1, (ante_congr ea).mpr b3⟩)
+    · exact Or.inr (Or.inl ⟨b1, binAnte_congr ea b3⟩)
     · refine Or.inr (Or.inr ⟨b1, ⟨by rw [eRefs]; exact b2.1, ?_⟩, by rw [(hview _ b2.1).1]; exact b3,
         fun x hx hne => (ante_congr ea).mpr (b4 x (by rw [← (hview _ b2.1).1]; exact hx) hne)⟩)
       cases hg : v.arena.garbage (u.reasonOf l)

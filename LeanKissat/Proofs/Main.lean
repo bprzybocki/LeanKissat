@@ -3,7 +3,7 @@ import LeanKissat.Proofs.ImportAdd
 /-!
 # Main theorems
 
-For the options covered by the proofs, `solveCNF` is sound:
+For every option setting, `solveCNF` is sound:
 * result 20 (UNSAT) implies that `F` is unsatisfiable;
 * result 10 (SAT) implies that the reported model satisfies `F`.
 -/
@@ -11,10 +11,6 @@ For the options covered by the proofs, `solveCNF` is sound:
 namespace LeanKissat
 open Std.Sat
 open Solver
-
-/-- The options the proofs rely on (`otfs = compact = 0`; all other options are arbitrary). -/
-structure PlainConfig (o : Options) : Prop where
-  plain : PlainOpts o
 
 theorem foldl_max_ge (L : List (Literal Nat)) : ∀ m, m ≤ L.foldl (fun m l => max m (l.1 + 1)) m := by
   induction L with
@@ -108,7 +104,74 @@ theorem importAll (F : CNF Nat) (N : Nat) (hN : ∀ c ∈ F.clauses.toList, ∀ 
             (fun l hl => cnfLit_ext hme (h2 l hl)), fun l hl => (hme _ (h2 l hl)).1⟩
         · simp at hc'; subst hc'; exact ⟨hcv, himp⟩
 
-theorem reserved_actInv {opts : Options} {n : Nat} {s : Solver} (hr : Reserved s opts n) : ActInv s := by
+theorem increaseSize_units (s : Solver) (n : UInt32) : (s.increaseSize n).units = s.units := by
+  unfold increaseSize; dsimp only; split <;> rfl
+
+theorem enlargeVariables_units (s : Solver) (n : UInt32) : (s.enlargeVariables n).units = s.units := by
+  unfold enlargeVariables; dsimp only; split
+  · rfl
+  · show (if _ then _ else s).units = s.units
+    split
+    · exact increaseSize_units _ _
+    · rfl
+
+theorem adjustImports_units (s : Solver) (e : Nat) : (s.adjustImports e).units = s.units := by
+  unfold adjustImports; split <;> rfl
+
+theorem adjustExports_units (s : Solver) (e : Nat) (x : Bool) : (s.adjustExports e x).units = s.units := by
+  unfold adjustExports; dsimp only
+  have := enlargeVariables_units s (s.vars + 1)
+  split <;> exact this
+
+theorem importLiteralAux_units (s : Solver) (elit : Int) (x : Bool) :
+    (s.importLiteralAux elit x).2.units = s.units := by
+  unfold importLiteralAux; dsimp only
+  have h1 := adjustImports_units s elit.natAbs
+  split
+  · exact h1
+  · dsimp only
+    split
+    · rw [adjustExports_units]; exact h1
+    · exact h1
+
+theorem importUpTo_units (s : Solver) (o e : Nat) (l : Lit) : (importUpTo s o e l).2.units = s.units := by
+  fun_induction importUpTo s o e l with
+  | case1 s o e l h a b ih =>
+    rw [ih]; have := importLiteralAux_units s o false; rw [b] at this; exact this
+  | case2 => rfl
+
+theorem importLiteral_units (s : Solver) (elit : Int) : (s.importLiteral elit).2.units = s.units := by
+  unfold importLiteral; dsimp only
+  split
+  · exact importLiteralAux_units _ _ _
+  · split
+    · exact importLiteralAux_units _ _ _
+    · show (importUpTo _ _ _ _).2.units = _
+      rw [importUpTo_units]
+      split
+      · exact adjustImports_units _ _
+      · rfl
+
+theorem reserveImport_units (s : Solver) (i n : Nat) : (s.reserveImport i n).units = s.units := by
+  fun_induction reserveImport s i n with
+  | case1 s i h ih => rw [ih]; exact importLiteral_units _ _
+  | case2 => rfl
+
+theorem reserveActivate_units (s : Solver) (i n : Nat) : (s.reserveActivate i n).units = s.units := by
+  fun_induction reserveActivate s i n with
+  | case1 s i h ih => rw [ih]; exact activateLiteral_units _ _
+  | case2 => rfl
+
+theorem reserve_units (s : Solver) (n : Nat) : (s.reserve n).units = s.units := by
+  unfold reserve; dsimp only
+  split
+  · rw [reserveActivate_units, reserveImport_units]; exact increaseSize_units _ _
+  · exact increaseSize_units _ _
+
+theorem init_units (opts : Options) : (Solver.init opts).units.size = 0 := rfl
+
+theorem reserved_actInv {opts : Options} {n : Nat} {s : Solver} (hr : Reserved s opts n) (hu0 : s.units.size = 0) :
+    ActInv s := by
   have hf := hr.fresh
   have hA : ∀ v, asgF s.asg v = false := by intro v; unfold asgF; simp [hf.values]
   have hact : ∀ v, v < s.vars.toNat → actF s.flags v = true := by
@@ -119,20 +182,30 @@ theorem reserved_actInv {opts : Options} {n : Nat} {s : Solver} (hr : Reserved s
     rw [e] at this; exact this
   have hN : ∀ v, v < s.vars.toNat → nvF s.flags s.asg v = false := by
     intro v hv; unfold nvF; rw [hact v hv]; rfl
-  refine ⟨⟨?_, fun v _ h1 _ => by rw [hA] at h1; exact absurd h1 (by simp), hr.bound⟩,
-    fun c hc => absurd hc (hf.not_inDB c), hr.dec⟩
+  have hcov : ∀ e, s.Imported e → (∃ x < s.vars.toNat, (s.exportMap.get! x).toNat = e ∧ fixF s.flags x = false) ∨
+      ∃ i < s.units.size, (u32ToInt (s.units.get! i)).natAbs = e := by
+    intro e he
+    obtain ⟨_, a2, a3, _⟩ := hr.imp.1 e he
+    obtain ⟨_, b2, b3⟩ := hr.exp _ a2
+    refine Or.inl ⟨_, a2, hr.imp.2 _ _ b2 he ?_, (hr.fxz _).1⟩
+    rw [b3, UInt32.ofNat_toNat, ← a3]
+  refine ⟨⟨?_, fun v _ h1 _ => by rw [hA] at h1; exact absurd h1 (by simp), hr.bound,
+    fun v _ => by rw [(hr.fxz v).1, hA]; simp, fun v _ => (hr.fxz v).2, hr.fsize, fun v _ => hr.fxz v,
+    fun v h => absurd h (by rw [(hr.fxz v).1]; simp)⟩,
+    fun c hc => absurd hc (hf.not_inDB c), hr.dec, ⟨hr.exp, fun i hi => absurd hi (by omega), hcov,
+    fun e he => by have := (hr.range e he).2; have := hf.small; rw [hr.vars] at this; omega, hr.emsz⟩⟩
   have e1 : cntAF s.asg s.vars.toNat = 0 := List.countP_eq_zero.mpr (fun v _ => by simp [hA v])
   have e2 : cntNF s.flags s.asg s.vars.toNat = 0 :=
     List.countP_eq_zero.mpr (fun v hv => by simp [hN v (List.mem_range.mp hv)])
   rw [e1, e2, hf.unassigned]; rfl
 
 theorem reserved_impBase {Φ : (Nat → Bool) → Prop} {opts : Options} {n : Nat} {s : Solver} (hr : Reserved s opts n)
-    (hc : PlainConfig opts) : ImpBase Φ s := by
+    (hu0 : s.units.size = 0) : ImpBase Φ s := by
   have hf := hr.fresh
   have hsinv : SInv Φ s := hf.sinv
   refine ⟨⟨hsinv, fun d hd => absurd hd (hf.not_inDB d), fun i b _ => by unfold abit abits; simp [hf.aBits],
-      hr.clause, fun e => by rw [hr.inconsistent] at e; simp at e, hr.watching, by rw [hr.options]; exact hc.plain,
-      hr.imp.weak hr.exp, hr.marks, fun i hi hne => absurd (hr.ll i hi) hne, reserved_actInv hr⟩, hf.level,
+      hr.clause, fun e => by rw [hr.inconsistent] at e; simp at e, hr.watching,
+      hr.imp.weak hr.exp, hr.marks, fun i hi hne => absurd (hr.ll i hi) hne, reserved_actInv hr hu0⟩, hf.level,
     by rw [hf.propagate, hf.trailL]; rfl, hr.marks, hr.cs, hr.ct, hr.csh, hr.inconsistent, ?_, hr.ll⟩
   obtain ⟨n1, n2, n3⟩ := hr.notFlagged
   intro h; unfold Flagged at h; rw [n1, n2, n3] at h; simp at h
@@ -151,7 +224,8 @@ theorem countP_interval (k : Nat) : ∀ N, k ≤ N →
   intro N hN; rw [key]; omega
 
 theorem reserved_good {F : CNF Nat} {opts : Options} {k N : Nat} {s : Solver} (hr : Reserved s opts k)
-    (hcap : CapOK N s) (hk : k ≤ N) (htum : opts.tumble = 0 → k = N) (hc : PlainConfig opts) : ImpGood F N s := by
+    (hcap : CapOK N s) (hk : k ≤ N) (htum : opts.tumble = 0 → k = N)
+    (hu0 : s.units.size = 0) : ImpGood F N s := by
   have hcnt : s.nImp N = k := by
     unfold nImp
     rw [← countP_interval k N hk]
@@ -162,7 +236,7 @@ theorem reserved_good {F : CNF Nat} {opts : Options} {k N : Nat} {s : Solver} (h
     simp [this]
   refine ⟨⟨hcap, hr.imp, hr.bsize, fun e he => ⟨(hr.range e he).1, by have := (hr.range e he).2; omega⟩, hr.bits,
     by rw [hr.vars, hcnt], fun ht e h1 h2 => hr.all e h1 (by rw [htum (by rw [← hr.options]; exact ht)]; exact h2)⟩,
-    fun _ _ => reserved_impBase hr hc⟩
+    fun _ _ => reserved_impBase hr hu0⟩
 
 theorem search_flagged {P : Procedures} (hpre : ∀ s, (P.preprocess s).1 = 0 ∧ Flagged (P.preprocess s).2)
     {s : Solver} (hf : Flagged s) (hi : s.inconsistent = false) : (search P s).1 = 0 := by
@@ -210,23 +284,24 @@ theorem procsOK {Φ : (Nat → Bool) → Prop} (hred : ReduceOK Φ Solver.reduce
   ⟨hred, reorder_ok _, hreph, procedures_hyps.1, procedures_hyps.2.1⟩
 
 /-- The state handed to `kissat_search` after importing `F`. -/
-theorem import_spec {opts : Options} {F : CNF Nat} (hc : PlainConfig opts) (hv : CNF.ValidVars F) :
+theorem import_spec {opts : Options} {F : CNF Nat} (hv : CNF.ValidVars F) :
     ImpAll F F.maxVar F.clauses.toList (F.clauses.foldl addClause ((Solver.init opts).reserve F.maxVar)) := by
   have hn := (maxVar_spec F).2 hv
   have hF : ∀ c ∈ F.clauses.toList, ∀ l ∈ c.literals, l.1 < 2 ^ 30 := by
     intro c hc l hl; have := (maxVar_spec F).1 c hc l hl; omega
+  have hu0 : ((Solver.init opts).reserve F.maxVar).units.size = 0 := by rw [reserve_units]; rfl
   have hg : ImpGood F F.maxVar ((Solver.init opts).reserve F.maxVar) := by
     by_cases ht : opts.tumble = 0
     · obtain ⟨hr, hcap⟩ := init_reserve_spec opts F.maxVar hn ht
-      exact reserved_good hr hcap (Nat.le_refl _) (fun _ => rfl) hc
+      exact reserved_good hr hcap (Nat.le_refl _) (fun _ => rfl) hu0
     · obtain ⟨hr, hcap⟩ := init_reserve_lazy opts F.maxVar hn ht
-      exact reserved_good hr hcap (Nat.zero_le _) (fun h => absurd h ht) hc
+      exact reserved_good hr hcap (Nat.zero_le _) (fun h => absurd h ht) hu0
   have := importAll F F.maxVar (fun c hc l hl => (maxVar_spec F).1 c hc l hl) hF F.clauses.toList (fun c h => h) [] _
     (Or.inr (Or.inr ⟨hg, fun c hc => by simp at hc⟩))
   rw [← Array.foldl_toList]; simpa using this
 
 /-- Soundness of UNSAT answers (assuming the reduce and rephase procedures keep the invariants). -/
-theorem solveCNF_unsat {opts : Options} {F : CNF Nat} (hc : PlainConfig opts) (hv : CNF.ValidVars F)
+theorem solveCNF_unsat {opts : Options} {F : CNF Nat} (hv : CNF.ValidVars F)
     (hred : ∀ Φ, ReduceOK Φ Solver.reduce) (hreph : ∀ Φ, ProcOK Φ Solver.rephase rephasing) :
     (solveCNF opts F).1 = 20 → F.Unsat := by
   intro h20
@@ -235,7 +310,7 @@ theorem solveCNF_unsat {opts : Options} {F : CNF Nat} (hc : PlainConfig opts) (h
   obtain ⟨_, _, hp3⟩ := procedures_hyps
   unfold solveCNF at h20
   dsimp only at h20
-  rcases import_spec hc hv with ⟨_, hu⟩ | ⟨hf, hi⟩ | ⟨hg, _⟩
+  rcases import_spec hv with ⟨_, hu⟩ | ⟨hf, hi⟩ | ⟨hg, _⟩
   · exact hu
   · rw [search_flagged hp3 hf hi] at h20; simp at h20
   · have hb := hg.base
@@ -243,14 +318,14 @@ theorem solveCNF_unsat {opts : Options} {F : CNF Nat} (hc : PlainConfig opts) (h
       ((kissatSearch_spec (P := procedures) (fun _ => procsOK (hred _) (hreph _)) hp3 hb.search).1 h20)
 
 /-- Soundness of SAT answers (assuming the reduce and rephase procedures keep the invariants). -/
-theorem solveCNF_sat {opts : Options} {F : CNF Nat} (hc : PlainConfig opts) (hv : CNF.ValidVars F)
+theorem solveCNF_sat {opts : Options} {F : CNF Nat} (hv : CNF.ValidVars F)
     (hred : ∀ Φ, ReduceOK Φ Solver.reduce) (hreph : ∀ Φ, ProcOK Φ Solver.rephase rephasing) :
     (solveCNF opts F).1 = 10 → F.Sat (modelOf (solveCNF opts F).2) := by
   intro h10
   obtain ⟨_, _, hp3⟩ := procedures_hyps
   unfold solveCNF at h10 ⊢
   dsimp only at h10 ⊢
-  rcases import_spec hc hv with ⟨hi, _⟩ | ⟨hf, hi⟩ | ⟨hg, hcov⟩
+  rcases import_spec hv with ⟨hi, _⟩ | ⟨hf, hi⟩ | ⟨hg, hcov⟩
   · unfold search at h10; rw [ite_eq_left hi] at h10; simp at h10
   · rw [search_flagged hp3 hf hi] at h10; simp at h10
   · have hb := hg.base

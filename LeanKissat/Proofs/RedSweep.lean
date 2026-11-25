@@ -37,7 +37,7 @@ def RS (w : Solver) (start : Ref) (s : Solver) (rest N : List Ref) (l : Lit) : P
   if w.binOf l = false ∧ w.reasonOf l ≠ DECISION_REASON ∧ start ≤ w.reasonOf l then
     (w.reasonOf l ∈ rest ∧ s.reasonOf l = w.reasonOf l ∧ s.binOf l = false) ∨
     (s.binOf l = false ∧ ∃ n ∈ N, s.reasonOf l = n ∧ s.arena.litsL n = filt w (w.reasonOf l)) ∨
-    (s.binOf l = true ∧ s.BinWatched l (s.reasonOf l) ∧ s.reasonOf l ∈ w.clauseL (w.reasonOf l) ∧
+    (s.binOf l = true ∧ s.BinWatched l (s.reasonOf l) ∧ s.reasonOf l ∈ filt w (w.reasonOf l) ∧
       s.reasonOf l ≠ l)
   else s.reasonOf l = w.reasonOf l ∧ s.binOf l = w.binOf l
 
@@ -46,7 +46,7 @@ def RSm (w : Solver) (start : Ref) (m : Lit → Lit) (s : Solver) (rest N : List
   if w.binOf l = false ∧ w.reasonOf l ≠ DECISION_REASON ∧ start ≤ w.reasonOf l then
     (w.reasonOf l ∈ rest ∧ s.reasonOf l = w.reasonOf l ∧ s.binOf l = false) ∨
     (s.binOf l = false ∧ ∃ n ∈ N, s.reasonOf l = n ∧ s.arena.litsL n = (filt w (w.reasonOf l)).map m) ∨
-    (s.binOf l = true ∧ s.BinWatched (m l) (m (s.reasonOf l)) ∧ s.reasonOf l ∈ w.clauseL (w.reasonOf l) ∧
+    (s.binOf l = true ∧ s.BinWatched (m l) (m (s.reasonOf l)) ∧ s.reasonOf l ∈ filt w (w.reasonOf l) ∧
       s.reasonOf l ≠ l)
   else s.reasonOf l = w.reasonOf l ∧ s.binOf l = w.binOf l
 
@@ -519,7 +519,7 @@ theorem RSm.mono {w : Solver} {start : Ref} {m : Lit → Lit} {s s' : Solver} {r
 /-- The new reason of the literal `f` forced by the clause at `src`. -/
 def NewR (w : Solver) (m : Lit → Lit) (src : Ref) (s : Solver) (N : List Ref) (f : Lit) : Prop :=
   (s.binOf f = false ∧ ∃ n ∈ N, s.reasonOf f = n ∧ s.arena.litsL n = (filt w src).map m) ∨
-  (s.binOf f = true ∧ s.BinWatched (m f) (m (s.reasonOf f)) ∧ s.reasonOf f ∈ w.clauseL src ∧ s.reasonOf f ≠ f)
+  (s.binOf f = true ∧ s.BinWatched (m f) (m (s.reasonOf f)) ∧ s.reasonOf f ∈ filt w src ∧ s.reasonOf f ≠ f)
 
 theorem rs_after {w : Solver} {start : Ref} {Q : List Ref} {m : Lit → Lit} {s s' : Solver} {st : SweepState} {src : Ref}
     {rest D N N' : List Ref} (hp : SwPre w start Q) (hI : SwI w start Q m s st src (src :: rest) D N)
@@ -943,6 +943,15 @@ theorem moveAsg_abit {s t : Solver} {f : Lit} {y : UInt32} {binary : Bool} (h : 
       unfold abits; rw [hc.1]
     · rfl
 
+/-- A false literal of a filtered clause is above the root level. -/
+theorem lvl_pos_of_filt {w : Solver} {o : Ref} {x : Lit} (hx : x ∈ filt w o) (hf : w.IsFalse x) : 0 < w.lvl x := by
+  have h2 := (List.mem_filter.mp hx).2
+  unfold rootF at h2
+  rw [show vFalse (w.value x) = true from (isFalse_iff_vFalse w x).mp hf] at h2
+  simp only [Bool.true_and, Bool.not_eq_true', beq_eq_false_iff_ne, ne_eq] at h2
+  unfold lvl; unfold level' at h2
+  exact Nat.pos_of_ne_zero (fun e => h2 (UInt32.toNat_inj.mp (by rw [e]; rfl)))
+
 theorem lvl_pos_of_kept {w : Solver} {x : Lit} (hT : w.rootT x = false) (hv : vTrue (w.value x) = true) :
     0 < w.lvl x := by
   unfold rootT at hT; rw [hv] at hT
@@ -970,12 +979,13 @@ theorem stripS_arena_asg (t : Solver) (A : Arena) (a : Asg) : stripS { t with ar
 theorem sweepClause_spec {w : Solver} {start : Ref} {Q : List Ref} {m : Lit → Lit} {s : Solver} {st : SweepState} {src : Ref}
     {rest D N : List Ref} (hp : SwPre w start Q) (hm : MapOK w Q m) (hI : SwI w start Q m s st src (src :: rest) D N) :
     (s.sweepClause m start st src).1.notPorted = true ∨
-    ∃ N', SwI w start Q m (s.sweepClause m start st src).1 (s.sweepClause m start st src).2 (w.arena.nextClause src)
+    ∃ N', (N' = N ∨ N' = N ++ [st.dst]) ∧
+      SwI w start Q m (s.sweepClause m start st src).1 (s.sweepClause m start st src).2 (w.arena.nextClause src)
       rest (D ++ [src]) N' := by
   obtain ⟨hlt, hsh, hnext, hrest, e0, e2, en⟩ := hI.head
   unfold sweepClause
   by_cases hg : s.arena.garbage src = true
-  · rw [ite_eq_left hg]; exact Or.inr ⟨N, sweep_garbage hp hI hg⟩
+  · rw [ite_eq_left hg]; exact Or.inr ⟨N, Or.inl rfl, sweep_garbage hp hI hg⟩
   rw [ite_eq_right hg]
   dsimp only
   have hgA : w.arena.garbage src = false := by
@@ -1005,7 +1015,7 @@ theorem sweepClause_spec {w : Solver} {start : Ref} {Q : List Ref} {m : Lit → 
     have hc : ((!false) = true) = True := by simp
     simp only [hc, ite_true]
     right
-    refine ⟨N, sweep_sat_inv hp hI hgA (p7 rfl) ?_ ?_ ?_ ?_ ?_ ?_⟩
+    refine ⟨N, Or.inl rfl, sweep_sat_inv hp hI hgA (p7 rfl) ?_ ?_ ?_ ?_ ?_ ?_⟩
     · split <;> exact hsz
     · split <;> exact hlo
     · split <;> exact hhi
@@ -1043,7 +1053,7 @@ theorem sweepClause_spec {w : Solver} {start : Ref} {Q : List Ref} {m : Lit → 
       have hasc : sc.asg = s.asg := c3
       rcases c7 with ⟨hr, e⟩ | ⟨hr, hgd, hoth, e⟩ | e
       · rw [e]; right
-        refine ⟨N, sweep_bin_inv hp hI hgA hK hxv hyv (by rw [c2]; exact hsz) (by rw [c2]; exact hlo)
+        refine ⟨N, Or.inl rfl, sweep_bin_inv hp hI hgA hK hxv hyv (by rw [c2]; exact hsz) (by rw [c2]; exact hlo)
           (by rw [c2]; exact hhi) hwat (by rw [hasc]; exact hI.asg) (by rw [hasc]; exact ⟨rfl, rfl⟩)
           (fun i b _ => by unfold abit abits; rw [hasc]) (Or.inl ⟨fun l => ?_, hnoR (by rw [← hrbit]; exact hr)⟩) hfr⟩
         simp [reasonOf, reasonIdx, binOf, isBinaryReason, abit, abits, hasc]
@@ -1079,7 +1089,7 @@ theorem sweepClause_spec {w : Solver} {start : Ref} {Q : List Ref} {m : Lit → 
           unfold BinWatched entries watchesOf; rw [hwat']
           have := wb2 (m a); unfold entries watchesOf at this; rw [this]
           rcases hab with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> simp
-        refine ⟨N, sweep_bin_inv hp hI hgA hK hxv hyv (by rw [c2]; exact hsz) (by rw [c2]; exact hlo)
+        refine ⟨N, Or.inl rfl, sweep_bin_inv hp hI hgA hK hxv hyv (by rw [c2]; exact hsz) (by rw [c2]; exact hlo)
           (by rw [c2]; exact hhi) hwat ?_ ?_ ?_ (Or.inr ⟨L.forced, hft, hfl, by rw [← (hscR _).1]; exact hgr,
             by rw [← (hscR _).2]; exact hfb, fun l hl hne => ?_, Or.inr ⟨?_, ?_, ?_, ?_⟩⟩) hfr⟩
         · show moveAsg sc L.forced L.other true = _
@@ -1100,7 +1110,7 @@ theorem sweepClause_spec {w : Solver} {start : Ref} {Q : List Ref} {m : Lit → 
           · exact Or.inl ⟨h1, h2⟩
           · exact Or.inr ⟨h1, h2⟩
           · exact absurd (h1.trans h2.symm) hfo
-        · rw [(hmr _).1, ite_eq_left rfl]; exact filt_sub (by rw [hK]; exact hoK)
+        · rw [(hmr _).1, ite_eq_left rfl]; rw [hK]; exact hoK
         · rw [(hmr _).1, ite_eq_left rfl]; exact Ne.symm hfo
       · exact Or.inl (by rw [e])
     · rw [ite_eq_right (by simp [h2])]
@@ -1149,7 +1159,7 @@ theorem sweepClause_spec {w : Solver} {start : Ref} {Q : List Ref} {m : Lit → 
         have kfr : stripS R1 = stripS s := by rw [e, stripS_arena, stripS_arena]
         have hrr : (largeArena ⟨L.words⟩ st.dst (filt w src).length).reason st.dst = w.arena.reason src := by
           unfold Arena.reason Arena.flag; rw [hw0, f4]
-        refine ⟨N ++ [st.dst], sweep_large_inv hp hI hgA h3 (by rw [ka, l1]; exact hsz) (by rw [ka]; exact hLlo)
+        refine ⟨N ++ [st.dst], Or.inr rfl, sweep_large_inv hp hI hgA h3 (by rw [ka, l1]; exact hsz) (by rw [ka]; exact hLlo)
           (by rw [ka]; exact hLhi) ?_ ?_ ?_ (by rw [ka]; exact hsz') (by rw [ka]; exact l5)
           (by rw [ka]; exact hlitL) hst kw (by rw [kasg]; exact hI.asg) (by rw [kasg]; exact ⟨rfl, rfl⟩)
           (fun _ _ _ => by unfold abit abits; rw [kasg])
@@ -1223,7 +1233,7 @@ theorem sweepClause_spec {w : Solver} {start : Ref} {Q : List Ref} {m : Lit → 
           unfold Arena.searched Arena.base; rw [r2 _ (by omega)]; exact l5
         have hlL : R1.arena.litsL st.dst = (filt w src).map m := by
           rw [ka]; exact litsL_of_lits (by rw [hsz3, List.length_map]) (fun k hk => hlitL3 k (by simpa using hk))
-        refine ⟨N ++ [st.dst], sweep_large_inv hp hI hgA h3 (by rw [ka, r1, l1]; exact hsz) ?_ ?_ ?_ ?_ ?_
+        refine ⟨N ++ [st.dst], Or.inr rfl, sweep_large_inv hp hI hgA h3 (by rw [ka, r1, l1]; exact hsz) ?_ ?_ ?_ ?_ ?_
           (by rw [ka]; exact hsz3) (by rw [ka]; exact hsea3) (by rw [ka]; exact hlitL3) hst kw k1 ⟨k2, k3⟩ k4
           (Or.inr ⟨L.forced, hft, hfl, hgr, hfb, fun l hl hne => k7 l (idx_ne_of_true hp.core hl hft hne),
             Or.inl ⟨k6, st.dst, by simp, k5, hlL⟩⟩) kfr
@@ -1314,7 +1324,7 @@ theorem sweepLoop_spec {w : Solver} {start : Ref} {Q : List Ref} {m : Lit → Li
       dsimp only
       obtain ⟨_, _, _, _, _, _, en, _⟩ := hI.head
       rw [en]
-      rcases sweepClause_spec hp hm hI with h | ⟨N', h⟩
+      rcases sweepClause_spec hp hm hI with h | ⟨N', _, h⟩
       · left; exact sweepLoop_np _ _ _ _ _ _ _ h
       · exact ih _ _ _ rest' (D ++ [x]) N' (by simp at hf; omega) h
 

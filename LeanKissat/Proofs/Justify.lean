@@ -90,12 +90,17 @@ def Ante (s : Solver) (l x : Lit) : Prop :=
   literal (it is one of the first two literals; `large_on_the_fly_strengthen` relies on this). -/
 def ReasonAt (s : Solver) (l : Lit) : Prop :=
   (s.binOf l = false ∧ s.reasonOf l = DECISION_REASON) ∨
-  (s.binOf l = true ∧ s.Ante l (s.reasonOf l)) ∨
+  (s.binOf l = true ∧ s.Ante l (s.reasonOf l) ∧ 0 < s.lvl (s.reasonOf l)) ∨
   (s.binOf l = false ∧ s.LiveRef (s.reasonOf l) ∧ l ∈ (s.clauseL (s.reasonOf l)).take 2 ∧
     ∀ x ∈ s.clauseL (s.reasonOf l), x ≠ l → s.Ante l x)
 
 theorem ante_congr {s t : Solver} (ha : t.asg = s.asg) {l x : Lit} : t.Ante l x ↔ s.Ante l x := by
   simp [Ante, Before, IsFalse, lvl, trailL, ha]
+
+/-- The binary case of `ReasonAt` along equal assignments. -/
+theorem binAnte_congr {s t : Solver} (ha : t.asg = s.asg) {l x : Lit} (h : s.Ante l x ∧ 0 < s.lvl x) :
+    t.Ante l x ∧ 0 < t.lvl x :=
+  ⟨(ante_congr ha).mpr h.1, by simpa [lvl, ha] using h.2⟩
 
 /-- Transfer of `ReasonAt` along equal assignments and equivalent databases. -/
 theorem reasonAt_congr {s t : Solver} (ha : t.asg = s.asg)
@@ -108,9 +113,10 @@ theorem reasonAt_congr {s t : Solver} (ha : t.asg = s.asg)
   have eB : t.binOf = s.binOf := by funext l; simp [binOf, isBinaryReason, abit, abits, ha]
   unfold ReasonAt
   rw [eR, eB]
-  rcases h with e | ⟨b1, b3⟩ | ⟨b1, b2, b3, b4⟩
+  have eL : t.lvl = s.lvl := by funext l; simp [lvl, ha]
+  rcases h with e | ⟨b1, b3, b5⟩ | ⟨b1, b2, b3, b4⟩
   · exact Or.inl e
-  · exact Or.inr (Or.inl ⟨b1, (ante_congr ha).mpr b3⟩)
+  · exact Or.inr (Or.inl ⟨b1, (ante_congr ha).mpr b3, by rw [eL]; exact b5⟩)
   · exact Or.inr (Or.inr ⟨b1, hl _ b2, hw _ b2 b3,
       fun x hx hne => (ante_congr ha).mpr (b4 x ((hc _ b2 x).mp hx) hne)⟩)
 
@@ -119,7 +125,7 @@ theorem reasonAt_congr {s t : Solver} (ha : t.asg = s.asg)
   literal of such a clause is false before the literal, so resolving on it is still sound. -/
 def ReasonAtA (s : Solver) (l : Lit) : Prop :=
   (s.binOf l = false ∧ s.reasonOf l = DECISION_REASON) ∨
-  (s.binOf l = true ∧ s.Ante l (s.reasonOf l)) ∨
+  (s.binOf l = true ∧ s.Ante l (s.reasonOf l) ∧ 0 < s.lvl (s.reasonOf l)) ∨
   (s.binOf l = false ∧ s.reasonOf l ∈ s.refsL ∧
     (∃ d, s.InDB d ∧ ∀ x ∈ d, x = l ∨ x ∈ s.clauseL (s.reasonOf l) ∨ (s.IsFalse x ∧ s.lvl x = 0)) ∧
     ∀ x ∈ s.clauseL (s.reasonOf l), x ≠ l → s.Ante l x)

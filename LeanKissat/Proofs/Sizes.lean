@@ -1,4 +1,4 @@
-import LeanKissat.Proofs.Active
+import LeanKissat.Proofs.ActInv
 
 /-!
 # Array sizes

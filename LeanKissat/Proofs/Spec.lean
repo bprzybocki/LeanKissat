@@ -10,8 +10,8 @@ variables (`kissat_reserve`), add every clause of `F` literal by literal (`kissa
 call `kissat_solve`. Variable `v` of `F` is the external DIMACS variable `v + 1`.
 
 The main theorems (`solveCNF_sat`, `solveCNF_unsat`, `Proofs/Main.lean`) state soundness for
-the option values of the `--plain` configuration (`PlainConfig`). Results other than 10 and 20
-(unknown, limits hit, overflow, resources, not-yet-ported procedures) carry no claim.
+every option setting. Results other than 10 and 20 (unknown, limits hit, overflow, resources,
+not-yet-ported procedures) carry no claim.
 -/
 
 namespace LeanKissat

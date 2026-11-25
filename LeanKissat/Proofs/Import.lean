@@ -254,22 +254,22 @@ def ImpMap (s : Solver) (k : Nat) : Prop :=
   (k = 0 → s.importLit.size = 0 ∧ s.importBits.size = 0) ∧
   (0 < k → s.importLit.size = k + 1 ∧ s.importBits.size = k + 1 ∧ s.importBits.get! 0 = 0) ∧
   (∀ e, 1 ≤ e → e ≤ k → s.importLit.get! e = 2 * UInt32.ofNat (e - 1) ∧ s.importBits.get! e = ImportBits.imported) ∧
-  ∀ v, v < k → s.exportMap.get! v = UInt32.ofNat (v + 1)
+  (∀ v, v < k → s.exportMap.get! v = UInt32.ofNat (v + 1)) ∧ s.exportMap.size = k
 
 theorem importLiteral_next (s : Solver) (k : Nat) (hm : ImpMap s k) (hv : s.vars.toNat = k)
     (hsize : k + 1 ≤ s.size.toNat) (ht : s.options.tumble = 0) (hk : k + 1 < 2 ^ 31) :
     ImpMap (s.importLiteral ((k + 1 : Nat) : Int)).2 (k + 1) ∧
     (s.importLiteral ((k + 1 : Nat) : Int)).2.vars.toNat = k + 1 ∧ IFr (s.importLiteral ((k + 1 : Nat) : Int)).2 s := by
-  obtain ⟨h0, hpos, hent, hex⟩ := hm
+  obtain ⟨h0, hpos, hent, hex, hesz⟩ := hm
   have hn : ((k + 1 : Nat) : Int).natAbs = k + 1 := by omega
   -- the state handed to `importUpTo`, with maps of size `k + 1`
   have key : ∀ u : Solver, u.importLit.size = k + 1 → u.importBits.size = k + 1 → u.importBits.get! 0 = 0 →
       u.vars = s.vars → u.size = s.size → IFr u s →
       (∀ e, 1 ≤ e → e ≤ k → u.importLit.get! e = 2 * UInt32.ofNat (e - 1) ∧ u.importBits.get! e = ImportBits.imported) →
-      (∀ v, v < k → u.exportMap.get! v = UInt32.ofNat (v + 1)) →
+      (∀ v, v < k → u.exportMap.get! v = UInt32.ofNat (v + 1)) → u.exportMap.size = k →
       ImpMap (importUpTo u (k + 1) (k + 1) 0).2 (k + 1) ∧ (importUpTo u (k + 1) (k + 1) 0).2.vars.toNat = k + 1 ∧
       IFr (importUpTo u (k + 1) (k + 1) 0).2 s := by
-    intro u h1 h2 h0' h3 h4 h5 h6 h7
+    intro u h1 h2 h0' h3 h4 h5 h6 h7 h8
     rw [importUpTo, dite_eq_left (Nat.le_refl _)]
     obtain ⟨a1, a2, a3, a4, a5, a6⟩ := importLiteralAux_next u (k + 1) h1 h2 (by rw [h3, hv]) (by rw [h4]; exact hsize) hk
     generalize u.importLiteralAux ((k + 1 : Nat) : Int) false = R at a1 a2 a3 a4 a5 a6
@@ -283,7 +283,7 @@ theorem importLiteral_next (s : Solver) (k : Nat) (hm : ImpMap s k) (hv : s.vars
       by rw [a4]; simp [growBytes_size]; omega, by
         rw [a4, ByteArray.get!_set!_ne _ _ _ _ (by omega), growBytes_get]; split
         · exact h0'
-        · rfl⟩, fun e he1 he2 => ?_, fun v hv' => ?_⟩, hvars, a5.trans h5⟩
+        · rfl⟩, fun e he1 he2 => ?_, fun v hv' => ?_, by rw [a6, huv]; simp [growU32_size, h8]⟩, hvars, a5.trans h5⟩
     rotate_left
     · rw [a6, huv]
       by_cases ev : v = k
@@ -322,12 +322,12 @@ theorem importLiteral_next (s : Solver) (k : Nat) (hm : ImpMap s k) (hv : s.vars
     have := key { s with importLit := growU32 s.importLit 1, importBits := growBytes s.importBits 1 }
       (by simp [growU32_size, z1]) (by simp [growBytes_size, z2])
       (by show (growBytes s.importBits 1).get! 0 = 0; rw [growBytes_get, z2]; rfl) rfl rfl (by ifr_rfl)
-      (fun e h1 h2 => by omega) (fun v hv => by omega)
+      (fun e h1 h2 => by omega) (fun v hv => by omega) hesz
     simpa using this
   · obtain ⟨z1, z2, z3⟩ := hpos (by omega)
     rw [ite_eq_right (by omega)]
     simp only [z1, show (k + 1 == 0) = false by simp, Bool.false_eq_true, ite_false]
-    have := key s z1 z2 z3 rfl rfl (IFr.refl _) hent hex
+    have := key s z1 z2 z3 rfl rfl (IFr.refl _) hent hex hesz
     simpa using this
 
 theorem reserveImport_spec (n : Nat) (hn : n < 2 ^ 30) : ∀ (s : Solver) (idx : Nat), 1 ≤ idx → idx ≤ n + 1 →
@@ -554,6 +554,9 @@ theorem activateCore_dec {s : Solver} {n : Nat} (idx : UInt32) (hn : n < 2 ^ 30)
     cases e : s.scores.cont idx.toNat
     · rfl
     · exfalso; have := (hd.sound _ e).2; unfold nvF at this; rw [hu, hna] at this; simp at this
+  have hql : Queue.QL (actF (s.activateCore idx).flags) n
+      (s.queue.enqueue idx (s.asg.values.get! (LIT idx).toNat != 0)) :=
+    hd.ql.enqueue (by omega) hi hna (by rw [hact]; simp) (fun j hj => by rw [hact]; simp [hj]) _
   rw [eQ, eH, eS]
   by_cases hc : (s.stable && s.asg.values.get! (LIT idx).toNat == 0) = true
   · rw [ite_eq_left hc]
@@ -561,7 +564,7 @@ theorem activateCore_dec {s : Solver} {n : Nat} (idx : UInt32) (hn : n < 2 ^ 30)
     have hsz1 := Heap.WFc.size_le u1
     obtain ⟨p1, p2, _, _, _, p6, p7⟩ := Heap.push_spec _ u1 idx (by rw [u2]; have := hd.hsize; omega) hnc
       (by omega)
-    refine ⟨hq, hqs, p1, by rw [p2, u2]; exact hd.hsize, by omega, fun v hv => ?_, fun _ v hv h1 h2 => ?_⟩
+    refine ⟨hq, hqs, p1, by rw [p2, u2]; exact hd.hsize, by omega, fun v hv => ?_, fun _ v hv h1 h2 => ?_, hql⟩
     · rw [p6, u6] at hv
       simp only [Bool.or_eq_true, beq_iff_eq] at hv
       rcases hv with hv | hv
@@ -575,7 +578,7 @@ theorem activateCore_dec {s : Solver} {n : Nat} (idx : UInt32) (hn : n < 2 ^ 30)
       · exact Or.inl (hd.complete hst v hv h1 h2)
       · exact Or.inr h1
   · rw [ite_eq_right hc]
-    refine ⟨hq, hqs, u1, by rw [u2]; exact hd.hsize, by omega, fun v hv => ?_, fun hst v hv h1 h2 => ?_⟩
+    refine ⟨hq, hqs, u1, by rw [u2]; exact hd.hsize, by omega, fun v hv => ?_, fun hst v hv h1 h2 => ?_, hql⟩
     · rw [u6] at hv
       obtain ⟨a, b⟩ := hd.sound v hv; exact ⟨a, by rw [hN, b]; rfl⟩
     · rw [u6]
@@ -630,6 +633,20 @@ theorem activateLiteral_flagsSize (s : Solver) (lit : Lit) : (s.activateLiteral 
       intro u; show (markAddedFlags u.flags u.stats (STRIP lit)).1.size = _
       unfold markAddedFlags; dsimp only; rw [hb, hb]
     rw [h3, h2, h1]
+
+theorem fxS_activateLiteral (s : Solver) (lit : Lit) : fxS (s.activateLiteral lit).flags = fxS s.flags := by
+  unfold activateLiteral; dsimp only; split
+  · rfl
+  · rw [fxS_markAddedLiteral, fxS_markRemovedLiteral]
+    unfold activateCore; simp only [setVarFlag, ite_true, varFlags]
+    exact fxS_set_or _ _ _ (by decide)
+
+theorem fxS_reserveActivate (n : Nat) : ∀ (s : Solver) (idx : Nat),
+    fxS (s.reserveActivate idx n).flags = fxS s.flags := by
+  intro s idx
+  fun_induction reserveActivate s idx n with
+  | case1 s idx h ih => rw [ih, fxS_activateLiteral]
+  | case2 s idx h => rfl
 
 theorem reserveActivate_spec (n : Nat) (hn : n < 2 ^ 30) : ∀ (s : Solver) (idx : Nat), idx ≤ n →
     (∀ v, v < n → (s.isActive (UInt32.ofNat v) = true ↔ v < idx)) → n ≤ s.flags.size →
@@ -719,6 +736,7 @@ structure Grown (t s : Solver) (n : Nat) : Prop where
   qlast : t.queue.last = DISCONNECT
   qprev : n ≤ t.queue.prev.size
   qnext : n ≤ t.queue.next.size
+  ql : ∀ A : Nat → Bool, (∀ i < n, A i = false) → Queue.QL A n t.queue
   hstack : t.scores.stack.size = 0
   hvars : t.scores.vars = 0
   hpos : n ≤ t.scores.pos.size
@@ -735,7 +753,11 @@ theorem increaseSize_empty (s : Solver) (n : Nat) (hn : n < 2 ^ 30) (ha : s.asg 
   · subst h0
     rw [ite_eq_left (by rw [hz]; exact UInt32.zero_le)]
     refine ⟨by ifr_rfl, rfl, rfl, rfl, ?_, by omega, ?_, by omega, by omega, ?_, by omega, ?_, ?_, by omega, ?_, by omega,
-      ?_, by omega, by omega, by rw [ha], by rw [hq]; rfl, by rw [hq]; rfl, by omega, by omega, by rw [hh]; try rfl,
+      ?_, by omega, by omega, by rw [ha], by rw [hq]; rfl, by rw [hq]; rfl, by omega, by omega,
+      fun A _ => by
+        rw [hq]; exact Queue.QL.empty rfl rfl rfl (fun i hi => absurd hi (Nat.not_lt_zero i))
+          (fun i hi => absurd hi (Nat.not_lt_zero i)),
+      by rw [hh]; try rfl,
       by rw [hh]; try rfl, by omega⟩
     · intro j; rw [ha]; exact e0 j
     · simp [ha]; try rfl
@@ -749,7 +771,8 @@ theorem increaseSize_empty (s : Solver) (n : Nat) (hn : n < 2 ^ 30) (ha : s.asg 
     rw [hn']
     obtain ⟨r1, r2, r3⟩ := Heap.resize_empty n (by omega)
     refine ⟨by ifr_rfl, rfl, rfl, rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, by simp [ha]; try rfl,
-      by rw [hq]; rfl, by rw [hq]; rfl, ?_, ?_, by rw [hh]; exact r1, by rw [hh]; exact r2, by rw [hh]; exact r3⟩
+      by rw [hq]; rfl, by rw [hq]; rfl, ?_, ?_, fun A hA => by rw [hq]; exact Queue.QL.init_resize n hA,
+      by rw [hh]; exact r1, by rw [hh]; exact r2, by rw [hh]; exact r3⟩
     · intro j; exact growBytes_zero _ _ (by rw [ha]; exact e0) j
     · rw [growBytes_size]; omega
     · simp [ha]; try rfl
@@ -793,10 +816,13 @@ structure Reserved (s : Solver) (opts : Options) (n : Nat) : Prop where
   ll : ∀ i, i < s.lastLearned.size → s.lastLearned[i]! = INVALID_REF
   dec : DecF s.flags s.asg s.vars.toNat s.queue s.scores s.stable
   bound : ∀ v, actF s.flags v = true → v < s.vars.toNat
+  fxz : ∀ v, fixF s.flags v = false ∧ elimF s.flags v = false
+  fsize : s.vars.toNat ≤ s.flags.size
   bsize : s.importBits.size = s.importLit.size
   range : ∀ e, s.Imported e → 1 ≤ e ∧ e ≤ n
   bits : ∀ e, ¬ s.Imported e → s.importBits.get! e = 0
   all : ∀ e, 1 ≤ e → e ≤ n → s.Imported e
+  emsz : s.exportMap.size = s.vars.toNat
 
 theorem reserveActivate_sz (n : Nat) : ∀ (s : Solver) (idx : Nat), SzMono (s.reserveActivate idx n) s := by
   intro s idx
@@ -832,12 +858,14 @@ theorem init_reserve_spec (opts : Options) (n : Nat) (hn : n < 2 ^ 30) (ht : opt
   have i20 : s0.overflowed = false ∧ s0.outOfResources = false ∧ s0.notPorted = false := by rw [← hs0]; exact ⟨rfl, rfl, rfl⟩
   dsimp only
   have G := increaseSize_empty s0 n hn i6 i7 i8 i9 i2 i21 i22
-  generalize s0.increaseSize (UInt32.ofNat n) = s1 at G
+  have hEM1 : (s0.increaseSize (UInt32.ofNat n)).exportMap = s0.exportMap := by
+    unfold increaseSize; dsimp only; split <;> rfl
+  generalize s0.increaseSize (UInt32.ofNat n) = s1 at G hEM1
   have g1 : s1.options = opts := by rw [← i5]; exact G.ifr.options
   rw [ite_eq_left (by simp [g1, ht])]
   obtain ⟨m1, m2, m3⟩ := reserveImport_spec n hn s1 1 (by omega) (by omega)
     ⟨fun _ => ⟨by rw [G.importLit, i3], by rw [G.importBits, i4]⟩, fun h => by omega, fun e h1 h2 => by omega,
-      fun v h => by omega⟩
+      fun v h => by omega, by rw [hEM1, ← hs0]; rfl⟩
     (by rw [G.vars, i1]; rfl) G.size (by rw [g1]; exact ht)
   generalize s1.reserveImport 1 n = s2 at m1 m2 m3
   have hfl2 : s2.flags = s1.flags := m3.flags
@@ -858,12 +886,14 @@ theorem init_reserve_spec (opts : Options) (n : Nat) (hn : n < 2 ^ 30) (ht : opt
       ⟨by rw [hq2]; exact G.qprev, by rw [hq2]; exact G.qnext⟩, by rw [hh2]; exact Heap.wf_of_empty _ G.hstack G.hvars,
       by rw [hh2]; exact G.hpos, by rw [hh2, G.hvars]; omega,
       fun v hv => by rw [hh2, Heap.cont_of_empty _ G.hvars] at hv; simp at hv,
-      fun hst => by rw [hst2] at hst; simp at hst⟩
+      fun hst => by rw [hst2] at hst; simp at hst,
+      by rw [hq2]; exact G.ql _ (fun i _ => by have := hnv i; unfold nvF at this; revert this; cases actF s2.flags i <;> simp)⟩
   obtain ⟨d1, d2⟩ := reserveActivate_dec n hn s2 0 (by omega)
     (fun v hv => by have := hnv v; unfold nvF at this; rw [hv] at this; simp at this)
     (by rw [hfl2]; exact G.flagsSize) (fun v => by unfold asgF; rw [m3.asg, G.values]; rfl) hD2
   have hsz3 := reserveActivate_sz n s2 0
-  generalize s2.reserveActivate 0 n = s3 at a1 a2 a3 a4 d1 d2 hsz3
+  have hx3 := fxS_reserveActivate n s2 0
+  generalize s2.reserveActivate 0 n = s3 at a1 a2 a3 a4 d1 d2 hsz3 hx3
   have eA : s3.asg.values = s1.asg.values := a1.values.trans (by rw [m3.asg])
   have hv3 : s3.vars.toNat = n := by rw [a1.vars, m2]
   have f1 : s1.arena = s0.arena := G.ifr.arena
@@ -888,7 +918,7 @@ theorem init_reserve_spec (opts : Options) (n : Nat) (hn : n < 2 ^ 30) (ht : opt
     show (#[INVALID_REF, INVALID_REF, INVALID_REF, INVALID_REF] : Array Ref)[i]! = INVALID_REF
     rcases (by omega : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3) with rfl | rfl | rfl | rfl <;> rfl
   -- the identity import map is well formed
-  obtain ⟨m1a, m1b, m1c, m1d⟩ := m1
+  obtain ⟨m1a, m1b, m1c, m1d, m1e⟩ := m1
   have hrng : ∀ e, s3.Imported e → 1 ≤ e ∧ e ≤ n := by
     intro e he
     unfold Imported at he; rw [a1.importBits] at he
@@ -973,7 +1003,11 @@ theorem init_reserve_spec (opts : Options) (n : Nat) (hn : n < 2 ^ 30) (ht : opt
     ⟨by rw [a1.overflowed, m3.overflowed, f11.1]; exact i20.1,
       by rw [a1.outOfResources, m3.outOfResources, f11.2.1]; exact i20.2.1,
       by rw [a1.notPorted, m3.notPorted, f11.2.2]; exact i20.2.2⟩, hllI, by rw [hv3]; exact d1,
-    fun v hv => by rw [hv3]; exact d2 v hv, hbsize, hrng, hbits, hall⟩, hcap1.mono (hsz3.trans hsz2)⟩
+    fun v hv => by rw [hv3]; exact d2 v hv,
+    fun v => by
+      rw [fxK_fix (fxS_fxK hx3), fxK_elim (fxS_fxK hx3), hfl2]; unfold fixF elimF; rw [G.flags]; decide,
+    by rw [hv3, a4, hfl2]; exact G.flagsSize, hbsize, hrng, hbits, hall, by rw [a1.exportMap, m1e, hv3]⟩,
+    hcap1.mono (hsz3.trans hsz2)⟩
 
 /-- `kissat_reserve` with `tumble ≠ 0` only enlarges the per-variable arrays; variables are imported
   lazily by `kissat_add`. -/
@@ -1012,7 +1046,9 @@ theorem init_reserve_lazy (opts : Options) (n : Nat) (hn : n < 2 ^ 30) (ht : opt
     rcases (by omega : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3) with rfl | rfl | rfl | rfl <;> rfl
   dsimp only
   have G := increaseSize_empty s0 n hn i6 i7 i8 i9 i2 i21 i22
-  generalize s0.increaseSize (UInt32.ofNat n) = s1 at G
+  have hEM1 : (s0.increaseSize (UInt32.ofNat n)).exportMap = s0.exportMap := by
+    unfold increaseSize; dsimp only; split <;> rfl
+  generalize s0.increaseSize (UInt32.ofNat n) = s1 at G hEM1
   have g1 : s1.options = opts := by rw [← i5]; exact G.ifr.options
   rw [ite_eq_right (by simp [g1, ht])]
   have hv1 : s1.vars.toNat = 0 := by rw [G.vars, i1]; rfl
@@ -1025,7 +1061,8 @@ theorem init_reserve_lazy (opts : Options) (n : Nat) (hn : n < 2 ^ 30) (ht : opt
       ⟨by rw [hv1]; omega, by rw [hv1]; omega⟩, Heap.wf_of_empty _ G.hstack G.hvars,
       by rw [hv1]; omega, by rw [G.hvars]; omega,
       fun v hv => by rw [Heap.cont_of_empty _ G.hvars] at hv; simp at hv,
-      fun hst => by rw [hst1] at hst; simp at hst⟩
+      fun hst => by rw [hst1] at hst; simp at hst,
+      by rw [hv1]; exact (G.ql (fun _ => false) (fun _ _ => rfl)).zero_of_none⟩
   refine ⟨⟨⟨by omega, G.values, by omega, G.trail, by omega, by omega, G.aBits, by omega,
     by rw [G.unassigned, hv1]; rfl, by rw [G.ifr.arena]; exact i10, G.watches, by omega,
     by rw [G.ifr.delayed]; exact i11, by rw [G.ifr.level]; exact i12, by rw [G.ifr.frameTrail]; exact i13,
@@ -1038,8 +1075,9 @@ theorem init_reserve_lazy (opts : Options) (n : Nat) (hn : n < 2 ^ 30) (ht : opt
     ⟨by rw [G.ifr.overflowed]; exact i20.1, by rw [G.ifr.outOfResources]; exact i20.2.1,
       by rw [G.ifr.notPorted]; exact i20.2.2⟩, by rw [G.ifr.ll]; exact i23, hD,
     fun v hv => by unfold actF at hv; rw [G.flags] at hv; simp at hv,
+    fun v => by unfold fixF elimF; rw [G.flags]; decide, by rw [hv1]; omega,
     by rw [G.importBits, G.importLit, i3, i4], fun e he => absurd he (hnI e), fun e _ => hIB e,
-    fun e h1 h2 => by omega⟩,
+    fun e h1 h2 => by omega, by rw [hEM1, hv1, ← hs0]; rfl⟩,
     ⟨hn, G.size, G.valuesSize, G.aLevel, G.aReason, G.aBitsSize, G.watchesSize, G.marksSize, G.flagsSize, G.qprev,
       G.qnext, G.hpos⟩⟩
 
@@ -1064,12 +1102,12 @@ theorem nlcTailG_quiet (t : Solver) (orig red : Bool) (res : Ref) (lits : U32Vec
   refine ⟨(incClause_quiet _ _ _ _).trans ?_, ?_⟩
   · split
     · split
-      · exact ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, ⟨rfl, rfl, rfl⟩⟩
+      · exact ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, ⟨rfl, rfl, rfl, rfl⟩⟩
       · exact Quiet.refl _
     · have := markAddedLiterals_quiet lits.toArray.toList t
       unfold markAddedLiterals; rw [Array.foldl_toList] at this
       exact (show Quiet { t.markAddedLiterals lits.toArray with lastIrredundant := res } (t.markAddedLiterals lits.toArray)
-        from ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, ⟨rfl, rfl, rfl⟩⟩).trans this
+        from ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, ⟨rfl, rfl, rfl, rfl⟩⟩).trans this
   · show (if red then (if t.firstReducible == INVALID_REF then { t with firstReducible := res } else t)
       else { t.markAddedLiterals lits.toArray with lastIrredundant := res }).marks = t.marks
     split

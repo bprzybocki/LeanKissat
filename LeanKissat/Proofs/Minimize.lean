@@ -350,7 +350,7 @@ theorem minimize_call {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : Nat} (hb
   split at hcall
   · rename_i hbin
     rw [eB] at hbin
-    rcases hra with ⟨_, e⟩ | ⟨b1, b3⟩ | ⟨b1, _⟩
+    rcases hra with ⟨_, e⟩ | ⟨b1, b3, _⟩ | ⟨b1, _⟩
     · exact absurd e hndec
     · obtain ⟨r1, r2, r3, r4⟩ := ih4 hs hg (by rw [eR]; exact b3.1)
       rw [hcall] at r1 r2 r3 r4
@@ -730,7 +730,7 @@ theorem minimize_all {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : Nat} (hb 
         s0.Ante (NOT next) (s0.reasonOf (NOT next)) := by
       rcases hra with ⟨_, e⟩ | h | ⟨b1, _⟩
       · exact absurd e hndec
-      · exact h
+      · exact ⟨h.1, h.2.1⟩
       · rw [b1] at hbb; exact absurd hbb (by simp)
     obtain ⟨b1, b3⟩ := hbin
     have hdrop : (s.minimize.view ++ [IDX next]).drop saved = s.minimize.view.drop saved ++ [IDX next] :=

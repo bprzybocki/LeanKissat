@@ -317,6 +317,61 @@ theorem colPre_rf {Φ : (Nat → Bool) → Prop} {x c : Solver} {start : Ref} {P
     have := h.rb l ht hl' hb hd hst
     rw [hr _ (reason_live h.sinv.reasons ht hl' hb hd).1]; exact this
 
+/-- After marking less useful clauses as garbage, the search invariants still hold. -/
+theorem markGarbage_searchInv {Φ : (Nat → Bool) → Prop} {c v : Solver} {start : Ref} {P Q : List Ref}
+    (hSc : SearchInv Φ c) (g1 : stripRFN v = stripRFN c) (hpv : ColPre Φ v start P Q) (_hmv : IrrMono c v)
+    (hbv : ∀ i b, AnaBit b → v.abit i b = c.abit i b) (hclv : v.clause = c.clause) (hflv : Flg v = Flg c)
+    (hdbv : ∀ d, v.InDB d → c.InDB d) (hrf : v.refsL = c.refsL) : SearchInv Φ v := by
+  have ef : v.flags = c.flags := by have := congrArg Solver.flags g1; exact this
+  have ea : v.asg = c.asg := by have := congrArg Solver.asg g1; exact this
+  have ev : v.vars = c.vars := by have := congrArg Solver.vars g1; exact this
+  have eq : v.queue = c.queue := by have := congrArg Solver.queue g1; exact this
+  have eh : v.scores = c.scores := by have := congrArg Solver.scores g1; exact this
+  have es : v.stable = c.stable := by have := congrArg Solver.stable g1; exact this
+  have eu : unitsKey v = unitsKey c := by have := congrArg unitsKey g1; exact this
+  have hvm : v.marks = c.marks := by have := congrArg Solver.marks g1; exact this
+  have hvl : v.lastLearned = c.lastLearned := by have := congrArg Solver.lastLearned g1; exact this
+  exact ⟨hpv.sinv, hpv.invS, fun i b hb => by rw [hbv i b hb]; exact hSc.clean i b hb,
+    by rw [hclv]; exact hSc.clauseEmpty, fun e => hSc.incons (by rw [← Flg.inconsistent hflv]; exact e),
+    by rw [Flg.watching hflv]; exact hSc.watching, hSc.imp.flg hflv,
+    hSc.marks.congr hvm, hSc.ll.congr hvl hrf,
+    hSc.act.of_db (by rw [ef]) ea ev eq eh es (by rw [ef]) eu (fun d hd => Or.inl (hdbv d hd))⟩
+
+/-- The non-compacting sparse collection keeps the search invariants. -/
+theorem collect_false_out {Φ : (Nat → Bool) → Prop} {v : Solver} {start : Ref} {P Q : List Ref}
+    (hSv : SearchInv Φ v) (hpv : ColPre Φ v start P Q) :
+    ((v.sparseCollect false start).inconsistent = true → ¬ ∃ β, Φ β) ∧
+    (Flagged (v.sparseCollect false start) ∨
+      (SearchInv Φ (v.sparseCollect false start) ∧ IMono v (v.sparseCollect false start) ∧
+        actF (v.sparseCollect false start).flags = actF v.flags ∧
+        fxS (v.sparseCollect false start).flags = fxS v.flags ∧ (v.sparseCollect false start).vars = v.vars ∧
+        (v.sparseCollect false start).asg.values = v.asg.values ∧ (v.sparseCollect false start).queue = v.queue ∧
+        (v.sparseCollect false start).scores = v.scores ∧ (v.sparseCollect false start).stable = v.stable ∧
+        ∃ N, (v.sparseCollect false start).refsL = P ++ N ∧
+          ∀ n ∈ N, (v.sparseCollect false start).arena.shrunken n = false)) := by
+  have hinc : (v.sparseCollect false start).inconsistent = true → ¬ ∃ β, Φ β := by
+    rw [sparseCollect_incons]; exact hSv.incons
+  rcases sparseCollect_spec hpv with hf | ⟨N, hC⟩
+  · exact ⟨hinc, Or.inl (Or.inr (Or.inr hf))⟩
+  · obtain ⟨f1, f2, f3⟩ := hC.final hpv
+    have hll : LLOK (v.sparseCollect false start) := by
+      intro i hi hne
+      exfalso; apply hne
+      rw [hC.llReset] at hi ⊢
+      have : i < 4 := by simpa using hi
+      rcases (by omega : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3) with rfl | rfl | rfl | rfl <;> rfl
+    have hactF : ActInv (v.sparseCollect false start) :=
+      hSv.act.of_memA (by rw [hC.act]) (by rw [hC.asg]) (by rw [hC.asg]) (by rw [hC.asg]) hC.vars hC.fq.1 hC.fq.2.1
+        hC.fq.2.2 hC.fx (unitsKey_eq hC.units (Flg.importLit hC.flg) (Flg.importBits hC.flg) (Flg.exportMap hC.flg))
+        (fun d hd x hx => hC.dbMem hpv hd hx)
+    refine ⟨hinc, Or.inr ⟨⟨f1, f2, fun i b hb => ?_, ?_, hinc, ?_, ?_,
+      hSv.marks.congr hC.marks, hll, hactF⟩, IMono.of f3 hC.flg, hC.act, hC.fx, hC.vars, by rw [hC.asg], hC.fq.1, hC.fq.2.1, hC.fq.2.2,
+      N, hC.refs, hC.shr⟩⟩
+    · rw [hC.bits i b hb]; exact hSv.clean i b hb
+    · rw [hC.clause]; exact hSv.clauseEmpty
+    · rw [Flg.watching hC.flg]; exact hSv.watching
+    · exact hSv.imp.flg hC.flg
+
 /-- The outcome required by `ReduceOK`. -/
 def ROut (Φ : (Nat → Bool) → Prop) (s t : Solver) : Prop :=
   (t.inconsistent = true → ¬ ∃ β, Φ β) ∧ (Flagged t ∨ (SearchInv Φ t ∧ IMono s t))
@@ -392,37 +447,9 @@ theorem reduceFrom_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (hS : Search
     obtain ⟨g1, g2⟩ := markGarbageLoop_spec start _ n c hlc hsorted c 0 rfl (GSame.refl _ _)
     generalize markGarbageLoop start (Radix.radixSortArray64 (·.rank) reds) n c 0 = v at g1 g2 ⊢
     obtain ⟨hpv, hmv, hbv, hclv, hflv, hdbv⟩ := gsame_colPre hpc g1 g2
-    have hincv : v.inconsistent = c.inconsistent := Flg.inconsistent hflv
-    have hinc : (v.sparseCollect false start).inconsistent = true → ¬ ∃ β, Φ β := by
-      rw [sparseCollect_incons, hincv]; exact hSc.incons
-    rcases sparseCollect_spec hpv with hf | ⟨N, hC⟩
-    · exact ⟨hinc, Or.inl (Or.inr (Or.inr hf))⟩
-    · obtain ⟨f1, f2, f3⟩ := hC.final hpv
-      have hvm : v.marks = c.marks := by have := congrArg Solver.marks g1; exact this
-      have hll : LLOK (v.sparseCollect false start) := by
-        intro i hi hne
-        exfalso; apply hne
-        rw [hC.llReset] at hi ⊢
-        have : i < 4 := by simpa using hi
-        rcases (by omega : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3) with rfl | rfl | rfl | rfl <;> rfl
-      have hactV : ActInv v := by
-        have ef : v.flags = c.flags := by have := congrArg Solver.flags g1; exact this
-        have ea : v.asg = c.asg := by have := congrArg Solver.asg g1; exact this
-        have ev : v.vars = c.vars := by have := congrArg Solver.vars g1; exact this
-        have eq : v.queue = c.queue := by have := congrArg Solver.queue g1; exact this
-        have eh : v.scores = c.scores := by have := congrArg Solver.scores g1; exact this
-        have es : v.stable = c.stable := by have := congrArg Solver.stable g1; exact this
-        exact hSc.act.of_db (by rw [ef]) ea ev eq eh es (fun d hd => Or.inl (hdbv d hd))
-      have hactF : ActInv (v.sparseCollect false start) :=
-        hactV.of_memA (by rw [hC.act]) (by rw [hC.asg]) (by rw [hC.asg]) (by rw [hC.asg]) hC.vars hC.fq.1 hC.fq.2.1
-          hC.fq.2.2 (fun d hd x hx => hC.dbMem hpv hd hx)
-      refine ⟨hinc, Or.inr ⟨⟨f1, f2, fun i b hb => ?_, ?_, hinc, ?_, ?_, ?_,
-        hSc.marks.congr (hC.marks.trans hvm), hll, hactF⟩, hmc.trans (IMono.of (hmv.trans f3) (hC.flg.trans hflv))⟩⟩
-      · rw [hC.bits i b hb, hbv i b hb]; exact hSc.clean i b hb
-      · rw [hC.clause, hclv]; exact hSc.clauseEmpty
-      · rw [Flg.watching hC.flg, Flg.watching hflv]; exact hSc.watching
-      · rw [Flg.options hC.flg, Flg.options hflv]; exact hSc.opts
-      · exact (hSc.imp.flg hflv).flg hC.flg
+    have hSv := markGarbage_searchInv hSc g1 hpv hmv hbv hclv hflv hdbv (by unfold refsL; rw [g2.chain hlc])
+    obtain ⟨o1, o2⟩ := collect_false_out hSv hpv
+    exact ⟨o1, o2.imp id (fun ⟨a, b, _⟩ => ⟨a, hmc.trans ((IMono.of hmv hflv).trans b)⟩)⟩
 
 /-! ### `kissat_reduce` -/
 
@@ -468,49 +495,6 @@ theorem reduce_prefix_sff (s : Solver) : SFF (INC! s reductions).computeAndSetTi
 
 theorem last_sff (s : Solver) : SFF { s with last := { s.last with conflictsReduce := s.stats.conflicts } } s :=
   ⟨by sf_rfl, id⟩
-
-theorem compacting_false (s : Solver) (h : s.options.compact = 0) : s.compacting = false := by
-  unfold compacting; simp [h]
-
-/-- `reduce` keeps the search invariants (for the `--plain` options). -/
-theorem reduce_ok (Φ : (Nat → Bool) → Prop) : ReduceOK Φ Solver.reduce := by
-  intro s hS hp _
-  unfold Solver.reduce
-  dsimp only
-  have h1 := reduce_prefix_sff s
-  generalize (INC! s reductions).computeAndSetTierLimits = s1 at h1 ⊢
-  have hS1 := h1.sf.searchInv hS
-  have hp1 : s1.propagate = s1.trailL.length := by
-    rw [h1.sf.same.propagate, hp]; simp [trailL, h1.sf.same.asg]
-  rw [compacting_false s1 hS1.opts.compact]
-  simp only [Bool.false_eq_true, ite_false]
-  have h2 : ROut Φ s (if s1.firstReducible != INVALID_REF then s1.reduceFrom false s1.firstReducible else s1) := by
-    have hm1 := h1.sf.imono
-    split
-    · have := reduceFrom_spec hS1 hp1 s1.firstReducible
-      exact ⟨this.1, this.2.elim Or.inl (fun ⟨a, b⟩ => Or.inr ⟨a, hm1.trans b⟩)⟩
-    · exact ⟨hS1.incons, Or.inr ⟨hS1, hm1⟩⟩
-  generalize (if s1.firstReducible != INVALID_REF then s1.reduceFrom false s1.firstReducible else s1) = s2 at h2 ⊢
-  have h3 := h2.sff (classify_sff s2)
-  generalize s2.classify = s3 at h3 ⊢
-  have h4 : ROut Φ s (if !s3.inconsistent then s3.updateReduceLimit else s3) := by
-    split
-    · exact h3.sff (updateReduceLimit_sff s3)
-    · exact h3
-  generalize (if !s3.inconsistent then s3.updateReduceLimit else s3) = s4 at h4 ⊢
-  have h5 := h4.sff (last_sff s4)
-  refine ⟨fun e => h5.1 ?_, by split <;> simp, fun e0 => ?_⟩
-  · show s4.inconsistent = true
-    by_cases hi : s4.inconsistent = true
-    · exact hi
-    · rw [ite_eq_right hi] at e; simp at e
-  · have hc : s4.inconsistent = false := by
-      cases hi : s4.inconsistent
-      · rfl
-      · rw [ite_eq_left hi] at e0; simp at e0
-    rcases h5.2 with hf | ⟨a, b⟩
-    · exact Or.inl hf
-    · exact Or.inr ⟨Φ, a, b.cont a.inv.core, hc⟩
 
 end Solver
 end LeanKissat

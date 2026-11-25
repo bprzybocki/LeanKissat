@@ -33,7 +33,7 @@ theorem WS.sfr {Φ : (Nat → Bool) → Prop} {u s t : Solver} (h : WS Φ u s) (
       rw [hf.same.invSAt]; exact h.inv0 c ((hf.same.inDB c).mp hc),
     by rw [hf.same.asg]; exact h.unfl, h.mono.trans hf.irrMono, fun j => by rw [hf.bits]; exact h.bits j,
     hf.clause.trans h.clause, hf.flg.trans h.flg, hf.marks.trans h.marks, hf.ll.trans h.ll,
-    by unfold refsL; rw [hf.same.arena]; exact h.refs, h.act.of_dec hf.act hf.same.asg hf.same.vars hf.same.inDB hf.dec⟩
+    by unfold refsL; rw [hf.same.arena]; exact h.refs, h.act.of_dec hf.act hf.same.asg hf.same.vars hf.same.inDB hf.dec hf.fx hf.ukey⟩
 
 theorem solver_assign_unflushed (s : Solver) (probing : Bool) (k : UInt32) (bb : Bool) (x : Lit) (rr : UInt32)
     (hk : k ≠ 0) : (s.assign probing k bb x rr).asg.unflushed = s.asg.unflushed := by
@@ -79,12 +79,12 @@ theorem decideOnW_spec {Φ : (Nat → Bool) → Prop} {u s W : Solver} (h : WS �
   rotate_left 2
   · have hWf : actF W.flags = actF s.flags := hS.act
     have hs1 : ActInv ({ s with level := s.level + 1 } : Solver) :=
-      ActInv.of_key (s := s) (actKey_eq rfl rfl rfl rfl rfl rfl rfl rfl (fun _ => Iff.rfl)) h.act
-    have hW : ActInv W := hs1.of_dec hS.act hS.same.asg hS.same.vars hS.same.inDB hS.dec
+      ActInv.of_key (s := s) (actKey_eq rfl rfl rfl rfl rfl rfl rfl rfl (fun _ => Iff.rfl) rfl rfl) h.act
+    have hW : ActInv W := hs1.of_dec hS.act hS.same.asg hS.same.vars hS.same.inDB hS.dec hS.fx hS.ukey
     have hvL := hvalid (W.decidePhase idx)
     generalize hL : (if W.decidePhase idx then LIT idx else NOT (LIT idx)) = L at hun hvL ⊢
     have hP : ActInv (W.pushFrame L) :=
-      ActInv.of_key (s := W) (actKey_eq rfl rfl rfl rfl rfl rfl rfl rfl (fun _ => Iff.rfl)) hW
+      ActInv.of_key (s := W) (actKey_eq rfl rfl rfl rfl rfl rfl rfl rfl (fun _ => Iff.rfl) rfl rfl) hW
     have hIL : (IDX L).toNat = idx.toNat := by
       rw [← hL]; split
       · exact IDX_LIT_toNat _ (by omega)
@@ -134,7 +134,7 @@ theorem pbc_spec {Φ : (Nat → Bool) → Prop} {u s : Solver} (h : WS Φ u s) :
   have hW : WS Φ u { r with propagate := i } :=
     ⟨hs1, l5, l6, (hw0.mono.trans l4.irrMono).trans (IrrMono.of_eq rfl rfl rfl), hw0.bits.trans l3, l2.clause.trans hw0.clause,
       (frame_flg l2).trans hw0.flg, l2.marks.trans hw0.marks, l2.lastLearned.trans hw0.ll, l4.refs.trans hw0.refs,
-      ActInv.of_key (s := r) (actKey_eq rfl rfl rfl rfl rfl rfl rfl rfl (fun _ => Iff.rfl)) (hw0.act.of_step l9 l2.vars l4)⟩
+      ActInv.of_key (s := r) (actKey_eq rfl rfl rfl rfl rfl rfl rfl rfl (fun _ => Iff.rfl) rfl rfl) (hw0.act.of_step l9 l2.vars l4)⟩
   exact ⟨hW.sfr (by sf_rfl), l8⟩
 
 theorem warmupLoop_spec {Φ : (Nat → Bool) → Prop} {u : Solver} : ∀ (fuel : Nat) (s : Solver), WS Φ u s →
@@ -159,7 +159,7 @@ theorem WS.searchInv {Φ : (Nat → Bool) → Prop} {u t : Solver} (h : WS Φ u 
     (hinv : ∀ c, t.InDB c → t.InvS c) : SearchInv Φ t :=
   ⟨h.inv, hinv, clean_of_bits h.bits hS.clean, by rw [h.clause]; exact hS.clauseEmpty,
     fun e => hS.incons (by rw [← Flg.inconsistent h.flg]; exact e), by rw [Flg.watching h.flg]; exact hS.watching,
-    by rw [Flg.options h.flg]; exact hS.opts, hS.imp.flg h.flg, hS.marks.congr h.marks, hS.ll.congr h.ll h.refs,
+    hS.imp.flg h.flg, hS.marks.congr h.marks, hS.ll.congr h.ll h.refs,
     h.act⟩
 
 /-- Without unflushed units the first decision level starts at trail position `0`. -/
@@ -254,7 +254,7 @@ theorem warmup_spec {Φ : (Nat → Bool) → Prop} {u : Solver} (hS : SearchInv 
         fun j => by rw [b5.aBits]; exact hw.bits j,
         (anaSide_clause ba).trans hw.clause, (flg_of_anaSide ba).trans hw.flg,
         (auxSide_marks bx).trans hw.marks, (auxSide_ll bx).trans hw.ll,
-        by unfold refsL; rw [auxSide_arena bx]; exact hw.refs, b5.actInv hw.act⟩
+        by unfold refsL; rw [auxSide_arena bx]; exact hw.refs, b5.actInv (ukey_of_sides ba bx) hw.act⟩
     exact hfin t (hWt.searchInv hS b4) (IMono.of hWt.mono hWt.flg) (by rw [Flg.inconsistent hWt.flg]; exact hc) b2 htt hp0
 
 /-- `kissat_walk` (with or without warming up). -/

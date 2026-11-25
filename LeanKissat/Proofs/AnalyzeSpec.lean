@@ -133,10 +133,23 @@ theorem foldl_mtf_ok {G : UInt32 → Prop} (act : UInt32 → Bool) (val : UInt32
       exact ⟨k1, k2.trans m1, k3.trans m2⟩
     · rw [ite_eq_right hx]; exact ih q h
 
+theorem foldl_mtf_ql {A : Nat → Bool} {n : Nat} (act : UInt32 → Bool) (val : UInt32 → Bool)
+    (hG : ∀ x, act x = true → x.toNat < n ∧ A x.toNat = true) : ∀ (L : List (UInt32 × UInt32)) (q : Queue),
+    Queue.QL A n q → Queue.QL A n (L.foldl (fun q x => if act x.1 then q.moveToFront x.1 (val x.1) else q) q) := by
+  intro L
+  induction L with
+  | nil => intro q h; exact h
+  | cons x L ih =>
+    intro q h
+    simp only [List.foldl]
+    by_cases hx : act x.1 = true
+    · rw [ite_eq_left hx]; exact ih _ (h.moveToFront (hG _ hx).1 (hG _ hx).2 _)
+    · rw [ite_eq_right hx]; exact ih q h
+
 theorem dec_of_queue {f : U32Vec} {a : Asg} {n : Nat} {q q' : Queue} {h : Heap} {st : Bool}
     (hd : DecF f a n q h st) (hq : Queue.QOK (goodV f a n) q') (hp : q'.prev.size = q.prev.size)
-    (hn : q'.next.size = q.next.size) : DecF f a n q' h st :=
-  ⟨hq, by rw [hp, hn]; exact hd.qsize, hd.wf, hd.hsize, hd.hvars, hd.sound, hd.complete⟩
+    (hn : q'.next.size = q.next.size) (hl : Queue.QL (actF f) n q') : DecF f a n q' h st :=
+  ⟨hq, by rw [hp, hn]; exact hd.qsize, hd.wf, hd.hsize, hd.hvars, hd.sound, hd.complete, hl⟩
 
 /-- The heap facts kept by score bumping. -/
 def HOK (n : Nat) (h0 h : Heap) : Prop := Heap.WF h ∧ n ≤ h.pos.size ∧ h.vars ≤ n ∧ h.cont = h0.cont
@@ -200,10 +213,11 @@ theorem bumpAnalyzed_dec {s : Solver} {n : Nat} (hA : ActF s.flags s.asg n)
     unfold moveAnalyzedToFront
     dsimp only
     rw [← Array.foldl_toList]
-    refine dec_of_queue hd ?_ ?_ ?_
+    refine dec_of_queue hd ?_ ?_ ?_ ?_
     · exact (foldl_mtf_ok s.isActive (fun i => s.value (LIT i) != 0) hG _ _ hd.queue).1
     · exact (foldl_mtf_ok s.isActive (fun i => s.value (LIT i) != 0) hG _ _ hd.queue).2.1
     · exact (foldl_mtf_ok s.isActive (fun i => s.value (LIT i) != 0) hG _ _ hd.queue).2.2
+    · exact foldl_mtf_ql s.isActive (fun i => s.value (LIT i) != 0) (fun x hx => ⟨hb x hx, hx⟩) _ _ hd.ql
   · unfold bumpAnalyzedVariableScores
     dsimp only
     have h1 := bumpScoresLoop_hok { s with scores := {} } hb s.scores s.analyzed.size _ 0 s.scores s.scinc rfl
@@ -214,7 +228,7 @@ theorem bumpAnalyzed_dec {s : Solver} {n : Nat} (hA : ActF s.flags s.asg n)
       s.analyzed.size).1 ({ s with scores := {} }.bumpScoresLoop s.scores s.scinc 0 s.analyzed.size).2).1 = H at h2
     obtain ⟨w1, w2, w3, w4⟩ := h2
     refine ⟨hd.queue, hd.qsize, w1, w2, w3, fun v hv => hd.sound v (by rw [← w4]; exact hv),
-      fun hst v hv ha hu => by rw [w4]; exact hd.complete hst v hv ha hu⟩
+      fun hst v hv ha hu => by rw [w4]; exact hd.complete hst v hv ha hu, hd.ql⟩
 
 theorem bumpAnalyzed_cases (s : Solver) :
     (∃ q, s.bumpAnalyzed = { s with queue := q }) ∨ (∃ h f, s.bumpAnalyzed = { s with scores := h, scinc := f }) := by
@@ -685,7 +699,7 @@ theorem finish_clean {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (h : AOut Φ
   have hrf : m.refsL = t.refsL := by unfold refsL; rw [hS.arena]
   have hact : ActInv t → ActInv m := fun ha => by
     rw [← hm]
-    exact ⟨ha.core, ha.db, finishAnalysis_dec ha.core ha.dec⟩
+    exact ⟨ha.core, ha.db, finishAnalysis_dec ha.core ha.dec, ha.units.congr rfl rfl rfl rfl rfl rfl (fun _ => rfl)⟩
   refine ⟨f1.sinv (hS.sinv h.inv), fun c hc => ?_, fun i b hb => ?_, by rw [f4]; exact h.clauseEmpty,
     f1.flg.trans (hflg.trans h.incons), h.mono.trans ((IrrMono.of_eq hS.asg hS.arena hS.watches).trans f1.irrMono),
     f1.marks.trans (hmk.trans h.marks), fun hl => (h.ll hl).congr (f1.ll.trans hll) (f1.refsL.trans hrf),
@@ -858,7 +872,7 @@ theorem otfs_finish {Φ : (Nat → Bool) → Prop} {s3 t : Solver} {c : CRef} {L
   have hcr1 : CRel t7 m := by
     refine ⟨by rw [← hm]; rfl, IrrMono.of_eq hS.asg hS.arena hS.watches, by rw [← hm], fun hl => by rw [← hm]; exact hl,
       fun r hr => by rw [← hm]; exact hr, fun ha => ?_⟩
-    rw [← hm]; exact ⟨ha.core, ha.db, finishAnalysis_dec ha.core ha.dec⟩
+    rw [← hm]; exact ⟨ha.core, ha.db, finishAnalysis_dec ha.core ha.dec, ha.units.congr rfl rfl rfl rfl rfl rfl (fun _ => rfl)⟩
   have hcr : CRel t t7.finishAnalysis := A7.crel.trans (hcr1.trans f1.crel)
   have hlevu : t7.finishAnalysis.level.toNat = L := by rw [f1.level, hS.level, A7.level, hlev]
   have hinvu := f1.sinvA hinvm
@@ -1039,7 +1053,7 @@ namespace Solver
 open Arena
 
 theorem modifyAverages_quiet (s : Solver) (f : Averages → Averages) : Quiet (s.modifyAverages f) s :=
-  ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, ⟨rfl, rfl, rfl⟩⟩
+  ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, ⟨rfl, rfl, rfl, rfl⟩⟩
 
 theorem Quiet.astepPre {Φ : (Nat → Bool) → Prop} {s t : Solver} {c : CRef} (h : AStepPre Φ s c) (hq : Quiet t s)
     (hc01 : t.conflictLit0 = s.conflictLit0 ∧ t.conflictLit1 = s.conflictLit1) : AStepPre Φ t c := by
@@ -1068,7 +1082,7 @@ theorem Quiet.astepPre {Φ : (Nat → Bool) → Prop} {s t : Solver} {c : CRef} 
   · rw [show t.framesL = s.framesL by unfold framesL; rw [hS.frameTrail]]; exact hPle
   · rw [invSAt_congr hS.asg hS.frameTrail]; exact hPinv d ((hS.inDB d).mp hd)
 
-/-- Conflict analysis (`kissat_analyze`) in the `--plain` configuration. -/
+/-- Conflict analysis (`kissat_analyze`). -/
 theorem analyze_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} (h : AStepPre Φ s c)
     (hinc : s.inconsistent = true → ¬ ∃ β, Φ β) :
     ((s.analyze c).1 = 20 → ¬ ∃ β, Φ β) ∧ ((s.analyze c).1 = 0 ∨ (s.analyze c).1 = 20) ∧

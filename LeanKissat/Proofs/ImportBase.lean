@@ -191,10 +191,12 @@ theorem newVar_base {Φ : (Nat → Bool) → Prop} (hs : ImpStruct N base) (he1 
   have hsm : base.vars.toNat + 1 < 2 ^ 31 := by have := hs.cap.small; omega
   have hN := hs.cap.small
   exact ⟨⟨sinv_newVar _ _ _ _ hb.search.inv hr, hb.search.invS, hb.search.clean, hb.search.clauseEmpty,
-    hb.search.incons, hb.search.watching, hb.search.opts,
+    hb.search.incons, hb.search.watching,
     (importOKS_newVar e ST _ hs.imp hs.bsize hni hsm).weak
       (exportOK_newVar e ST hs.imp hb.search.imp.2 hni (by omega) (by omega) hsm),
-    hb.search.marks, hb.search.ll, actInv_newVar _ _ _ _ hb.search.inv hr hb.search.act⟩,
+    hb.search.marks, hb.search.ll, actInv_newVar _ _ _ _ hb.search.inv hr hb.search.act
+      (unitsOK_newVar e ST hs.imp hb.search.act.units hni (by omega) (by omega) hsm
+        (hb.search.act.core.hi _ (Nat.le_refl _)).1)⟩,
     hb.level, hb.prop, hb.marks, hb.cs, hb.ct, hb.csh, hb.incons, hb.flags, hb.llInv⟩
 
 theorem newVar_struct (hs : ImpStruct N base) (he1 : 1 ≤ e) (he2 : e ≤ N) (hni : ¬ base.Imported e) :

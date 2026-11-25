@@ -14,7 +14,7 @@ namespace Solver
 theorem CapOK.room {N : Nat} {s : Solver} (h : CapOK N s) (hv : s.vars.toNat + 1 ≤ N) : Room s :=
   ⟨by have := h.small; omega, by have := h.values; omega, by have := h.aLevel; omega,
     by have := h.aReason; omega, by have := h.aBits; omega, by have := h.watches; omega,
-    by have := h.qprev; omega, by have := h.qnext; omega, by have := h.hpos; omega⟩
+    by have := h.qprev; omega, by have := h.qnext; omega, by have := h.hpos; omega, by have := h.flags; omega⟩
 
 /-! ### Operations of the add phase keep the array sizes -/
 

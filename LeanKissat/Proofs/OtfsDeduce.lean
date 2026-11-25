@@ -228,7 +228,7 @@ theorem resolveReason_cnt {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : Nat}
     rw [eB] at hbin
     rw [eR]
     refine ⟨?_, fun _ => ?_, fun e => by rw [hbin] at e; exact absurd e (by simp)⟩
-    · rcases hra with ⟨_, e⟩ | ⟨b1, b3⟩ | ⟨b1, _⟩
+    · rcases hra with ⟨_, e⟩ | ⟨b1, b3, _⟩ | ⟨b1, _⟩
       · exact absurd e hndec
       · have := (DCnt.analyze hb h hc b3.1).1
         generalize s.analyzeLiteral (s0.reasonOf uip) = R at this ⊢

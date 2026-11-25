@@ -172,8 +172,8 @@ Code changes for provability (behavior-preserving, difftested `--plain`, `--basi
   reasons of the true literals point to the new positions (the forced literal of a marked clause is
   its only true literal). `mvI_swOut` rebuilds `SwOut` with the moved part permuted.
 
-* Options beyond `--plain` (Part 1). `PlainConfig` now only assumes `compact = 0`;
-  the soundness theorems hold for every value of the other options.
+* Options beyond `--plain` (Part 1). The soundness theorems hold for every option value: the
+  option assumption `PlainConfig` (and `SearchInv.opts`) is gone.
   Covered (difftested against C Kissat with each option enabled on top of `--plain`):
   * `chrono`: covered by the original proofs (the trail model allows out-of-order levels).
   * `restartreusetrail`: `reuseTrail_spec` (the reused level is at most the current level),
@@ -307,32 +307,45 @@ Code changes for provability (behavior-preserving, difftested `--plain`, `--basi
     the difftests or on the benchmark sample (the `moved` metric of a metrics build of C Kissat
     stays 0 there).
 
-  * `compact` (not verified yet; `PlainConfig` keeps `compact = 0`). Preparation done:
-    * The search loop allows the internal formula to change at a reduce (compaction renames the
-      internal variables): `ReduceOK` and the step outcome give `∃ Φ'` with `Cont Φ s Φ' t`
-      (refuting `Φ'` refutes `Φ`; `CovRel s t`: the coverage `CovS F` of every input `F` by the
-      irredundant clauses, under the solver's own import map, carries over). `SATState` keeps
-      `CovRel s0 t`; `sat_final` reads the model through the final import map.
-    * The search-time `ImportOK` is weakened to what survives compaction (imported external variables
-      map to possibly negated internal literals below `vars`, not eliminated) plus `ExportOK` (the
-      export map inverts the import map on the internal variables); the import phase keeps the strong
-      `ImportOKS`. `Flg` and the analysis/propagation/activation frames include `exportMap`.
-    * The sparse sweep takes the literal map of `kissat_map_literal (solver, lit, compact)` as a
-      parameter (port refactor, difftested): one implementation for both paths, as in C. The proofs
-      are generic in the map (`MapOK`, `SwOutm`, `sweep_specm`); `move_redundant_clauses_to_the_end`
-      is proven (`RedMove`).
-    Remaining: `compact_literals` classifies variables by their `fixed`/`active`/`eliminated` flags,
-    which no invariant tracks yet. Needed global invariants (threaded through assignment, backtracking,
-    activation, import): the `fixed` flag holds exactly for the root-assigned variables and no
-    variable is eliminated; fixed variables are unlinked from the queue and not in the heap; every
-    imported external variable whose internal variable is fixed is recorded in the `units` stack with
-    its value (needed when compaction runs more than once: `compact_units` remaps them); the import
-    map is injective on non-fixed internal variables. Then the compaction itself: `compact_literals`,
-    the compacting flush, the sweep with the map, `finalize_compacting` (trail, per-variable arrays,
-    units, queue, heap, frames, export map, sizes), the move and rewatch, and the transfer of every
-    invariant to the renamed state with `Φ' β' := ∃ β, Φ β ∧ β agrees with β' through the map`.
+  * `compact`: `compact_out` (`CompactReduce`): the compacting collection keeps `SearchInv` for
+    the renamed formula `PhiR R Φ` (`Φ' β' := ∃ β, Φ β ∧ β' v = β (σ v)` below the new number of
+    variables), with `Cont Φ s Φ' t` (refuting `Φ'` refutes `Φ`; the input coverage carries over);
+    `reduce_ok` covers both the compacting and the non-compacting reduce.
+    * Proof method: the compacting run `b` is compared with the non-compacting run `a` from the
+      same state `u` (whose invariants are known), up to the renaming `R = compactRen` (`Ren R a b`,
+      `CompactRen`). Steps: `compactLiterals_spec` (`CompactLits`: the map `cntK`/`keepV`, the
+      first fixed variable `mfx` represents every root-fixed literal), the compacting flush
+      (`CompactFlush`), the sweep with the map (`CompactSweep*`), `finalize_ren`
+      (`CompactFinRen`: trail, per-variable arrays, sizes), the move and rewatch (`CompactMove`,
+      `CompactRewatch`), `collect_ren` (`CompactChain`), and the transfer of the invariants
+      (`CompactTransfer`: `Ren.searchInv`, `Ren.actFInv`, `phiR_unsat`/`phiR_sat`).
+    * The import maps after compaction (`CompactMaps`, `CompactImports`): `compactUnits_spec`,
+      `compactExport_spec`, `BMaps` (the maps of `b` in terms of those of `u`), `ImportOK`,
+      `UnitsOK` and `CovRel u b`.
+    * The decision structures (`CompactDec`): `compactQueue_out` (the first loop of
+      `compact_queue` walks the list from `first` and renames the links; the second moves the links
+      of every kept variable to its new index), `cqOut_ql` (after the reallocation the queue links
+      exactly the active variables), `compactScores_spec`, `Heap.resize_spec`, `compact_dec`.
+    * New global invariants (threaded through the whole search): `ActF.fixd` (the `fixed` flag holds
+      exactly for the root-assigned variables), `ActF.elim` (no variable is eliminated), `ActF.fna`
+      (fixed variables are inactive), `UnitsOK` (`Units`, a field of `ActInv`: the `units` stack
+      holds imported external literals that are true at the root, and every imported external
+      variable is exported by an unfixed variable or is on the stack), `DecF.ql` (`QueueList`: the
+      doubly linked list of the queue from `first` holds exactly the active variables, the links of
+      the other variables are disconnected and the search cursor is on the list; `compact_queue`
+      copies the links of every kept variable, so an unlinked active variable would get stale
+      links), `ReasonAt`'s binary case requires a positive level for the other literal (C asserts it
+      in `compact_trail`), and `unflushed = 0` at a root-level reduce.
+    Difftested against C Kissat with `--compact=1 --compactlim=0 --reduceint=10` on instances
+    where a metrics build of C Kissat reports compactions (up to 60 per run), alone and with the
+    other Part 1 options.
 
 ### Findings (not bugs, implicit invariants made explicit)
+* `compact_queue` compares the old index `idx` of each visited variable with
+  `queue.search.idx`, which it may already have set to a new index. If a later variable on the list
+  has an old index equal to that new index, the cursor moves to that later variable. This is
+  harmless: the cursor stays on the list (all the proof needs), and it only moves towards `last`, so
+  the variables after it remain a subset of those after the intended position.
 * `kissat_resume_sparse_mode` re-propagates the root trail after the walk. If that found a
   conflict, C would set `inconsistent` and continue the search loop (`kissat_rephase` does not check
   it). It cannot happen because the trail is empty at the walk: `unflushed` counts the root-level

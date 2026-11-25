@@ -83,6 +83,18 @@ theorem shr_setGlue (w g : UInt32) :
   shrunken_setGlue w g
 
 /-- The arena effect of on-the-fly subsumption after marking the subsumed clause garbage. -/
+theorem onTheFlySubsume_flags (t : Solver) (c : CRef) (d : Ref) :
+    (t.onTheFlySubsume c d).flags = (t.markClauseAsGarbage d).flags := by
+  unfold onTheFlySubsume
+  generalize t.markClauseAsGarbage d = t1
+  cases c with
+  | binConflict => dsimp only; repeat' split
+                   all_goals rfl
+  | large r =>
+    dsimp only
+    repeat' split
+    all_goals ((try unfold promoteClause); (try unfold updateLastIrredundant); (repeat' split) <;> rfl)
+
 theorem subsume_frame (t : Solver) (c : CRef) (d : Ref) :
     lfTuple (t.onTheFlySubsume c d) = lfTuple (t.markClauseAsGarbage d) ∧
     (t.onTheFlySubsume c d).watches = (t.markClauseAsGarbage d).watches ∧
@@ -170,10 +182,12 @@ theorem subsume_next {Φ : (Nat → Bool) → Prop} {s t : Solver} {c : CRef} {L
     (hsub : ∀ x ∈ confL t c, x ∈ t.clauseL d ∨ (t.IsFalse x ∧ t.lvl x = 0)) :
     ONext Φ s (t.onTheFlySubsume c d) c L := by
   have hs := hO.inv
+  have hfx : fxS (t.onTheFlySubsume c d).flags = fxS t.flags := by
+    rw [onTheFlySubsume_flags]; exact markClauseAsGarbage_fxS t d
   obtain ⟨m1, m2, m3, m4⟩ := markClauseAsGarbage_lf t d
   obtain ⟨u1, u2, u3, u4, u5⟩ := subsume_frame t c d
   generalize ht1 : t.markClauseAsGarbage d = t1 at m1 m2 m3 m4 u1 u2 u3 u4 u5
-  generalize ht2 : t.onTheFlySubsume c d = t2 at u1 u2 u3 u4 u5
+  generalize ht2 : t.onTheFlySubsume c d = t2 at u1 u2 u3 u4 u5 hfx
   obtain ⟨G1, G2, G3⟩ := setGarbage_gset hs.layout hd.1
   rw [← m2] at G1 G2 G3
   have hl1 : t1.arena.Layout := G1.layout hs.layout
@@ -260,9 +274,9 @@ theorem subsume_next {Φ : (Nat → Bool) → Prop} {s t : Solver} {c : CRef} {L
     intro l htl hr
     unfold ReasonAt at *
     rw [eRo, eB]
-    rcases hr with e | ⟨b1, b3⟩ | ⟨b1, b2, b3, b4⟩
+    rcases hr with e | ⟨b1, b3, b5⟩ | ⟨b1, b2, b3, b4⟩
     · exact Or.inl e
-    · exact Or.inr (Or.inl ⟨b1, (eA _ _).mpr b3⟩)
+    · exact Or.inr (Or.inl ⟨b1, (eA _ _).mpr b3, by rw [eL]; exact b5⟩)
     · have hne : t.reasonOf l ≠ d := by
         intro e; rw [e] at b3; exact (hs.core.valCons l).2 ⟨htl, hdf l (List.mem_of_mem_take b3)⟩
       refine Or.inr (Or.inr ⟨b1, (hlive _).mpr ⟨b2, hne⟩, by rw [hcl _ b2.1]; exact b3, fun x hx hxl => ?_⟩)
@@ -304,7 +318,7 @@ theorem subsume_next {Φ : (Nat → Bool) → Prop} {s t : Solver} {c : CRef} {L
       rw [eRo, eB]
       rcases hs.reasons l htl hll with e1 | e1 | ⟨b1, b2, ⟨e, he, hep⟩, b4⟩
       · exact Or.inl e1
-      · exact Or.inr (Or.inl ⟨e1.1, (eA _ _).mpr e1.2⟩)
+      · exact Or.inr (Or.inl ⟨e1.1, (eA _ _).mpr e1.2.1, by rw [eL]; exact e1.2.2⟩)
       · have hcl' := hcl _ b2
         refine Or.inr (Or.inr ⟨b1, by rw [hrefs]; exact b2, ?_, fun x hx hxl => ?_⟩)
         · -- a witness that is now garbage is replaced by the new conflict
@@ -410,8 +424,8 @@ theorem subsume_next {Φ : (Nat → Bool) → Prop} {s t : Solver} {c : CRef} {L
         · rw [A6 r hr.1 (fun r' hcr e' => hc ⟨r', hcr, e'⟩)]; exact hred
     · exact ⟨[a, b], Or.inr ⟨a, b, (hbin a b).mpr hab, rfl⟩, fun x hx => Or.inl hx⟩
   exact ⟨hinvA, hstale, hstp, hconf, hinvP, hF.trans hO.fr, hrefs.trans hO.refs, hO.mono.trans hmono,
-    fun ha => (hO.act ha).of_mem (u3.trans m4) hF.asg hF.vars hF.queue hF.scores hF.stable
-      (fun e he x hx => Or.inl ⟨e, hInDB e he, hx⟩)⟩
+    fun ha => (hO.act ha).of_mem (u3.trans m4) hF.asg hF.vars hF.queue hF.scores hF.stable hfx
+      (unitsKey_eq hF.units hF.importLit hF.importBits hF.exportMap) (fun e he x hx => Or.inl ⟨e, hInDB e he, hx⟩)⟩
 
 end Solver
 end LeanKissat

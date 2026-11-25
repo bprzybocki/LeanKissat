@@ -93,15 +93,15 @@ namespace Solver
 open Arena
 
 def quietTuple (s : Solver) := (s.asg, s.arena, s.watches, s.delayed, s.vars, s.level, s.frameTrail,
-  s.propagate, s.options, anaSide s, s.marks, s.lastLearned, s.flags, s.queue, s.scores, s.stable)
+  s.propagate, s.options, anaSide s, s.marks, s.lastLearned, s.flags, s.queue, s.scores, s.stable, s.units)
 
 theorem Quiet.of_tuple {t s : Solver} (h : quietTuple t = quietTuple s) : Quiet t s := by
   simp only [quietTuple, Prod.mk.injEq] at h
-  obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16⟩ := h
-  exact ⟨⟨h1, h2, h3, h4, h5, h6, h7, h8, h9⟩, h10, h11, h12, by rw [h13], h14, h15, h16⟩
+  obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17⟩ := h
+  exact ⟨⟨h1, h2, h3, h4, h5, h6, h7, h8, h9⟩, h10, h11, h12, by rw [h13], h17, h14, h15, h16, by rw [h13]⟩
 
 theorem incClause_quiet (s : Solver) (o r b : Bool) : Quiet (s.incClause o r b) s :=
-  ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, ⟨rfl, rfl, rfl⟩⟩
+  ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, ⟨rfl, rfl, rfl, rfl⟩⟩
 
 /-- The bookkeeping after watching a new redundant clause. -/
 def nlcTail (t : Solver) (res : Ref) : Solver :=
@@ -111,7 +111,7 @@ theorem nlcTail_quiet (t : Solver) (res : Ref) : Quiet (nlcTail t res) t := by
   unfold nlcTail
   apply (incClause_quiet _ _ _ _).trans
   split
-  · exact ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, ⟨rfl, rfl, rfl⟩⟩
+  · exact ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, ⟨rfl, rfl, rfl, rfl⟩⟩
   · exact Quiet.refl _
 
 theorem nlcTail_aux (t : Solver) (res : Ref) :
@@ -295,6 +295,8 @@ theorem markAddedLiteral_notPorted (s : Solver) (lit : Lit) : (s.markAddedLitera
   rfl
 theorem markAddedLiteral_exportMap (s : Solver) (lit : Lit) : (s.markAddedLiteral lit).exportMap = s.exportMap := by
   rfl
+theorem markAddedLiteral_units (s : Solver) (lit : Lit) : (s.markAddedLiteral lit).units = s.units := by
+  rfl
 theorem markAddedLiteral_ana (s : Solver) (lit : Lit) : anaSide (s.markAddedLiteral lit) = anaSide s := by
   simp only [anaSide, markAddedLiteral_exportMap, markAddedLiteral_importLit, markAddedLiteral_importBits, markAddedLiteral_vars,
     markAddedLiteral_notPorted, markAddedLiteral_clause, markAddedLiteral_analyzed, markAddedLiteral_removable,
@@ -307,7 +309,8 @@ theorem markAddedLiteral_quiet (s : Solver) (lit : Lit) : Quiet (s.markAddedLite
   ⟨⟨markAddedLiteral_asg s lit, markAddedLiteral_arena s lit, markAddedLiteral_watches s lit,
     markAddedLiteral_delayed s lit, markAddedLiteral_vars s lit, markAddedLiteral_level s lit,
     markAddedLiteral_frameTrail s lit, markAddedLiteral_propagate s lit, markAddedLiteral_options s lit⟩,
-   markAddedLiteral_ana s lit, rfl, rfl, actF_markAddedLiteral s lit, rfl, rfl, rfl⟩
+   markAddedLiteral_ana s lit, rfl, rfl, actF_markAddedLiteral s lit, markAddedLiteral_units s lit, rfl, rfl, rfl,
+   fxS_markAddedLiteral s lit⟩
 
 theorem newBinaryClauseAux_aux (s : Solver) (o w : Bool) (a b : Lit) :
     (s.newBinaryClauseAux o w a b).marks = s.marks ∧ (s.newBinaryClauseAux o w a b).lastLearned = s.lastLearned ∧

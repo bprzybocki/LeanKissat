@@ -83,7 +83,7 @@ theorem ImpBase.of_afr {Φ : (Nat → Bool) → Prop} {s t : Solver} (hb : ImpBa
   have htr : t.trailL = s.trailL := by unfold trailL; rw [hA.trail]
   refine ⟨⟨hsi, fun c hc => ?_, fun i b hb' => ?_, by rw [hA.clause]; exact hb.search.clauseEmpty,
     fun e => hb.search.incons (by rw [← hA.inconsistent]; exact e), by rw [hA.watching]; exact hb.search.watching,
-    by rw [hA.options]; exact hb.search.opts, hb.search.imp.congr hA.importLit hA.importBits hA.vars hA.exportMap,
+    hb.search.imp.congr hA.importLit hA.importBits hA.vars hA.exportMap,
     fun j => by rw [hA.marks]; exact hb.search.marks j,
     hb.search.ll.congr hA.ll (by unfold refsL; rw [hA.arena]), hact⟩,
     by rw [hA.level]; exact hb.level, by rw [hA.propagate, htr]; exact hb.prop,
@@ -103,6 +103,16 @@ theorem ImpStruct.of_afr {N : Nat} {s t : Solver} (hs : ImpStruct N s) (hA : AFr
     fun e he => hs.range e ((hI e).mp he), fun e he => by rw [hA.importBits]; exact hs.bits e (fun h => he ((hI e).mpr h)),
     by unfold nImp; rw [hA.vars, hB]; exact hs.count, fun ht e h1 h2 => (hI e).mpr (hs.tumble (by rw [← hA.options]; exact ht) e h1 h2)⟩
 
+theorem activateLiteral_units (s : Solver) (x : Lit) : (s.activateLiteral x).units = s.units := by
+  unfold activateLiteral; dsimp only
+  split
+  · rfl
+  · show ((s.activateCore (IDX x)).markRemovedLiteral (STRIP x)).units = s.units
+    unfold markRemovedLiteral; dsimp only
+    split
+    · rfl
+    · split <;> rfl
+
 /-- Activating the variable of an unassigned literal keeps the activity invariant. -/
 theorem activateLiteral_actInv {s : Solver} {x : Lit} (ha : ActInv s) (hv : (IDX x).toNat < s.vars.toNat)
     (hfs : (IDX x).toNat < s.flags.size) (hu : asgF s.asg (IDX x).toNat = false) (hsm : s.vars.toNat < 2 ^ 30) :
@@ -116,7 +126,9 @@ theorem activateLiteral_actInv {s : Solver} {x : Lit} (ha : ActInv s) (hv : (IDX
   rw [activateLiteral_strip] at hD ⊢
   have hidx : (IDX x).toNat < 2 ^ 31 := by omega
   obtain ⟨a1, a2, a3, a4⟩ := activateLiteral_spec s (IDX x) hidx hfs hna
-  generalize s.activateLiteral (LIT (IDX x)) = t at hD a1 a2 a3 a4 ⊢
+  have hx := fxS_activateLiteral s (LIT (IDX x))
+  have hun := activateLiteral_units s (LIT (IDX x))
+  generalize s.activateLiteral (LIT (IDX x)) = t at hD a1 a2 a3 a4 hx hun ⊢
   have hvt : t.vars = s.vars := a1.vars
   have hA : asgF t.asg = asgF s.asg := by funext v; unfold asgF; rw [a1.values]
   have hF : ∀ w, w ≠ (IDX x).toNat → actF t.flags w = actF s.flags w := by
@@ -136,7 +148,22 @@ theorem activateLiteral_actInv {s : Solver} {x : Lit} (ha : ActInv s) (hv : (IDX
   have hcl := cnt_le s.flags s.asg s.vars.toNat
   have hu1 : t.asg.unassigned.toNat = s.asg.unassigned.toNat + 1 := by
     rw [a2, UInt32.toNat_add]; simp; omega
-  refine ⟨⟨⟨?_, fun v hv' h1 h2 => ?_, fun v h1 => ?_⟩, fun c hc' y hy hyv => ?_, by rw [hvt]; exact hD⟩, hT, hmono, a1⟩
+  have hfna : ∀ v, fixF t.flags v = true → actF t.flags v = false := by
+    intro v hfv
+    rw [fxK_fix (fxS_fxK hx)] at hfv
+    by_cases e : v = (IDX x).toNat
+    · subst e
+      have := (ha.core.fixd _ hv).mp hfv; rw [hu] at this; simp at this
+    · rw [hF v e]; exact ha.core.fna v hfv
+  refine ⟨⟨⟨?_, fun v hv' h1 h2 => ?_, fun v h1 => ?_,
+    fun v hv' => by rw [hvt] at hv'; rw [fxK_fix (fxS_fxK hx), hA, a1.aLevel]; exact ha.core.fixd v hv',
+    fun v hv' => by rw [hvt] at hv'; rw [fxK_elim (fxS_fxK hx)]; exact ha.core.elim v hv',
+    by rw [hvt, fxS_size hx]; exact ha.core.fsize,
+    fun v hv' => by rw [hvt] at hv'; rw [fxK_fix (fxS_fxK hx), fxK_elim (fxS_fxK hx)]; exact ha.core.hi v hv',
+    hfna⟩,
+    fun c hc' y hy hyv => ?_, by rw [hvt]; exact hD,
+    ha.units.mono hun a1.importLit a1.importBits a1.exportMap hvt (fxK_fix (fxS_fxK hx))
+      (fun l hl => by unfold RootTrue IsTrue lvl at *; rw [a1.values, a1.aLevel]; exact hl)⟩, hT, hmono, a1⟩
   · rw [hvt, hu1]
     have e1 : cntAF t.asg s.vars.toNat = cntAF s.asg s.vars.toNat := by unfold cntAF; rw [hA]
     have e2 : cntNF s.flags s.asg s.vars.toNat = cntNF t.flags t.asg s.vars.toNat + 1 := hcnt

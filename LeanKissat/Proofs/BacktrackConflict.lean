@@ -42,7 +42,7 @@ theorem backtrack_anaSide (s : Solver) (newLevel : UInt32) :
     exact this
 
 /-- Fields besides the assignment that backtracking keeps. -/
-def auxSide (s : Solver) := (s.marks, s.lastLearned, s.arena)
+def auxSide (s : Solver) := (s.marks, s.lastLearned, s.arena, s.units)
 
 theorem backtrackLoop_auxSide (a : Asg) (newLevel : UInt32) (stop : Nat) :
     ∀ (s : Solver) (p q : Nat), auxSide (backtrackLoop a s newLevel p q stop).2.1 = auxSide s := by
@@ -78,7 +78,18 @@ theorem auxSide_marks {s t : Solver} (h : auxSide t = auxSide s) : t.marks = s.m
 theorem auxSide_ll {s t : Solver} (h : auxSide t = auxSide s) : t.lastLearned = s.lastLearned := by
   simp only [auxSide, Prod.mk.injEq] at h; exact h.2.1
 theorem auxSide_arena {s t : Solver} (h : auxSide t = auxSide s) : t.arena = s.arena := by
-  simp only [auxSide, Prod.mk.injEq] at h; exact h.2.2
+  simp only [auxSide, Prod.mk.injEq] at h; exact h.2.2.1
+theorem auxSide_units {s t : Solver} (h : auxSide t = auxSide s) : t.units = s.units := by
+  simp only [auxSide, Prod.mk.injEq] at h; exact h.2.2.2
+
+theorem ukey_of_ana {s t : Solver} (ha : anaSide t = anaSide s) (hu : t.units = s.units) :
+    unitsKey t = unitsKey s := by
+  simp only [anaSide, Prod.mk.injEq] at ha
+  exact unitsKey_eq hu ha.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ha.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+    ha.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2
+
+theorem ukey_of_sides {s t : Solver} (ha : anaSide t = anaSide s) (hx : auxSide t = auxSide s) :
+    unitsKey t = unitsKey s := ukey_of_ana ha (auxSide_units hx)
 
 end Solver
 end LeanKissat
@@ -172,14 +183,15 @@ theorem backtrackAfterConflict_specA {Φ : (Nat → Bool) → Prop} {s : Solver}
   obtain ⟨b1, b2, _, b4, b5⟩ := backtrack_specA hs hst hlt1 hP
     (hPle _ (List.getElem_mem (hs.framesL_lt hlt1)))
   have a1 := backtrack_anaSide s (s.level - 1)
-  generalize s.backtrackWithoutUpdatingPhases (s.level - 1) = s1 at b1 b2 b4 b5 a1
+  have x1 := backtrack_auxSide s (s.level - 1)
+  generalize s.backtrackWithoutUpdatingPhases (s.level - 1) = s1 at b1 b2 b4 b5 a1 x1
   dsimp only
   have hU := updateTargetAndBestPhases_same s1
   have aU := updateTargetAndBestPhases_anaSide s1
   have fU := updateTargetAndBestPhases_flags s1
   have kU := updateTargetAndBestPhases_key s1
   generalize s1.updateTargetAndBestPhases = s2 at hU aU fU kU ⊢
-  have hact2 : ActInv s → ActInv s2 := fun ha => (b5.actInv ha).of_key kU
+  have hact2 : ActInv s → ActInv s2 := fun ha => (b5.actInv (ukey_of_sides a1 x1) ha).of_key kU
   have hs2 : SInv Φ s2 := hU.sinv b1
   have hinv2 : ∀ c, s2.InDB c → s2.InvS c := by
     intro c hc
@@ -212,6 +224,7 @@ theorem backtrackAfterConflict_specA {Φ : (Nat → Bool) → Prop} {s : Solver}
     obtain ⟨c1, c2, _, c4, c5⟩ := backtrack_spec hs2 hlt2 hinv2
       (hs2.levelOK.framesLe _ (List.getElem_mem (hs2.framesL_lt hlt2)))
     have a2 := backtrack_anaSide s2 newLevel
+    have x2 := backtrack_auxSide s2 newLevel
     have eT2 : ∀ l, s2.IsTrue l ↔ s1.IsTrue l := by intro l; unfold IsTrue; rw [hU.asg]
     have eL2 : ∀ l, s2.lvl l = s1.lvl l := by intro l; unfold lvl; rw [hU.asg]
     have eL1 : ∀ l, s1.lvl l = s.lvl l := by intro l; unfold lvl; rw [b5.aLevel]
@@ -220,7 +233,7 @@ theorem backtrackAfterConflict_specA {Φ : (Nat → Bool) → Prop} {s : Solver}
     refine ⟨c1, c2, c4, by rw [a2, aU, a1], fun c => (inDB_congr c5.watches c5.arena c).trans (hdb2 c),
       by rw [c5.arena, hU.arena, b5.arena], by rw [c5.watches, hU.watches, b5.watches],
       by rw [c5.vars, hU.vars, b5.vars], by rw [c5.aBits, hU.asg, b5.aBits], by rw [c5.aLevel, hU.asg, b5.aLevel],
-      fun l hl hlv => ?_, fun l hl => b5.trueTo l ((eT2 l).mp (c5.trueTo l hl)), fun ha => c5.actInv (hact2 ha),
+      fun l hl hlv => ?_, fun l hl => b5.trueTo l ((eT2 l).mp (c5.trueTo l hl)), fun ha => c5.actInv (ukey_of_sides a2 x2) (hact2 ha),
       by rw [c5.flags, fU, b5.flags]⟩
     have hnl' := UInt32.lt_iff_toNat_lt.mp hnl
     apply c5.keep l

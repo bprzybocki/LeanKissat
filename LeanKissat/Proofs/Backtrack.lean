@@ -69,7 +69,7 @@ theorem backtrackLoop_spec (a0 : Asg) (newLevel : UInt32) (newEnd : Nat)
     intro h hf
     suffices hB : BLInv a0 newLevel newEnd a' (p + 1) (q + 1) by
       obtain ⟨i1, i2, i3, i4⟩ := ih hB hf
-      exact ⟨i1, i2, i3, fun hact hd => i4 hact (hd.mono (fun _ _ => rfl) (fun _ _ h1 h2 => ⟨h1, h2⟩))⟩
+      exact ⟨i1, i2, i3, fun hact hd => i4 hact (hd.mono (fun _ _ => rfl) (fun _ _ h1 h2 => ⟨h1, h2⟩) (fun _ _ => rfl))⟩
     have hlen : p < a0.trail.view.length := by simpa using hp
     have hsz : p < a.trail.view.length := by simp [h.size]; exact hp
     have hdp : a.trail.view[p] = a0.trail.view[p] := by
@@ -613,7 +613,7 @@ theorem backtrack_specA {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInvA 
     have hstr : s.ReasonAt l := hst.strict hs' hlv (by have := UInt32.lt_iff_toNat_lt.mp hlt; omega)
     rcases hstr with e | ⟨b1, b3⟩ | ⟨b1, b2, b3, b4⟩
     · exact Or.inl e
-    · exact Or.inr (Or.inl ⟨b1, hante _ _ hll b3⟩)
+    · exact Or.inr (Or.inl ⟨b1, hante _ _ hll b3.1, by rw [elvl]; exact b3.2⟩)
     · refine Or.inr (Or.inr ⟨b1, (eLive _).mpr b2, by rw [eCl]; exact b3, fun x hx hne => ?_⟩)
       rw [eCl] at hx
       exact hante _ _ hll (b4 x hx hne)
@@ -756,6 +756,7 @@ theorem backtrack_specA {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInvA 
     rw [e1, e2, e3, e4, hvars, blf]
     rw [e5] at d1 ⊢
     exact d1.mono (fun v _ => by rw [tA]; rfl) (fun v _ g1 g2 => ⟨g1, by rw [tA] at g2; exact g2⟩)
+      (fun v _ => rfl)
 
 
 theorem backtrack_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInv Φ s) {newLevel : UInt32}
@@ -773,12 +774,17 @@ end LeanKissat
 namespace LeanKissat
 namespace Solver
 
-theorem BTRel.actInv {s t : Solver} {n : UInt32} (h : BTRel s t n) (ha : ActInv s) : ActInv t := by
+theorem BTRel.roots {s t : Solver} {n : UInt32} (h : BTRel s t n) : ∀ l, s.RootTrue l → t.RootTrue l :=
+  fun l ⟨h1, h2⟩ => ⟨h.keep l h1 (by omega), by simpa [lvl, h.aLevel] using h2⟩
+
+theorem BTRel.actInv {s t : Solver} {n : UInt32} (h : BTRel s t n) (hk : unitsKey t = unitsKey s) (ha : ActInv s) :
+    ActInv t := by
   obtain ⟨c1, c2⟩ := h.act s.flags ha.core
   have c2' : NSame s.flags s.asg t.flags t.asg s.vars.toNat := by rw [h.flags]; exact c2
   rw [← h.flags] at c1
   have hdb : ∀ c, t.InDB c ↔ s.InDB c := inDB_congr h.watches h.arena
-  refine ⟨by rw [h.vars]; exact c1, ?_, h.dec ha.core ha.dec⟩
+  refine ⟨by rw [h.vars]; exact c1, ?_, h.dec ha.core ha.dec,
+    ha.units.of_ukey hk h.vars (by rw [h.flags]) h.roots⟩
   intro c hc x hx hxv
   rw [h.vars] at hxv
   rw [c2' _ hxv]; exact ha.db c ((hdb c).mp hc) x hx hxv
@@ -789,8 +795,7 @@ theorem BTRel.irrMono {s t : Solver} {n : UInt32} (h : BTRel s t n) : IrrMono s 
     refine ⟨by simpa [LiveRef, refsL, h.arena] using h1, by rw [h.arena]; exact h2,
       fun x hx => by simpa [clauseL, h.arena] using hx⟩
   · intro a b hab; simpa [BinWatched, entries, watchesOf, h.watches] using hab
-  · intro l ⟨h1, h2⟩
-    exact ⟨h.keep l h1 (by omega), by simpa [lvl, h.aLevel] using h2⟩
+  · exact h.roots
 
 end Solver
 end LeanKissat

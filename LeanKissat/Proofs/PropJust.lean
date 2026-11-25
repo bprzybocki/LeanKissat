@@ -141,7 +141,7 @@ theorem JustInv.assign {Φ : (Nat → Bool) → Prop} {s0 : Solver} {i : Nat} {n
     {probing : Bool} {k : UInt32} {bb : Bool} {x : Lit} {rr : UInt32}
     (hx : (V s0 st).ValidLit x) (hun : ¬ (V s0 st).IsTrue x ∧ ¬ (V s0 st).IsFalse x)
     (hnew : k ≠ 0 → ((bb = false ∧ rr = DECISION_REASON) ∨
-      (bb = true ∧ Implied Φ [x, rr] ∧ (V s0 st).IsFalse rr ∧ (V s0 st).lvl rr ≤ k.toNat) ∨
+      (bb = true ∧ Implied Φ [x, rr] ∧ (V s0 st).IsFalse rr ∧ (V s0 st).lvl rr ≤ k.toNat ∧ 0 < (V s0 st).lvl rr) ∨
       (bb = false ∧ (V s0 st).LiveRef rr ∧ x ∈ ((V s0 st).clauseL rr).take 2 ∧
         ∀ y ∈ (V s0 st).clauseL rr, y ≠ x → (V s0 st).IsFalse y ∧ (V s0 st).lvl y ≤ k.toNat)))
     (hroot : k = 0 → Implied Φ [x]) :
@@ -165,6 +165,11 @@ theorem JustInv.assign {Φ : (Nat → Bool) → Prop} {s0 : Solver} {i : Nat} {n
     rw [assign_lvl hs hx]; simp
   have hlvl : ∀ l, IDX l ≠ IDX x → (W.withAssign probing k bb x rr).lvl l = W.lvl l := by
     intro l hl; rw [assign_lvl hs hx]; simp [hl]
+  have hfidx : ∀ y, W.IsFalse y → IDX y ≠ IDX x := by
+    intro y hy e
+    rcases (IDX_eq_iff y x).mp e with e | e
+    · subst e; exact hun.2 hy
+    · subst e; exact hun.1 ((hc.valCons x).1.mpr hy)
   have eW : (W.withAssign probing k bb x rr).BinWatched = W.BinWatched := rfl
   have eLive : (W.withAssign probing k bb x rr).LiveRef = W.LiveRef := rfl
   have eCl : (W.withAssign probing k bb x rr).clauseL = W.clauseL := rfl
@@ -176,18 +181,19 @@ theorem JustInv.assign {Φ : (Nat → Bool) → Prop} {s0 : Solver} {i : Nat} {n
     · subst e
       have hk : k ≠ 0 := by intro e; rw [hlvx, e] at hlv; simp at hlv
       rw [assign_reasonOf_self h3 hx hk, assign_binOf_self h3 hx hk]
-      rcases hnew hk with e | ⟨b1, _, b3, b4⟩ | ⟨b1, b2, b3, b4⟩
+      rcases hnew hk with e | ⟨b1, _, b3, b4, b5⟩ | ⟨b1, b2, b3, b4⟩
       · exact Or.inl e
-      · exact Or.inr (Or.inl ⟨b1, ante_assign_new hc hx hun b3 b4⟩)
+      · exact Or.inr (Or.inl ⟨b1, ante_assign_new hc hx hun b3 b4, by rw [hlvl _ (hfidx _ b3)]; exact b5⟩)
       · refine Or.inr (Or.inr ⟨b1, b2, b3, fun y hy hne => ?_⟩)
         obtain ⟨g1, g2⟩ := b4 y hy hne
         exact ante_assign_new hc hx hun g1 g2
     · obtain ⟨hl', hidx⟩ := hold l hl e
       rw [assign_reasonOf_ne l hidx, assign_binOf_ne l hidx]
       rw [hlvl l hidx] at hlv
-      rcases h1 l hl' hlv with e | ⟨b1, b3⟩ | ⟨b1, b2, b3, b4⟩
+      rcases h1 l hl' hlv with e | ⟨b1, b3, b5⟩ | ⟨b1, b2, b3, b4⟩
       · exact Or.inl e
-      · exact Or.inr (Or.inl ⟨b1, ante_assign_old hc hx hun (hlvl l hidx) b3⟩)
+      · exact Or.inr (Or.inl ⟨b1, ante_assign_old hc hx hun (hlvl l hidx) b3,
+          by rw [hlvl _ (hfidx _ b3.1)]; exact b5⟩)
       · exact Or.inr (Or.inr ⟨b1, b2, b3, fun y hy hne =>
           ante_assign_old hc hx hun (hlvl l hidx) (b4 y hy hne)⟩)
   · intro l hl hlv
@@ -204,7 +210,7 @@ theorem JustInv.assign {Φ : (Nat → Bool) → Prop} {s0 : Solver} {i : Nat} {n
       have hk : k ≠ 0 := by intro e; rw [hlvx, e] at hlv; simp at hlv
       rw [assign_reasonOf_self h3 hx hk]
       rw [assign_binOf_self h3 hx hk] at hb
-      rcases hnew hk with ⟨b1, _⟩ | ⟨_, b2, _, _⟩ | ⟨b1, _, _, _⟩
+      rcases hnew hk with ⟨b1, _⟩ | ⟨_, b2, _, _, _⟩ | ⟨b1, _, _, _⟩
       · rw [b1] at hb; simp at hb
       · exact b2
       · rw [b1] at hb; simp at hb
@@ -277,10 +283,12 @@ theorem just_step {Φ : (Nat → Bool) → Prop} {s0 : Solver} {bey : Bool} {i :
         rr = (V s0 st).reasonOf lit)) → JustInv Φ s0 { st with a := st.a.assign probing lv true b rr } := by
       intro rr hrr
       refine hj.assign H.run hvb hun ?_ ?_
-      · intro _
+      · intro hk0
         rcases hrr with rfl | ⟨hlv0, hbl, rfl⟩
-        · refine Or.inr (Or.inl ⟨rfl, hcI, H.notLitFalse, ?_⟩)
-          rw [H.run.core.lvlVar, hlitL, hlv]; exact Nat.le_refl _
+        · refine Or.inr (Or.inl ⟨rfl, hcI, H.notLitFalse, ?_, ?_⟩)
+          · rw [H.run.core.lvlVar, hlitL, hlv]; exact Nat.le_refl _
+          · rw [H.run.core.lvlVar, hlitL, ← hlv]
+            exact Nat.pos_of_ne_zero (fun e => hk0 (UInt32.toNat_inj.mp (by simpa using e)))
         · have hpos : 0 < (V s0 st).lvl lit := by
             rw [hlitL, ← hlv]; have : lv.toNat ≠ 0 := fun e => hlv0 (UInt32.toNat_inj.mp (by simpa using e)); omega
           have hra := hj.1 lit hlitT hpos
@@ -288,8 +296,8 @@ theorem just_step {Φ : (Nat → Bool) → Prop} {s0 : Solver} {bey : Bool} {i :
           · rw [hb0] at hbl; simp at hbl
           · have hI2 : Implied Φ [NOT (NOT lit), (V s0 st).reasonOf lit] := by
               rw [NOT_NOT]; exact hj.2.2.2 lit hlitT hpos hbl
-            refine Or.inr (Or.inl ⟨rfl, hcI.resolve2 hI2, ha.1, ?_⟩)
-            have := ha.2.1; rw [hlitL] at this; rw [hlv]; exact this
+            refine Or.inr (Or.inl ⟨rfl, hcI.resolve2 hI2, ha.1.1, ?_, ha.2⟩)
+            have := ha.1.2.1; rw [hlitL] at this; rw [hlv]; exact this
           · rw [hb0] at hbl; simp at hbl
       · intro hz
         rcases hrr with rfl | ⟨hlv0, _⟩

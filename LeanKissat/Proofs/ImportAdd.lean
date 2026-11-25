@@ -127,7 +127,7 @@ theorem LitPhase.same {base s : Solver} {P : List (Literal Nat)} (h : LitPhase b
   exact ⟨by rw [e], by rw [e], by rw [e], by rw [e], by rw [e], by rw [e], by rw [e], by rw [e], by rw [e]⟩
 
 theorem LitPhase.act {base s : Solver} {P : List (Literal Nat)} (h : LitPhase base s P) (ha : ActInv base) :
-    ActInv s := ActInv.of_key (s := base) (by rw [h.cfr]; exact actKey_eq rfl rfl rfl rfl rfl rfl rfl rfl (fun _ => Iff.rfl)) ha
+    ActInv s := ActInv.of_key (s := base) (by rw [h.cfr]; exact actKey_eq rfl rfl rfl rfl rfl rfl rfl rfl (fun _ => Iff.rfl) rfl rfl) ha
 
 theorem LitPhase.flg {base s : Solver} {P : List (Literal Nat)} (h : LitPhase base s P) : Flg s = Flg base := by
   have e := h.cfr; rw [e]; rfl
@@ -316,7 +316,7 @@ theorem newBinary_flags (s : Solver) (o : Bool) (a b : Lit) :
 theorem Quiet.symm' {t s : Solver} (h : Quiet t s) : Quiet s t :=
   ⟨⟨h.same.asg.symm, h.same.arena.symm, h.same.watches.symm, h.same.delayed.symm, h.same.vars.symm,
     h.same.level.symm, h.same.frameTrail.symm, h.same.propagate.symm, h.same.options.symm⟩, h.ana.symm,
-    h.marks.symm, h.ll.symm, h.act.symm, ⟨h.hq.1.symm, h.hq.2.1.symm, h.hq.2.2.symm⟩⟩
+    h.marks.symm, h.ll.symm, h.act.symm, h.units.symm, ⟨h.hq.1.symm, h.hq.2.1.symm, h.hq.2.2.1.symm, h.hq.2.2.2.symm⟩⟩
 
 theorem assigned_of_var {s : Solver} (hc : s.Core) (x : Lit) (h : s.asg.values.get! (2 * (IDX x).toNat) ≠ 0) :
     s.IsTrue x ∨ s.IsFalse x := by
@@ -436,9 +436,11 @@ theorem body_main {Φ : (Nat → Bool) → Prop} {base s : Solver} {c : CNF.Clau
     rw [addTail_unassigned t _ _ hu0 hu1]
     have hactT : ActInv t := by
       have e1 : actF t.flags = actF s.flags := by rw [← hT]; exact actF_newBinaryClauseAux s true true a b
+      have e1x : fxS t.flags = fxS s.flags := by rw [← hT]; exact fxS_newBinaryClauseAux s true true a b
       obtain ⟨k1, k2, k3⟩ := hq_newBinaryClauseAux s true true a b
       rw [hT] at k1 k2 k3
-      exact (h.act hb.search.act).of_db e1 hta (hTS.vars.trans n9) k1 k2 k3 (fun d hd => by
+      exact (h.act hb.search.act).of_db e1 hta (hTS.vars.trans n9) k1 k2 k3 e1x
+        (by rw [← hT]; exact ukey_newBinaryClauseAux s true true a b) (fun d hd => by
         rcases (n2 d).mp ((hTS.inDB d).mp hd) with hold | rfl | rfl
         · exact Or.inl hold
         · right; intro x hx; simp at hx
@@ -477,6 +479,7 @@ theorem body_main {Φ : (Nat → Bool) → Prop} {base s : Solver} {c : CNF.Clau
     have h3 : 3 ≤ s.clause.size := by omega
     have hszL := newLargeClause_sz s hw true false 0 s.clause
     have hactF := actF_newLargeClause s true false 0 s.clause hw
+    have hfxL := fxS_newLargeClause s true false 0 s.clause hw
     have hqL := hq_newLargeClause s true false 0 s.clause hw
     generalize hal : s.arena.allocate false 0 s.clause = A
     obtain ⟨o, ab⟩ := A
@@ -505,9 +508,10 @@ theorem body_main {Φ : (Nat → Bool) → Prop} {base s : Solver} {c : CNF.Clau
         rw [newLargeClause_eqG s true false 0 s.clause ab res hal hw]
         exact (nlcTailG_quiet _ _ _ _ _).1.ll
       rw [hres] at g2 g3 g4
-      generalize s.newLargeClause true false 0 s.clause = R at g1 g2 g3 g4 g5 g6 g7 g8 g9 g10 g11 g12 g13 hszL hres hllT hactF hqL ⊢
+      have hkL := ukey_newLargeClause s true false 0 s.clause hw
+      generalize s.newLargeClause true false 0 s.clause = R at g1 g2 g3 g4 g5 g6 g7 g8 g9 g10 g11 g12 g13 hszL hres hllT hactF hfxL hqL hkL ⊢
       obtain ⟨r, t⟩ := R
-      simp only at hres g1 g2 g3 g4 g5 g6 g7 g8 g9 g10 g11 g12 g13 hszL hllT hactF hqL ⊢
+      simp only at hres g1 g2 g3 g4 g5 g6 g7 g8 g9 g10 g11 g12 g13 hszL hllT hactF hfxL hqL hkL ⊢
       subst hres
       have hcl : t.clause = s.clause := by have := g7; simp only [anaSide, Prod.mk.injEq] at this; exact this.1
       have hu0 : t.value (t.clause.get! 0) = 0 := by unfold value; rw [g6, hcl]; exact hun _ (hmem 0 (by omega))
@@ -517,7 +521,7 @@ theorem body_main {Φ : (Nat → Bool) → Prop} {base s : Solver} {c : CNF.Clau
       have hilL : t.importLit = s.importLit := Flg.importLit (flg_of_anaSide g7)
       have hibL : t.importBits = s.importBits := Flg.importBits (flg_of_anaSide g7)
       refine ⟨hcl, g12, hilL, hibL, Or.inr (Or.inr ⟨⟨g1, fun d hd => ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
-        by rw [hllT]; rw [h.cfr], (h.act hb.search.act).of_db hactF g6 hvars hqL.1 hqL.2.1 hqL.2.2 (fun d hd => by
+        by rw [hllT]; rw [h.cfr], (h.act hb.search.act).of_db hactF g6 hvars hqL.1 hqL.2.1 hqL.2.2 hfxL hkL (fun d hd => by
           rcases (g5 d).mp hd with hold | rfl
           · exact Or.inl hold
           · right; intro x hx; exact hactS' x hx)⟩, hszL⟩)⟩
@@ -658,9 +662,9 @@ theorem addClauseEnd_spec {Φ : (Nat → Bool) → Prop} {N : Nat} {base s : Sol
       have e : t.lastLearned = base.lastLearned := by rw [← ht]; exact g.ll
       rw [e]; exact hb.llInv
     have hszT : SzMono t u := by rw [← ht]; exact SzMono.of_eq rfl rfl rfl rfl rfl rfl e2 rfl rfl rfl rfl
-    refine ⟨⟨⟨hS.sinv g.inv, fun d hd => ?_, fun i b hb' => ?_, ?_, fun e => ?_, ?_, ?_, ?_,
+    refine ⟨⟨⟨hS.sinv g.inv, fun d hd => ?_, fun i b hb' => ?_, ?_, fun e => ?_, ?_, ?_,
         fun j => by rw [← ht]; exact e3 j, fun i hi hne => absurd (hllt i hi) hne,
-        ActInv.of_key (s := u) (by rw [← ht]; exact actKey_eq rfl rfl rfl rfl rfl rfl rfl rfl (fun _ => Iff.rfl)) g.act⟩,
+        ActInv.of_key (s := u) (by rw [← ht]; exact actKey_eq rfl rfl rfl rfl rfl rfl rfl rfl (fun _ => Iff.rfl) rfl rfl) g.act⟩,
       by rw [hS.level]; exact g.level, by rw [hS.propagate, g.prop]; simp [trailL, hS.asg],
       fun j => by rw [← ht]; exact e3 j, by rw [← ht], by rw [← ht], by rw [← ht],
       by rw [tI]; exact Flg.inconsistent g.flg ▸ hb.incons, ?_, hllt⟩, g.mono.trans hmono,
@@ -670,7 +674,6 @@ theorem addClauseEnd_spec {Φ : (Nat → Bool) → Prop} {N : Nat} {base s : Sol
     · rw [← ht]; simp [U32Vec.clear, U32Vec.size_shrink]
     · rw [tI, Flg.inconsistent g.flg, hb.incons] at e; simp at e
     · rw [Flg.watching hflg]; exact hb.search.watching
-    · rw [Flg.options hflg]; exact hb.search.opts
     · exact hb.search.imp.flg hflg
     · intro hf; apply g.notFlagged; unfold Flagged at *; rw [tFl.1, tFl.2.1, tFl.2.2] at hf; exact hf
 

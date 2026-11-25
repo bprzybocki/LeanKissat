@@ -369,11 +369,11 @@ theorem propagateLiteralB_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {i : 
   have hvs1 := hvs (s.entries (NOT lit)) (PS.init s cold)
   have hact1 := fun n => hact n (s.entries (NOT lit)) (PS.init s cold)
   have hactR : DBAct s → ActF s.flags s.asg s.vars.toNat → DecF s.flags s.asg s.vars.toNat s.queue s.scores s.stable →
-      ActRun s (PS.runB s.probing jump lv (NOT lit) (PS.init s cold) (s.entries (NOT lit))) := by
-    intro hG hA hD
+      UnitsOK s → ActRun s (PS.runB s.probing jump lv (NOT lit) (PS.init s cold) (s.entries (NOT lit))) := by
+    intro hG hA hD hU
     refine run_actB hctx hG s.probing jump hlv' (s.entries (NOT lit)) (PS.init s cold) []
       (RunInv.init hctx cold true) rfl ?_
-    rw [← hcold]; exact ⟨hA, NSame.refl _ _ _, hD⟩
+    rw [← hcold]; exact ⟨hA, NSame.refl _ _ _, hD, rfl, hU.congr rfl rfl rfl rfl rfl rfl (fun _ => rfl)⟩
   generalize PS.runB s.probing jump lv (NOT lit) (PS.init s cold) (s.entries (NOT lit)) = st
     at hcorr hR hW hJ hU hfr hbits hvs1 hact1 hactR
   have hfr' : Frame st.s s := by
@@ -391,7 +391,7 @@ theorem propagateLiteralB_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {i : 
   generalize propFinish (s.watches.set! (NOT lit).toNat WVec.empty) (NOT lit)
     ⟨ws, p, q, st.a, st.arena, delayed, st.s, ticks, st.res⟩ = out at hfin ⊢
   obtain ⟨s1, res⟩ := out
-  obtain ⟨e2, ea, ear, ew, ed, efr, ec0, ec1, efl, eq1, esc, est⟩ := hfin
+  obtain ⟨e2, ea, ear, ew, ed, efr, ec0, ec1, efl, eq1, esc, est, eun⟩ := hfin
   simp only at e2 ea ear ew ed efr ec0 ec1 efl eq1 esc est ⊢
   subst e2
   have hfrs : Frame s1 s := efr.trans hfr'
@@ -449,8 +449,10 @@ theorem propagateLiteralB_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {i : 
     fun r => (eLive r).trans (hA.liveRef r), ?perm, ?w0, hbins, ?rs, ?roots, ?rsz, ?binImp, ?refs, ?invC,
     by rw [ea]; exact hbits, fun n hn ha => by
       rw [ea, efl]; rw [← hcold] at hact1
-      have := hact1 n hn ha; exact this, by rw [ea]; exact hvs1, ?unfl, fun hG hA hD => by
-      have := hactR hG hA hD; unfold ActRun at this; rw [ea, efl, eq1, esc, est]; exact this⟩
+      have := hact1 n hn ha; exact this, by rw [ea]; exact hvs1, ?unfl, fun hG hA hD hU => by
+      obtain ⟨a1, a2, a3, a4⟩ := hactR hG hA hD hU
+      exact ⟨by rw [ea, efl]; exact a1, by rw [ea, efl]; exact a2, by rw [ea, efl, eq1, esc, est]; exact a3,
+        (UnitsOK.congr (s := { st.s with asg := st.a }) eun efr.importLit efr.importBits efr.exportMap efr.vars ea (fun _ => by rw [efl]) a4.2)⟩⟩
   case lv =>
     have hL := hctx.levelOK
     refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩

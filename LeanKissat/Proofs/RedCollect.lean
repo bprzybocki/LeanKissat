@@ -93,7 +93,7 @@ theorem swPre_of {Φ : (Nat → Bool) → Prop} {u : Solver} {start : Ref} {P Q 
     rw [hRo, hBo]
     rcases hR with h1 | ⟨h1, h3⟩ | ⟨h1, h2, h3, h4⟩
     · exact Or.inl h1
-    · exact Or.inr (Or.inl ⟨h1, (ante_congr e2).mpr h3⟩)
+    · exact Or.inr (Or.inl ⟨h1, binAnte_congr e2 h3⟩)
     · exact Or.inr (Or.inr ⟨h1, (hlive _).mpr h2, by rw [hcl]; exact h3,
         fun x hx hne => (ante_congr e2).mpr (h4 x (by rw [← hcl]; exact hx) hne)⟩)
   · rw [hT] at ht; rw [hL] at hl; rw [hBo] at hb; rw [hRo] at hd hs ⊢; rw [e1]
@@ -143,7 +143,10 @@ structure CollOut (u : Solver) (start : Ref) (P Q N : List Ref) (f : Solver) : P
   marks : f.marks = u.marks
   llReset : f.lastLearned = #[INVALID_REF, INVALID_REF, INVALID_REF, INVALID_REF]
   act : actF f.flags = actF u.flags
+  fx : fxS f.flags = fxS u.flags
   fq : f.queue = u.queue ∧ f.scores = u.scores ∧ f.stable = u.stable
+  units : f.units = u.units
+  shr : ∀ n ∈ N, f.arena.shrunken n = false
 
 theorem _root_.LeanKissat.Arena.LayoutTo.congr_hdr {a b : Arena} : ∀ {r : Ref} {e : Nat} {refs : List Ref}, LayoutTo a r e refs →
     (∀ x ∈ refs, a.word0 x = b.word0 x ∧ a.size x = b.size x ∧ a.shrunken x = false) → LayoutTo b r e refs := by
@@ -178,14 +181,15 @@ structure SFields (f u : Solver) : Prop where
   queue : f.queue = u.queue
   scores : f.scores = u.scores
   stable : f.stable = u.stable
+  units : f.units = u.units
 
 theorem SFields.trans {a b c : Solver} (h1 : SFields a b) (h2 : SFields b c) : SFields a c :=
   ⟨h1.vars.trans h2.vars, h1.delayed.trans h2.delayed, h1.level.trans h2.level, h1.frameTrail.trans h2.frameTrail,
     h1.propagate.trans h2.propagate, h1.clause.trans h2.clause, h1.flg.trans h2.flg, h1.marks.trans h2.marks,
-    h1.queue.trans h2.queue, h1.scores.trans h2.scores, h1.stable.trans h2.stable⟩
+    h1.queue.trans h2.queue, h1.scores.trans h2.scores, h1.stable.trans h2.stable, h1.units.trans h2.units⟩
 
 theorem sfields_RW {f t : Solver} (h : stripRW f = stripRW t) : SFields f t := by
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · have := congrArg Solver.vars h; exact this
   · have := congrArg Solver.delayed h; exact this
   · have := congrArg Solver.level h; exact this
@@ -197,9 +201,10 @@ theorem sfields_RW {f t : Solver} (h : stripRW f = stripRW t) : SFields f t := b
   · have := congrArg Solver.queue h; exact this
   · have := congrArg Solver.scores h; exact this
   · have := congrArg Solver.stable h; exact this
+  · have := congrArg Solver.units h; exact this
 
 theorem sfields_T {f t : Solver} (h : stripT f = stripT t) : SFields f t := by
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · have := congrArg Solver.vars h; exact this
   · have := congrArg Solver.delayed h; exact this
   · have := congrArg Solver.level h; exact this
@@ -211,9 +216,10 @@ theorem sfields_T {f t : Solver} (h : stripT f = stripT t) : SFields f t := by
   · have := congrArg Solver.queue h; exact this
   · have := congrArg Solver.scores h; exact this
   · have := congrArg Solver.stable h; exact this
+  · have := congrArg Solver.units h; exact this
 
 theorem sfields_W {f t : Solver} (h : stripW f = stripW t) : SFields f t := by
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · have := congrArg Solver.vars h; exact this
   · have := congrArg Solver.delayed h; exact this
   · have := congrArg Solver.level h; exact this
@@ -225,6 +231,7 @@ theorem sfields_W {f t : Solver} (h : stripW f = stripW t) : SFields f t := by
   · have := congrArg Solver.queue h; exact this
   · have := congrArg Solver.scores h; exact this
   · have := congrArg Solver.stable h; exact this
+  · have := congrArg Solver.units h; exact this
 
 theorem filt_congr {w u : Solver} (ha : w.arena = u.arena) (hs : w.asg = u.asg) (o : Ref) : filt w o = filt u o := by
   unfold filt clauseL rootF value level'; rw [ha, hs]
@@ -288,7 +295,8 @@ theorem collOut_of {Φ : (Nat → Bool) → Prop} {u : Solver} {start : Ref} {P 
   obtain ⟨f1, f2, f3, f4⟩ := flush_entries u start hW.varsBound hW.words
   have hp := swPre_of h
   have hfA : actF (u.flushAllWatchedClauses start).flags = actF u.flags := actF_flushAllLoop _ _ _ _
-  generalize u.flushAllWatchedClauses start = w at f1 f2 f3 f4 hO hp hfA
+  have hfX : fxS (u.flushAllWatchedClauses start).flags = fxS u.flags := fxS_flushAllLoop _ _ _ _
+  generalize u.flushAllWatchedClauses start = w at f1 f2 f3 f4 hO hp hfA hfX
   obtain ⟨e1, e2, e3, _, _⟩ := stripW_fields f1
   have hFt : f.asg = t.asg := by have := congrArg Solver.asg hR.frame; exact this
   have hSF : SFields f u := (sfields_RW hR.frame).trans ((sfields_T hO.frame).trans (sfields_W f1))
@@ -341,11 +349,16 @@ theorem collOut_of {Φ : (Nat → Bool) → Prop} {u : Solver} {start : Ref} {P 
     have e1 : f.flags = t.flags := by have := congrArg Solver.flags hR.frame; exact this
     have e2 : t.flags = w.flags := by have := congrArg Solver.flags hO.frame; exact this
     rw [e1, e2, hfA]
+  have hfxF : fxS f.flags = fxS u.flags := by
+    have e1 : f.flags = t.flags := by have := congrArg Solver.flags hR.frame; exact this
+    have e2 : t.flags = w.flags := by have := congrArg Solver.flags hO.frame; exact this
+    rw [e1, e2, hfX]
   refine ⟨hlay, hch, hNf, hpv, ?_, ?_, ?_, ?_, hR.words, by rw [hR.wsz, hO.wsz, f2], hfasg,
     by rw [hFt, hO.rsz.1, hO.rsz.2, e2]; exact ⟨rfl, rfl⟩, fun i b hb => ?_, ?_, ?_, hSF.vars, hSF.delayed,
     hSF.level, hSF.frameTrail, hSF.propagate, hSF.clause, hSF.flg, hSF.marks,
-    by rw [← hll]; have := congrArg Solver.lastLearned hR.frame; exact this, hactF,
-    ⟨hSF.queue, hSF.scores, hSF.stable⟩⟩
+    by rw [← hll]; have := congrArg Solver.lastLearned hR.frame; exact this, hactF, hfxF,
+    ⟨hSF.queue, hSF.scores, hSF.stable⟩, hSF.units,
+    fun n hn => by unfold Arena.shrunken; rw [flag_eq_of_word0 (hR.done n hn).1]; exact hO.shr n hn⟩
   · -- new clauses
     intro n hn
     obtain ⟨o, ho, g, hlit, hred, hgar, hsea, hsz⟩ := hO.newCl n hn
@@ -451,14 +464,25 @@ theorem collOut_of {Φ : (Nat → Bool) → Prop} {u : Solver} {start : Ref} {P 
       · -- binary reason
         unfold ReasonAt
         rw [eR, eB]
-        exact Or.inr (Or.inl ⟨h1, (hAft _).mpr (hante _ h3 h4)⟩)
+        have hA := hante _ (filt_sub h3) h4
+        have hfl : f.lvl = w.lvl := by
+          funext x; unfold lvl
+          have h1' : f.asg = { w.asg with aReason := f.asg.aReason, aBits := f.asg.aBits } := by
+            rw [hFt]; exact hO.asg
+          rw [h1']
+        exact Or.inr (Or.inl ⟨h1, (hAft _).mpr hA, by rw [hfl]; exact lvl_pos_of_filt h3 hA.1⟩)
     · rename_i hc
       obtain ⟨h1, h2⟩ := hRS
       unfold ReasonAt
       rw [eR, eB, h1, h2]
       rcases hRw with hd | ⟨hb1, hb3⟩ | ⟨hb1, hlive, hlin, hante⟩
       · exact Or.inl hd
-      · exact Or.inr (Or.inl ⟨hb1, (hAft _).mpr hb3⟩)
+      · have hfl : f.lvl = w.lvl := by
+          funext x; unfold lvl
+          have h1' : f.asg = { w.asg with aReason := f.asg.aReason, aBits := f.asg.aBits } := by
+            rw [hFt]; exact hO.asg
+          rw [h1']
+        exact Or.inr (Or.inl ⟨hb1, (hAft _).mpr hb3.1, by rw [hfl]; exact hb3.2⟩)
       · -- an old large reason before `start`
         have hwr : w.refsL = P' ++ Q := by unfold refsL; rw [e1]; exact h.refs
         have hmem := hlive.1; rw [hwr] at hmem

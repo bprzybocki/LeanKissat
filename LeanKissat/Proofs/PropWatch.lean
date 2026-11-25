@@ -121,6 +121,7 @@ structure WSInv (s0 : Solver) (notLit : Lit) (st : PS) (rest : List WEntry) : Pr
   bins : ∀ x y, WEntry.bin y ∈ WL s0 notLit st rest x ↔ WEntry.bin y ∈ s0.entries x
   wf : ∀ l, ∀ e ∈ WL s0 notLit st rest l, e.WF
   delayedValid : ∀ d ∈ st.delayed, (IDX d.1).toNat < s0.vars.toNat
+  binc : ∀ x y, (WL s0 notLit st rest x).count (.bin y) = (s0.entries x).count (.bin y)
 
 theorem WSInv.init (s0 : Solver) (h : s0.WatchStruct) (notLit : Lit) (cold : Solver) :
     WSInv s0 notLit (PS.init s0 cold) (s0.entries notLit) := by
@@ -129,7 +130,7 @@ theorem WSInv.init (s0 : Solver) (h : s0.WatchStruct) (notLit : Lit) (cold : Sol
     · subst e; simp [PS.init]
     · simp [e, PS.init, delayedFor_nil]
   refine ⟨?_, fun d hd => by simp [PS.init] at hd, fun x y => by rw [hWL], ?_,
-    fun d hd => by simp [PS.init] at hd⟩
+    fun d hd => by simp [PS.init] at hd, fun x y => by rw [hWL]⟩
   · rw [hWL]; exact h.wsa
   · rw [hWL]; intro l; exact parse_wf _
 
@@ -139,11 +140,12 @@ theorem WSInv.move {s0 : Solver} {notLit : Lit} {st : PS} {e : WEntry} {rest : L
     (har : st'.arena = st.arena) (hd : st'.delayed = st.delayed) : WSInv s0 notLit st' rest := by
   have hWL : WL s0 notLit st' rest = WL s0 notLit st (e :: rest) := by
     funext l; unfold WL; rw [ho, hd]; simp
-  refine ⟨?_, ?_, ?_, ?_, by rw [hd]; exact h.delayedValid⟩
+  refine ⟨?_, ?_, ?_, ?_, by rw [hd]; exact h.delayedValid, ?_⟩
   · rw [hWL, har]; exact h.wsa
   · rw [hd]; exact h.delayedNe
   · rw [hWL]; exact h.bins
   · rw [hWL]; exact h.wf
+  · rw [hWL]; exact h.binc
 
 end Solver
 end LeanKissat
@@ -191,8 +193,14 @@ theorem WSInv.reblock {s0 : Solver} {notLit : Lit} {st : PS} {b : Lit} {r : Ref}
     by_cases hx : x = notLit
     · subst hx; rw [heq, heq0]; simp
     · rw [hne x hx]
+  have hbinc : ∀ x y, (WL s0 notLit st' rest x).count (.bin y) =
+      (WL s0 notLit st (.large b r :: rest) x).count (.bin y) := by
+    intro x y
+    by_cases hx : x = notLit
+    · subst hx; rw [heq, heq0]; simp
+    · rw [hne x hx]
   refine ⟨?wsa, by rw [hd]; exact h.delayedNe, fun x y => (hbin x y).trans (h.bins x y), ?wf,
-    by rw [hd]; exact h.delayedValid⟩
+    by rw [hd]; exact h.delayedValid, fun x y => (hbinc x y).trans (h.binc x y)⟩
   case wf =>
     intro l e he
     by_cases hl : l = notLit
@@ -238,7 +246,14 @@ theorem WSInv.dropGarbage {s0 : Solver} {notLit : Lit} {st : PS} {b : Lit} {r : 
     by_cases hx : x = notLit
     · subst hx; rw [heq, heq0]; simp
     · rw [hne x hx]
-  refine ⟨?wsa, h.delayedNe, fun x y => (hbin x y).trans (h.bins x y), ?wf, h.delayedValid⟩
+  have hbinc : ∀ x y, (WL s0 notLit st rest x).count (.bin y) =
+      (WL s0 notLit st (.large b r :: rest) x).count (.bin y) := by
+    intro x y
+    by_cases hx : x = notLit
+    · subst hx; rw [heq, heq0]; simp
+    · rw [hne x hx]
+  refine ⟨?wsa, h.delayedNe, fun x y => (hbin x y).trans (h.bins x y), ?wf, h.delayedValid,
+    fun x y => (hbinc x y).trans (h.binc x y)⟩
   case wf =>
     intro l e he
     by_cases hl : l = notLit
@@ -370,7 +385,18 @@ theorem WSInv.replace {s0 : Solver} {bey : Bool} {i : Nat} {lit : Lit} {st : PS}
       by_cases e2 : x = repl
       · rw [ite_eq_left e2]; simp
       · rw [ite_eq_right e2]
-  refine ⟨⟨?_, ?_, ?_⟩, ?_, fun x y => (hbinIff x y).trans (h.bins x y), ?wf, ?dv⟩
+  have hbinc : ∀ x y, (WL s0 (NOT lit) { st with arena := a', delayed := st.delayed ++ [(repl, other, r)] } rest x).count
+      (.bin y) = (WL s0 (NOT lit) st (.large b r :: rest) x).count (.bin y) := by
+    intro x y
+    rw [hWL']
+    by_cases e1 : x = NOT lit
+    · rw [ite_eq_left e1, e1, hWLn]; simp
+    · rw [ite_eq_right e1]
+      by_cases e2 : x = repl
+      · rw [ite_eq_left e2]; simp
+      · rw [ite_eq_right e2]
+  refine ⟨⟨?_, ?_, ?_⟩, ?_, fun x y => (hbinIff x y).trans (h.bins x y), ?wf, ?dv,
+    fun x y => (hbinc x y).trans (h.binc x y)⟩
   case dv =>
     intro d hd
     simp only [List.mem_append, List.mem_singleton] at hd
@@ -567,7 +593,7 @@ theorem WSInv.flush {s0 : Solver} {notLit : Lit} {st : PS} {es : List WEntry}
   have hWL : WL s0 notLit { st with out := st.out ++ es } [] = WL s0 notLit st es := by
     funext l; unfold WL; simp
   exact ⟨hWL ▸ h.wsa, h.delayedNe, fun x y => by rw [hWL]; exact h.bins x y, by rw [hWL]; exact h.wf,
-    h.delayedValid⟩
+    h.delayedValid, fun x y => by rw [hWL]; exact h.binc x y⟩
 
 theorem run_both {s0 : Solver} {i : Nat} {lit : Lit} (hctx : Ctx s0 i lit) (probing jump : Bool)
     {lv : UInt32} (hlv : lv.toNat ≤ s0.level.toNat) :

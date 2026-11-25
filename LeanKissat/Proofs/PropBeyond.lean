@@ -478,7 +478,8 @@ theorem propagateLiteralB_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {i : 
     · rw [hfrs.frameTrail]; exact hL.frames0
   case ws =>
     have hwsa := hW.wsa
-    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, fun a b => by
+      rw [hent, hent, hW.binc, hW.binc]; exact hctx.ws.binCnt a b⟩
     · intro l; show WordsOK (s1.watches[l.toNat]!).data.toList; rw [ew]; exact (fw.2 l).2
     · intro l b r hm
       rw [hent] at hm

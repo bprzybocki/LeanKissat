@@ -123,7 +123,27 @@ theorem watchBinary_ws {s : Solver} (hW : s.WatchStruct) {a b : Lit} (ha : s.Val
     intro l r; rw [hent]
     by_cases ea : l = a <;> by_cases eb : l = b <;> simp [ea, eb, hab, Ne.symm hab, countRef_append, countRef]
   have eArena : (s.watchBinary a b).arena = s.arena := rfl
-  refine ⟨⟨fun l => ?_, ?_, ?_, ?_, hW.delayed, ?_, hW.varsBound⟩, hbin, hlarge, hcount⟩
+  have hc1 : ∀ (c : Prop) [Decidable c] (y z : Lit),
+      (if c then [WEntry.bin z] else []).count (.bin y) = if c ∧ y = z then 1 else 0 := by
+    intro c _ y z
+    by_cases h : c
+    · by_cases h' : y = z
+      · subst h'; simp [h]
+      · simp [h, h', Ne.symm h']
+    · simp [h]
+  have hbc : ∀ x y, ((s.watchBinary a b).entries x).count (.bin y) = (s.entries x).count (.bin y) +
+      (if x = a ∧ y = b then 1 else 0) + (if x = b ∧ y = a then 1 else 0) := by
+    intro x y; rw [hent, List.count_append, List.count_append, hc1, hc1]
+  have hbS : ∀ x y, ((s.watchBinary a b).entries x).count (.bin y) =
+      ((s.watchBinary a b).entries y).count (.bin x) := by
+    intro x y
+    rw [hbc, hbc, hW.binCnt x y]
+    have e1 : (if x = a ∧ y = b then 1 else 0) = (if y = b ∧ x = a then (1 : Nat) else 0) := by
+      by_cases h1 : x = a <;> by_cases h2 : y = b <;> simp [h1, h2]
+    have e2 : (if x = b ∧ y = a then 1 else 0) = (if y = a ∧ x = b then (1 : Nat) else 0) := by
+      by_cases h1 : x = b <;> by_cases h2 : y = a <;> simp [h1, h2]
+    rw [e1, e2]; omega
+  refine ⟨⟨fun l => ?_, ?_, ?_, ?_, hW.delayed, ?_, hW.varsBound, hbS⟩, hbin, hlarge, hcount⟩
   · exact (e2 l).2
   · intro l b' r hm
     exact hW.refOK l b' r ((hlarge l b' r).mp hm)
@@ -270,8 +290,11 @@ theorem allocWatch_ws {s : Solver} (hW : s.WatchStruct) (hl : s.arena.Layout) {b
   have hBin : ∀ x y, t.BinWatched x y ↔ s.BinWatched x y := by
     intro x y; unfold BinWatched; rw [hent]
     by_cases ea : x = k0 <;> by_cases eb : x = k1 <;> simp [ea, eb, hne01, Ne.symm hne01]
-  refine ⟨⟨fun l => ?_, ?_, ?_, ?_, by rw [eDel]; exact hW.delayed, ?_, by rw [eVars]; exact hW.varsBound⟩,
-    hBin, hLive, hclOld, hclNew⟩
+  have hbc : ∀ l y, (t.entries l).count (.bin y) = (s.entries l).count (.bin y) := by
+    intro l y; rw [hent]
+    by_cases ea : l = k0 <;> by_cases eb : l = k1 <;> simp [ea, eb, hne01, Ne.symm hne01, List.count_append]
+  refine ⟨⟨fun l => ?_, ?_, ?_, ?_, by rw [eDel]; exact hW.delayed, ?_, by rw [eVars]; exact hW.varsBound,
+    binCnt_of_count hbc hW.binCnt⟩, hBin, hLive, hclOld, hclNew⟩
   · rw [ht]; exact (e2 l).2
   · intro l b' x hm
     rw [hent] at hm

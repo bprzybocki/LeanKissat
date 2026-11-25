@@ -1,5 +1,5 @@
 import LeanKissat.Proofs.Warmup
-import LeanKissat.Proofs.CompactReduce
+import LeanKissat.Proofs.ProbeSpec
 
 /-!
 # Soundness of `solveCNF`
@@ -8,8 +8,8 @@ For every option setting:
 * result 20 (UNSAT) implies that `F` is unsatisfiable;
 * result 10 (SAT) implies that the reported model satisfies `F`.
 
-The hypotheses on the reduce and rephase procedures of `Main.lean` are discharged by `reduce_ok` and
-`rephase_ok` (with `walk_ok`).
+The hypotheses on the reduce, rephase and probe procedures of `Main.lean` are discharged by
+`reduce_ok`, `rephase_ok` (with `walk_ok`) and `probe_ok`.
 -/
 
 namespace LeanKissat
@@ -18,11 +18,11 @@ open Solver
 
 theorem solveCNF_unsat_sound {opts : Options} {F : CNF Nat} (hv : CNF.ValidVars F) :
     (solveCNF opts F).1 = 20 → F.Unsat :=
-  solveCNF_unsat hv reduce_ok (fun Φ => rephase_ok (walk_ok Φ) walk_np)
+  solveCNF_unsat hv reduce_ok (fun Φ => rephase_ok (walk_ok Φ) walk_np) probe_ok
 
 theorem solveCNF_sat_sound {opts : Options} {F : CNF Nat} (hv : CNF.ValidVars F) :
     (solveCNF opts F).1 = 10 → F.Sat (modelOf (solveCNF opts F).2) :=
-  solveCNF_sat hv reduce_ok (fun Φ => rephase_ok (walk_ok Φ) walk_np)
+  solveCNF_sat hv reduce_ok (fun Φ => rephase_ok (walk_ok Φ) walk_np) probe_ok
 
 /-- The `--plain` configuration (`setPlainOptions` applied to the defaults). -/
 def plainOptions : Options :=

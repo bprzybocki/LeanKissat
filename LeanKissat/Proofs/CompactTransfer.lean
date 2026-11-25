@@ -249,6 +249,43 @@ theorem Ren.inDB {R : RenMap} {a b : Solver} (hR : Ren R a b) (c : List Lit) :
 theorem Ren.delayed {R : RenMap} {a b : Solver} (hR : Ren R a b) : b.delayed = a.delayed := by
   have := congrArg Solver.delayed hR.strip; exact this
 
+theorem count_bin_renE (R : RenMap) {z : Lit} (hz : (IDX z).toNat < R.n') : ∀ (L : List WEntry),
+    (∀ o, WEntry.bin o ∈ L → R.KL o) → (L.map (renE R.rL)).count (.bin z) = L.count (.bin (R.sL z))
+  | [], _ => rfl
+  | e :: L, hL => by
+    have ih := count_bin_renE R hz L (fun o ho => hL o (List.mem_cons_of_mem _ ho))
+    cases e with
+    | bin o =>
+      have ho := hL o (List.mem_cons_self ..)
+      simp only [List.map_cons, renE, List.count_cons, ih, beq_iff_eq, WEntry.bin.injEq]
+      have : (R.rL o = z) ↔ (o = R.sL z) := ⟨fun e => by rw [← e, R.sL_rL ho], fun e => by rw [e, R.rL_sL hz]⟩
+      simp only [this]
+    | large bl r =>
+      simp only [List.map_cons, renE, List.count_cons, ih, beq_iff_eq, reduceCtorEq]
+
+theorem count_bin_renE_out (R : RenMap) {z : Lit} (hz : ¬ (IDX z).toNat < R.n') : ∀ (L : List WEntry),
+    (∀ o, WEntry.bin o ∈ L → R.KL o) → (L.map (renE R.rL)).count (.bin z) = 0 := by
+  intro L hL
+  apply List.count_eq_zero.mpr
+  intro hm
+  obtain ⟨e, he, hee⟩ := List.mem_map.mp hm
+  cases e with
+  | bin o => simp only [renE, WEntry.bin.injEq] at hee; exact hz (hee ▸ R.rL_lt (hL o he))
+  | large _ _ => simp [renE] at hee
+
+theorem Ren.binCnt {R : RenMap} {a b : Solver} (hR : Ren R a b) (hw : a.WatchStruct) :
+    ∀ x y, (b.entries x).count (.bin y) = (b.entries y).count (.bin x) := by
+  have hK : ∀ x, (IDX x).toNat < R.n' → ∀ o, WEntry.bin o ∈ a.entries (R.sL x) → R.KL o :=
+    fun x hx o ho => (hR.binK hx ho).kl
+  intro x y
+  rw [hR.ent x, hR.ent y]
+  by_cases hx : (IDX x).toNat < R.n' <;> by_cases hy : (IDX y).toNat < R.n'
+  · rw [ite_eq_left hx, ite_eq_left hy, count_bin_renE R hy _ (hK x hx), count_bin_renE R hx _ (hK y hy)]
+    exact hw.binCnt _ _
+  · rw [ite_eq_left hx, ite_eq_right hy, count_bin_renE_out R hy _ (hK x hx)]; rfl
+  · rw [ite_eq_right hx, ite_eq_left hy, count_bin_renE_out R hx _ (hK y hy)]; rfl
+  · rw [ite_eq_right hx, ite_eq_right hy]; rfl
+
 theorem Ren.ws {R : RenMap} {a b : Solver} (hR : Ren R a b) (hw : a.WatchStruct) : b.WatchStruct := by
   have hn' : b.vars.toNat = R.n' := hR.vars.2
   have hle := R.le
@@ -262,7 +299,7 @@ theorem Ren.ws {R : RenMap} {a b : Solver} (hR : Ren R a b) (hw : a.WatchStruct)
   have hmem1 : ∀ r, a.LiveRef r → a.lit1 r ∈ a.clauseL r := fun r hr => by
     unfold Solver.clauseL Solver.lit1; exact List.mem_map.mpr ⟨1, by simp; have := (hw.live r hr).1; omega, rfl⟩
   refine ⟨hR.words, fun l bl r h => ?_, fun r hr => ?_, fun x y hxy => ?_, by rw [hR.delayed]; exact hw.delayed,
-    by rw [hn']; exact hR.wsz, by rw [hn']; omega⟩
+    by rw [hn']; exact hR.wsz, by rw [hn']; omega, hR.binCnt hw⟩
   · rw [hR.ent] at h
     split at h
     · rename_i hl

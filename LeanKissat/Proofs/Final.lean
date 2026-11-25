@@ -190,11 +190,52 @@ theorem covS_of_coveredI {Φ : (Nat → Bool) → Prop} {F : CNF Nat} {s0 : Solv
       by rw [h0.core.lvlVar]; exact hf.2⟩
   rcases hcov c hc with h1 | ⟨l, hl, hr⟩ | ⟨d, hd, hsub⟩
   · exact Or.inl h1
-  · exact Or.inr (Or.inl ⟨l, hl, hall c hc l hl, hr⟩)
-  · refine Or.inr (Or.inr ⟨d, hd, fun x hx => ?_⟩)
+  · exact Or.inr fun τ hτ => ⟨l, hl, hall c hc l hl, hτ.roots _ hr⟩
+  · refine Or.inr fun τ hτ => ?_
+    obtain ⟨x, hx, htx⟩ := hτ.irr d hd
     rcases hsub x hx with ⟨l, hl, e⟩ | hf
-    · exact Or.inl ⟨l, hl, hall c hc l hl, e⟩
-    · exact Or.inr (rt x hf)
+    · exact ⟨l, hl, hall c hc l hl, by rw [← e]; exact htx⟩
+    · have := hτ.roots _ (rt x hf); rw [hτ.neg, htx] at this; simp at this
+
+/-- The model value of a CNF literal whose imported internal literal is unassigned. -/
+theorem modelOf_of_unassigned {t : Solver} (himp : ImportOK t) {l : Literal Nat}
+    (hi : t.Imported (l.1 + 1)) (hv : t.value (t.importLit.get! (l.1 + 1)) = 0) : modelOf t l.1 = false := by
+  obtain ⟨hsz, _, e3⟩ := himp.1 _ hi
+  unfold modelOf valueOf
+  have hn : ((l.1 : Int) + 1).natAbs = l.1 + 1 := by omega
+  rw [hn]
+  have c1 : ¬ (l.1 + 1 ≥ t.importLit.size) := by omega
+  have c2 : (t.importBits.get! (l.1 + 1) &&& ImportBits.imported == 0) = false := by
+    have : (t.importBits.get! (l.1 + 1) &&& ImportBits.imported) ≠ 0 := hi
+    simpa using this
+  have c3 : (t.importBits.get! (l.1 + 1) &&& ImportBits.eliminated != 0) = false := by simp [e3]
+  simp only [c1, c2, c3, ite_false, Bool.false_eq_true, hv]
+  simp
+
+/-- The assignment read off a state: assigned literals by their value, unassigned positive
+  literals false. -/
+def tauOf (t : Solver) (x : Lit) : Bool :=
+  if t.asg.values.get! x.toNat == VAL_TRUE then true
+  else if t.asg.values.get! (NOT x).toNat == VAL_TRUE then false else NEGATED x
+
+theorem tauOf_true {t : Solver} {x : Lit} (h : t.IsTrue x) : tauOf t x = true := by
+  unfold tauOf IsTrue at *; simp [h]
+
+theorem tauOf_neg {t : Solver} (hvc : ValCons t) (x : Lit) : tauOf t (NOT x) = !tauOf t x := by
+  have hb : ∀ y : Lit, (t.asg.values.get! y.toNat == VAL_TRUE) = true ↔ t.IsTrue y := fun y => by
+    unfold IsTrue; simp
+  unfold tauOf
+  rw [NOT_NOT]
+  cases h1 : (t.asg.values.get! x.toNat == VAL_TRUE) <;> cases h2 : (t.asg.values.get! (NOT x).toNat == VAL_TRUE)
+  · simp only [Bool.false_eq_true, ite_false]
+    exact NEGATED_NOT' x
+  · simp
+  · simp
+  · exfalso
+    have a1 := (hb x).mp h1
+    have a2 := (hvc (NOT x)).1.mp ((hb _).mp h2)
+    rw [NOT_NOT] at a2
+    exact (hvc x).2 ⟨a1, a2⟩
 
 /-- A satisfying end state yields a model of every covered input. -/
 theorem sat_final {Φ : (Nat → Bool) → Prop} {F : CNF Nat} {s0 t : Solver} (h : SATState Φ s0 t)
@@ -206,19 +247,51 @@ theorem sat_final {Φ : (Nat → Bool) → Prop} {F : CNF Nat} {s0 t : Solver} (
   rw [CNF.Clause.sat_iff_exists_mem_eq]
   have ht := h.inv
   have hcore := ht.core
-  have nrf : ∀ x, t.IsTrue x → ¬ t.RootTrue (NOT x) := fun x hxt hr => by
-    have := (hcore.valCons (NOT x)).1.mp hr.1; rw [NOT_NOT] at this
-    exact (hcore.valCons x).2 ⟨hxt, this⟩
-  rcases hcv c hc with ⟨v, hp, hn⟩ | ⟨l, hl, hi, hrt⟩ | ⟨d, hd, hsub⟩
+  have hτ : TauOK t (tauOf t) := by
+    refine ⟨tauOf_neg hcore.valCons, fun d hd => ?_, fun x hx => tauOf_true hx.1⟩
+    obtain ⟨x, hx, hxt⟩ := db_satisfied hcore.valCons hcore.trueOnTrail hcore.lvlVar h.prop h.invS
+      (dbAssigned_of_complete ht h.act h.unassigned) (dbLen_of_sinv ht) (InDB_of_InIrrDB hd)
+    exact ⟨x, hx, tauOf_true hxt⟩
+  rcases hcv c hc with ⟨v, hp, hn⟩ | h2
   · by_cases hm : modelOf t v = true
     · exact ⟨(v, true), hp, hm⟩
     · exact ⟨(v, false), hn, by simpa using hm⟩
-  · exact ⟨l, hl, modelOf_of_true ht h.imp hi hrt.1⟩
-  · obtain ⟨x, hx, hxt⟩ := db_satisfied hcore.valCons hcore.trueOnTrail hcore.lvlVar h.prop h.invS
-      (dbAssigned_of_complete ht h.act h.unassigned) (dbLen_of_sinv ht) (InDB_of_InIrrDB hd)
-    rcases hsub x hx with ⟨l, hl, hi, e⟩ | h'
-    · exact ⟨l, hl, modelOf_of_true ht h.imp hi (by rw [← e]; exact hxt)⟩
-    · exact absurd h' (nrf x hxt)
+  · obtain ⟨l, hl, hi, hτl⟩ := h2 _ hτ
+    by_cases htl : t.IsTrue (t.cnfLit l)
+    · exact ⟨l, hl, modelOf_of_true ht h.imp hi htl⟩
+    · have hnt : ¬ t.IsTrue (NOT (t.cnfLit l)) := by
+        intro hn; unfold tauOf at hτl
+        have : (t.asg.values.get! (NOT (t.cnfLit l)).toNat == VAL_TRUE) = true := by unfold IsTrue at hn; simp [hn]
+        have h0 : (t.asg.values.get! (t.cnfLit l).toNat == VAL_TRUE) = false := by
+          unfold IsTrue at htl; simpa using htl
+        rw [h0, this] at hτl; simp at hτl
+      have hneg : NEGATED (t.cnfLit l) = true := by
+        unfold tauOf at hτl
+        have h0 : (t.asg.values.get! (t.cnfLit l).toNat == VAL_TRUE) = false := by
+          unfold IsTrue at htl; simpa using htl
+        have h1 : (t.asg.values.get! (NOT (t.cnfLit l)).toNat == VAL_TRUE) = false := by
+          unfold IsTrue at hnt; simpa using hnt
+        rw [h0, h1] at hτl; simpa using hτl
+      have hunI : ¬ t.IsTrue (t.importLit.get! (l.1 + 1)) ∧ ¬ t.IsTrue (NOT (t.importLit.get! (l.1 + 1))) := by
+        unfold cnfLit at htl hnt
+        cases e2 : l.2
+        · rw [e2] at htl hnt; simp only [Bool.false_eq_true, ite_false] at htl hnt
+          rw [NOT_NOT] at hnt; exact ⟨hnt, htl⟩
+        · rw [e2] at htl hnt; simp only [ite_true] at htl hnt; exact ⟨htl, hnt⟩
+      have hpos := importLit_pos hcore h.act.units hi hunI
+      have hl2 : l.2 = false := by
+        unfold cnfLit at hneg
+        cases e2 : l.2
+        · rfl
+        · rw [e2] at hneg; simp only [ite_true] at hneg; rw [hpos] at hneg; simp at hneg
+      have hv0 : t.value (t.importLit.get! (l.1 + 1)) = 0 := by
+        rcases hcore.domain (t.importLit.get! (l.1 + 1)).toNat with e | e | e
+        · exact e
+        · exact absurd e hunI.1
+        · exfalso; apply hunI.2
+          have := (hcore.valCons (NOT (t.importLit.get! (l.1 + 1)))).1.mpr (by rw [NOT_NOT]; exact e)
+          exact this
+      exact ⟨l, hl, by rw [hl2]; exact modelOf_of_unassigned h.imp hi hv0⟩
 
 end Solver
 end LeanKissat

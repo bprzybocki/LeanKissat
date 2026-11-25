@@ -342,6 +342,15 @@ theorem countRef_map_setBlk (R x : Ref) (l : Lit) : ∀ (E : List WEntry), count
     simp only [List.map_cons, setBlk]
     split <;> (simp only [countRef]; rw [countRef_map_setBlk R x l E])
 
+theorem count_bin_map_setBlk (R : Ref) (l y : Lit) : ∀ (E : List WEntry),
+    (E.map (setBlk R l)).count (.bin y) = E.count (.bin y)
+  | [] => rfl
+  | .bin z :: E => by
+    simp only [List.map_cons, setBlk, List.count_cons]; rw [count_bin_map_setBlk R l y E]
+  | .large b r :: E => by
+    simp only [List.map_cons, setBlk]
+    split <;> simp [count_bin_map_setBlk R l y E]
+
 theorem countRef_pos_mem {r : Ref} : ∀ {E : List WEntry}, 0 < countRef r E → ∃ b, WEntry.large b r ∈ E
   | [], h => by simp [countRef] at h
   | .bin y :: E, h => by
@@ -423,6 +432,17 @@ theorem LgRel.count_ne {s t : Solver} {R : Ref} {uip w l1 : Lit} {F : List Lit} 
   · rw [countRef_append]; simp [countRef, Ne.symm hr]
   · rfl
 
+theorem LgRel.count_bin {s t : Solver} {R : Ref} {uip w l1 : Lit} {F : List Lit} (h : LgRel s t R uip w l1 F)
+    (l y : Lit) : (t.entries l).count (.bin y) = (s.entries l).count (.bin y) := by
+  rw [h.entries l]
+  split
+  · exact count_bin_filter_keepRef _ _ _
+  split
+  · exact count_bin_map_setBlk R l1 y _
+  split
+  · rw [List.count_append]; simp
+  · rfl
+
 /-- The watch structure after large strengthening. -/
 theorem LgRel.ws {s t : Solver} {R : Ref} {uip w l1 : Lit} {F : List Lit} (h : LgRel s t R uip w l1 F)
     (hW : s.WatchStruct) (hR : s.LiveRef R) (huw : (uip = s.lit0 R ∧ w = s.lit1 R) ∨ (uip = s.lit1 R ∧ w = s.lit0 R))
@@ -449,7 +469,7 @@ theorem LgRel.ws {s t : Solver} {R : Ref} {uip w l1 : Lit} {F : List Lit} (h : L
     have h3 := (hW.live r hl).1
     exact ⟨lit_eq_of_clauseL (h.cl r hr hne') (by omega), lit_eq_of_clauseL (h.cl r hr hne') (by omega)⟩
   refine ⟨h.words, fun l b r he => ?_, fun r hr => ?_, fun a b hab => ?_, by rw [f6]; exact hW.delayed,
-    by rw [h.wsize, f12]; exact hW.watchesSize, by rw [f12]; exact hW.varsBound⟩
+    by rw [h.wsize, f12]; exact hW.watchesSize, by rw [f12]; exact hW.varsBound, binCnt_of_count h.count_bin hW.binCnt⟩
   · -- entries point to clauses
     by_cases hr : r = R
     · subst hr

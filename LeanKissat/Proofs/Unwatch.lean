@@ -417,6 +417,10 @@ theorem countRef_filter_ne (r x : Ref) (hx : x ≠ r) : ∀ (L : List WEntry),
       · have : (y != r) = true := bne_iff_ne.mpr e
         simp only [List.filter, keepRef, this, countRef, ih]
 
+theorem count_bin_filter_keepRef (L : List WEntry) (y : Lit) (r : Ref) :
+    (L.filter (keepRef r)).count (.bin y) = L.count (.bin y) :=
+  List.count_filter (by simp [keepRef])
+
 theorem mem_filter_keepRef {r : Ref} {L : List WEntry} {e : WEntry} :
     e ∈ L.filter (keepRef r) ↔ e ∈ L ∧ ∀ b, e ≠ WEntry.large b r := by
   rw [List.mem_filter]
@@ -559,8 +563,12 @@ theorem moveWatch_ws {s : Solver} (hW : s.WatchStruct) (hl : s.arena.Layout) {r 
     · rw [ite_eq_left e1, ite_eq_right e2]; simp
     · rw [ite_eq_right e1, ite_eq_left e2, mem_filter_keepRef]; simp
     · rw [ite_eq_right e1, ite_eq_right e2]
+  have hbc : ∀ l y, (t.entries l).count (.bin y) = (s.entries l).count (.bin y) := by
+    intro l y; rw [hent]
+    by_cases e1 : l = hl' <;> by_cases e2 : l = lit <;>
+      simp [e1, e2, hne1, Ne.symm hne1, List.count_append, count_bin_filter_keepRef]
   refine ⟨⟨fun l => (adE l).2, ?_, ?_, ?_, by rw [eD]; exact hW.delayed, ?_,
-    by rw [eV]; exact hW.varsBound⟩, by rw [eA]; exact sw1.layout, by rw [eA]; exact sw1, hperm, hBin, hti, eAsg, eV, eAna,
+    by rw [eV]; exact hW.varsBound, binCnt_of_count hbc hW.binCnt⟩, by rw [eA]; exact sw1.layout, by rw [eA]; exact sw1, hperm, hBin, hti, eAsg, eV, eAna,
     eLev, eProp, eFr, eD⟩
   · -- refOK
     intro l b x hm
@@ -736,7 +744,8 @@ theorem swap01_rel {s : Solver} (hW : s.WatchStruct) (hl : s.arena.Layout) {r : 
     · rintro ⟨h1, h2⟩; exact ⟨h1, by rw [← hgar x h1]; exact h2⟩
     · rintro ⟨h1, h2⟩; exact ⟨h1, by rw [hgar x h1]; exact h2⟩
   refine ⟨⟨fun l => by simp only [watchesOf, eW]; exact hW.words l, ?_, ?_, ?_, by rw [← ht]; exact hW.delayed,
-    by rw [eW, eV]; exact hW.watchesSize, by rw [eV]; exact hW.varsBound⟩, by rw [eA]; exact sw1.layout,
+    by rw [eW, eV]; exact hW.watchesSize, by rw [eV]; exact hW.varsBound, by rw [eE]; exact hW.binCnt⟩,
+    by rw [eA]; exact sw1.layout,
     by rw [eA]; exact sw1, hperm, fun a b => by unfold BinWatched; rw [eE], by rw [← ht], eV, by rw [← ht]; exact anaSide_arena _ _,
     by rw [← ht], by rw [← ht], by rw [← ht], by rw [← ht]⟩
   · intro l b x hm

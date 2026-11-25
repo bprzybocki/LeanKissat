@@ -112,7 +112,7 @@ theorem compact_out {Φ : (Nat → Bool) → Prop} {u : Solver} {Q : List Ref} (
       (u.sparseCollect true 0).queue (u.sparseCollect true 0).scores (u.sparseCollect true 0).stable :=
     compact_dec hP hS.act.dec hR himp H.maps hfa hfx haV haS hcore
   have hact : ActInv (u.sparseCollect true 0) := ⟨hcore, hR.dbAct hSa.act.db, hdec, hun⟩
-  have hcov : CovRel u (u.sparseCollect true 0) := fun F hF => H.cov F ((hma.cov hSa.inv.core) F hF)
+  have hcov : CovRel u (u.sparseCollect true 0) := fun F hF => H.cov hSa.act.units hKA F ((hma.cov hSa.inv.core) F hF)
   exact ⟨_, hR.searchInv hSa hshr hKA hMK himp hmk hact, ⟨phiR_unsat, hcov⟩⟩
 
 theorem fm_unflushed {Φ : (Nat → Bool) → Prop} {s : Solver} (hS : SearchInv Φ s) (hp : s.propagate = s.trailL.length)

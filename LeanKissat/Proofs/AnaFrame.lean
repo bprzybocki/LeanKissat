@@ -132,7 +132,7 @@ theorem AF.sinv {Φ : (Nat → Bool) → Prop} (hs : SInv Φ s) : SInv Φ t := b
     · rw [h.framesL, h.trailL]; exact hL.framesLt
     · rw [h.frameTrail]; exact hL.frames0
   have hws : t.WatchStruct := by
-    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, by rw [h.entries]; exact hW.binCnt⟩
     · intro l; simp only [watchesOf, h.watches]; exact hW.words l
     · intro l b r hm
       rw [h.entries] at hm
@@ -212,7 +212,7 @@ theorem AF.sinvA {Φ : (Nat → Bool) → Prop} (hs : SInvA Φ s) : SInvA Φ t :
     · rw [h.framesL, h.trailL]; exact hL.framesLt
     · rw [h.frameTrail]; exact hL.frames0
   have hws : t.WatchStruct := by
-    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, by rw [h.entries]; exact hW.binCnt⟩
     · intro l; simp only [watchesOf, h.watches]; exact hW.words l
     · intro l b r hm
       rw [h.entries] at hm

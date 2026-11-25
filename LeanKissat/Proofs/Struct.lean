@@ -82,6 +82,30 @@ structure WatchStruct (s : Solver) : Prop where
   watchesSize : 2 * s.vars.toNat ≤ s.watches.size
   /-- `INTERNAL_MAX_VAR`: literals fit in 31 bits -/
   varsBound : s.vars.toNat < 2 ^ 30
+  /-- every binary clause is watched equally often in the watch lists of both its literals -/
+  binCnt : ∀ a b, (s.entries a).count (.bin b) = (s.entries b).count (.bin a)
+
+theorem count_bin_ite (c : Prop) [Decidable c] (y z : Lit) :
+    (if c then [WEntry.bin z] else []).count (.bin y) = if c ∧ y = z then 1 else 0 := by
+  by_cases h : c
+  · by_cases h' : y = z
+    · subst h'; simp [h]
+    · simp [h, h', Ne.symm h']
+  · simp [h]
+
+/-- Watching a binary clause on both sides adds the same count both ways. -/
+theorem bin_inc_sym (a b x y : Lit) :
+    (if a = x ∧ b = y then 1 else 0) + (if a = y ∧ b = x then 1 else 0) =
+      (if b = x ∧ a = y then 1 else 0) + (if b = y ∧ a = x then (1 : Nat) else 0) := by
+  have e1 : (a = x ∧ b = y) ↔ (b = y ∧ a = x) := and_comm
+  have e2 : (a = y ∧ b = x) ↔ (b = x ∧ a = y) := and_comm
+  simp only [e1, e2]; exact Nat.add_comm _ _
+
+/-- Equal binary watch counts carry over when every watch list keeps its binary watch counts. -/
+theorem binCnt_of_count {s t : Solver} (h : ∀ l y, (t.entries l).count (.bin y) = (s.entries l).count (.bin y))
+    (hs : ∀ a b, (s.entries a).count (.bin b) = (s.entries b).count (.bin a)) :
+    ∀ a b, (t.entries a).count (.bin b) = (t.entries b).count (.bin a) :=
+  fun a b => by rw [h, h]; exact hs a b
 
 end Solver
 end LeanKissat

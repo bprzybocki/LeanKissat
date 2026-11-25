@@ -149,7 +149,7 @@ theorem garbage_step {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInv Φ s
     · exact (inDB_iff _ _).mpr (Or.inr ⟨a, b', (eB a b').mp hab, rfl⟩)
   have hW := hs.ws
   have hws : t.WatchStruct := by
-    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, by rw [eE]; exact hW.binCnt⟩
     · intro l; simp only [watchesOf, tW]; exact hW.words l
     · intro l b' x hm
       rw [eE] at hm

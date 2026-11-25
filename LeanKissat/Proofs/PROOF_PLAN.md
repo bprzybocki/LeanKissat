@@ -340,7 +340,48 @@ Code changes for provability (behavior-preserving, difftested `--plain`, `--basi
     where a metrics build of C Kissat reports compactions (up to 60 per run), alone and with the
     other Part 1 options.
 
+  * `probe` (`ProbeInv`, `ProbeStale`, `ProbeBackbone`, `ProbeRounds`, `ProbeTransitive`,
+    `ProbeSpec`): `probe_ok`: the probing procedure meets `ProbeOK`. During probing the state is at
+    the root, propagated and flushed, or refuting (`PGood`); every technique keeps it or stops at an
+    unported procedure or a failed check (`PStepOK`). The ported techniques are the backbone
+    computation and transitive reduction; the entries of the others stop with `notPorted` when they
+    would run.
+    * Backbone (`backbone.c`): the temporary assignments over the root state `S` (`BBI`: the values
+      of `S` with the temporary trail literals true; each temporary literal is a decision, an
+      implied unit, or implied by an earlier one through a binary clause of `S`). `bbAnalyze_spec`:
+      the negation of the UIP is implied (the analyzed frontier has at most two literals). Back at
+      the root (`BBI.root`) the stale levels, reasons and binary bits of unassigned variables do not
+      matter (`withLR_searchInv`). `bbCandLoop_spec`, `learnBB_spec`, `backboneRounds_spec`,
+      `computeBackbone_spec`, `backbone_ok`.
+    * Transitive reduction (`transitive.c`): `prioritize_rstart` (binary watches first,
+      `prio_spec`). A probe (`TT`, `tWatchLoop_spec`, `tPropLoop_spec`) justifies every temporary
+      literal by an allowed binary watch (in the binary prefix, not the probed watch, not removed).
+      `TT.sem`: every assignment satisfying these watches and `NOT src` satisfies `dst`, so removing
+      `src ∨ dst` keeps the coverage (`TL.sem`); `TT.failed_implied`: a failed probe makes `src` an
+      implied unit. `TL` is the invariant of the loop over the watches of `src` (the removed watches
+      are counted by `Del`), `tDelete_spec` the removal, `tFinal_spec` the state after the
+      compaction of the watches of `src` (search invariants, `Cont` with a semantic `CovRel`),
+      `transitiveReduce_spec`, `transitive_ok`.
+    * Coverage is semantic (`CovS`, `TauOK`): every input clause is covered under every assignment
+      satisfying the irredundant clauses and the root units, since transitive reduction removes
+      irredundant clauses implied by others.
+    * New global invariant: `WatchStruct.binCnt` (every binary clause is watched equally often in
+      the watch lists of both its literals).
+    Port refactors (behavior-preserving, difftested): `probeRound` skips every step after a stop,
+    the backbone stops right after a failed check, `transitiveProbe`/`transitiveProbeStart`/
+    `transitiveProbeEnd`, `transitiveRemove` and `transitiveReduceTicks` split
+    `transitive_reduce`. Difftested against C Kissat with `--plain --simplify=1 --eliminate=0
+    --congruence=0 --substitute=0 --sweep=0 --factor=0 --vivifyirr=0 --vivifytier1=0
+    --vivifytier2=0 --vivifytier3=0 --probeinit=10 --probeint=10` (alone, with `--transitivekeep=0`,
+    and with compaction) on instances where a metrics build of C Kissat reports backbone units and
+    transitive reductions.
+
 ### Findings (not bugs, implicit invariants made explicit)
+* Transitive reduction removes one watch of the reduced clause from the watch list of `dst` and
+  marks the other one in the list of `src`. If binary watches were only symmetric as sets, a
+  duplicated binary clause watched twice on one side and once on the other could keep a one-sided
+  watch. Kissat always watches a binary clause once on each side; the proof makes this explicit as
+  `WatchStruct.binCnt`.
 * `compact_queue` compares the old index `idx` of each visited variable with
   `queue.search.idx`, which it may already have set to a new index. If a later variable on the list
   has an old index equal to that new index, the cursor moves to that later variable. This is

@@ -78,7 +78,7 @@ theorem Fresh.sinv {Φ : (Nat → Bool) → Prop} {s : Solver} (h : s.Fresh) :
       fun l b r hm => by rw [h.entries] at hm; simp at hm,
       fun r hr => by rw [LiveRef, h.refsL] at hr; simp at hr,
       fun a b hab => by unfold BinWatched at hab; rw [h.entries] at hab; simp at hab,
-      h.delayed, h.watchesSize, h.small⟩,
+      h.delayed, h.watchesSize, h.small, fun a b => by rw [h.entries, h.entries]; rfl⟩,
     ⟨by
       have e : s.arena.sizeWards = 0 := by unfold Arena.sizeWards; rw [h.arena]
       rw [e]; show Arena.LayoutFrom s.arena 0 []; unfold Arena.LayoutFrom; rw [e]; rfl, by

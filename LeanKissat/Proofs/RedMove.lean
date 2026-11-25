@@ -833,7 +833,8 @@ theorem mvI_swOut {w : Solver} {start : Ref} {Q : List Ref} {t : Solver} {N : Li
   refine ⟨⟨by rw [hch]; exact layoutFrom_iff.mpr hall, by rw [fsz, fsw, hm4], by rw [fsw]; exact hbd⟩,
     ⟨P, hPw, hRw, hch, hPf⟩, fun j h1' h2' => by rw [flo j h1' (by omega)]; exact hO.pre j h1' h2',
     hNf, ?_, ?_, fun l => by unfold watchesOf; rw [fw]; exact hO.words l, fun l => by rw [eE]; exact hO.ent l,
-    fun a b hab => ?_, by rw [fw]; exact hO.wsz, ?_, ?_, fun i b hb => ?_, fun l ht hl => ?_, ?_, ?_, ?_⟩
+    fun a b hab => ?_, by rw [fw]; exact hO.wsz, ?_, ?_, fun i b hb => ?_, fun l ht hl => ?_, ?_, ?_, ?_,
+    fun a b => by rw [eE, eE]; exact hO.bsym a b⟩
   · -- newCl
     intro n hn
     rcases List.mem_append.mp hn with hn | hn

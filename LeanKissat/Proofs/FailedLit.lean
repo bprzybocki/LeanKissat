@@ -985,7 +985,7 @@ theorem failedFinish_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {c : CRef
   generalize hs2 : ({ s with clause := s.clause.push (NOT failed) } : Solver) = s2
   unfold failedLearn
   dsimp only
-  have hS2 : Same s2 s := by rw [← hs2]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  have hS2 : Same s2 s := by rw [← hs2]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   have hcl2 : s2.clause = s.clause.push (NOT failed) := by rw [← hs2]
   have hab2 : ∀ i b, s2.abit i b = s.abit i b := by intro i b; rw [← hs2]; rfl
   have hrest2 : anaRest s2 = anaRest s := by rw [← hs2]; rfl
@@ -996,7 +996,7 @@ theorem failedFinish_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {c : CRef
   generalize (if !s2.probing then s2.updateLearned 0 1 else s2) = s3 at hq3
   have hS3 : Same s3 s := ⟨hq3.same.asg.trans hS2.asg, hq3.same.arena.trans hS2.arena, hq3.same.watches.trans hS2.watches,
     hq3.same.delayed.trans hS2.delayed, hq3.same.vars.trans hS2.vars, hq3.same.level.trans hS2.level,
-    hq3.same.frameTrail.trans hS2.frameTrail, hq3.same.propagate.trans hS2.propagate, hq3.same.options.trans hS2.options⟩
+    hq3.same.frameTrail.trans hS2.frameTrail, hq3.same.propagate.trans hS2.propagate, hq3.same.options.trans hS2.options, hq3.same.frameDecision.trans hS2.frameDecision⟩
   have hs3 : SInv Φ s3 := hS3.sinv hs1
   have hlev3 : s3.level.toNat = 1 := by rw [hS3.level, hp.af.level, h.level]
   have hlt3 : (0 : UInt32) < s3.level := by rw [UInt32.lt_iff_toNat_lt, hlev3]; decide
@@ -1090,9 +1090,9 @@ theorem failedFinish_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {c : CRef
           have := hbits7 i b (by rcases hb' with rfl | rfl | rfl <;> simp [AnaBit]) e
           rw [hp.others i b hb'] at this; simp at this
     split
-    · exact key _ ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ rfl (fun _ _ => rfl)
+    · exact key _ ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ rfl (fun _ _ => rfl)
         (by simp [U32Vec.clear, U32Vec.size_shrink]) rfl rfl ⟨rfl, rfl, rfl, rfl, unitsKey_eq rfl rfl rfl rfl⟩
-    · exact key _ ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ rfl (fun _ _ => rfl)
+    · exact key _ ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ rfl (fun _ _ => rfl)
         (by simp [U32Vec.clear, U32Vec.size_shrink]) rfl rfl ⟨rfl, rfl, rfl, rfl, unitsKey_eq rfl rfl rfl rfl⟩
 
 end Solver

@@ -66,7 +66,7 @@ theorem decideOnW_spec {Φ : (Nat → Bool) → Prop} {u s W : Solver} (h : WS �
   have hun := unassigned_of_value h.inv.core hval' (W.decidePhase idx)
   obtain ⟨p1, p2, p3, p4, _, p6, p7, _, _, _⟩ := pushAssign_spec (W := W) h.inv (Nat.zero_le _) h.inv0 hp ha
     hS.same.arena hS.same.watches hS.same.delayed hv hS.same.options hS.same.propagate hS.same.frameTrail
-    hS.same.level (hvalid (W.decidePhase idx)) hun W.probing
+    hS.same.level hS.same.frameDecision (hvalid (W.decidePhase idx)) hun W.probing
   have hk0 : W.level ≠ 0 := by
     have hsl := h.inv.level_small
     rw [hS.same.level]; intro e
@@ -159,7 +159,7 @@ theorem WS.searchInv {Φ : (Nat → Bool) → Prop} {u t : Solver} (h : WS Φ u 
     (hinv : ∀ c, t.InDB c → t.InvS c) : SearchInv Φ t :=
   ⟨h.inv, hinv, clean_of_bits h.bits hS.clean, by rw [h.clause]; exact hS.clauseEmpty,
     fun e => hS.incons (by rw [← Flg.inconsistent h.flg]; exact e), by rw [Flg.watching h.flg]; exact hS.watching,
-    hS.imp.flg h.flg, hS.marks.congr h.marks, hS.ll.congr h.ll h.refs,
+    hS.imp.flg h.flg, hS.marks.congr h.marks (Flg.vars h.flg), hS.ll.congr h.ll h.refs,
     h.act⟩
 
 /-- Without unflushed units the first decision level starts at trail position `0`. -/

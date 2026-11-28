@@ -192,7 +192,7 @@ theorem otfs_tail_next {Φ : (Nat → Bool) → Prop} {s0 s3 : Solver} {L P p u 
     rw [← hcl3]; simp [clauseL, S.arena]
   have hantL' : antL s' uip = antL s0 uip := by unfold antL; rw [e'Ro, e'cl, e'L]
   have hs'inv : SInvA Φ s' := S.sinvA (hAF.sinvA hb.inv) (levelOK_congr S.asg S.level S.frameTrail
-    (by rw [SF.propagate]) (hAF.sinvA hb.inv).levelOK)
+    (by rw [SF.propagate]) (hAF.sinvA hb.inv).levelOK SF.frameDecision)
   have hst' : StaleOK s' := S.staleOK (hAF.staleOK hst)
   have hP' : StaleP s' P := S.staleP (hAF.staleP hP)
   have hinvP' : ∀ d, s'.InDB d → s'.InvSAt (s'.framesL[L - 1]!) d := by

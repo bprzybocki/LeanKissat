@@ -19,7 +19,7 @@ theorem internalAssume_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (h : Sea
   rw [e]
   obtain ⟨p1, p2', p3, p4, p5, p6, p7, p8, p9, p10⟩ := pushAssign_spec (W := { s with level := s.level + 1 }) h.inv
     (Nat.le_refl _) h.invS
-    hp rfl rfl rfl rfl rfl rfl rfl rfl rfl hx hun (({ s with level := s.level + 1 } : Solver).pushFrame lit).probing
+    hp rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl hx hun (({ s with level := s.level + 1 } : Solver).pushFrame lit).probing
   have xm := assign_marks (({ s with level := s.level + 1 } : Solver).pushFrame lit)
     (({ s with level := s.level + 1 } : Solver).pushFrame lit).probing ({ s with level := s.level + 1 } : Solver).level
     false lit DECISION_REASON
@@ -42,14 +42,14 @@ theorem internalAssume_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (h : Sea
   have p2 : ∀ c, t.InDB c → t.InvS c := fun c hc => by unfold InvS; rw [p9]; exact p2' c hc
   refine ⟨⟨p1, p2, clean_of_bits p4 h.clean, by rw [p6]; exact h.clauseEmpty,
     fun e => h.incons (by rw [← Flg.inconsistent p7]; exact e), by rw [Flg.watching p7]; exact h.watching,
-    h.imp.flg p7, h.marks.congr xm, h.ll.congr xl
+    h.imp.flg p7, h.marks.congr xm (Flg.vars p7), h.ll.congr xl
       (by unfold refsL; rw [xa]), ?_⟩, IMono.of p3 p7, p8, p5, Flg.inconsistent p7⟩
   exact hact
 
 /-- `SearchInv` does not depend on the `probing` flag. -/
 theorem SearchInv.setProbing {Φ : (Nat → Bool) → Prop} {s : Solver} (h : SearchInv Φ s) (b : Bool) :
     SearchInv Φ { s with probing := b } :=
-  have hS : Same { s with probing := b } s := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  have hS : Same { s with probing := b } s := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   ⟨hS.sinv h.inv, fun c hc => by unfold InvS; exact h.invS c hc, h.clean, h.clauseEmpty, h.incons, h.watching,
     h.imp, h.marks, h.ll, ActInv.of_key (s := s) (actKey_eq rfl rfl rfl rfl rfl rfl rfl rfl (fun _ => Iff.rfl) rfl rfl) h.act⟩
 
@@ -113,7 +113,7 @@ theorem backtrackConflict_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {c : 
   have hflg : Flg t = Flg s := flg_of_anaSide ba
   refine ⟨⟨b1, b4, fun i b hb => ?_, by rw [hcl]; exact hA.clauseEmpty,
     fun e => hinc (by rw [← Flg.inconsistent hflg]; exact e), by rw [Flg.watching hflg]; exact hcp.watching,
-    himp.flg hflg, hmk.congr (auxSide_marks bx),
+    himp.flg hflg, hmk.congr (auxSide_marks bx) (Flg.vars hflg),
     hll.congr (auxSide_ll bx) (by unfold refsL; rw [auxSide_arena bx]), b5.actInv (ukey_of_sides ba bx) hact⟩, IMono.of b5.irrMono hflg, b2, b5.vars,
     Flg.inconsistent hflg⟩
   unfold abit abits; rw [b5.aBits]; exact hA.clean i b hb

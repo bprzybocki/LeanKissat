@@ -237,14 +237,15 @@ structure BTS (r s : Solver) : Prop where
   c0 : r.conflictLit0 = s.conflictLit0
   c1 : r.conflictLit1 = s.conflictLit1
   flags : r.flags = s.flags
+  frameDecision : r.frameDecision = s.frameDecision
 
-theorem BTS.refl (s : Solver) : BTS s s := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+theorem BTS.refl (s : Solver) : BTS s s := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 theorem BTS.trans {a b c : Solver} (h1 : BTS a b) (h2 : BTS b c) : BTS a c :=
   ⟨h1.arena.trans h2.arena, h1.watches.trans h2.watches, h1.delayed.trans h2.delayed,
    h1.vars.trans h2.vars, h1.frameTrail.trans h2.frameTrail, h1.options.trans h2.options,
    h1.importLit.trans h2.importLit, h1.inconsistent.trans h2.inconsistent, h1.c0.trans h2.c0,
-   h1.c1.trans h2.c1, h1.flags.trans h2.flags⟩
+   h1.c1.trans h2.c1, h1.flags.trans h2.flags, h1.frameDecision.trans h2.frameDecision⟩
 
 theorem backtrackLoop_s (a : Asg) (s : Solver) (newLevel : UInt32) (p q stop : Nat) :
     BTS (backtrackLoop a s newLevel p q stop).2.1 s := by
@@ -255,9 +256,9 @@ theorem backtrackLoop_s (a : Asg) (s : Solver) (newLevel : UInt32) (p q stop : N
     simp only [s']
     split
     · split
-      · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+      · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
       · exact BTS.refl _
-    · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   | case3 => exact BTS.refl _
 
 end Solver
@@ -300,6 +301,10 @@ structure BTRel (s t : Solver) (newLevel : UInt32) : Prop where
   dec : ActF s.flags s.asg s.vars.toNat → DecF s.flags s.asg s.vars.toNat s.queue s.scores s.stable →
     DecF t.flags t.asg t.vars.toNat t.queue t.scores t.stable
   act : ∀ f, ActF f s.asg s.vars.toNat → ActF f t.asg s.vars.toNat ∧ NSame f s.asg f t.asg s.vars.toNat
+  trailK : ∃ K, t.trailL = s.trailL.take t.propagate ++ K ∧
+    ∀ x ∈ K, x ∈ s.trailL.drop t.propagate ∧ s.lvl x ≤ newLevel.toNat
+  frameT : t.frameTrail = s.frameTrail.shrink (newLevel.toNat + 1)
+  frameD : t.frameDecision = s.frameDecision.shrink (newLevel.toNat + 1)
 
 theorem countP_le_of_sorted : ∀ (L : List Nat) (k p : Nat), L.Pairwise (· ≤ ·) → (hk : k < L.length) →
     p < L[k] → L.countP (· ≤ p) = (L.take k).countP (· ≤ p)
@@ -360,13 +365,14 @@ theorem lt_of_mem_take_strict {L : List Nat} (hs : L.Pairwise (· < ·)) {k : Na
     rw [List.mem_iff_getElem]; exact ⟨0, by simp; omega, by simp⟩
   exact (List.pairwise_append.mp hs).2.2 f hf _ hmem
 
-theorem backtrack_specA {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInvA Φ s) (hst : StaleOK s) {newLevel : UInt32}
-    (hlt : newLevel < s.level) {P : Nat} (hP : ∀ c, s.InDB c → s.InvSAt P c)
+/-- Backtracking, with the watch invariant for the clauses satisfying `Q`. -/
+theorem backtrack_specQ {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInvA Φ s) (hst : StaleOK s) {newLevel : UInt32}
+    (hlt : newLevel < s.level) {P : Nat} {Q : List Lit → Prop} (hP : ∀ c, s.InDB c → Q c → s.InvSAt P c)
     (hPle : s.framesL[newLevel.toNat]'(by rw [hs.levelOK.len]; exact UInt32.lt_iff_toNat_lt.mp hlt) ≤ P) :
     let t := s.backtrackWithoutUpdatingPhases newLevel
     SInv Φ t ∧ t.level = newLevel ∧
     t.propagate = s.framesL[newLevel.toNat]'(by rw [hs.levelOK.len]; exact UInt32.lt_iff_toNat_lt.mp hlt) ∧
-    (∀ c, t.InDB c → t.InvS c) ∧ BTRel s t newLevel := by
+    (∀ c, t.InDB c → Q c → t.InvS c) ∧ BTRel s t newLevel := by
   intro t
   have hL := hs.levelOK
   have hlt' : newLevel.toNat < s.level.toNat := UInt32.lt_iff_toNat_lt.mp hlt
@@ -398,9 +404,11 @@ theorem backtrack_specA {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInvA 
   have tA : t.asg = { af with trail := af.trail.shrink q } := by rw [ht]; rfl
   have tL : t.level = newLevel := by rw [ht]; rfl
   have tP : t.propagate = N := by rw [ht]; rfl
-  have tS : BTS t s2 := by rw [ht]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  have tS : BTS t s2 := by rw [ht]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   have tFr : t.frameTrail = s.frameTrail.shrink (newLevel.toNat + 1) := by
     rw [(tS.trans bs).frameTrail]; rfl
+  have tFd : t.frameDecision = s.frameDecision.shrink (newLevel.toNat + 1) := by
+    rw [(tS.trans bs).frameDecision]; rfl
   -- the removed literals
   have btake := bl.take
   have bval := bl.values
@@ -543,7 +551,7 @@ theorem backtrack_specA {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInvA 
   have hTN : (s.trailL.take N).length = N := by
     rw [List.length_take]; have := length_trailL s; omega
   have hlevel : t.LevelOK := by
-    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
     · intro l hl; rw [tL, elvl]; exact (hTlvl l hl).1
     · intro p l hp
       rw [eTr] at hp
@@ -563,6 +571,7 @@ theorem backtrack_specA {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInvA 
     · intro f hf; rw [eFr] at hf; rw [eTr, List.length_append, hTN]
       have := lt_of_mem_take_strict hL.strict hfl hf; rw [hN] at this; omega
     · rw [tFr, U32Vec.size_shrink]; have := hL.frames0; omega
+    · rw [tFd, tFr, U32Vec.size_shrink, U32Vec.size_shrink, hL.fsz]
   have hbts := tS.trans bs
   have tWa : t.watches = s.watches := hbts.watches
   have tAr : t.arena = s.arena := hbts.arena
@@ -725,14 +734,15 @@ theorem backtrack_specA {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInvA 
         · have := hZ (NOT w) ⟨_, hr, Or.inl rfl⟩; omega
         · rw [eTr]; exact List.mem_append_right _ hk'
   refine ⟨hsinv, tL, tP, ?_, ?_⟩
-  · intro c hc
+  · intro c hc hq
     unfold InvS; rw [tP]
-    apply InvSAt.transport (fun k => k ≤ newLevel.toNat) (fun a b ha hb => by omega) ?_ ?_ (hP c ((hdb c).mp hc))
+    apply InvSAt.transport (fun k => k ≤ newLevel.toNat) (fun a b ha hb => by omega) ?_ ?_ (hP c ((hdb c).mp hc) hq)
     · intro w k hf; obtain ⟨g, e⟩ := hPF w k hf; exact ⟨g, e, by rw [elvl]⟩
     · intro x k hk hx hxl; exact ⟨(hlow x (by omega)).mpr hx, by rw [elvl]⟩
   · refine ⟨tAr, tWa, tDe, hvars, tOp, tIm, tIn, eLev, by rw [tA]; exact bRea, by rw [tA]; exact bBit,
       fun l hl => ((eT l).mp hl).2, fun l hl => ((eF l).mp hl).2, fun l hl hlv => (hlow l hlv).mpr hl,
-      by rw [tA]; exact bl.unflushed, (tS.trans bs).flags, ?_, hactT⟩
+      by rw [tA]; exact bl.unflushed, (tS.trans bs).flags, ?_, hactT, ⟨K, by rw [tP]; exact eTr,
+        fun x hx => by rw [tP]; exact hKmem x hx⟩, tFr, tFd⟩
     intro hA hD
     have hact : ∀ l ∈ s.asg.trail.view, keepB s.asg newLevel l = false →
         actF s.flags (IDX l).toNat = true ∧ (IDX l).toNat < s.vars.toNat := by
@@ -758,6 +768,16 @@ theorem backtrack_specA {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInvA 
     exact d1.mono (fun v _ => by rw [tA]; rfl) (fun v _ g1 g2 => ⟨g1, by rw [tA] at g2; exact g2⟩)
       (fun v _ => rfl)
 
+
+theorem backtrack_specA {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInvA Φ s) (hst : StaleOK s) {newLevel : UInt32}
+    (hlt : newLevel < s.level) {P : Nat} (hP : ∀ c, s.InDB c → s.InvSAt P c)
+    (hPle : s.framesL[newLevel.toNat]'(by rw [hs.levelOK.len]; exact UInt32.lt_iff_toNat_lt.mp hlt) ≤ P) :
+    let t := s.backtrackWithoutUpdatingPhases newLevel
+    SInv Φ t ∧ t.level = newLevel ∧
+    t.propagate = s.framesL[newLevel.toNat]'(by rw [hs.levelOK.len]; exact UInt32.lt_iff_toNat_lt.mp hlt) ∧
+    (∀ c, t.InDB c → t.InvS c) ∧ BTRel s t newLevel := by
+  obtain ⟨a, b, c, d, e⟩ := backtrack_specQ (Q := fun _ => True) hs hst hlt (fun c hc _ => hP c hc) hPle
+  exact ⟨a, b, c, fun x hx => d x hx trivial, e⟩
 
 theorem backtrack_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInv Φ s) {newLevel : UInt32}
     (hlt : newLevel < s.level) {P : Nat} (hP : ∀ c, s.InDB c → s.InvSAt P c)

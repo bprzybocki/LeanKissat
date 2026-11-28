@@ -205,7 +205,8 @@ theorem reserved_impBase {Φ : (Nat → Bool) → Prop} {opts : Options} {n : Na
   have hsinv : SInv Φ s := hf.sinv
   refine ⟨⟨hsinv, fun d hd => absurd hd (hf.not_inDB d), fun i b _ => by unfold abit abits; simp [hf.aBits],
       hr.clause, fun e => by rw [hr.inconsistent] at e; simp at e, hr.watching,
-      hr.imp.weak hr.exp, hr.marks, fun i hi hne => absurd (hr.ll i hi) hne, reserved_actInv hr hu0⟩, hf.level,
+      hr.imp.weak hr.exp, ⟨hr.marks, by rw [hr.vars]; exact hr.marksSize⟩, fun i hi hne => absurd (hr.ll i hi) hne,
+      reserved_actInv hr hu0⟩, hf.level,
     by rw [hf.propagate, hf.trailL]; rfl, hr.marks, hr.cs, hr.ct, hr.csh, hr.inconsistent, ?_, hr.ll⟩
   obtain ⟨n1, n2, n3⟩ := hr.notFlagged
   intro h; unfold Flagged at h; rw [n1, n2, n3] at h; simp at h

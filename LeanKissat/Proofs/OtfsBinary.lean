@@ -325,7 +325,7 @@ theorem bin_rel {s : Solver} (hW : s.WatchStruct) {R : Ref} (hR : s.LiveRef R) (
       this.scores, this.stable, this.vars, this.options, this.watching, this.clause, this.analyzed, this.inconsistent,
       this.overflowed, this.outOfResources, this.probing, this.importLit, this.importBits, this.notPorted,
       this.removable, this.poisoned, this.shrinkable, this.minimize, this.levels, this.frameUsed, this.resolventSize,
-      this.exportMap, this.units⟩
+      this.exportMap, this.units, this.frameDecision⟩
   · show WordsOK (s4.watchesOf l).data.toList
     unfold watchesOf; rw [m3]; exact (v1 l).2
   · show WEntry.bin y ∈ s4.entries x ↔ _
@@ -494,7 +494,7 @@ theorem bin_next {Φ : (Nat → Bool) → Prop} {s : Solver} {L P p : Nat} {uip 
       rw [hcl _ b2.1] at hx
       exact (eA _ _).mpr (b4 x hx hxl)
   have hinvA : SInvA Φ t := by
-    refine ⟨core_congr F.asg F.vars hs.core, levelOK_congr F.asg F.level F.frameTrail F.propagate hs.levelOK, hWt,
+    refine ⟨core_congr F.asg F.vars hs.core, levelOK_congr F.asg F.level F.frameTrail F.propagate hs.levelOK F.frameDecision, hWt,
       hlay, fun l htl hll => ?_, rootImplied_transfer F.asg hs.roots, ?_, fun d hd => ?_, hs.binImp.congr F.asg⟩
     · rw [eT] at htl; rw [eL] at hll
       unfold ReasonAtA
@@ -561,7 +561,7 @@ theorem bin_next {Φ : (Nat → Bool) → Prop} {s : Solver} {L P p : Nat} {uip 
     intro d hd
     have hlvt : t.level.toNat = L := by rw [F.level, hlev]
     have hc := core_congr F.asg F.vars hs.core
-    have hlo := levelOK_congr F.asg F.level F.frameTrail F.propagate hs.levelOK
+    have hlo := levelOK_congr F.asg F.level F.frameTrail F.propagate hs.levelOK F.frameDecision
     obtain ⟨y, hy, hyL⟩ := hhasL
     rw [hab] at hy
     have key : ∀ x z, (x = a ∧ z = b) ∨ (x = b ∧ z = a) → t.InvSAt (t.framesL[L - 1]!) [x, z] := by

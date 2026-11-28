@@ -37,7 +37,8 @@ theorem RF.af {t s : Solver} (h : RF t s) : AF t s := by
     e (fun x => x.marks) (fun _ => rfl), e (fun x => x.lastLearned) (fun _ => rfl),
     e (fun x => x.asg.unflushed) (fun _ => rfl), e (fun x => actF x.flags) (fun _ => rfl),
     e (fun x => x.queue) (fun _ => rfl), e (fun x => x.scores) (fun _ => rfl), e (fun x => x.stable) (fun _ => rfl),
-    e (fun x => x.exportMap) (fun _ => rfl), e (fun x => fxS x.flags) (fun _ => rfl), e (fun x => x.units) (fun _ => rfl)⟩
+    e (fun x => x.exportMap) (fun _ => rfl), e (fun x => fxS x.flags) (fun _ => rfl), e (fun x => x.units) (fun _ => rfl),
+    e (fun x => x.frameDecision) (fun _ => rfl)⟩
 
 theorem RF.fields {t s : Solver} (h : RF t s) : t.asg = s.asg ∧ t.clause = s.clause ∧ t.notPorted = s.notPorted ∧
     t.overflowed = s.overflowed ∧ t.outOfResources = s.outOfResources ∧ t.watches = s.watches ∧
@@ -56,7 +57,7 @@ theorem RF.searchInv {Φ : (Nat → Bool) → Prop} {t s : Solver} (h : RF t s) 
   have hflg := hA.flg
   refine ⟨hA.sinv hs.inv, fun c hc => ?_, fun i b hb => ?_, by rw [f2]; exact hs.clauseEmpty,
     fun e => hs.incons (by rw [← Flg.inconsistent hflg]; exact e), by rw [Flg.watching hflg]; exact hs.watching,
-    hs.imp.flg hflg, hs.marks.congr hA.marks,
+    hs.imp.flg hflg, hs.marks.congr hA.marks hA.vars,
     hs.ll.congr hA.ll hA.refsL, ActInv.of_key hA.actKey hs.act⟩
   · unfold InvS; rw [hA.invSAt, f8]; exact hs.invS c ((hA.inDB c).mp hc)
   · unfold abit abits; rw [f1]; exact hs.clean i b hb
@@ -338,7 +339,7 @@ theorem collectReducibles_spec (s : Solver) (start : Ref) (hlay : s.arena.Layout
   unfold collectReducibles
   dsimp only
   have hrefs : ∀ x ∈ (s.arena.clauseRefsFrom start).toList, x ∈ s.arena.chain 0 s.arena.sizeWards := by
-    intro x hx; apply hQ; simpa [clauseRefsFrom] using hx
+    intro x hx; apply hQ; simpa [clauseRefsFrom_eq] using hx
   split
   · exact ⟨⟨rfl, Arena.Same.refl _⟩, fun _ _ => rfl, fun reds h => by simp at h⟩
   · generalize skipIrredundant s.arena (s.arena.clauseRefsFrom start) 0 = k
@@ -346,7 +347,7 @@ theorem collectReducibles_spec (s : Solver) (start : Ref) (hlay : s.arena.Layout
       ({ s with firstReducible := (s.arena.clauseRefsFrom start)[k]! } : Solver) hlay hrefs (rf_firstReducible _ _) rfl
     refine ⟨c1, c2, fun reds h => ?_⟩
     obtain ⟨k1, k2⟩ := c3 reds h
-    exact ⟨k1, fun x hx => by obtain ⟨a, b, c⟩ := k2 x hx; exact ⟨by simpa [clauseRefsFrom] using a, b, c⟩⟩
+    exact ⟨k1, fun x hx => by obtain ⟨a, b, c⟩ := k2 x hx; exact ⟨by simpa [clauseRefsFrom_eq] using a, b, c⟩⟩
 
 /-! ### Marking garbage -/
 
@@ -507,6 +508,7 @@ theorem gsame_colPre {Φ : (Nat → Bool) → Prop} {u v : Solver} {start : Ref}
   have hch := h2.chain hl
   have hflg : Flg v = Flg u := by rw [← flg_stripRFN v, ← flg_stripRFN u, h1]
   have eFT : v.frameTrail = u.frameTrail := e (fun x => x.frameTrail) (fun _ => rfl)
+  have eFD : v.frameDecision = u.frameDecision := e (fun x => x.frameDecision) (fun _ => rfl)
   have eLv : v.level = u.level := e (fun x => x.level) (fun _ => rfl)
   have eP : v.propagate = u.propagate := e (fun x => x.propagate) (fun _ => rfl)
   have eD : v.delayed = u.delayed := e (fun x => x.delayed) (fun _ => rfl)
@@ -574,7 +576,7 @@ theorem gsame_colPre {Φ : (Nat → Bool) → Prop} {u v : Solver} {start : Ref}
   have hcore : v.Core := core_congr ea ev hs.core
   have hlev : v.LevelOK := by
     have hl := hs.levelOK
-    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
     · rw [hT, hL, eLv]; exact hl.trueLe
     · rw [hTr, hL, hPL]; exact hl.pushLe
     · rw [hFr]; exact hl.sorted
@@ -584,6 +586,7 @@ theorem gsame_colPre {Φ : (Nat → Bool) → Prop} {u v : Solver} {start : Ref}
     · rw [hFr]; exact hl.strict
     · rw [hFr, hTr]; exact hl.framesLt
     · rw [eFT]; exact hl.frames0
+    · rw [eFD, eFT]; exact hl.fsz
   have hreas : v.ReasonOK := by
     intro l ht hl'
     rw [hT] at ht; rw [hL] at hl'

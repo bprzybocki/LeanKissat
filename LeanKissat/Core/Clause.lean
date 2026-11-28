@@ -162,10 +162,32 @@ def chain (a : Arena) (r : Ref) : Nat → List Ref
   | 0 => []
   | fuel + 1 => if r.toNat < a.sizeWards then r :: chain a (a.nextClause r) fuel else []
 
+/-- `chain` with an accumulator (tail recursive: `chain` itself would use stack space
+  proportional to the number of clauses). -/
+def chainArr (a : Arena) (r : Ref) : Nat → Array Ref → Array Ref
+  | 0, acc => acc
+  | fuel + 1, acc => if r.toNat < a.sizeWards then chainArr a (a.nextClause r) fuel (acc.push r) else acc
+
+theorem chainArr_eq (a : Arena) : ∀ (fuel : Nat) (r : Ref) (acc : Array Ref),
+    a.chainArr r fuel acc = acc ++ (a.chain r fuel).toArray := by
+  intro fuel
+  induction fuel with
+  | zero => intro r acc; simp [chainArr, chain]
+  | succ n ih =>
+    intro r acc
+    unfold chainArr chain
+    split
+    · rw [ih]; simp
+    · simp
+
 /-- `all_clauses (c)`: references of all clauses in arena order, from `start`.
   -- FUEL: every clause occupies at least one ward, so `sizeWards` steps suffice. -/
 def clauseRefsFrom (a : Arena) (start : Ref) : Array Ref :=
-  (a.chain start a.sizeWards).toArray
+  a.chainArr start a.sizeWards #[]
+
+theorem clauseRefsFrom_eq (a : Arena) (start : Ref) :
+    a.clauseRefsFrom start = (a.chain start a.sizeWards).toArray := by
+  unfold clauseRefsFrom; rw [chainArr_eq]; simp
 
 end Arena
 end LeanKissat

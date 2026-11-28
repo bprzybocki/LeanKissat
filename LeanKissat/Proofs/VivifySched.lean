@@ -1,0 +1,651 @@
+import LeanKissat.Proofs.VivifyFlush
+import LeanKissat.Proofs.RedSweep
+
+/-!
+# The setup of a vivification round
+
+Between flushing and watching the large clauses again, a round state has no large watches (`NW`).
+`simplify_vivification_candidate` (removing satisfied candidates, replacing a candidate with two
+non-false literals by a binary clause, removing root-false literals in place), the scheduling loop,
+the prioritization flags and the sorting keep `NW`; `roundSetup_spec` gives the round state.
+-/
+
+namespace LeanKissat
+namespace Arena
+
+theorem setVivify_same {a : Arena} (h : a.Layout) {r : Ref} (hr : r ∈ a.chain 0 a.sizeWards) (b : Bool) :
+    Same a (a.setVivify r b) := by
+  apply setWord0_same h hr
+  simp only [keyMask, ClauseHeader.vivifyBit, ClauseHeader.garbageBit,
+    ClauseHeader.redundantBit, ClauseHeader.shrunkenBit]
+  cases b <;> simp only [ite_true, ite_false, Bool.false_eq_true] <;> bv_k
+
+end Arena
+
+namespace Solver
+open Arena Std.Do
+
+/-- The invariant of a round without large watches carries over to a state with the same
+  assignment and analysis side whose watches and clauses keep the structural conditions. -/
+theorem NW.of_lf {Φ : (Nat → Bool) → Prop} {S t u : Solver} (h : NW Φ S t) (hlf : lfTuple u = lfTuple t)
+    (hact : actF u.flags = actF t.flags) (hfx : fxS u.flags = fxS t.flags) (hlay : u.arena.Layout)
+    (hwords : ∀ l, WordsOK (u.watchesOf l).data.toList)
+    (hlarge : ∀ l b r, WEntry.large b r ∈ u.entries l → r ∈ u.refsL ∧ u.arena.garbage r = true)
+    (hbin : ∀ a b, u.BinWatched a b → u.BinWatched b a ∧ t.ValidLit a ∧ t.ValidLit b ∧ a ≠ b)
+    (hwsz : 2 * t.vars.toNat ≤ u.watches.size)
+    (hcnt : ∀ a b, (u.entries a).count (.bin b) = (u.entries b).count (.bin a))
+    (hbinRoot : ∀ a b, u.BinWatched a b → t.IsFalse b → t.IsTrue a)
+    (hlive : ∀ r, u.LiveRef r → 3 ≤ (u.arena.size r).toNat ∧ (u.clauseL r).Nodup ∧ ∀ x ∈ u.clauseL r, t.ValidLit x)
+    (hnf : ∀ r, u.LiveRef r → ∃ x ∈ u.clauseL r, ¬ t.IsFalse x)
+    (hdb : ∀ c, u.InDB c → Implied Φ c ∧ ∀ x ∈ c, ∃ c', t.InDB c' ∧ x ∈ c')
+    (hll : LLOK u)
+    (hirr : ∀ d, t.InIrrDB d → (∃ x ∈ d, t.RootTrue x) ∨ ∃ d', u.InIrrDB d' ∧ ∀ x ∈ d', x ∈ d) : NW Φ S u := by
+  obtain ⟨f1, f2, f3, f4, f5, f6, f7, f8, f9, f10, f11, f12, _, f14, f15, _⟩ := lf_fields hlf
+  have hF := flg_of_anaSide f2
+  have eV : ∀ l, u.ValidLit l ↔ t.ValidLit l := fun l => by unfold ValidLit; rw [f12]
+  have eF : ∀ l, u.IsFalse l ↔ t.IsFalse l := fun l => by simp [IsFalse, f1]
+  have eT : ∀ l, u.IsTrue l ↔ t.IsTrue l := fun l => by simp [IsTrue, f1]
+  have eTr : u.trailL = t.trailL := by unfold trailL; rw [f1]
+  have hcore : u.Core := core_congr f1 f12 h.core
+  refine ⟨hcore, levelOK_congr f1 f3 f4 f5 h.levelOK (lf_frameDecision hlf), hlay,
+    rootImplied_transfer f1 h.roots, ?_, fun c hc => (hdb c hc).1, by rw [f3]; exact h.level,
+    by rw [eTr]; exact h.trail, by rw [f5]; exact h.prop, by rw [f1]; exact h.unfl, hwords, hlarge,
+    fun a b hab => ?_, by rw [f6]; exact h.delayed, by rw [f12]; exact hwsz, by rw [f12]; exact h.varsBound,
+    hcnt, fun r hr => ?_, fun r hr => ?_, fun a b hab hfb => (eT a).mpr (hbinRoot a b hab ((eF b).mp hfb)),
+    fun i b hb => by unfold abit abits; rw [f1]; exact h.clean i b hb, by rw [f15]; exact h.clauseEmpty,
+    by rw [Flg.inconsistent hF]; exact h.incons, by rw [f14]; exact h.watching, h.imp.flg hF,
+    h.marks.congr f7 f12, hll,
+    h.act.of_mem hact f1 f12 f9 f10 f11 hfx (lfTuple_ukey hlf) (fun c hc x hx => Or.inl ((hdb c hc).2 x hx)),
+    h.cont.trans (IMono.cont ⟨IrrMono.mk' (fun d hd => ?_) (fun l hl => (rootTrue_congr f1 l).mpr hl),
+      IMap.of_flg hF⟩ hcore)⟩
+  · have := h.rsizes; unfold ReasonSizes at *; rw [f12, f1, eTr]; exact this
+  · obtain ⟨k1, k2, k3, k4⟩ := hbin a b hab
+    exact ⟨k1, (eV a).mpr k2, (eV b).mpr k3, k4⟩
+  · obtain ⟨l1, l2, l3⟩ := hlive r hr
+    exact ⟨l1, l2, fun x hx => (eV x).mpr (l3 x hx)⟩
+  · obtain ⟨x, hx, hnx⟩ := hnf r hr
+    exact ⟨x, hx, fun hf => hnx ((eF x).mp hf)⟩
+  · rcases hirr d hd with ⟨x, hx, hr⟩ | h'
+    · exact Or.inl ⟨x, hx, (rootTrue_congr f1 x).mpr hr⟩
+    · exact Or.inr h'
+
+theorem entries_of_watches {t u : Solver} (h : u.watches = t.watches) (l : Lit) : u.entries l = t.entries l := by
+  unfold entries watchesOf; rw [h]
+
+/-- Marking a live clause as garbage when it is redundant, satisfied at the root or subsumed by a
+  binary clause. -/
+theorem NW.garbage {Φ : (Nat → Bool) → Prop} {S t : Solver} (h : NW Φ S t) {c : Ref} (hc : t.LiveRef c)
+    (hcov : t.arena.redundant c = true ∨ (∃ x ∈ t.clauseL c, t.RootTrue x) ∨
+      ∃ a b, t.BinWatched a b ∧ ∀ x ∈ [a, b], x ∈ t.clauseL c) :
+    NW Φ S (t.markClauseAsGarbage c) ∧ (t.markClauseAsGarbage c).refsL = t.refsL ∧
+    (t.markClauseAsGarbage c).notPorted = t.notPorted := by
+  have G := garbage_facts h.layout hc.1
+  refine ⟨?_, G.refs, markClauseAsGarbage_np t c⟩
+  generalize t.markClauseAsGarbage c = u at G ⊢
+  have hE := entries_of_watches G.watches
+  have hB : ∀ a b, u.BinWatched a b ↔ t.BinWatched a b := fun a b => by unfold BinWatched; rw [hE]
+  have hInDB : ∀ d, u.InDB d → t.InDB d := by
+    intro d hd
+    rcases (inDB_iff _ _).mp hd with ⟨r, hr, rfl⟩ | ⟨a, b, hab, rfl⟩
+    · exact (inDB_iff _ _).mpr (Or.inl ⟨r, ((G.live r).mp hr).1, (G.arena r ((G.live r).mp hr).1.1).2.1⟩)
+    · exact (inDB_iff _ _).mpr (Or.inr ⟨a, b, (hB a b).mp hab, rfl⟩)
+  have hgc : u.arena.garbage c = true := by
+    cases hg : u.arena.garbage c
+    · exact absurd rfl ((G.live c).mp ⟨by rw [G.refs]; exact hc.1, hg⟩).2
+    · rfl
+  refine h.of_lf G.lf G.act G.fx G.layout (fun l => ?_) (fun l b r hm => ?_) (fun a b hab => ?_)
+    (by rw [G.watches]; exact h.watchesSize) (fun a b => by rw [hE, hE]; exact h.binCnt a b)
+    (fun a b hab => h.binRoot a b ((hB a b).mp hab)) (fun r hr => ?_) (fun r hr => ?_)
+    (fun d hd => ⟨h.db d (hInDB d hd), fun x hx => ⟨d, hInDB d hd, hx⟩⟩)
+    (h.ll.congr (lf_fields G.lf).2.2.2.2.2.2.2.1 G.refs) (fun d hd => ?_)
+  · have := h.words l; unfold watchesOf at *; rw [G.watches]; exact this
+  · rw [hE] at hm
+    obtain ⟨k1, k2⟩ := h.large l b r hm
+    refine ⟨by rw [G.refs]; exact k1, ?_⟩
+    by_cases e : r = c
+    · rw [e]; exact hgc
+    · rw [garbage_of_word0 (G.word0 r k1 e)]; exact k2
+  · obtain ⟨k1, k2, k3, k4⟩ := h.bin a b ((hB a b).mp hab)
+    exact ⟨(hB b a).mpr k1, k2, k3, k4⟩
+  · have hr' := ((G.live r).mp hr).1
+    obtain ⟨l1, l2, l3⟩ := h.live r hr'
+    rw [G.clauseL r hr'.1]
+    exact ⟨by rw [(G.arena r hr'.1).1]; exact l1, l2, l3⟩
+  · have hr' := ((G.live r).mp hr).1
+    rw [G.clauseL r hr'.1]; exact h.nonFalse r hr'
+  · rcases hd with ⟨r, hr, hred, rfl⟩ | ⟨a, b, hab, rfl⟩
+    · by_cases e : r = c
+      · subst e
+        rcases hcov with hrd | hsat | ⟨a, b, hab, hsub⟩
+        · rw [hrd] at hred; exact absurd hred (by simp)
+        · exact Or.inl hsat
+        · exact Or.inr ⟨[a, b], Or.inr ⟨a, b, (hB a b).mpr hab, rfl⟩, hsub⟩
+      · refine Or.inr ⟨t.clauseL r, Or.inl ⟨r, (G.live r).mpr ⟨hr, e⟩, by rw [G.red r hr.1]; exact hred,
+          (G.clauseL r hr.1).symm⟩, fun x hx => hx⟩
+    · exact Or.inr ⟨[a, b], Or.inr ⟨a, b, (hB a b).mpr hab, rfl⟩, fun x hx => hx⟩
+
+theorem count_ite_bin (P : Prop) [Decidable P] (y z : Lit) :
+    (if P then [WEntry.bin z] else []).count (.bin y) = if P ∧ z = y then 1 else 0 := by
+  by_cases hP : P <;> by_cases e : z = y <;> simp [hP, e]
+
+theorem newBinaryClause_np (s : Solver) (a b : Lit) : (s.newBinaryClause a b).notPorted = s.notPorted := by
+  unfold newBinaryClause newBinaryClauseAux
+  simp only [ite_true]
+  show ((s.watchBinary a b).markAddedLiteral a |>.markAddedLiteral b |>.incClause false false true).notPorted = _
+  unfold incClause markAddedLiteral
+  dsimp only
+  rfl
+
+/-- Adding a binary clause implied by the formula whose literals are not false and occur in the
+  database. -/
+theorem NW.addBin {Φ : (Nat → Bool) → Prop} {S t : Solver} (h : NW Φ S t) {a b : Lit}
+    (ha : t.ValidLit a) (hb : t.ValidLit b) (hab : a ≠ b) (himp : Implied Φ [a, b])
+    (hna : ¬ t.IsFalse a) (hnb : ¬ t.IsFalse b)
+    (hda : ∃ c, t.InDB c ∧ a ∈ c) (hdb : ∃ c, t.InDB c ∧ b ∈ c) :
+    NW Φ S (t.newBinaryClause a b) ∧ (t.newBinaryClause a b).BinWatched a b ∧
+    (t.newBinaryClause a b).arena = t.arena ∧ (t.newBinaryClause a b).asg = t.asg ∧
+    (t.newBinaryClause a b).notPorted = t.notPorted := by
+  have hq := newBinary_quiet t false a b
+  obtain ⟨F1, F2, F3, F4⟩ := newBinaryClause_frame t a b
+  have hlf := newBinaryClause_lf t a b
+  have hasg := (lf_fields hlf).1
+  have hw31 : ∀ x, t.ValidLit x → x.toNat < t.watches.size ∧ x.toNat < 2 ^ 31 := fun x hx => by
+    have := validLit_lt hx; have := h.watchesSize; have := h.varsBound
+    constructor <;> omega
+  obtain ⟨W1, W2, W3⟩ := watchBinary_entries t a b (hw31 a ha).1 (hw31 b hb).1 (hw31 a ha).2 (hw31 b hb).2 h.words
+  have hE : ∀ l, (t.newBinaryClause a b).entries l =
+      t.entries l ++ (if l = a then [WEntry.bin b] else []) ++ (if l = b then [WEntry.bin a] else []) := by
+    intro l; rw [entries_of_watches F2]; exact W2 l
+  refine ⟨?_, ?_, F1, hasg, newBinaryClause_np t a b⟩
+  rotate_left
+  · show WEntry.bin b ∈ _; rw [hE]; simp
+  generalize t.newBinaryClause a b = u at hq F1 F2 F3 F4 hlf hasg hE ⊢
+  have hB : ∀ x y, u.BinWatched x y ↔ t.BinWatched x y ∨ (x = a ∧ y = b) ∨ (x = b ∧ y = a) := by
+    intro x y; unfold BinWatched; rw [hE]
+    simp only [List.mem_append]
+    constructor
+    · rintro ((h1 | h1) | h1)
+      · exact Or.inl h1
+      · split at h1
+        · simp at h1; exact Or.inr (Or.inl ⟨‹_›, h1⟩)
+        · simp at h1
+      · split at h1
+        · simp at h1; exact Or.inr (Or.inr ⟨‹_›, h1⟩)
+        · simp at h1
+    · rintro (h1 | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩)
+      · exact Or.inl (Or.inl h1)
+      · exact Or.inl (Or.inr (by simp))
+      · exact Or.inr (by simp)
+  have hLive : ∀ r, u.LiveRef r ↔ t.LiveRef r := fun r => by unfold LiveRef refsL; rw [F1]
+  have hCl : ∀ r, u.clauseL r = t.clauseL r := fun r => by unfold clauseL; rw [F1]
+  have hInDB : ∀ c, u.InDB c → t.InDB c ∨ c = [a, b] ∨ c = [b, a] := by
+    intro c hc
+    rcases (inDB_iff _ _).mp hc with ⟨r, hr, rfl⟩ | ⟨x, y, hxy, rfl⟩
+    · exact Or.inl ((inDB_iff _ _).mpr (Or.inl ⟨r, (hLive r).mp hr, hCl r⟩))
+    · rcases (hB x y).mp hxy with h1 | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+      · exact Or.inl ((inDB_iff _ _).mpr (Or.inr ⟨x, y, h1, rfl⟩))
+      · exact Or.inr (Or.inl rfl)
+      · exact Or.inr (Or.inr rfl)
+  have himp' : Implied Φ [b, a] := himp.perm (fun x hx => by simp at hx ⊢; rcases hx with rfl | rfl <;> simp)
+  refine h.of_lf hlf F3 F4 (by rw [F1]; exact h.layout) (fun l => ?_)
+    (fun l x r hm => ?_) (fun x y hxy => ?_) (by rw [F2, W3]; exact h.watchesSize) (fun x y => ?_)
+    (fun x y hxy hfy => ?_) (fun r hr => ?_) (fun r hr => ?_) (fun c hc => ?_)
+    (h.ll.congr (lf_fields hlf).2.2.2.2.2.2.2.1 (by unfold refsL; rw [F1])) (fun d hd => Or.inr ⟨d, ?_, fun x hx => hx⟩)
+  · have := W1 l; unfold watchesOf at *; rw [F2]; exact this
+  · rw [hE] at hm
+    simp only [List.mem_append] at hm
+    rcases hm with (hm | hm) | hm
+    · obtain ⟨k1, k2⟩ := h.large l x r hm
+      exact ⟨by unfold refsL; rw [F1]; exact k1, by rw [F1]; exact k2⟩
+    · split at hm <;> simp at hm
+    · split at hm <;> simp at hm
+  · rcases (hB x y).mp hxy with h1 | ⟨e1, e2⟩ | ⟨e1, e2⟩
+    · obtain ⟨k1, k2, k3, k4⟩ := h.bin x y h1
+      exact ⟨(hB y x).mpr (Or.inl k1), k2, k3, k4⟩
+    · rw [e1, e2]; exact ⟨(hB b a).mpr (Or.inr (Or.inr ⟨rfl, rfl⟩)), ha, hb, hab⟩
+    · rw [e1, e2]; exact ⟨(hB a b).mpr (Or.inr (Or.inl ⟨rfl, rfl⟩)), hb, ha, Ne.symm hab⟩
+  · rw [hE, hE]
+    simp only [List.count_append, count_ite_bin]
+    have := h.binCnt x y
+    have k1 : (if x = a ∧ b = y then 1 else 0) = (if y = b ∧ a = x then 1 else 0) := by
+      by_cases h1 : x = a ∧ b = y
+      · rw [ite_eq_left h1, ite_eq_left ⟨h1.2.symm, h1.1.symm⟩]
+      · rw [ite_eq_right h1, ite_eq_right (fun h2 => h1 ⟨h2.2.symm, h2.1.symm⟩)]
+    have k2 : (if x = b ∧ a = y then 1 else 0) = (if y = a ∧ b = x then 1 else 0) := by
+      by_cases h1 : x = b ∧ a = y
+      · rw [ite_eq_left h1, ite_eq_left ⟨h1.2.symm, h1.1.symm⟩]
+      · rw [ite_eq_right h1, ite_eq_right (fun h2 => h1 ⟨h2.2.symm, h2.1.symm⟩)]
+    omega
+  · rcases (hB x y).mp hxy with h1 | ⟨_, e2⟩ | ⟨_, e2⟩
+    · exact h.binRoot x y h1 hfy
+    · rw [e2] at hfy; exact absurd hfy hnb
+    · rw [e2] at hfy; exact absurd hfy hna
+  · rw [hCl]; rw [show u.arena.size r = t.arena.size r by rw [F1]]; exact h.live r ((hLive r).mp hr)
+  · rw [hCl]; exact h.nonFalse r ((hLive r).mp hr)
+  · rcases hInDB c hc with h1 | rfl | rfl
+    · exact ⟨h.db c h1, fun x hx => ⟨c, h1, hx⟩⟩
+    · refine ⟨himp, fun x hx => ?_⟩
+      simp at hx; rcases hx with rfl | rfl
+      · exact hda
+      · exact hdb
+    · refine ⟨himp', fun x hx => ?_⟩
+      simp at hx; rcases hx with rfl | rfl
+      · exact hdb
+      · exact hda
+  · rcases hd with ⟨r, hr, hred, rfl⟩ | ⟨x, y, hxy, rfl⟩
+    · exact Or.inl ⟨r, (hLive r).mpr hr, by rw [F1]; exact hred, (hCl r).symm⟩
+    · exact Or.inr ⟨x, y, (hB x y).mpr (Or.inl hxy), rfl⟩
+
+/-- A root-false literal of a round state is false in every model of the formula. -/
+theorem NW.false_val {Φ : (Nat → Bool) → Prop} {S t : Solver} (h : NW Φ S t) {x : Lit} (hx : t.IsFalse x)
+    {β : Nat → Bool} (hβ : Φ β) : litVal β x = false := by
+  have hT : t.IsTrue (NOT x) := (h.core.valCons (NOT x)).1.mpr (by rw [NOT_NOT]; exact hx)
+  have hl : t.lvl (NOT x) = 0 := by
+    have := h.levelOK.trueLe _ hT; rw [h.level] at this; simpa using this
+  obtain ⟨y, hy, hv⟩ := h.roots _ hT hl β hβ
+  simp at hy; subst hy
+  rw [litVal_NOT] at hv; simpa using hv
+
+/-- A clause keeping the literals of a database clause that are not false is implied. -/
+theorem NW.implied_nonFalse {Φ : (Nat → Bool) → Prop} {S t : Solver} (h : NW Φ S t) {c : List Lit}
+    (hc : t.InDB c) {L : List Lit} (hL : ∀ x ∈ c, ¬ t.IsFalse x → x ∈ L) : Implied Φ L := by
+  intro β hβ
+  obtain ⟨x, hx, hv⟩ := h.db c hc β hβ
+  by_cases hf : t.IsFalse x
+  · rw [h.false_val hf hβ] at hv; exact absurd hv (by simp)
+  · exact ⟨x, hL x hx hf, hv⟩
+
+theorem simplify_eq (s : Solver) (c : Ref) : s.simplifyVivificationCandidate c =
+    if (s.arena.lits c).any (fun l => vPos (s.value l)) then (true, s.markClauseAsGarbage c)
+    else if ((s.arena.lits c).filter (fun l => s.value l == 0)).size == (s.arena.lits c).size then (false, s)
+    else if ((s.arena.lits c).filter (fun l => s.value l == 0)).size == 2 then
+      (true, (s.newBinaryClause ((s.arena.lits c).filter (fun l => s.value l == 0))[0]!
+        ((s.arena.lits c).filter (fun l => s.value l == 0))[1]!).markClauseAsGarbage c)
+    else if ((s.arena.lits c).filter (fun l => s.value l == 0)).size < 2 then (true, { s with notPorted := true })
+    else (false, scArena s c ((s.arena.lits c).filter (fun l => s.value l == 0)) (s.arena.lits c).size) := by
+  unfold simplifyVivificationCandidate scArena scProm lgS6 vlS6 vlS8
+  rfl
+
+theorem NW.lit_valid {Φ : (Nat → Bool) → Prop} {S t : Solver} (h : NW Φ S t) {x : Lit} (hx : t.ValidLit x) :
+    x ≠ INVALID_LIT := by
+  intro e
+  have := h.varsBound
+  unfold ValidLit at hx; rw [IDX_toNat, e] at hx; unfold INVALID_LIT at hx
+  have h2 : (UInt32.ofNat 0xFFFFFFFF).toNat = 4294967295 := rfl
+  rw [h2] at hx; omega
+
+/-- Shrinking a live clause in place to its literals that are not false. -/
+theorem NW.shrink {Φ : (Nat → Bool) → Prop} {S t : Solver} (h : NW Φ S t) {c : Ref} (hc : t.LiveRef c)
+    {kept : Array Lit} (hk : ∀ x, x ∈ kept.toList ↔ x ∈ t.clauseL c ∧ ¬ t.IsFalse x) (hknd : kept.toList.Nodup)
+    (h3 : 3 ≤ kept.size) (hlt : kept.size < (t.arena.size c).toNat) :
+    NW Φ S (scArena t c kept (t.arena.size c).toNat) ∧ (scArena t c kept (t.arena.size c).toNat).refsL = t.refsL ∧
+    (scArena t c kept (t.arena.size c).toNat).notPorted = t.notPorted := by
+  have hlv := h.live c hc
+  have hvalid : ∀ k, k < (t.arena.size c).toNat → t.arena.lit c k ≠ INVALID_LIT := fun k hk' =>
+    h.lit_valid (hlv.2.2 _ (by rw [clauseL_eq_litsL]; exact lit_mem_litsL _ _ _ hk'))
+  obtain ⟨e, L1, L2, L3, L4, L5, L6, _⟩ := scArena_spec h.layout hc.1 hvalid hlt rfl
+  generalize scArena t c kept (t.arena.size c).toNat = P at e L1 L2 L3 L4 L5 L6 ⊢
+  refine ⟨?_, L2, by rw [e]⟩
+  rw [e]
+  generalize P.arena = A at L1 L2 L3 L4 L5 L6 ⊢
+  have hgar : ∀ r ∈ t.refsL, A.garbage r = t.arena.garbage r := by
+    intro r hr
+    by_cases e : r = c
+    · rw [e]; exact L4
+    · exact garbage_of_word0 (L3 r hr e).1
+  have hred : ∀ r ∈ t.refsL, A.redundant r = t.arena.redundant r := by
+    intro r hr
+    by_cases e : r = c
+    · rw [e]; exact L5
+    · unfold Arena.redundant Arena.flag; rw [(L3 r hr e).1]
+  have hLive : ∀ r, ({ t with arena := A } : Solver).LiveRef r ↔ t.LiveRef r := by
+    intro r; unfold LiveRef refsL; rw [show A.chain 0 A.sizeWards = _ from L2]
+    constructor
+    · rintro ⟨h1, h2⟩; exact ⟨h1, by rw [← hgar r h1]; exact h2⟩
+    · rintro ⟨h1, h2⟩; exact ⟨h1, by rw [hgar r h1]; exact h2⟩
+  have hCl : ∀ r ∈ t.refsL, r ≠ c → ({ t with arena := A } : Solver).clauseL r = t.clauseL r :=
+    fun r hr e => (L3 r hr e).2.2.1
+  have hClc : ({ t with arena := A } : Solver).clauseL c = kept.toList := L6
+  have hsz : (A.size c).toNat = kept.size := by
+    have := congrArg List.length L6; rw [length_litsL] at this; simpa using this
+  have hcDB : t.InDB (t.clauseL c) := (inDB_iff _ _).mpr (Or.inl ⟨c, hc, rfl⟩)
+  refine h.of_lf (u := { t with arena := A }) rfl rfl rfl L1 (fun l => h.words l) (fun l b r hm => ?_)
+    (fun a b hab => h.bin a b hab) h.watchesSize (fun a b => h.binCnt a b) (fun a b hab => h.binRoot a b hab)
+    (fun r hr => ?_) (fun r hr => ?_) (fun d hd => ?_) (LLOK.congr (t := { t with arena := A }) (s := t) rfl L2 h.ll) (fun d hd => ?_)
+  · obtain ⟨k1, k2⟩ := h.large l b r hm
+    exact ⟨by show r ∈ A.chain 0 A.sizeWards; rw [L2]; exact k1, by show A.garbage r = true; rw [hgar r k1]; exact k2⟩
+  · have hr' := (hLive r).mp hr
+    by_cases e : r = c
+    · subst e
+      rw [hClc]
+      exact ⟨by show 3 ≤ (A.size r).toNat; rw [hsz]; exact h3, hknd, fun x hx => hlv.2.2 x ((hk x).mp hx).1⟩
+    · rw [hCl r hr'.1 e]
+      exact ⟨by show 3 ≤ (A.size r).toNat; rw [(L3 r hr'.1 e).2.1]; exact (h.live r hr').1, (h.live r hr').2⟩
+  · have hr' := (hLive r).mp hr
+    by_cases e : r = c
+    · subst e
+      rw [hClc]
+      obtain ⟨x, hx⟩ := List.exists_mem_of_ne_nil kept.toList (by
+        intro e; have := congrArg List.length e; rw [Array.length_toList, List.length_nil] at this; omega)
+      exact ⟨x, hx, ((hk x).mp hx).2⟩
+    · rw [hCl r hr'.1 e]; exact h.nonFalse r hr'
+  · unfold InDB at hd
+    rcases hd with ⟨r, hr, rfl⟩ | ⟨a, b, hab, rfl⟩
+    · have hr' := (hLive r).mp hr
+      by_cases e : r = c
+      · subst e
+        rw [hClc]
+        exact ⟨h.implied_nonFalse hcDB (fun x hx hnf => (hk x).mpr ⟨hx, hnf⟩),
+          fun x hx => ⟨_, hcDB, ((hk x).mp hx).1⟩⟩
+      · rw [hCl r hr'.1 e]
+        have hd' : t.InDB (t.clauseL r) := (inDB_iff _ _).mpr (Or.inl ⟨r, hr', rfl⟩)
+        exact ⟨h.db _ hd', fun x hx => ⟨_, hd', hx⟩⟩
+    · have hd' : t.InDB [a, b] := (inDB_iff _ _).mpr (Or.inr ⟨a, b, hab, rfl⟩)
+      exact ⟨h.db _ hd', fun x hx => ⟨_, hd', hx⟩⟩
+  · rcases hd with ⟨r, hr, hrr, rfl⟩ | ⟨a, b, hab, rfl⟩
+    · by_cases e : r = c
+      · subst e
+        exact Or.inr ⟨kept.toList, Or.inl ⟨r, (hLive r).mpr hr, by rw [hred r hr.1]; exact hrr, hClc.symm⟩,
+          fun x hx => ((hk x).mp hx).1⟩
+      · exact Or.inr ⟨t.clauseL r, Or.inl ⟨r, (hLive r).mpr hr, by rw [hred r hr.1]; exact hrr,
+          (hCl r hr.1 e).symm⟩, fun x hx => hx⟩
+    · exact Or.inr ⟨[a, b], Or.inr ⟨a, b, hab, rfl⟩, fun x hx => hx⟩
+
+theorem scProm_np (s : Solver) (c : Ref) (n : Nat) : (scProm s c n).notPorted = s.notPorted := by
+  unfold scProm promoteClause
+  split
+  · split <;> rfl
+  · rfl
+
+theorem scArena_np (s : Solver) (c : Ref) (kept : Array Lit) (n : Nat) :
+    (scArena s c kept n).notPorted = s.notPorted := by
+  unfold scArena
+  rw [show ∀ x : Solver, (lgS6 x c n).notPorted = x.notPorted from fun x => by unfold lgS6; split <;> rfl,
+    scProm_np]
+  simp only [vlS8, vlS6]
+
+theorem simplify_np (s : Solver) (c : Ref) (h : s.notPorted = true) :
+    (s.simplifyVivificationCandidate c).2.notPorted = true := by
+  rw [simplify_eq]
+  split
+  · rw [markClauseAsGarbage_np]; exact h
+  split
+  · exact h
+  split
+  · rw [markClauseAsGarbage_np, newBinaryClause_np]; exact h
+  split
+  · rfl
+  · rw [scArena_np]; exact h
+
+/-- The literals of a clause that are unassigned, when none is true. -/
+theorem kept_mem {t : Solver} (hcore : t.Core) (c : Ref) (hnt : ∀ x ∈ t.clauseL c, ¬ t.IsTrue x) (x : Lit) :
+    x ∈ ((t.arena.lits c).filter (fun l => t.value l == 0)).toList ↔ x ∈ t.clauseL c ∧ ¬ t.IsFalse x := by
+  rw [Array.toList_filter, lits_toList, ← clauseL_eq_litsL, List.mem_filter]
+  constructor
+  · rintro ⟨hx, hv⟩
+    refine ⟨hx, fun hf => ?_⟩
+    have := (vNeg_value hcore x).mpr hf
+    rw [beq_iff_eq.mp hv] at this; exact absurd this (by decide)
+  · rintro ⟨hx, hf⟩
+    refine ⟨hx, beq_iff_eq.mpr (vZero' _ ?_ ?_)⟩
+    · cases e : vPos (t.value x)
+      · rfl
+      · exact absurd ((vPos_value hcore x).mp e) (hnt x hx)
+    · cases e : vNeg (t.value x)
+      · rfl
+      · exact absurd ((vNeg_value hcore x).mp e) hf
+
+theorem toList_two (K : Array Lit) (h : K.size = 2) : K.toList = [K[0]!, K[1]!] := by
+  obtain ⟨L⟩ := K
+  simp only [List.size_toArray] at h
+  match L, h with
+  | [a, b], _ => rfl
+
+/-- `simplify_vivification_candidate` on a live clause of a round without large watches. -/
+theorem simplify_spec {Φ : (Nat → Bool) → Prop} {S t : Solver} (h : NW Φ S t) {c : Ref} (hc : t.LiveRef c)
+    (hnp : t.notPorted = false) :
+    (t.simplifyVivificationCandidate c).2.notPorted = true ∨ (NW Φ S (t.simplifyVivificationCandidate c).2 ∧
+      (t.simplifyVivificationCandidate c).2.refsL = t.refsL ∧ (t.simplifyVivificationCandidate c).2.notPorted = false) := by
+  have hlv := h.live c hc
+  have hlits : (t.arena.lits c).toList = t.clauseL c := by rw [lits_toList, ← clauseL_eq_litsL]
+  have hsize : (t.arena.lits c).size = (t.arena.size c).toNat := by
+    rw [← Array.length_toList, hlits, clauseL_eq_litsL, length_litsL]
+  have hcDB : t.InDB (t.clauseL c) := (inDB_iff _ _).mpr (Or.inl ⟨c, hc, rfl⟩)
+  rw [simplify_eq]
+  generalize hK : (t.arena.lits c).filter (fun l => t.value l == 0) = K
+  have hKl : K.toList = (t.clauseL c).filter (fun l => t.value l == 0) := by
+    rw [← hK, Array.toList_filter, hlits]
+  have hKnd : K.toList.Nodup := by rw [hKl]; exact hlv.2.1.filter _
+  have hKle : K.size ≤ (t.arena.lits c).size := by
+    rw [← Array.length_toList, ← Array.length_toList, hKl, hlits]; exact List.length_filter_le _ _
+  split
+  · rename_i h1
+    rw [← Array.any_toList, hlits, List.any_eq_true] at h1
+    obtain ⟨x, hx, hp⟩ := h1
+    have ht := (vPos_value h.core x).mp hp
+    have hl0 : t.lvl x = 0 := by have := h.levelOK.trueLe x ht; rw [h.level] at this; simpa using this
+    obtain ⟨N, -, P⟩ := h.garbage hc (Or.inr (Or.inl ⟨x, hx, ht, hl0⟩))
+    exact Or.inr ⟨N, (garbage_facts h.layout hc.1).refs, by rw [P]; exact hnp⟩
+  rename_i h1
+  split
+  · exact Or.inr ⟨h, rfl, hnp⟩
+  rename_i h2
+  split
+  · rename_i h3
+    have hnt : ∀ x ∈ t.clauseL c, ¬ t.IsTrue x := by
+      intro x hx ht
+      apply h1
+      rw [← Array.any_toList, hlits, List.any_eq_true]
+      exact ⟨x, hx, (vPos_value h.core x).mpr ht⟩
+    have hk : ∀ x, x ∈ K.toList ↔ x ∈ t.clauseL c ∧ ¬ t.IsFalse x := fun x => by
+      rw [← hK]; exact kept_mem h.core c hnt x
+    have h2' := toList_two K (beq_iff_eq.mp h3)
+    generalize K[0]! = a at h2'
+    generalize K[1]! = b at h2'
+    have ha := (hk a).mp (by rw [h2']; simp)
+    have hb := (hk b).mp (by rw [h2']; simp)
+    have hab : a ≠ b := by
+      have := hKnd; rw [h2'] at this; simp at this; exact this
+    have himp : Implied Φ [a, b] := h.implied_nonFalse hcDB (fun x hx hnf => by rw [← h2']; exact (hk x).mpr ⟨hx, hnf⟩)
+    obtain ⟨N1, BW, Ar, _, Np⟩ := h.addBin (hlv.2.2 a ha.1) (hlv.2.2 b hb.1) hab himp ha.2 hb.2
+      ⟨_, hcDB, ha.1⟩ ⟨_, hcDB, hb.1⟩
+    generalize t.newBinaryClause a b = t1 at N1 BW Ar Np
+    have hc1 : t1.LiveRef c := by unfold LiveRef refsL; rw [Ar]; exact hc
+    have hcl1 : t1.clauseL c = t.clauseL c := by unfold clauseL; rw [Ar]
+    obtain ⟨N2, R2, P2⟩ := N1.garbage hc1 (Or.inr (Or.inr ⟨a, b, BW, fun x hx => by
+      rw [hcl1]; simp at hx; rcases hx with rfl | rfl
+      · exact ha.1
+      · exact hb.1⟩))
+    exact Or.inr ⟨N2, by rw [R2]; unfold refsL; rw [Ar], by rw [P2, Np]; exact hnp⟩
+  rename_i h3
+  split
+  · exact Or.inl rfl
+  · have hnt : ∀ x ∈ t.clauseL c, ¬ t.IsTrue x := by
+      intro x hx ht
+      apply h1
+      rw [← Array.any_toList, hlits, List.any_eq_true]
+      exact ⟨x, hx, (vPos_value h.core x).mpr ht⟩
+    have hk : ∀ x, x ∈ K.toList ↔ x ∈ t.clauseL c ∧ ¬ t.IsFalse x := fun x => by
+      rw [← hK]; exact kept_mem h.core c hnt x
+    have hne : K.size ≠ (t.arena.lits c).size := fun e => h2 (beq_iff_eq.mpr e)
+    have hne2 : K.size ≠ 2 := fun e => h3 (beq_iff_eq.mpr e)
+    rw [hsize] at hKle hne ⊢
+    obtain ⟨N, R, P⟩ := h.shrink hc hk hKnd (by omega) (by omega)
+    exact Or.inr ⟨N, R, by rw [P]; exact hnp⟩
+
+theorem NW.setVivify {Φ : (Nat → Bool) → Prop} {S t : Solver} (h : NW Φ S t) {r : Ref} (hr : r ∈ t.refsL) (b : Bool) :
+    NW Φ S { t with arena := t.arena.setVivify r b } ∧
+    ({ t with arena := t.arena.setVivify r b } : Solver).refsL = t.refsL := by
+  have hA := APerm.of_same (Arena.setVivify_same h.layout hr b) h.layout
+  exact ⟨h.arenaPerm hA, hA.chain⟩
+
+/-- The scheduling invariant: stopped, or a round state without large watches on the same clauses
+  whose scheduled candidates are clauses. -/
+def SchedI (Φ : (Nat → Bool) → Prop) (S : Solver) (R0 : List Ref) (s : Solver) (sched : Array Ref) : Prop :=
+  s.notPorted = true ∨ (NW Φ S s ∧ s.refsL = R0 ∧ s.notPorted = false ∧ ∀ c ∈ sched.toList, c ∈ R0)
+
+/-- The invariant of the scheduling loop over the clauses `L`. -/
+def SchedJ (Φ : (Nat → Bool) → Prop) (S : Solver) (R0 : List Ref) (s : Solver) (sched : Array Ref) (L : List Ref) : Prop :=
+  s.notPorted = true ∨ (NW Φ S s ∧ s.refsL = R0 ∧ s.notPorted = false ∧ (∀ c ∈ sched.toList, c ∈ R0) ∧ ∀ c ∈ L, c ∈ R0)
+
+theorem SchedJ.same {Φ : (Nat → Bool) → Prop} {S : Solver} {R0 : List Ref} {s : Solver} {sched : Array Ref}
+    {pref suff : List Ref} {cur : Ref} (h : SchedJ Φ S R0 s sched (pref ++ cur :: suff)) :
+    SchedJ Φ S R0 s sched (pref ++ [cur] ++ suff) := by
+  simpa [SchedJ] using h
+
+theorem SchedJ.simp {Φ : (Nat → Bool) → Prop} {S : Solver} {R0 : List Ref} {s : Solver} {sched : Array Ref}
+    {pref suff : List Ref} {cur : Ref} (h : SchedJ Φ S R0 s sched (pref ++ cur :: suff))
+    (hg : ¬ s.arena.garbage cur = true) (push : Bool) :
+    SchedJ Φ S R0 (s.simplifyVivificationCandidate cur).2 (if push then sched.push cur else sched) (pref ++ [cur] ++ suff) := by
+  rcases h with h | ⟨N, R, P, hs, hL⟩
+  · exact Or.inl (simplify_np s cur h)
+  · have hcur : cur ∈ R0 := hL cur (by simp)
+    have hc : s.LiveRef cur := ⟨by rw [R]; exact hcur, by simpa using hg⟩
+    rcases simplify_spec N hc P with h' | ⟨N', R', P'⟩
+    · exact Or.inl h'
+    · refine Or.inr ⟨N', R'.trans R, P', fun c hc' => ?_, fun c hc' => hL c (by simpa using hc')⟩
+      cases push
+      · exact hs c hc'
+      · simp only [ite_true, Array.toList_push, List.mem_append, List.mem_singleton] at hc'
+        rcases hc' with hc' | rfl
+        · exact hs c hc'
+        · exact hcur
+
+/-- The invariant of the loop marking the candidates. -/
+def SchedK (Φ : (Nat → Bool) → Prop) (S : Solver) (R0 : List Ref) (s : Solver) (L : List Ref) : Prop :=
+  s.notPorted = true ∨ (NW Φ S s ∧ s.refsL = R0 ∧ s.notPorted = false ∧ ∀ c ∈ L, c ∈ R0)
+
+theorem SchedI.toJ {Φ : (Nat → Bool) → Prop} {S : Solver} {R0 : List Ref} {s : Solver} {sched : Array Ref}
+    (h : SchedI Φ S R0 s sched) : SchedJ Φ S R0 s sched ([] ++ (s.arena.clauseRefsFrom 0).toList) := by
+  rcases h with h | ⟨N, R, P, hs⟩
+  · exact Or.inl h
+  · refine Or.inr ⟨N, R, P, hs, fun c hc => ?_⟩
+    rw [List.nil_append, clauseRefsFrom_eq, List.toList_toArray] at hc
+    rw [← R]; exact hc
+
+theorem SchedJ.toI {Φ : (Nat → Bool) → Prop} {S : Solver} {R0 : List Ref} {s : Solver} {sched : Array Ref}
+    {L : List Ref} (h : SchedJ Φ S R0 s sched L) : SchedI Φ S R0 s sched := by
+  rcases h with h | ⟨N, R, P, hs, _⟩
+  · exact Or.inl h
+  · exact Or.inr ⟨N, R, P, hs⟩
+
+theorem SchedI.toK {Φ : (Nat → Bool) → Prop} {S : Solver} {R0 : List Ref} {s : Solver} {sched : Array Ref}
+    (h : SchedI Φ S R0 s sched) : SchedK Φ S R0 s ([] ++ sched.toList) := by
+  rcases h with h | ⟨N, R, P, hs⟩
+  · exact Or.inl h
+  · exact Or.inr ⟨N, R, P, by simpa using hs⟩
+
+theorem SchedK.step {Φ : (Nat → Bool) → Prop} {S : Solver} {R0 : List Ref} {s : Solver}
+    {pref suff : List Ref} {cur : Ref} (h : SchedK Φ S R0 s (pref ++ cur :: suff)) :
+    SchedK Φ S R0 { s with arena := s.arena.setVivify cur true } (pref ++ [cur] ++ suff) := by
+  rcases h with h | ⟨N, R, P, hL⟩
+  · exact Or.inl h
+  · have hcur : cur ∈ s.refsL := by rw [R]; exact hL cur (by simp)
+    obtain ⟨N', R'⟩ := N.setVivify hcur true
+    exact Or.inr ⟨N', R'.trans R, P, fun c hc => hL c (by simpa using hc)⟩
+
+theorem SchedK.toI {Φ : (Nat → Bool) → Prop} {S : Solver} {R0 : List Ref} {s : Solver} {sched : Array Ref}
+    (h : SchedK Φ S R0 s (sched.toList ++ [])) : SchedI Φ S R0 s sched := by
+  rcases h with h | ⟨N, R, P, hL⟩
+  · exact Or.inl h
+  · exact Or.inr ⟨N, R, P, fun c hc => hL c (by simpa using hc)⟩
+
+set_option linter.deprecated.syntax false in
+theorem schedule_spec {Φ : (Nat → Bool) → Prop} {S u : Solver} (h : NW Φ S u) (hnp : u.notPorted = false)
+    (v : Vivifier) :
+    SchedI Φ S u.refsL (u.scheduleVivificationCandidates v).1 (u.scheduleVivificationCandidates v).2.schedule := by
+  generalize hr : u.scheduleVivificationCandidates v = r
+  apply Id.of_wp_run_eq hr
+  mvcgen invariants
+  · ⇓⟨_, st⟩ => ⌜SchedI Φ S u.refsL st.1 st.2.2.1⌝
+  · ⇓⟨xs, st⟩ => ⌜SchedJ Φ S u.refsL st.1 st.2.2.1 (xs.prefix ++ xs.suffix)⌝
+  · ⇓⟨xs, st⟩ => ⌜SchedK Φ S u.refsL st (xs.prefix ++ xs.suffix)⌝
+  all_goals first
+    | exact SchedJ.same ‹_›
+    | exact SchedJ.simp ‹_› ‹_› false
+    | exact SchedJ.simp ‹_› ‹_› true
+    | exact SchedI.toJ ‹_›
+    | exact SchedJ.toI ‹_›
+    | exact SchedK.step ‹_›
+    | exact SchedK.toI ‹_›
+    | exact SchedI.toK ‹_›
+    | exact Or.inr ⟨h, rfl, hnp, by simp⟩
+
+theorem NW.rewatch_refs {Φ : (Nat → Bool) → Prop} {S t : Solver} (h : NW Φ S t) :
+    t.watchLargeClauses.refsL = t.refsL := by
+  have hlay := h.layout
+  have hval : ∀ n ∈ t.arena.chain 0 t.arena.sizeWards, t.arena.garbage n = false → ∀ x ∈ t.arena.litsL n,
+      x.toNat < t.watches.size ∧ x.toNat < 2 ^ 31 := by
+    intro n hn hg x hx
+    have := validLit_lt ((h.live n ⟨hn, hg⟩).2.2 x hx)
+    have := h.watchesSize; have := h.varsBound
+    constructor <;> omega
+  have h2 : ∀ n ∈ t.arena.chain 0 t.arena.sizeWards, t.arena.garbage n = false → 2 ≤ (t.arena.size n).toNat :=
+    fun n hn hg => by have := (h.live n ⟨hn, hg⟩).1; omega
+  have hI := watchLargeClauses_spec hlay hval h2 h.words
+  obtain ⟨_, A2, _⟩ := hI.arena hlay
+  have hfr := eq_of_stripRW hI.frame
+  generalize t.watchLargeClauses = u at hI A2 hfr
+  rw [← hfr]; exact A2
+
+theorem sort_np (s : Solver) (v : Vivifier) : (s.sortVivificationCandidates v).1.notPorted = s.notPorted := by
+  unfold sortVivificationCandidates
+  split <;> rfl
+
+/-- The setup of a vivification round: the large watches are flushed, the candidates scheduled
+  and sorted, and the large clauses watched again. -/
+def roundSetup (s : Solver) (v : Vivifier) : Solver × Vivifier :=
+  let s := s.flushLargeWatches
+  let (s, v) := s.scheduleVivificationCandidates v
+  let (s, v) := if s.options.vivifysort != 0 then
+      if v.tier != 0 || s.stats.clauses_irredundant / 10 ≤ s.stats.clauses_redundant then
+        s.sortVivificationCandidates v
+      else (s, v)
+    else (s, v)
+  (s.watchLargeClauses, v)
+
+theorem SchedI.sort {Φ : (Nat → Bool) → Prop} {S : Solver} {R0 : List Ref} {s : Solver} {v : Vivifier}
+    (h : SchedI Φ S R0 s v.schedule) :
+    SchedI Φ S R0 (s.sortVivificationCandidates v).1 (s.sortVivificationCandidates v).2.schedule := by
+  rcases h with h | ⟨N, R, P, hs⟩
+  · exact Or.inl (by rw [sort_np]; exact h)
+  · obtain ⟨N', R', P', hs'⟩ := sort_spec N v (fun c hc => by rw [R]; exact hs c hc)
+    exact Or.inr ⟨N', R'.trans R, by rw [P']; exact P, fun c hc => by rw [← R]; exact hs' c hc⟩
+
+/-- The setup of a round from a probing state. -/
+theorem roundSetup_spec {Φ : (Nat → Bool) → Prop} {S t : Solver} (hP : PGood Φ S t) (hc : t.inconsistent = false)
+    (hnp : t.notPorted = false) (v : Vivifier) :
+    (roundSetup t v).1.notPorted = true ∨ (VC Φ S (roundSetup t v).1 ∧ (roundSetup t v).1.notPorted = false ∧
+      ∀ c ∈ (roundSetup t v).2.schedule.toList, c ∈ (roundSetup t v).1.refsL) := by
+  obtain ⟨N0, _, P0⟩ := flush_nw hP hc
+  have hS := schedule_spec N0 (by rw [P0]; exact hnp) v
+  unfold roundSetup
+  generalize t.flushLargeWatches = u at N0 P0 hS ⊢
+  dsimp only
+  generalize u.scheduleVivificationCandidates v = r at hS ⊢
+  obtain ⟨s1, v1⟩ := r
+  have hS2 : SchedI Φ S u.refsL
+      (if s1.options.vivifysort != 0 then
+        if v1.tier != 0 || s1.stats.clauses_irredundant / 10 ≤ s1.stats.clauses_redundant then
+          s1.sortVivificationCandidates v1 else (s1, v1) else (s1, v1)).1
+      (if s1.options.vivifysort != 0 then
+        if v1.tier != 0 || s1.stats.clauses_irredundant / 10 ≤ s1.stats.clauses_redundant then
+          s1.sortVivificationCandidates v1 else (s1, v1) else (s1, v1)).2.schedule := by
+    split
+    · split
+      · exact SchedI.sort hS
+      · exact hS
+    · exact hS
+  generalize (if s1.options.vivifysort != 0 then
+        if v1.tier != 0 || s1.stats.clauses_irredundant / 10 ≤ s1.stats.clauses_redundant then
+          s1.sortVivificationCandidates v1 else (s1, v1) else (s1, v1)) = r2 at hS2 ⊢
+  obtain ⟨s2, v2⟩ := r2
+  rcases hS2 with h | ⟨N, R, P, hs⟩
+  · exact Or.inl (by show s2.watchLargeClauses.notPorted = true; rw [watchLargeClauses_np]; exact h)
+  · refine Or.inr ⟨N.rewatch, by show s2.watchLargeClauses.notPorted = false; rw [watchLargeClauses_np]; exact P,
+      fun c hc => ?_⟩
+    show c ∈ s2.watchLargeClauses.refsL
+    rw [N.rewatch_refs, R]; exact hs c hc
+
+end Solver
+end LeanKissat

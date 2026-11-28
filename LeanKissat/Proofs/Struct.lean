@@ -29,6 +29,9 @@ structure LevelOK (s : Solver) : Prop where
   framesLt : ∀ f ∈ s.framesL, f < s.trailL.length
   /-- the root frame exists -/
   frames0 : 1 ≤ s.frameTrail.size
+  /-- the decisions and trail positions of the frames are parallel (one stack of `frame`
+    structs in C) -/
+  fsz : s.frameDecision.size = s.frameTrail.size
 
 /-- Positions at or after the propagation pointer were pushed at the current level. -/
 theorem LevelOK.pushLevel_cur {s : Solver} (h : s.LevelOK) {p : Nat} (hp : s.propagate ≤ p) :

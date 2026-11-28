@@ -73,7 +73,7 @@ theorem withLR_levelOK (hl : s.LevelOK) : (withLR s T L R B).LevelOK := by
   have eFr : (withLR s T L R B).framesL = s.framesL := rfl
   have eP : (withLR s T L R B).pushLevel = s.pushLevel := rfl
   refine ⟨fun l ht => ?_, fun p l hp => ?_, hl.sorted, hl.len, hl.framesLe, by rw [withLR_trailL hT]; exact hl.propLe,
-    hl.strict, by rw [withLR_trailL hT]; exact hl.framesLt, hl.frames0⟩
+    hl.strict, by rw [withLR_trailL hT]; exact hl.framesLt, hl.frames0, hl.fsz⟩
   · rw [withLR_isTrue] at ht; rw [withLR_lvl hc hL (Or.inl ht)]; exact hl.trueLe l ht
   · rw [withLR_trailL hT] at hp
     have ht : s.IsTrue l := hc.trailTrue l (List.mem_of_getElem? hp)

@@ -241,8 +241,8 @@ theorem bumpAnalyzed_frame (s : Solver) :
     AF s.bumpAnalyzed { s with queue := s.bumpAnalyzed.queue, scores := s.bumpAnalyzed.scores } ∧ anaSide s.bumpAnalyzed = anaSide s ∧ (∀ i b, s.bumpAnalyzed.abit i b = s.abit i b) ∧
     Same s.bumpAnalyzed s := by
   rcases bumpAnalyzed_cases s with ⟨q, e⟩ | ⟨h, f, e⟩
-  · rw [e]; exact ⟨af_rfl, rfl, fun _ _ => rfl, ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩⟩
-  · rw [e]; exact ⟨af_rfl, rfl, fun _ _ => rfl, ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩⟩
+  · rw [e]; exact ⟨af_rfl, rfl, fun _ _ => rfl, ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩⟩
+  · rw [e]; exact ⟨af_rfl, rfl, fun _ _ => rfl, ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩⟩
 
 theorem finishAnalysis_spec (s : Solver) (hl : Listed s) :
     AF s.finishAnalysis { s with queue := s.finishAnalysis.queue, scores := s.finishAnalysis.scores } ∧ (∀ i, s.finishAnalysis.isAnalyzed i = false) ∧
@@ -592,7 +592,7 @@ theorem learnDeduced_of {Φ : (Nat → Bool) → Prop} {s0 : Solver} {c : CRef} 
   have hfl := framesL_last hs2 hlev hb.pos
   have hLP : LPre Φ s2 (s2.framesL[L - 1]'(by rw [hs2.levelOK.len, hlev]; have := hb.pos; omega)) := by
     refine ⟨hs2, hst2, by rw [M.af.watching]; exact hw, ?_, fun d hd' => ?_, hfl.2, ?_, fun y hy => ?_,
-      hmk.congr M.af.marks, hll.congr M.af.ll M.af.refsL⟩
+      hmk.congr M.af.marks M.af.vars, hll.congr M.af.ll M.af.refsL⟩
     · intro e; rw [e] at hlev; have := hb.pos; simp at hlev; omega
     · rw [← hfl.1, hfr2, M.af.invSAt]; exact hP d ((M.af.inDB d).mp hd')
     · apply implied_of_derFalse hb.inv.db hb.inv.binImp hb.inv.roots hb.inv.core.valCons hb.inv.core.lvlVar (hconf.implied hb.inv.db)
@@ -692,7 +692,7 @@ theorem listed_of_clean {s : Solver} (h : ∀ i b, AnaBit b → s.abit i b = fal
 theorem finish_clean {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (h : AOut Φ s0 t) : CleanOut Φ s0 t.finishAnalysis := by
   obtain ⟨f1, f2, f3, f4, _, f6⟩ := finishAnalysis_spec t h.listed
   generalize hm : ({ t with queue := t.finishAnalysis.queue, scores := t.finishAnalysis.scores } : Solver) = m at f1
-  have hS : Same m t := by rw [← hm]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  have hS : Same m t := by rw [← hm]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   have hflg : Flg m = Flg t := by rw [← hm]; rfl
   have hmk : m.marks = t.marks := by rw [← hm]
   have hll : m.lastLearned = t.lastLearned := by rw [← hm]
@@ -847,7 +847,7 @@ theorem otfs_finish {Φ : (Nat → Bool) → Prop} {s3 t : Solver} {c : CRef} {L
     (by unfold anaRest; rw [a7ana])
   obtain ⟨f1, f2, f3, f4, _, _⟩ := finishAnalysis_spec t7 hl7
   generalize hm : ({ t7 with queue := t7.finishAnalysis.queue, scores := t7.finishAnalysis.scores } : Solver) = m at f1
-  have hS : Same m t7 := by rw [← hm]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  have hS : Same m t7 := by rw [← hm]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   have hmc : m.conflictLit0 = t7.conflictLit0 ∧ m.conflictLit1 = t7.conflictLit1 := by rw [← hm]; exact ⟨rfl, rfl⟩
   -- the invariants for `t7`, `m` and the result
   have hinv7 := A7.sinvA N.inv
@@ -880,7 +880,7 @@ theorem otfs_finish {Φ : (Nat → Bool) → Prop} {s3 t : Solver} {c : CRef} {L
   refine ⟨⟨⟨hinvu, f1.staleOK (hS.staleOK hst7), f1.staleC hcfm hstpm, f1.conflictOK hcfm,
     ⟨_, hfr2, fun d hd => ?_⟩, by rw [f1.level, hS.level, A7.level]; exact hlt,
     by rw [f1.watching, show m.watching = t7.watching by rw [← hm], A7.watching]; exact hw⟩,
-    fun i b hb => ?_, ?_, hmk.congr hcr.marks, hcr.ll hll⟩, hcr⟩
+    fun i b hb => ?_, ?_, hmk.congr hcr.marks (Flg.vars hcr.incons), hcr.ll hll⟩, hcr⟩
   · rw [← hfr1, show t7.finishAnalysis.framesL = t.framesL by unfold framesL; rw [f1.frameTrail, hS.frameTrail, A7.frameTrail],
       f1.invSAt, hS.invSAt, A7.invSAt]
     exact N.invP d ((A7.inDB d).mp ((hS.inDB d).mp ((f1.inDB d).mp hd)))
@@ -1009,7 +1009,7 @@ theorem analyzeStep_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} 
       subst ho
       dsimp only
       have hL := learnDeduced_of hA.base hap.conflict hap.inv hap.stale hap.invP (by rw [hw1]; exact h.cpre.watching)
-        (h.marks.congr hap.marks) (h.ll.congr hap.ll hap.refs) hd
+        (h.marks.congr hap.marks (Flg.vars (flg_of_anaSide hap.ana))) (h.ll.congr hap.ll hap.refs) hd
       refine ⟨fun e => by simp at e, Or.inl rfl, fun _ => ?_⟩
       rcases hL with h' | h' | ao
       · left; rw [(finish_flags _).1]; exact h'
@@ -1042,7 +1042,8 @@ theorem analyzeStep_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} 
       have hcr3 : CRel s1 t := hAF.crel.trans N.crel
       obtain ⟨F1, F2⟩ := otfs_finish N hlev hpos N.inv.levelLt
         (by rw [N.fr.watching, hAF.watching, hw1]; exact h.cpre.watching) hlisted hoth
-        ((h.marks.congr hap.marks).congr hcr3.marks) (hcr3.ll (h.ll.congr hap.ll hap.refs))
+        ((h.marks.congr hap.marks (Flg.vars (flg_of_anaSide hap.ana))).congr hcr3.marks (Flg.vars hcr3.incons))
+        (hcr3.ll (h.ll.congr hap.ll hap.refs))
       exact ⟨fun e => by simp at e, Or.inr (Or.inr ⟨c', rfl, F1, (hcr1.trans hcr3).trans F2⟩), fun e => by simp at e⟩
 
 end Solver
@@ -1053,7 +1054,7 @@ namespace Solver
 open Arena
 
 theorem modifyAverages_quiet (s : Solver) (f : Averages → Averages) : Quiet (s.modifyAverages f) s :=
-  ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, ⟨rfl, rfl, rfl, rfl⟩⟩
+  ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, ⟨rfl, rfl, rfl, rfl⟩⟩
 
 theorem Quiet.astepPre {Φ : (Nat → Bool) → Prop} {s t : Solver} {c : CRef} (h : AStepPre Φ s c) (hq : Quiet t s)
     (hc01 : t.conflictLit0 = s.conflictLit0 ∧ t.conflictLit1 = s.conflictLit1) : AStepPre Φ t c := by
@@ -1078,7 +1079,7 @@ theorem Quiet.astepPre {Φ : (Nat → Bool) → Prop} {s t : Solver} {c : CRef} 
   obtain ⟨P, hPle, hPinv⟩ := hcp.wi
   refine ⟨⟨hS.sinvA hcp.inv, hS.staleOK hcp.stale, hcp.stp.same hS.same' hc01, hconf, ⟨P, ?_, fun d hd => ?_⟩, by rw [hS.level]; exact hcp.levelLt, by rw [hw]; exact hcp.watching⟩,
     fun i b hb => by rw [hq.abit]; exact h.clean i b hb, by rw [hq.clause]; exact h.clauseEmpty,
-    h.marks.congr hq.marks, h.ll.congr hq.ll (by unfold refsL; rw [hS.arena])⟩
+    h.marks.congr hq.marks hS.vars, h.ll.congr hq.ll (by unfold refsL; rw [hS.arena])⟩
   · rw [show t.framesL = s.framesL by unfold framesL; rw [hS.frameTrail]]; exact hPle
   · rw [invSAt_congr hS.asg hS.frameTrail]; exact hPinv d ((hS.inDB d).mp hd)
 

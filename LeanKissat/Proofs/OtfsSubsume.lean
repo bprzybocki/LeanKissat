@@ -310,7 +310,7 @@ theorem subsume_next {Φ : (Nat → Bool) → Prop} {s t : Solver} {c : CRef} {L
       exact ⟨(hbin b a).mpr k1, by unfold ValidLit at *; rw [hF.vars]; exact k2,
         by unfold ValidLit at *; rw [hF.vars]; exact k3, k4⟩
   have hinvA : SInvA Φ t2 := by
-    refine ⟨core_congr hF.asg hF.vars hs.core, levelOK_congr hF.asg hF.level hF.frameTrail hF.propagate hs.levelOK, hWt,
+    refine ⟨core_congr hF.asg hF.vars hs.core, levelOK_congr hF.asg hF.level hF.frameTrail hF.propagate hs.levelOK hF.frameDecision, hWt,
       A2, fun l htl hll => ?_, rootImplied_transfer hF.asg hs.roots, ?_, fun e he => hs.db e (hInDB e he),
       hs.binImp.congr hF.asg⟩
     · rw [eT] at htl; rw [eL] at hll

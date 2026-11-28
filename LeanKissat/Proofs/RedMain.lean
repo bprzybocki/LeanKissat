@@ -120,7 +120,7 @@ theorem watchBlocking_incons (t : Solver) (a b : Lit) (r : Ref) :
     (t.watchBlocking a b r).inconsistent = t.inconsistent := rfl
 
 theorem rewatch_incons (t : Solver) (start : Ref) : (t.rewatchClauses start).inconsistent = t.inconsistent := by
-  unfold rewatchClauses
+  rw [rewatchClauses_eq]
   generalize t.arena.chain start t.arena.sizeWards = L
   induction L generalizing t with
   | nil => rfl
@@ -334,7 +334,7 @@ theorem markGarbage_searchInv {Φ : (Nat → Bool) → Prop} {c v : Solver} {sta
   exact ⟨hpv.sinv, hpv.invS, fun i b hb => by rw [hbv i b hb]; exact hSc.clean i b hb,
     by rw [hclv]; exact hSc.clauseEmpty, fun e => hSc.incons (by rw [← Flg.inconsistent hflv]; exact e),
     by rw [Flg.watching hflv]; exact hSc.watching, hSc.imp.flg hflv,
-    hSc.marks.congr hvm, hSc.ll.congr hvl hrf,
+    hSc.marks.congr hvm ev, hSc.ll.congr hvl hrf,
     hSc.act.of_db (by rw [ef]) ea ev eq eh es (by rw [ef]) eu (fun d hd => Or.inl (hdbv d hd))⟩
 
 /-- The non-compacting sparse collection keeps the search invariants. -/
@@ -365,7 +365,7 @@ theorem collect_false_out {Φ : (Nat → Bool) → Prop} {v : Solver} {start : R
         hC.fq.2.2 hC.fx (unitsKey_eq hC.units (Flg.importLit hC.flg) (Flg.importBits hC.flg) (Flg.exportMap hC.flg))
         (fun d hd x hx => hC.dbMem hpv hd hx)
     refine ⟨hinc, Or.inr ⟨⟨f1, f2, fun i b hb => ?_, ?_, hinc, ?_, ?_,
-      hSv.marks.congr hC.marks, hll, hactF⟩, IMono.of f3 hC.flg, hC.act, hC.fx, hC.vars, by rw [hC.asg], hC.fq.1, hC.fq.2.1, hC.fq.2.2,
+      hSv.marks.congr hC.marks hC.vars, hll, hactF⟩, IMono.of f3 hC.flg, hC.act, hC.fx, hC.vars, by rw [hC.asg], hC.fq.1, hC.fq.2.1, hC.fq.2.2,
       N, hC.refs, hC.shr⟩⟩
     · rw [hC.bits i b hb]; exact hSv.clean i b hb
     · rw [hC.clause]; exact hSv.clauseEmpty

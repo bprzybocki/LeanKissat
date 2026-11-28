@@ -100,7 +100,8 @@ end RenMap
 
 /-- The fields that compaction renames or recomputes, erased. -/
 def stripRen (s : Solver) : Solver :=
-  { s with asg := default, arena := default, watches := #[], flags := default, vars := 0, queue := {}, scores := {}, importLit := U32Vec.empty, importBits := ByteArray.empty, exportMap := U32Vec.empty, stats := default, size := 0, phaseBest := ByteArray.empty, phaseTarget := ByteArray.empty, frameDecision := U32Vec.empty, marks := ByteArray.empty, bestAssigned := 0, targetAssigned := 0 }
+  { s with asg := default, arena := default, watches := #[], flags := default, vars := 0, queue := {}, scores := {}, importLit := U32Vec.empty, importBits := ByteArray.empty, exportMap := U32Vec.empty, stats := default, size := 0, phaseBest := ByteArray.empty, phaseTarget := ByteArray.empty, frameDecision := ⟨ByteArray.mk (Array.replicate (4 * s.frameDecision.size) 0), s.frameDecision.size, by
+    show 4 * s.frameDecision.size ≤ (Array.replicate (4 * s.frameDecision.size) (0:UInt8)).size; simp⟩, marks := ByteArray.empty, bestAssigned := 0, targetAssigned := 0 }
 
 /-- The arena of `b` is the arena of `a` with the literals of the chain clauses renamed. -/
 structure ArenaRen (R : RenMap) (a b : Arena) : Prop where

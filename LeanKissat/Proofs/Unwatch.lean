@@ -443,8 +443,9 @@ theorem mw_frame (s : Solver) (lit hl' other : Lit) (r : Ref) (A : Arena) :
     (({ s.unwatchBlocking lit r with arena := A } : Solver).watchBlocking hl' other r).level = s.level ∧
     (({ s.unwatchBlocking lit r with arena := A } : Solver).watchBlocking hl' other r).propagate = s.propagate ∧
     (({ s.unwatchBlocking lit r with arena := A } : Solver).watchBlocking hl' other r).frameTrail = s.frameTrail ∧
-    (({ s.unwatchBlocking lit r with arena := A } : Solver).watchBlocking hl' other r).arena = A :=
-  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    (({ s.unwatchBlocking lit r with arena := A } : Solver).watchBlocking hl' other r).arena = A ∧
+    (({ s.unwatchBlocking lit r with arena := A } : Solver).watchBlocking hl' other r).frameDecision = s.frameDecision :=
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 /-- Moving the watch of position `i ∈ {0,1}` of the live clause `r` to position `j ≥ 2`. -/
 theorem moveWatch_ws {s : Solver} (hW : s.WatchStruct) (hl : s.arena.Layout) {r : Ref} (hr : s.LiveRef r)
@@ -456,7 +457,7 @@ theorem moveWatch_ws {s : Solver} (hW : s.WatchStruct) (hl : s.arena.Layout) {r 
     t.WatchStruct ∧ t.arena.Layout ∧ WriteOK s.arena t.arena r ∧ (t.clauseL r).Perm (s.clauseL r) ∧
     (∀ a b, t.BinWatched a b ↔ s.BinWatched a b) ∧ t.arena.lit r i = s.arena.lit r j ∧
     t.asg = s.asg ∧ t.vars = s.vars ∧ anaSide t = anaSide s ∧ t.level = s.level ∧ t.propagate = s.propagate ∧
-    t.frameTrail = s.frameTrail ∧ t.delayed = s.delayed := by
+    t.frameTrail = s.frameTrail ∧ t.frameDecision = s.frameDecision ∧ t.delayed = s.delayed := by
   obtain ⟨g1, g2, g3, g4, g5, g6, g7⟩ := hW.live r hr
   have hsz3 : 3 ≤ (s.arena.size r).toNat := g1
   generalize hlit : s.arena.lit r i = lit at ht
@@ -487,9 +488,9 @@ theorem moveWatch_ws {s : Solver} (hW : s.WatchStruct) (hl : s.arena.Layout) {r 
   have hvlit : s.ValidLit lit := by rw [← hlit]; exact g7 _ (hmem i (by omega))
   have hvhl : s.ValidLit hl' := by rw [← hhl]; exact g7 _ (hmem j hj)
   have hvoth : s.ValidLit other := by rw [← hoth]; exact g7 _ (hmem (1 - i) (by omega))
-  obtain ⟨eV, eD, eAsg, eAna, eLev, eProp, eFr, eA⟩ := mw_frame s lit hl' other r
+  obtain ⟨eV, eD, eAsg, eAna, eLev, eProp, eFr, eA, eFd⟩ := mw_frame s lit hl' other r
     ((s.arena.setLit r j lit).setLit r i hl')
-  rw [← ht] at eV eD eAsg eAna eLev eProp eFr eA
+  rw [← ht] at eV eD eAsg eAna eLev eProp eFr eA eFd
   -- step 1: unwatch
   obtain ⟨u1, u2⟩ := unwatchBlocking_spec hW hvlit hrr hclit
   -- step 2: the arena swap
@@ -569,7 +570,7 @@ theorem moveWatch_ws {s : Solver} (hW : s.WatchStruct) (hl : s.arena.Layout) {r 
       simp [e1, e2, hne1, Ne.symm hne1, List.count_append, count_bin_filter_keepRef]
   refine ⟨⟨fun l => (adE l).2, ?_, ?_, ?_, by rw [eD]; exact hW.delayed, ?_,
     by rw [eV]; exact hW.varsBound, binCnt_of_count hbc hW.binCnt⟩, by rw [eA]; exact sw1.layout, by rw [eA]; exact sw1, hperm, hBin, hti, eAsg, eV, eAna,
-    eLev, eProp, eFr, eD⟩
+    eLev, eProp, eFr, eFd, eD⟩
   · -- refOK
     intro l b x hm
     rw [hent] at hm
@@ -679,15 +680,17 @@ structure MoveRel (s t : Solver) (r : Ref) : Prop where
   level : t.level = s.level
   propagate : t.propagate = s.propagate
   frameTrail : t.frameTrail = s.frameTrail
+  frameDecision : t.frameDecision = s.frameDecision
   delayed : t.delayed = s.delayed
 
 theorem MoveRel.refl {s : Solver} (hW : s.WatchStruct) (hl : s.arena.Layout) (r : Ref) : MoveRel s s r :=
-  ⟨hW, hl, WriteOK.refl _ _ hl, List.Perm.refl _, fun _ _ => Iff.rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  ⟨hW, hl, WriteOK.refl _ _ hl, List.Perm.refl _, fun _ _ => Iff.rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 theorem MoveRel.trans {s t u : Solver} {r : Ref} (h1 : MoveRel s t r) (h2 : MoveRel t u r) : MoveRel s u r :=
   ⟨h2.ws, h2.layout, h1.write.trans h2.write, h2.perm.trans h1.perm, fun a b => (h2.bin a b).trans (h1.bin a b),
    h2.asg.trans h1.asg, h2.vars.trans h1.vars, h2.ana.trans h1.ana, h2.level.trans h1.level,
-   h2.propagate.trans h1.propagate, h2.frameTrail.trans h1.frameTrail, h2.delayed.trans h1.delayed⟩
+   h2.propagate.trans h1.propagate, h2.frameTrail.trans h1.frameTrail, h2.frameDecision.trans h1.frameDecision,
+   h2.delayed.trans h1.delayed⟩
 
 theorem MoveRel.live {s t : Solver} {r : Ref} (h : MoveRel s t r) : ∀ x, t.LiveRef x ↔ s.LiveRef x := by
   intro x; unfold LiveRef refsL; rw [h.write.chain]
@@ -747,7 +750,7 @@ theorem swap01_rel {s : Solver} (hW : s.WatchStruct) (hl : s.arena.Layout) {r : 
     by rw [eW, eV]; exact hW.watchesSize, by rw [eV]; exact hW.varsBound, by rw [eE]; exact hW.binCnt⟩,
     by rw [eA]; exact sw1.layout,
     by rw [eA]; exact sw1, hperm, fun a b => by unfold BinWatched; rw [eE], by rw [← ht], eV, by rw [← ht]; exact anaSide_arena _ _,
-    by rw [← ht], by rw [← ht], by rw [← ht], by rw [← ht]⟩
+    by rw [← ht], by rw [← ht], by rw [← ht], by rw [← ht], by rw [← ht]⟩
   · intro l b x hm
     rw [eE] at hm
     obtain ⟨k1, k2⟩ := hW.refOK l b x hm
@@ -824,8 +827,8 @@ theorem moveHighest_rel {s : Solver} (hW : s.WatchStruct) (hl : s.arena.Layout) 
       rw [hread (1 - i) (by omega), ite_eq_right (by omega), ite_eq_right (by omega)]
     have key : ∀ t, t = ({ s.unwatchBlocking (s.arena.lit r i) r with arena := (s.arena.setLit r hp (s.arena.lit r i)).setLit r i (s.arena.lit r hp) } : Solver).watchBlocking (s.arena.lit r hp) (s.arena.lit r (1 - i)) r → MoveRel s t r := by
       intro t ht
-      obtain ⟨m1, m2, m3, m4, m5, _, m7, m8, m9, m10, m11, m12, m13⟩ := moveWatch_ws hW hl hr hi hgt h3 ht
-      exact ⟨m1, m2, m3, m4, m5, m7, m8, m9, m10, m11, m12, m13⟩
+      obtain ⟨m1, m2, m3, m4, m5, _, m7, m8, m9, m10, m11, m12, m12', m13⟩ := moveWatch_ws hW hl hr hi hgt h3 ht
+      exact ⟨m1, m2, m3, m4, m5, m7, m8, m9, m10, m11, m12, m12', m13⟩
     apply key
     rw [h1]
     have f1 : ({ s.unwatchBlocking (s.arena.lit r i) r with arena := (s.arena.setLit r hp (s.arena.lit r i)).setLit r i (s.arena.lit r hp) } : Solver).crefLit (.large r) i = s.arena.lit r hp := e1

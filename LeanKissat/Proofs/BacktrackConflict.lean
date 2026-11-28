@@ -102,9 +102,9 @@ theorem updateTargetAndBestPhases_same (s : Solver) : Same s.updateTargetAndBest
     intro f hf
     unfold updateTargetAndBestPhases saveTargetPhases saveBestPhases
     split
-    · exact hf s ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    · exact hf s ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
     · dsimp only
-      split <;> split <;> exact hf _ ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+      split <;> split <;> exact hf _ ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   exact h (fun t => Same t s) (fun t ht => ht)
 
 theorem updateTargetAndBestPhases_flags (s : Solver) : s.updateTargetAndBestPhases.flags = s.flags := by

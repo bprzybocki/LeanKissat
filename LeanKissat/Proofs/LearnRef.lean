@@ -30,7 +30,7 @@ theorem determineNewLevel_spec (s : Solver) (j : UInt32) :
   split
   · exact ⟨Quiet.refl _, Or.inl rfl⟩
   · split
-    · exact ⟨⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, ⟨rfl, rfl, rfl, rfl⟩⟩, Or.inr rfl⟩
+    · exact ⟨⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, ⟨rfl, rfl, rfl, rfl⟩⟩, Or.inr rfl⟩
     · exact ⟨Quiet.refl _, Or.inl rfl⟩
 
 theorem swap_perm (c : U32Vec) (q : Nat) (hq1 : 1 ≤ q) (hq : q < c.size) :
@@ -254,7 +254,7 @@ theorem LPre.of_same {Φ : (Nat → Bool) → Prop} {s t : Solver} {P : Nat} (h 
     LPre Φ t P := by
   refine ⟨hS.sinvA h.inv, hS.staleOK h.stale, by rw [hw]; exact h.watching, by rw [hS.level]; exact h.level, fun c hc' => ?_,
     by rw [show t.framesL = s.framesL by simp [framesL, hS.frameTrail]]; exact h.framesLe,
-    h.implied.perm (fun x hx => hc.mem_iff.mpr hx), fun y hy => ?_, h.marks.congr hm,
+    h.implied.perm (fun x hx => hc.mem_iff.mpr hx), fun y hy => ?_, h.marks.congr hm hS.vars,
     h.ll.congr hl (by unfold refsL; rw [hS.arena])⟩
   · rw [invSAt_congr hS.asg hS.frameTrail]; exact h.invP c ((hS.inDB c).mp hc')
   · unfold ValidLit; rw [hS.vars]; exact h.valid y (hc.mem_iff.mp hy)
@@ -341,10 +341,13 @@ theorem largeTail_act {s t : Solver} (ref : Ref) {x : Lit} (nF : actF t.flags = 
     unfold nvF; rw [hu.act, nF, hcl x hx]; rfl
   exact h1.assign hc hv hun hN _ _ _ _
 
+theorem AF.of_arena (t : Solver) (a : Arena) (h : Arena.Same t.arena a) : AF ({ t with arena := a } : Solver) t :=
+  ⟨rfl, rfl, rfl, rfl, rfl, fun _ => rfl, rfl, h, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
+    rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
 theorem withUsed_af {Φ : (Nat → Bool) → Prop} {t : Solver} {ref : Ref} (n1 : SInv Φ t) (n2 : t.LiveRef ref) :
-    AF (withUsed t ref) t := by
-  refine ⟨rfl, rfl, rfl, rfl, rfl, fun _ => rfl, rfl, ?_, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, withUsed_units t ref⟩
-  exact setUsed_same n1.layout n2.1 MAX_USED
+    AF (withUsed t ref) t :=
+  AF.of_arena t _ (setUsed_same n1.layout n2.1 MAX_USED)
 
 theorem withUsed_asg (t : Solver) (ref : Ref) : (withUsed t ref).asg = t.asg := rfl
 
@@ -625,7 +628,7 @@ theorem learnReference_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {P : Nat
   have hget0 : ((s.clause.set! q (s.clause.get! 1)).set! 1 jl).get! 0 = s.clause.get! 0 := by
     rw [U32Vec.get!_set!_ne _ _ _ _ (by omega), U32Vec.get!_set!_ne _ _ _ _ (by omega)]
   generalize hs1 : ({ s with clause := (s.clause.set! q (s.clause.get! 1)).set! 1 jl } : Solver) = s1 at ⊢
-  have hS1 : Same s1 s := by rw [← hs1]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  have hS1 : Same s1 s := by rw [← hs1]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   have hf1 : s1.flags = s.flags := by rw [← hs1]
   have hk1 : actKey s1 = actKey s := actKey_of_asg (by rw [hf1]) hS1.asg hS1.vars (by rw [← hs1]) (by rw [← hs1])
     (by rw [← hs1]) hS1.inDB (by rw [hf1]) (by rw [← hs1]; exact unitsKey_eq rfl rfl rfl rfl)
@@ -654,7 +657,7 @@ theorem learnReference_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {P : Nat
     rw [UInt32.le_iff_toNat_le] at this; rw [UInt32.lt_iff_toNat_lt]; omega
   obtain ⟨b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, -, bact, bfl⟩ := backtrackAfterConflict_specA hp2.inv hp2.stale hp2.level hlt hp2.invP hp2.framesLe
   have ax3 := backtrackAfterConflict_auxSide s2 nl
-  have ok2 := learnedClauseOK_spec (s2.backtrackAfterConflict nl) (hp2.marks.congr (auxSide_marks ax3))
+  have ok2 := learnedClauseOK_spec (s2.backtrackAfterConflict nl) (hp2.marks.congr (auxSide_marks ax3) b8)
   have hm3 : IrrMono s (s2.backtrackAfterConflict nl) :=
     ((IrrMono.of_eq hS1.asg hS1.arena hS1.watches).trans
       (IrrMono.of_eq d1.same.asg d1.same.arena d1.same.watches)).trans
@@ -749,7 +752,7 @@ theorem learnPrefix_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {P : Nat} (
     rw [UInt32.le_iff_toNat_le] at this; rw [UInt32.lt_iff_toNat_lt]; omega
   obtain ⟨b1, _, b3, b4, _, b6, b7, b8, b9, b10, b11, -, bact, bfl⟩ := backtrackAfterConflict_specA hp2.inv hp2.stale hp2.level hlt hp2.invP hp2.framesLe
   have ax3 := backtrackAfterConflict_auxSide s2 nl
-  have ok2 := learnedClauseOK_spec (s2.backtrackAfterConflict nl) (hp2.marks.congr (auxSide_marks ax3))
+  have ok2 := learnedClauseOK_spec (s2.backtrackAfterConflict nl) (hp2.marks.congr (auxSide_marks ax3) b8)
   have hm3 : IrrMono s (s2.backtrackAfterConflict nl) :=
     (IrrMono.of_eq d1.same.asg d1.same.arena d1.same.watches).trans
       (IrrMono.of_keep b6 b7 b10 (fun l h1 h2 => b11 l h1 (by rw [h2]; exact Nat.zero_le _)))
@@ -850,7 +853,7 @@ theorem learnUnitTail_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (h : Clau
     unfold learnUnitTail learnedUnit assignUnit
     dsimp only
     split
-    · exact ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, ⟨rfl, rfl, rfl, rfl⟩⟩
+    · exact ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, ⟨rfl, rfl, rfl, rfl⟩⟩
     · exact Quiet.refl _
   generalize learnUnitTail (s.clause.get! 0) s = t at hq ⊢
   have hS := hq.same
@@ -968,7 +971,7 @@ open Arena
 theorem updateLearned_quiet (s : Solver) (g n : UInt32) : Quiet (s.updateLearned g n) s := by
   unfold updateLearned modifyAverages
   dsimp only
-  split <;> exact ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, ⟨rfl, rfl, rfl, rfl⟩⟩
+  split <;> exact ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, ⟨rfl, rfl, rfl, rfl⟩⟩
 
 theorem learnReference_zero {Φ : (Nat → Bool) → Prop} {s : Solver} {P : Nat} (h : LPre Φ s P)
     (hn : s.clause.size = 0) (notUip : Lit) (glue : UInt32) :
@@ -980,7 +983,7 @@ theorem learnReference_zero {Φ : (Nat → Bool) → Prop} {s : Solver} {P : Nat
   dsimp only
   have hsz : ((s.clause.set! q (s.clause.get! 1)).set! 1 jl).size = 0 := by simp [hn]
   generalize hs1 : ({ s with clause := (s.clause.set! q (s.clause.get! 1)).set! 1 jl } : Solver) = s1 at ⊢
-  have hS1 : Same s1 s := by rw [← hs1]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  have hS1 : Same s1 s := by rw [← hs1]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   have hcl1 : s1.clause.size = 0 := by rw [← hs1]; exact hsz
   have hp1 : LPre Φ s1 P := h.of_same hS1 (by rw [← hs1])
     (by rw [show s1.clause.view = [] from List.eq_nil_of_length_eq_zero (by simp [hcl1]),
@@ -1015,7 +1018,7 @@ theorem learnUnitTail_uf {Φ : (Nat → Bool) → Prop} {s : Solver} (h : Clause
     unfold learnUnitTail learnedUnit assignUnit
     dsimp only
     split
-    · exact ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, ⟨rfl, rfl, rfl, rfl⟩⟩
+    · exact ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, ⟨rfl, rfl, rfl, rfl⟩⟩
     · exact Quiet.refl _
   have hcl : (learnUnitTail (s.clause.get! 0) s).clause = s.clause := by
     rw [hq.clause]; exact anaSide_clause (assign_anaSide _ _ _ _ _ _)

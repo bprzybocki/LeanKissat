@@ -186,7 +186,7 @@ theorem UnI.push {u0 : Nat} {units : Array Lit} {failed : Nat} (h : UnI Φ x u0 
     · omega
 
 /-- The result of the candidate loop. -/
-def CRes (Φ : (Nat → Bool) → Prop) (S : Solver) (u0 : Nat) (r : BBRound) : Prop :=
+def BBCRes (Φ : (Nat → Bool) → Prop) (S : Solver) (u0 : Nat) (r : BBRound) : Prop :=
   r.s.notPorted = true ∨ (BBI Φ S r.s ∧ UnI Φ r.s u0 r.units r.failed ∧ CandOK S r.cands ∧
     (r.s.trailL = [] → r.s.level = 0) ∧
     (r.inconsistent ≠ INVALID_LIT → Implied Φ [r.inconsistent] ∧ r.inconsistent ∈ r.s.trailL))
@@ -199,7 +199,7 @@ theorem bbCandLoop_spec (hS : SearchInv Φ S) (hl0 : S.level = 0) (cands : Array
     (tl : UInt64) (u0 : Nat) :
     ∀ (n i : Nat) (kept : Array Lit) (failed : Nat) (units : Array Lit) (x : Solver), cands.size - i < n →
       BBI Φ S x → CandOK S kept → UnI Φ x u0 units failed → (x.trailL = [] → x.level = 0) →
-      CRes Φ S u0 (backboneCandLoop cands tl i kept failed units x) := by
+      BBCRes Φ S u0 (backboneCandLoop cands tl i kept failed units x) := by
   have hc := hS.inv.core
   intro n
   induction n with
@@ -361,7 +361,7 @@ theorem BBI.root (hS : SearchInv Φ S) (hz : BBI Φ S x) (hT : x.trailL = []) (h
     ByteArray.ext_get! _ _ hz.vsize (fun j => by rw [hz.vals, hT]; unfold ovl; simp)
   have hp : x.propagate = 0 := by have := hz.prop; rw [hT] at this; simpa using this
   have hF : SFr (scratchOf S x) S :=
-    ⟨⟨rfl, rfl, rfl, rfl, rfl, by show x.level = S.level; rw [hl, hSl], rfl, by show x.propagate = S.propagate; rw [hp, hSp], rfl⟩,
+    ⟨⟨rfl, rfl, rfl, rfl, rfl, by show x.level = S.level; rw [hl, hSl], rfl, by show x.propagate = S.propagate; rw [hp, hSp], rfl, rfl⟩,
       rfl, rfl, rfl, rfl, rfl, hz.act, hz.fx, DecStep.of_eq rfl rfl rfl, rfl⟩
   have hS1 := hF.searchInv hS
   have e := eq_withLR_of_strip hz.strip hv
@@ -390,7 +390,7 @@ theorem learnedUnit_spec (hS : SearchInv Φ s) {x : Lit} (hx : s.ValidLit x)
     assign_asg_eq _ _ _ _ _ _
   refine ⟨⟨a1, fun c hc' => ?_, clean_of_bits (by rw [hasg]; exact assign_bitsShrink _ _ _ _ _ _) hS.clean, ?_,
     fun e => hS.incons (by rw [← Flg.inconsistent hflg]; exact e), by rw [Flg.watching hflg]; exact hS.watching,
-    hS.imp.flg hflg, hS.marks.congr (assign_marks _ _ _ _ _ _),
+    hS.imp.flg hflg, hS.marks.congr (assign_marks _ _ _ _ _ _) (Flg.vars hflg),
     hS.ll.congr (assign_lastLearned _ _ _ _ _ _) (by unfold refsL; rw [assign_arena]),
     hS.act.assign hc hx hun hnv _ _ _ _⟩, ⟨assign_irrMono hc hx hun, IMap.of_flg hflg⟩⟩
   · have hc'' : s.InDB c := (inDB_congr (assign_watches _ _ _ _ _ _) (assign_arena _ _ _ _ _ _) c).mp hc'
@@ -519,7 +519,7 @@ theorem RStart.pgood {s0 s : Solver} (h : RStart Φ s0 s) : PGood Φ s0 s :=
   ⟨fun e => by rw [h.inc] at e; simp at e, fun _ => ⟨h.inv, h.cont, h.level, h.prop, h.unfl⟩⟩
 
 /-- The result of the rounds: the state and the literal of a failed forced assignment. -/
-def RRes (Φ : (Nat → Bool) → Prop) (s0 : Solver) (res : Solver × Array Lit × Lit) : Prop :=
+def BBRRes (Φ : (Nat → Bool) → Prop) (s0 : Solver) (res : Solver × Array Lit × Lit) : Prop :=
   res.1.notPorted = true ∨ (PGood Φ s0 res.1 ∧ (res.2.2 ≠ INVALID_LIT → res.1.inconsistent = false ∧
     Implied Φ [res.2.2] ∧ res.1.ValidLit res.2.2 ∧ (¬ res.1.IsTrue res.2.2 ∧ ¬ res.1.IsFalse res.2.2) ∧
     nvF res.1.flags res.1.asg (IDX res.2.2).toNat = false))
@@ -531,13 +531,13 @@ theorem CandOK.of_nsame {s t : Solver} {c : Array Lit} (h : CandOK s c) (hv : t.
 theorem backboneRounds_spec {s0 : Solver} (tl : UInt64) (rl : Nat) : ∀ (n round : Nat) (cands : Array Lit)
     (failed : Nat) (units : Array Lit) (s : Solver), rl - round < n → RStart Φ s0 s → CandOK s cands →
     (∀ u ∈ units.toList, Implied Φ [u]) → failed = units.size →
-    RRes Φ s0 (backboneRounds tl rl round cands failed units s) := by
+    BBRRes Φ s0 (backboneRounds tl rl round cands failed units s) := by
   intro n
   induction n with
   | zero => intro _ _ _ _ _ h; omega
   | succ n ih =>
   intro round cands failed units s hn hR hC hu hf
-  have stay : RRes Φ s0 (s, cands, INVALID_LIT) := Or.inr ⟨hR.pgood, fun h => absurd rfl h⟩
+  have stay : BBRRes Φ s0 (s, cands, INVALID_LIT) := Or.inr ⟨hR.pgood, fun h => absurd rfl h⟩
   rw [backboneRounds]
   split
   · exact stay
@@ -722,7 +722,7 @@ theorem schedule_candOK {s : Solver} (hsm : s.vars.toNat < 2 ^ 30) : CandOK s s.
     · exact ha
 
 theorem sfr_setBB (t : Solver) (idx : UInt32) (l : Lit) (on : Bool) : SFr (t.setVarFlag idx (backboneBit l) on) t :=
-  ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, (setVarFlag_bb t idx l on).1,
+  ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, (setVarFlag_bb t idx l on).1,
     (setVarFlag_bb t idx l on).2, DecStep.of_eq rfl rfl rfl, rfl⟩
 
 theorem keep_sfr (s : Solver) (cands : Array Lit) : SFr (s.keepBackboneCandidates cands) s := by

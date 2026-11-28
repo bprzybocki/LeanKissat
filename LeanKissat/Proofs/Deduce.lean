@@ -135,14 +135,15 @@ set_option linter.deprecated.syntax false
 /-- The fields fixed by pure bookkeeping updates. -/
 def frameOf (s : Solver) := (s.asg, s.arena, s.watches, s.delayed, s.vars, s.level, s.frameTrail,
   s.propagate, s.options, s.importLit, s.inconsistent, s.conflictLit0, s.conflictLit1, s.clause,
-  s.watching, s.probing, s.importBits, s.marks, s.lastLearned, s.flags, s.queue, s.scores, s.stable, s.exportMap, s.units)
+  s.watching, s.probing, s.importBits, s.marks, s.lastLearned, s.flags, s.queue, s.scores, s.stable, s.exportMap, s.units,
+  s.frameDecision)
 
 theorem AF.of_frame {t s : Solver} (h : frameOf t = frameOf s) : AF t s := by
   simp only [frameOf, Prod.mk.injEq] at h
-  obtain ⟨ha, har, hw, hd, hv, hl, hf, hp, ho, hi, hc, h0, h1, _, hwa, hpr, hib, hmk, hll, hfl, hq, hsc, hst, hex, hun⟩ := h
+  obtain ⟨ha, har, hw, hd, hv, hl, hf, hp, ho, hi, hc, h0, h1, _, hwa, hpr, hib, hmk, hll, hfl, hq, hsc, hst, hex, hun, hfd⟩ := h
   exact ⟨by rw [ha], by rw [ha], by rw [ha], by rw [ha], by rw [ha], fun _ => by rw [ha], by rw [ha],
     by rw [har]; exact Arena.Same.refl _, hw, hd, hv, hl, hf, hp, ho, hi, hc, h0, h1, hwa, hpr, hib, hmk, hll, by rw [ha],
-    by rw [hfl], hq, hsc, hst, hex, by rw [hfl], hun⟩
+    by rw [hfl], hq, hsc, hst, hex, by rw [hfl], hun, hfd⟩
 
 theorem recomputeGlue_frame (s : Solver) (ref : Ref) (limit : UInt32) :
     frameOf (s.recomputeGlue ref limit).2 = frameOf s := by
@@ -203,7 +204,9 @@ theorem recomputeGlue_stable : (s.recomputeGlue ref limit).2.stable = s.stable :
 theorem recomputeGlue_exportMap : (s.recomputeGlue ref limit).2.exportMap = s.exportMap := by
   have := recomputeGlue_frame s ref limit; simp only [frameOf, Prod.mk.injEq] at this; exact this.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
 theorem recomputeGlue_units : (s.recomputeGlue ref limit).2.units = s.units := by
-  have := recomputeGlue_frame s ref limit; simp only [frameOf, Prod.mk.injEq] at this; exact this.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2
+  have := recomputeGlue_frame s ref limit; simp only [frameOf, Prod.mk.injEq] at this; exact this.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+theorem recomputeGlue_frameDecision : (s.recomputeGlue ref limit).2.frameDecision = s.frameDecision := by
+  have := recomputeGlue_frame s ref limit; simp only [frameOf, Prod.mk.injEq] at this; exact this.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2
 end RG
 
 theorem markClauseAsUsed_asg (s : Solver) (ref : Ref) : (s.markClauseAsUsed ref).asg = s.asg := by
@@ -288,6 +291,12 @@ theorem markClauseAsUsed_frameTrail (s : Solver) (ref : Ref) : (s.markClauseAsUs
   · rfl
   · dsimp only
     split <;> (try split) <;> (try split) <;> simp [recomputeGlue_frameTrail]
+theorem markClauseAsUsed_frameDecision (s : Solver) (ref : Ref) : (s.markClauseAsUsed ref).frameDecision = s.frameDecision := by
+  unfold markClauseAsUsed recomputeAndPromote promoteClause
+  split
+  · rfl
+  · dsimp only
+    split <;> (try split) <;> (try split) <;> simp [recomputeGlue_frameDecision]
 theorem markClauseAsUsed_propagate (s : Solver) (ref : Ref) : (s.markClauseAsUsed ref).propagate = s.propagate := by
   unfold markClauseAsUsed recomputeAndPromote promoteClause
   split
@@ -392,7 +401,8 @@ theorem markClauseAsUsed_af (s : Solver) (ref : Ref) (hl : s.arena.Layout)
     markClauseAsUsed_probing s ref, markClauseAsUsed_importBits s ref, markClauseAsUsed_marks s ref,
     markClauseAsUsed_lastLearned s ref, by rw [e1], by rw [markClauseAsUsed_flags],
     (markClauseAsUsed_hq s ref).1, (markClauseAsUsed_hq s ref).2.1, (markClauseAsUsed_hq s ref).2.2,
-    markClauseAsUsed_exportMap s ref, by rw [markClauseAsUsed_flags], markClauseAsUsed_units s ref⟩
+    markClauseAsUsed_exportMap s ref, by rw [markClauseAsUsed_flags], markClauseAsUsed_units s ref,
+    markClauseAsUsed_frameDecision s ref⟩
 
 end Solver
 end LeanKissat

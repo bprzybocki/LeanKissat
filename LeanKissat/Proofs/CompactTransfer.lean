@@ -113,6 +113,8 @@ theorem Ren.level {R : RenMap} {a b : Solver} (hR : Ren R a b) : b.level = a.lev
   have := congrArg Solver.level hR.strip; exact this
 theorem Ren.frameTrail {R : RenMap} {a b : Solver} (hR : Ren R a b) : b.frameTrail = a.frameTrail := by
   have := congrArg Solver.frameTrail hR.strip; exact this
+theorem Ren.fdsz {R : RenMap} {a b : Solver} (hR : Ren R a b) : b.frameDecision.size = a.frameDecision.size := by
+  have := congrArg (fun x : Solver => x.frameDecision.size) hR.strip; exact this
 theorem Ren.propagate {R : RenMap} {a b : Solver} (hR : Ren R a b) : b.propagate = a.propagate := by
   have := congrArg Solver.propagate hR.strip; exact this
 theorem Ren.framesL {R : RenMap} {a b : Solver} (hR : Ren R a b) : b.framesL = a.framesL := by
@@ -131,7 +133,7 @@ theorem Ren.levelOK {R : RenMap} {a b : Solver} (hR : Ren R a b) (h : a.LevelOK)
     fun f hf => by rw [hR.framesL] at hf; rw [hR.propagate]; exact h.framesLe f hf,
     by rw [hR.propagate, hR.trail_len]; exact h.propLe, by rw [hR.framesL]; exact h.strict,
     fun f hf => by rw [hR.framesL] at hf; rw [hR.trail_len]; exact h.framesLt f hf,
-    by rw [hR.frameTrail]; exact h.frames0⟩
+    by rw [hR.frameTrail]; exact h.frames0, by rw [hR.fdsz, hR.frameTrail]; exact h.fsz⟩
   · obtain ⟨hyn, ht⟩ := (hR.isTrue y).mp hy
     rw [hR.lvl_sL hyn, hR.level]; exact h.trueLe _ ht
   · rw [hR.trail_get?] at hl

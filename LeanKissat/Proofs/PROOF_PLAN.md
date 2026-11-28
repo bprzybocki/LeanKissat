@@ -344,8 +344,8 @@ Code changes for provability (behavior-preserving, difftested `--plain`, `--basi
     `ProbeSpec`): `probe_ok`: the probing procedure meets `ProbeOK`. During probing the state is at
     the root, propagated and flushed, or refuting (`PGood`); every technique keeps it or stops at an
     unported procedure or a failed check (`PStepOK`). The ported techniques are the backbone
-    computation and transitive reduction; the entries of the others stop with `notPorted` when they
-    would run.
+    computation, transitive reduction and vivification; the entries of the others stop with
+    `notPorted` when they would run.
     * Backbone (`backbone.c`): the temporary assignments over the root state `S` (`BBI`: the values
       of `S` with the temporary trail literals true; each temporary literal is a decision, an
       implied unit, or implied by an earlier one through a binary clause of `S`). `bbAnalyze_spec`:
@@ -362,6 +362,19 @@ Code changes for provability (behavior-preserving, difftested `--plain`, `--basi
       are counted by `Del`), `tDelete_spec` the removal, `tFinal_spec` the state after the
       compaction of the watches of `src` (search invariants, `Cont` with a semantic `CovRel`),
       `transitiveReduce_spec`, `transitive_ok`.
+    * Vivification (`vivify.c`; `PropIgnore`, `VivifyBase` to `VivifyRound`): above the root the
+      state keeps only the root-level watch invariant (`VB`, as for `PropBeyond`): a level-sorted
+      trail whose decisions are recorded in their frames (`LevelOK.fsz`: one frame per level), and
+      binary reasons follow from binary clauses. Propagation ignoring the candidate (`PropIgnore`)
+      keeps the candidate from becoming a reason (`NRc`). The analysis (`ana_sem`) shows the
+      deduced clause implied by the formula, and with irredundant reasons only the candidate an
+      asymmetric tautology (removed under the semantic coverage). Every outcome (subsumed, learned
+      as a unit, a binary or a shrunken clause, removed, kept or instantiated) keeps the round state
+      `VC` (`vivifyClause_spec`, `vivifyRoundLoop_spec`). A round flushes the large watches
+      (`flush_nw`), simplifies and schedules the candidates at the root with only binary watches
+      (`NW`, `simplify_spec`, `schedule_spec`), sorts them (`sort_spec`; sorting the literals of a
+      clause permutes a segment of the arena, `SortFrame`) and watches the large clauses again
+      (`NW.rewatch`, `roundSetup_spec`). `vivifyRounds_spec` (the tiers), `vivify_ok`.
     * Coverage is semantic (`CovS`, `TauOK`): every input clause is covered under every assignment
       satisfying the irredundant clauses and the root units, since transitive reduction removes
       irredundant clauses implied by others.
@@ -375,8 +388,26 @@ Code changes for provability (behavior-preserving, difftested `--plain`, `--basi
     --vivifytier2=0 --vivifytier3=0 --probeinit=10 --probeint=10` (alone, with `--transitivekeep=0`,
     and with compaction) on instances where a metrics build of C Kissat reports backbone units and
     transitive reductions.
+    Vivification port checks (C asserts, unreachable in practice): the candidate is not garbage
+    and not a reason, `solver->clause` and `solver->analyzed` are empty before the deduction, the
+    deduction loop terminates within its fuel, a learned unit is unassigned, the backtrack level of
+    `vivify_learn_large` is at most the current level, a strengthened clause stays large and a
+    binary strengthening keeps exactly two literals, the reestablished watch level is positive, the
+    sorted literals are the decisions of their levels at the instantiation and its literal becomes
+    unassigned after backtracking, and a simplified candidate keeps at least three literals.
+    Port refactors (behavior-preserving, difftested): `vivifyReasonBacktrack` is factored out of
+    `vivify_clause`, the literal loop of `large_strengthen_after_instantiation` is the recursive
+    `instFilter`, `vivifyRound` stops after a failed check during scheduling, and the tier rounds
+    of `kissat_vivify` are staged (`vivifyBudgetRound`, `vivifyRounds`). `Arena.chain` is computed
+    tail-recursively for `clauseRefsFrom` and `rewatchClauses` (`chainArr`; the non-tail-recursive
+    version overflowed the stack on large instances). Difftested with the options above with
+    vivification enabled (alone and with compaction) and on SAT Anniversary Track instances.
 
 ### Findings (not bugs, implicit invariants made explicit)
+* C allocates one mark per literal; `flush_large_watches` removes duplicate binary watches with
+  marks indexed by the other literal. The proof makes the size explicit (`MarksClean`:
+  `2 * vars ≤ marks.size`), which also gives the symmetric watch counts (`WatchStruct.binCnt`)
+  after the duplicate removal.
 * Transitive reduction removes one watch of the reduced clause from the watch list of `dst` and
   marks the other one in the list of `src`. If binary watches were only symmetric as sets, a
   duplicated binary clause watched twice on one side and once on the other could keep a one-sided

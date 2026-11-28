@@ -191,6 +191,7 @@ structure CollOut (u : Solver) (start : Ref) (P Q N : List Ref) (f : Solver) : P
   delayed : f.delayed = u.delayed
   level : f.level = u.level
   frameTrail : f.frameTrail = u.frameTrail
+  frameDecision : f.frameDecision = u.frameDecision
   propagate : f.propagate = u.propagate
   clause : f.clause = u.clause
   flg : Flg f = Flg u
@@ -237,14 +238,16 @@ structure SFields (f u : Solver) : Prop where
   scores : f.scores = u.scores
   stable : f.stable = u.stable
   units : f.units = u.units
+  frameDecision : f.frameDecision = u.frameDecision
 
 theorem SFields.trans {a b c : Solver} (h1 : SFields a b) (h2 : SFields b c) : SFields a c :=
   ⟨h1.vars.trans h2.vars, h1.delayed.trans h2.delayed, h1.level.trans h2.level, h1.frameTrail.trans h2.frameTrail,
     h1.propagate.trans h2.propagate, h1.clause.trans h2.clause, h1.flg.trans h2.flg, h1.marks.trans h2.marks,
-    h1.queue.trans h2.queue, h1.scores.trans h2.scores, h1.stable.trans h2.stable, h1.units.trans h2.units⟩
+    h1.queue.trans h2.queue, h1.scores.trans h2.scores, h1.stable.trans h2.stable, h1.units.trans h2.units,
+    h1.frameDecision.trans h2.frameDecision⟩
 
 theorem sfields_RW {f t : Solver} (h : stripRW f = stripRW t) : SFields f t := by
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · have := congrArg Solver.vars h; exact this
   · have := congrArg Solver.delayed h; exact this
   · have := congrArg Solver.level h; exact this
@@ -257,9 +260,10 @@ theorem sfields_RW {f t : Solver} (h : stripRW f = stripRW t) : SFields f t := b
   · have := congrArg Solver.scores h; exact this
   · have := congrArg Solver.stable h; exact this
   · have := congrArg Solver.units h; exact this
+  · have := congrArg Solver.frameDecision h; exact this
 
 theorem sfields_T {f t : Solver} (h : stripT f = stripT t) : SFields f t := by
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · have := congrArg Solver.vars h; exact this
   · have := congrArg Solver.delayed h; exact this
   · have := congrArg Solver.level h; exact this
@@ -272,9 +276,10 @@ theorem sfields_T {f t : Solver} (h : stripT f = stripT t) : SFields f t := by
   · have := congrArg Solver.scores h; exact this
   · have := congrArg Solver.stable h; exact this
   · have := congrArg Solver.units h; exact this
+  · have := congrArg Solver.frameDecision h; exact this
 
 theorem sfields_W {f t : Solver} (h : stripW f = stripW t) : SFields f t := by
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · have := congrArg Solver.vars h; exact this
   · have := congrArg Solver.delayed h; exact this
   · have := congrArg Solver.level h; exact this
@@ -287,6 +292,7 @@ theorem sfields_W {f t : Solver} (h : stripW f = stripW t) : SFields f t := by
   · have := congrArg Solver.scores h; exact this
   · have := congrArg Solver.stable h; exact this
   · have := congrArg Solver.units h; exact this
+  · have := congrArg Solver.frameDecision h; exact this
 
 theorem filt_congr {w u : Solver} (ha : w.arena = u.arena) (hs : w.asg = u.asg) (o : Ref) : filt w o = filt u o := by
   unfold filt clauseL rootF value level'; rw [ha, hs]
@@ -424,7 +430,7 @@ theorem collOut_of {Φ : (Nat → Bool) → Prop} {u : Solver} {start : Ref} {P 
     omega
   refine ⟨hlay, hch, hNf, hpv, ?_, ?_, ?_, ?_, hR.words, by rw [hR.wsz, hO.wsz, f2], hfasg,
     by rw [hFt, hO.rsz.1, hO.rsz.2, e2]; exact ⟨rfl, rfl⟩, fun i b hb => ?_, ?_, ?_, hSF.vars, hSF.delayed,
-    hSF.level, hSF.frameTrail, hSF.propagate, hSF.clause, hSF.flg, hSF.marks,
+    hSF.level, hSF.frameTrail, hSF.frameDecision, hSF.propagate, hSF.clause, hSF.flg, hSF.marks,
     by rw [← hll]; have := congrArg Solver.lastLearned hR.frame; exact this, hactF, hfxF,
     ⟨hSF.queue, hSF.scores, hSF.stable⟩, hSF.units,
     fun n hn => by unfold Arena.shrunken; rw [flag_eq_of_word0 (hR.done n hn).1]; exact hO.shr n hn, hbcnt⟩
@@ -977,7 +983,7 @@ theorem CollOut.final (hC : CollOut u start P Q N f) (h : ColPre Φ u start P Q)
     · intro j; rw [v1]; exact hc.domain j
   have hlev : f.LevelOK := by
     have hl := hs.levelOK
-    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
     · rw [eT, eL, hC.level]; exact hl.trueLe
     · rw [eTr, eL, eP]; exact hl.pushLe
     · rw [eFr]; exact hl.sorted
@@ -987,6 +993,7 @@ theorem CollOut.final (hC : CollOut u start P Q N f) (h : ColPre Φ u start P Q)
     · rw [eFr]; exact hl.strict
     · rw [eFr, eTr]; exact hl.framesLt
     · rw [hC.frameTrail]; exact hl.frames0
+    · rw [hC.frameDecision, hC.frameTrail]; exact hl.fsz
   have hrs : f.ReasonSizes := by
     obtain ⟨r1, r2, r3, r5, r6⟩ := hs.rsizes
     refine ⟨by rw [hC.rsz.1, hC.vars]; exact r1, by rw [hC.rsz.2, hC.vars]; exact r2, fun j hj => ?_, ?_, ?_⟩
@@ -1012,7 +1019,7 @@ theorem rewatchClause_np (s : Solver) (ref : Ref) : (s.rewatchClause ref).notPor
   dsimp only [rwS]
 
 theorem rewatchClauses_np (t : Solver) (start : Ref) : (t.rewatchClauses start).notPorted = t.notPorted := by
-  unfold rewatchClauses
+  rw [rewatchClauses_eq]
   generalize t.arena.chain start t.arena.sizeWards = L
   induction L generalizing t with
   | nil => rfl

@@ -291,7 +291,7 @@ theorem watchLargeClauses_eq (s : Solver) :
   show ({ { s with watches := #[], arena := {} } with
       watches := (forIn (m := Id) (s.arena.clauseRefsFrom 0) (s.watches, s.arena) (wlBody s)).1,
       arena := (forIn (m := Id) (s.arena.clauseRefsFrom 0) (s.watches, s.arena) (wlBody s)).2 } : Solver) = _
-  rw [clauseRefsFrom, Array.forIn_toList.symm, List.toList_toArray, wl_forIn]
+  rw [clauseRefsFrom_eq, Array.forIn_toList.symm, List.toList_toArray, wl_forIn]
   exact eq_of_stripRW (wl_fold_strip (s.arena.chain 0 s.arena.sizeWards) s)
 
 
@@ -926,7 +926,7 @@ theorem flw_main {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInv Φ s) (h
   · apply forIn_range_all (FLO s) _ _ ?_ _ ?_
     · intro j st hj hst
       exact ⟨_, rfl, flo_step hs j hj st hst⟩
-    · refine ⟨rfl, rfl, hmk, rfl, fun j hj => absurd hj (by omega), fun _ _ => rfl, rfl, fun pr hpr => ?_,
+    · refine ⟨rfl, rfl, hmk.1, rfl, fun j hj => absurd hj (by omega), fun _ _ => rfl, rfl, fun pr hpr => ?_,
         fun a b ha => absurd ha (by omega)⟩
       simp [pairsOf] at hpr
       obtain ⟨a, ha, _⟩ := hpr
@@ -934,7 +934,7 @@ theorem flw_main {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInv Φ s) (h
       omega
   · intro st hst
     obtain ⟨f1, f2, f3, f4, f5, f6, f7, f8, f9⟩ := hst
-    have hm : st.2.1 = s.marks := ByteArray.ext_get! _ _ f2 (fun j => by rw [f3, hmk])
+    have hm : st.2.1 = s.marks := ByteArray.ext_get! _ _ f2 (fun j => by rw [f3, hmk.1])
     refine ⟨?_, f4, f5, f6, f7, f8, f9⟩
     show strip { st.2.2.2 with marks := st.2.1, watches := st.2.2.1 } = _
     have := congrArg (fun x : Solver => ({ x with marks := st.2.1, watches := st.2.2.1 } : Solver)) f1
@@ -1132,7 +1132,7 @@ theorem connectLargeCounters_spec (values : ByteArray) (s : Solver) (refs : U32V
   apply forIn_list_inv_mem (fun st : Solver × U32Vec × Array WVec × Array UInt32 × Array UInt32 × Array UInt32 ×
     Nat × Float => CLFr s st.1 ∧ WssFr n W0 st.2.2.1) _ _ ?_ _ ⟨CLFr.refl s, hW⟩
   intro c hc st hst
-  have hc' : c ∈ s.arena.chain 0 s.arena.sizeWards := by simpa [clauseRefsFrom] using hc
+  have hc' : c ∈ s.arena.chain 0 s.arena.sizeWards := by simpa [clauseRefsFrom_eq] using hc
   split
   · exact hst
   split
@@ -1991,7 +1991,7 @@ theorem RebuildPre.searchInv (h : RebuildPre u A W P) (hS : SearchInv Φ u) (h0 
     have := hS.inv.levelOK.trueLe l hl; rw [h0] at this; simp at this; omega
   have hL := hS.inv.levelOK
   refine ⟨⟨core_congr (v := { u with asg := { u.asg with phaseSaved := q } }) rfl rfl hup.core,
-    ⟨hL.1, hL.2, hL.3, hL.4, hL.5, hL.6, hL.7, hL.8, hL.9⟩,
+    ⟨hL.1, hL.2, hL.3, hL.4, hL.5, hL.6, hL.7, hL.8, hL.9, hL.10⟩,
     h.watchStruct hS.inv, h.lay, fun l hl hlv => absurd hlv (hlv0 l hl), hS.inv.roots, hS.inv.rsizes,
     fun c hc => ?_, fun l hl hlv => absurd hlv (hlv0 l hl)⟩,
     fun c hc => h.invS hS ht hp hc, hS.clean, hS.clauseEmpty, hS.incons, hS.watching, hS.imp, hS.marks,
@@ -2043,7 +2043,7 @@ theorem sfr_of_stripX {t s : Solver} (h : stripX t = stripX s) (ha : t.arena = s
     intro α g hg; rw [← hg t, ← hg s, h]
   refine ⟨⟨e (·.asg) (fun _ => rfl), ha, hw, e (·.delayed) (fun _ => rfl), e (·.vars) (fun _ => rfl),
     e (·.level) (fun _ => rfl), e (·.frameTrail) (fun _ => rfl), e (·.propagate) (fun _ => rfl),
-    e (·.options) (fun _ => rfl)⟩, e (·.clause) (fun _ => rfl), e Flg (fun _ => rfl), e (·.asg.aBits) (fun _ => rfl),
+    e (·.options) (fun _ => rfl), e (·.frameDecision) (fun _ => rfl)⟩, e (·.clause) (fun _ => rfl), e Flg (fun _ => rfl), e (·.asg.aBits) (fun _ => rfl),
     e (·.marks) (fun _ => rfl), e (·.lastLearned) (fun _ => rfl), hf, hx,
     DecStep.of_eq (e (·.queue) (fun _ => rfl)) (e (·.scores) (fun _ => rfl)) (e (·.stable) (fun _ => rfl)),
     e (·.units) (fun _ => rfl)⟩

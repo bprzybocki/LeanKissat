@@ -1714,7 +1714,7 @@ theorem tFinal_spec {Φ : (Nat → Bool) → Prop} {S f : Solver} {src : Lit} {D
   have e := eq_of_stripTR hs hV (by rw [hl, hl0]) (by rw [hp, hSp])
   -- the counters and flags
   have hF : SFr (scratchTR S f) S :=
-    ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, hact, hfx, DecStep.of_eq rfl rfl rfl, rfl⟩
+    ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, hact, hfx, DecStep.of_eq rfl rfl rfl, rfl⟩
   have hS1 := hF.searchInv hS
   -- the trail representation
   have hT' : f.asg.trail.view = (scratchTR S f).asg.trail.view := by show f.trailL = S.trailL; rw [ht, hST]
@@ -1922,7 +1922,7 @@ theorem sfr_setTr (s : Solver) (idx : UInt32) : SFr (s.setVarFlag idx VarFlags.t
     split
     · rename_i h; rw [h.1, trMask _ (Or.inr (Or.inl rfl)), trMask _ (Or.inr (Or.inr rfl))]
     · rfl
-  exact ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, hact, hfx, DecStep.of_eq rfl rfl rfl, rfl⟩
+  exact ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, hact, hfx, DecStep.of_eq rfl rfl rfl, rfl⟩
 
 /-- Both signs of an active variable. -/
 theorem transitiveSign_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} (limit : UInt64) (idx : UInt32) :

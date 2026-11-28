@@ -1,11 +1,12 @@
 import LeanKissat.Search.Reorder
 import LeanKissat.Search.Search
+import LeanKissat.Search.Vivify
 
 /-!
-Probing (`probe.c`): the probing rounds with the binary clause backbone (`backbone.c`) and
-transitive reduction (`transitive.c`). The other probing techniques (congruence closure,
-substitution, vivification with a positive budget, sweeping, factorization) are not ported: when
-one of them would run, the solver stops with `unknown` (`notPorted`).
+Probing (`probe.c`): the probing rounds with the binary clause backbone (`backbone.c`),
+transitive reduction (`transitive.c`) and vivification (`vivify.c`, in `Vivify.lean`). The other
+probing techniques (congruence closure, substitution, sweeping, factorization) are not ported:
+when one of them would run, the solver stops with `unknown` (`notPorted`).
 
 Counters of kind `METRIC` and `STATISTIC` are not kept (as everywhere in the port); only the
 `COUNTER`s that steer the search are.
@@ -14,18 +15,6 @@ namespace LeanKissat
 namespace Solver
 
 /-! ### Shared helpers -/
-
-/-- `SET_EFFORT_LIMIT (LIMIT, NAME, START)` (kimits.h) for the counter value `start`, with the
-  overflow flag of the addition. -/
-def effortLimit (s : Solver) (start : UInt64) (effortOpt : Nat) : UInt64 × Bool :=
-  let ticks := s.stats.search_ticks
-  let last := if s.probing then s.last.ticksProbe else s.last.ticksEliminate
-  let reference := ticks - last
-  let minEffort : UInt64 := (1e6 * (UInt64.ofNat s.options.mineffort).toFloat).toUInt64
-  let reference := if reference < minEffort then minEffort else reference
-  let effort := (UInt64.ofNat effortOpt).toFloat * 1e-3
-  let delta : UInt64 := (effort * reference.toFloat).toUInt64
-  addOverflow start delta
 
 /-- Unassign the trail literals from position `i` on (`values[lit] = values[not_lit] = 0`; C walks
   down from the end, the result is the same). -/
@@ -86,23 +75,6 @@ def factorEntry (s : Solver) : Solver :=
   else if !s.factoring then s
   else if s.limits.factorMarked ≥ s.stats.literals_factor then s
   else { s with notPorted := true }
-
-/-- Port of the entry of `kissat_vivify` (vivify.c). Vivification itself runs only with a
-  positive budget, and is not ported. -/
-def vivify (s : Solver) : Solver :=
-  if s.inconsistent then s
-  else if s.options.vivify == 0 then s
-  else if s.terminationFlagged then s
-  else
-    -- `DELAYING (vivifyirr)` decrements the delay counter
-    let d := s.delays.vivifyirr
-    let delaying := d.count != 0
-    let irr := if delaying then 0 else s.options.vivifyirr
-    let tiers := if s.stats.clauses_redundant == 0 then 0
-      else s.options.vivifytier1 + s.options.vivifytier2 + s.options.vivifytier3
-    let s := if delaying then
-      { s with delays := { s.delays with vivifyirr := { d with count := d.count - 1 } } } else s
-    if irr + tiers == 0 then s else { s with notPorted := true }
 
 /-! ### `backbone.c` -/
 

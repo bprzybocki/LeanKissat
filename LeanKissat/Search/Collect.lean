@@ -308,7 +308,11 @@ def rewatchClause (s : Solver) (ref : Ref) : Solver :=
 
 /-- Port of `rewatch_clauses` (collect.c). -/
 def rewatchClauses (s : Solver) (start : Ref) : Solver :=
-  (s.arena.chain start s.arena.sizeWards).foldl rewatchClause s
+  (s.arena.clauseRefsFrom start).foldl rewatchClause s
+
+theorem rewatchClauses_eq (s : Solver) (start : Ref) :
+    s.rewatchClauses start = (s.arena.chain start s.arena.sizeWards).foldl rewatchClause s := by
+  unfold rewatchClauses; rw [Arena.clauseRefsFrom_eq, List.foldl_toArray]
 
 /-! ### Compacting variants (`compact = true`) -/
 

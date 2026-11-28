@@ -70,7 +70,7 @@ theorem sinv_unas {Φ : (Nat → Bool) → Prop} (s : Solver) (u : UInt32) (hs :
     SInv Φ { s with asg := { s.asg with unassigned := u } } :=
   ⟨⟨hs.core.1, hs.core.2, hs.core.3, hs.core.4, hs.core.5, hs.core.6⟩,
    ⟨hs.levelOK.1, hs.levelOK.2, hs.levelOK.3, hs.levelOK.4, hs.levelOK.5, hs.levelOK.6, hs.levelOK.7,
-    hs.levelOK.8, hs.levelOK.9⟩,
+    hs.levelOK.8, hs.levelOK.9, hs.levelOK.10⟩,
    ⟨hs.ws.1, hs.ws.2, hs.ws.3, hs.ws.4, hs.ws.5, hs.ws.6, hs.ws.7, hs.ws.8⟩, hs.layout, hs.reasons, hs.roots, hs.rsizes,
    hs.db, hs.binImp⟩
 
@@ -78,13 +78,13 @@ theorem sinv_unas {Φ : (Nat → Bool) → Prop} (s : Solver) (u : UInt32) (hs :
 theorem ImpBase.of_afr {Φ : (Nat → Bool) → Prop} {s t : Solver} (hb : ImpBase Φ s) (hA : AFr t s)
     (hasg : t.asg = { s.asg with unassigned := t.asg.unassigned }) (hact : ActInv t) : ImpBase Φ t := by
   have hS : Same t { s with asg := { s.asg with unassigned := t.asg.unassigned } } :=
-    ⟨hasg, hA.arena, hA.watches, hA.delayed, hA.vars, hA.level, hA.frameTrail, hA.propagate, hA.options⟩
+    ⟨hasg, hA.arena, hA.watches, hA.delayed, hA.vars, hA.level, hA.frameTrail, hA.propagate, hA.options, hA.frameDecision⟩
   have hsi : SInv Φ t := hS.sinv (sinv_unas s _ hb.search.inv)
   have htr : t.trailL = s.trailL := by unfold trailL; rw [hA.trail]
   refine ⟨⟨hsi, fun c hc => ?_, fun i b hb' => ?_, by rw [hA.clause]; exact hb.search.clauseEmpty,
     fun e => hb.search.incons (by rw [← hA.inconsistent]; exact e), by rw [hA.watching]; exact hb.search.watching,
     hb.search.imp.congr hA.importLit hA.importBits hA.vars hA.exportMap,
-    fun j => by rw [hA.marks]; exact hb.search.marks j,
+    hb.search.marks.congr hA.marks hA.vars,
     hb.search.ll.congr hA.ll (by unfold refsL; rw [hA.arena]), hact⟩,
     by rw [hA.level]; exact hb.level, by rw [hA.propagate, htr]; exact hb.prop,
     fun j => by rw [hA.marks]; exact hb.marks j, by rw [hA.cs]; exact hb.cs, by rw [hA.ct]; exact hb.ct,

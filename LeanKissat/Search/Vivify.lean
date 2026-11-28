@@ -1,0 +1,830 @@
+import LeanKissat.Search.Walk
+import LeanKissat.Search.Reorder
+import LeanKissat.Util.Sort
+
+/-!
+Vivification (`vivify.c`): the clauses of the tiers of redundant clauses and the irredundant
+clauses are vivified by assuming the negations of their literals and propagating, which may
+shrink them (learning a shorter clause), show them subsumed, implied or asymmetric tautologies
+(and remove them), or strengthen them by instantiation.
+
+Counters of kind `METRIC` and `STATISTIC` are not kept (as everywhere in the port); only the
+`COUNTER`s are. Assertions of C that the proofs rely on are checks that stop the solver
+(`notPorted`).
+-/
+namespace LeanKissat
+namespace Solver
+
+/-! ### Limits and delays (`kimits.c`) -/
+
+/-- `SET_EFFORT_LIMIT (LIMIT, NAME, START)` (kimits.h) for the counter value `start`, with the
+  overflow flag of the addition. -/
+def effortLimit (s : Solver) (start : UInt64) (effortOpt : Nat) : UInt64 × Bool :=
+  let ticks := s.stats.search_ticks
+  let last := if s.probing then s.last.ticksProbe else s.last.ticksEliminate
+  let reference := ticks - last
+  let minEffort : UInt64 := (1e6 * (UInt64.ofNat s.options.mineffort).toFloat).toUInt64
+  let reference := if reference < minEffort then minEffort else reference
+  let effort := (UInt64.ofNat effortOpt).toFloat * 1e-3
+  let delta : UInt64 := (effort * reference.toFloat).toUInt64
+  addOverflow start delta
+
+
+/-- `kissat_bump_delay` (kimits.c). -/
+def bumpDelay (d : Delay) : Delay :=
+  let current := d.current + (if d.current < UINT_MAX then 1 else 0)
+  { count := current, current := current }
+
+/-- `kissat_reduce_delay` (kimits.c). -/
+def reduceDelay (d : Delay) : Delay :=
+  if d.current == 0 then d
+  else
+    let current := d.current / 2
+    { count := current, current := current }
+
+/-! ### `kissat_flush_large_watches` (watch.c) -/
+
+/-- The watch list of `lit` in `kissat_flush_large_watches` (watch.c): large watches are dropped,
+  duplicated binary watches are removed (the clause is deleted once, from its smaller literal),
+  and the marks of the kept binary watches are reset. -/
+def flushLargeWatchList (lit : Lit) (ws : WVec) (s : Solver) (marks : ByteArray) :
+    WVec × Solver × ByteArray := Id.run do
+  let mut out : Array UInt32 := #[]
+  let mut s := s
+  let mut marks := marks
+  let mut p := 0
+  -- FUEL: every iteration consumes at least one word
+  for _ in [0:ws.size] do
+    if p ≥ ws.size then break
+    let w := ws.get! p
+    if !watchIsBinary w then
+      p := p + 2
+    else
+      p := p + 1
+      let other := watchLit w
+      if marks.get! other.toNat != 0 then
+        if lit < other then s := s.deleteBinary lit other
+      else
+        marks := marks.set! other.toNat 1
+        out := out.push w
+  for w in out do
+    marks := marks.set! (watchLit w).toNat 0
+  return (⟨out⟩, s, marks)
+
+/-- Port of `kissat_flush_large_watches` (watch.c). -/
+def flushLargeWatches (s : Solver) : Solver := Id.run do
+  let mut wss := s.watches
+  let mut marks := s.marks
+  let mut s := { s with watches := #[], marks := .empty }
+  for l in [0:2 * s.vars.toNat] do
+    let ws := wss[l]!
+    wss := wss.set! l WVec.empty
+    let (ws, s', m) := flushLargeWatchList (UInt32.ofNat l) ws s marks
+    s := s'
+    marks := m
+    wss := wss.set! l ws
+  return { s with watches := wss, marks := marks }
+
+/-! ### Counting and sorting -/
+
+/-- `count_literal` (vivify.c). -/
+@[inline] def countLiteral (counts : Array UInt32) (lit : Lit) : Array UInt32 :=
+  counts.modify lit.toNat (fun c => c + (if c < 0x7FFFFFFF then 1 else 0))
+
+/-- `count_clause` (vivify.c). -/
+def countClause (counts : Array UInt32) (a : Arena) (c : Ref) : Array UInt32 :=
+  (List.range (a.size c).toNat).foldl (fun counts i => countLiteral counts (a.lit c i)) counts
+
+/-- `more_occurrences` (vivify.c), with the same unsigned arithmetic. -/
+@[inline] def moreOccurrences (counts : Array UInt32) (a b : UInt32) : Bool :=
+  let s := counts[a.toNat]!
+  let t := counts[b.toNat]!
+  (((t - s) ||| ((b - a) &&& ~~~(s - t))) >>> 31) != 0
+
+/-- `vivify_sort_clause_by_counts` (vivify.c): the literals of `c` in the arena. -/
+def sortClauseByCounts (a : Arena) (counts : Array UInt32) (c : Ref) : Arena :=
+  let lo := Arena.litPos c 0
+  { words := Sorting.sortU32Range (moreOccurrences counts) a.words lo (lo + (a.size c).toNat) }
+
+/-- The loop of `worse_candidate` (vivify.c) over the literals of both clauses from position `i`;
+  `x` and `y` are the last compared literals. -/
+def worseCandidateLoop (a : Arena) (counts : Array UInt32) (r s : Ref) (i : Nat) (x y : Lit) : Bool :=
+  if i < (a.size r).toNat ∧ i < (a.size s).toNat then
+    let x := a.lit r i
+    let y := a.lit s i
+    let u := counts[x.toNat]!
+    let v := counts[y.toNat]!
+    if u < v then true
+    else if u > v then false
+    else worseCandidateLoop a counts r s (i + 1) x y
+  else if i < (a.size r).toNat then true
+  else if i < (a.size s).toNat then false
+  else if x < y then true
+  else if x > y then false
+  else r < s
+termination_by (a.size r).toNat - i
+
+/-- `worse_candidate` (vivify.c). -/
+def worseCandidate (a : Arena) (counts : Array UInt32) (r s : Ref) : Bool :=
+  if !a.vivify r && a.vivify s then true
+  else if a.vivify r && !a.vivify s then false
+  else worseCandidateLoop a counts r s 0 INVALID_LIT INVALID_LIT
+
+/-- `struct countref` (vivify.c) with `COUNTREF_COUNTS = 1`. -/
+structure Countref where
+  vivify : Bool
+  size : UInt32
+  count : UInt32
+  ref : Ref
+  deriving Inhabited
+
+/-- `init_countref` (vivify.c): the count is the largest count of a literal of `c`. -/
+def initCountref (a : Arena) (counts : Array UInt32) (c : Ref) : Countref :=
+  let best := (List.range (a.size c).toNat).foldl (fun best i =>
+    let cnt := counts[(a.lit c i).toNat]!
+    if cnt ≤ best then best else cnt) 0
+  ⟨a.vivify c, a.size c, best, c⟩
+
+/-! ### The vivifier -/
+
+/-- `struct vivifier` (vivify.c). -/
+structure Vivifier where
+  counts : Array UInt32
+  schedule : Array Ref := #[]
+  sorted : Array Lit := #[]
+  tried : Nat := 0
+  vivified : Nat := 0
+  tier : Nat := 0
+
+/-- `vivify_tier1_limit` (vivify.c). -/
+@[inline] def vivifyTier1Limit (s : Solver) : UInt32 :=
+  if s.options.vivifyfocusedtiers != 0 then s.tier1[0]! else s.tier1Limit
+
+/-- `vivify_tier2_limit` (vivify.c). -/
+@[inline] def vivifyTier2Limit (s : Solver) : UInt32 :=
+  if s.options.vivifyfocusedtiers != 0 then s.tier2[0]! else s.tier2Limit
+
+/-- `simplify_vivification_candidate` (vivify.c) at the root: a satisfied candidate is removed, one
+  with exactly two unassigned literals is replaced by a binary clause, and the root-falsified
+  literals of the others are removed. Returns whether the candidate is gone. The temporary use of
+  `solver->clause` is not observable and omitted. -/
+def simplifyVivificationCandidate (s : Solver) (c : Ref) : Bool × Solver :=
+  let lits := s.arena.lits c
+  if lits.any (fun l => vPos (s.value l)) then (true, s.markClauseAsGarbage c)
+  else
+    let kept := lits.filter (fun l => s.value l == 0)
+    let oldSize := lits.size
+    if kept.size == oldSize then (false, s)
+    else if kept.size == 2 then
+      (true, (s.newBinaryClause kept[0]! kept[1]!).markClauseAsGarbage c)
+    -- C asserts that at least three literals remain (checked)
+    else if kept.size < 2 then (true, { s with notPorted := true })
+    else
+      let newSize := kept.size
+      let a := (List.range newSize).foldl (fun a i => a.setLit c i kept[i]!) s.arena
+      let a := a.setSize c (UInt32.ofNat newSize)
+      let a := a.setSearched c 2
+      let s := { s with arena := a }
+      let s := if s.arena.redundant c && s.arena.glue c ≥ UInt32.ofNat newSize then
+        s.promoteClause c (UInt32.ofNat newSize - 1) else s
+      let s := if !s.arena.shrunken c then
+        { s with arena := (s.arena.setShrunken c true).setLit c (oldSize - 1) INVALID_LIT } else s
+      (false, s)
+
+/-- `schedule_vivification_candidates` (vivify.c). -/
+def scheduleVivificationCandidates (s : Solver) (v : Vivifier) : Solver × Vivifier := Id.run do
+  let tier := v.tier
+  let tier1 := s.vivifyTier1Limit
+  let tier2 := max tier1 s.vivifyTier2Limit
+  let (lower, upper) : UInt32 × UInt32 :=
+    if tier == 1 then (0, tier1)
+    else if tier == 2 then (if tier1 < tier2 then tier1 + 1 else 0, tier2)
+    else if tier == 3 then (tier2 + 1, UINT_MAX)
+    else (0, UINT_MAX)
+  let mut s := s
+  let mut counts := v.counts
+  let mut schedule : Array Ref := #[]
+  let mut prioritized := 0
+  for prioritize in [0:2] do
+    -- the clauses do not move during scheduling (shrunken clauses keep their extent)
+    for c in s.arena.clauseRefsFrom 0 do
+      if s.arena.garbage c then continue
+      if prioritize == 1 then counts := countClause counts s.arena c
+      if tier != 0 then
+        if !s.arena.redundant c then continue
+        if s.arena.glue c < lower then continue
+        if s.arena.glue c > upper then continue
+      else if s.arena.redundant c then continue
+      if s.arena.vivify c != (prioritize == 1) then continue
+      let (gone, s') := s.simplifyVivificationCandidate c
+      s := s'
+      if gone then continue
+      if prioritize == 1 then prioritized := prioritized + 1
+      schedule := schedule.push c
+  if prioritized == 0 then
+    for c in schedule do
+      s := { s with arena := s.arena.setVivify c true }
+  return (s, { v with counts := counts, schedule := schedule, tried := 0, vivified := 0 })
+
+/-- `sort_vivification_candidates` (vivify.c). -/
+def sortVivificationCandidates (s : Solver) (v : Vivifier) : Solver × Vivifier :=
+  if v.tier != 0 then
+    let a := v.schedule.foldl (fun a c => sortClauseByCounts a v.counts c) s.arena
+    let sched := Sorting.sortArray (worseCandidate a v.counts) v.schedule
+    ({ s with arena := a }, { v with schedule := sched })
+  else
+    let crs := v.schedule.map (initCountref s.arena v.counts)
+    let crs := Radix.radixSortArray32 (fun cr => ~~~cr.size) crs
+    let crs := Radix.radixSortArray32 (fun cr => cr.count) crs
+    let crs := Radix.radixSortArray32 (fun cr => if cr.vivify then 1 else 0) crs
+    (s, { v with schedule := crs.map (·.ref) })
+
+/-! ### `vivify_deduce` (vivify.c) -/
+
+/-- The literals of a conflict or candidate clause. -/
+def crefLits (s : Solver) : CRef → Array Lit
+  | .binConflict => #[s.conflictLit0, s.conflictLit1]
+  | .large r => s.arena.lits r
+
+/-- Whether a conflict or candidate clause is redundant (the binary conflict is not). -/
+def crefRedundant (s : Solver) : CRef → Bool
+  | .binConflict => false
+  | .large r => s.arena.redundant r
+
+/-- Mark `lit` analyzed and push it on `solver->analyzed` (vivification pushes literals). -/
+@[inline] def vivifyAnalyze (s : Solver) (lit : Lit) : Solver :=
+  { (s.setABit (IDX lit) ABits.analyzed true) with analyzed := s.analyzed.push lit }
+
+/-- The literals of a large reason in the analysis loop of `vivify_deduce` from position `i`: the
+  unanalyzed literals other than `lit` above the root are analyzed; returns whether the reason
+  subsumes the candidate (all its literals are marked). -/
+def vivifyDeduceReason (lit : Lit) (lits : Array Lit) (i : Nat) (subsumes : Bool) (s : Solver) :
+    Solver × Bool :=
+  if h : i < lits.size then
+    let other := lits[i]
+    let subsumes := subsumes && vPos (s.mark other)
+    if other == lit then vivifyDeduceReason lit lits (i + 1) subsumes s
+    else if s.level' other == 0 then vivifyDeduceReason lit lits (i + 1) subsumes s
+    else if s.isAnalyzed (IDX other) then vivifyDeduceReason lit lits (i + 1) subsumes s
+    else vivifyDeduceReason lit lits (i + 1) subsumes (s.vivifyAnalyze other)
+  else (s, subsumes)
+termination_by lits.size - i
+
+/-- The analysis loop of `vivify_deduce` over `solver->analyzed` from position `i`. Returns the
+  subsuming clause, if any, and whether a redundant reason was used.
+  -- FUEL: every iteration consumes an analyzed literal and each variable is analyzed at most
+  once, so `vars + 1` iterations suffice; running out of fuel is a failed check. -/
+def vivifyDeduceLoop (cand : Ref) (redundant : Bool) (i : Nat) (s : Solver) :
+    Nat → Solver × Option CRef × Bool
+  | 0 => ({ s with notPorted := true }, none, redundant)
+  | fuel + 1 =>
+    if i < s.analyzed.size then
+      let notLit := s.analyzed.get! i
+      let lit := NOT notLit
+      let idx := IDX lit
+      let reason := s.reasonIdx idx
+      if reason == DECISION_REASON then
+        vivifyDeduceLoop cand redundant (i + 1) { s with clause := s.clause.push notLit } fuel
+      else if s.isBinaryReason idx then
+        let other := reason
+        if vPos (s.mark lit) && vPos (s.mark other) then
+          ({ s with conflictLit0 := lit, conflictLit1 := other }, some .binConflict, false)
+        else if s.isAnalyzed (IDX other) then vivifyDeduceLoop cand redundant (i + 1) s fuel
+        else vivifyDeduceLoop cand redundant (i + 1) (s.vivifyAnalyze other) fuel
+      else
+        -- C asserts that the candidate is not a reason (checked)
+        if reason == cand then ({ s with notPorted := true }, none, redundant) else
+        let red := s.arena.redundant reason
+        let redundant := redundant || red
+        let (s, subsumes) := vivifyDeduceReason lit (s.arena.lits reason) 0 true s
+        let s := if red then s.recomputeAndPromote reason else s
+        if subsumes then (s, some (.large reason), false)
+        else vivifyDeduceLoop cand redundant (i + 1) s fuel
+    else (s, none, redundant)
+
+/-- The literals of the conflict or candidate clause at the start of `vivify_deduce` from position
+  `i`: the literals not false at the root are analyzed; returns whether all of them are marked. -/
+def vivifyDeduceStart (lits : Array Lit) (i : Nat) (subsumes : Bool) (s : Solver) : Solver × Bool :=
+  if h : i < lits.size then
+    let other := lits[i]
+    if vNeg (s.fixedValue other) then vivifyDeduceStart lits (i + 1) subsumes s
+    else
+      let s := s.vivifyAnalyze other
+      vivifyDeduceStart lits (i + 1) (subsumes && vPos (s.mark other)) s
+  else (s, subsumes)
+termination_by lits.size - i
+
+/-- Port of `vivify_deduce` (vivify.c). Returns the subsuming clause, if any, and whether the
+  derivation used a redundant clause; the deduced clause is in `solver->clause`. -/
+def vivifyDeduce (s : Solver) (cand : Ref) (conflict : Option CRef) (implied : Lit) :
+    Solver × Option CRef × Bool :=
+  -- C asserts that `solver->clause` and `solver->analyzed` are empty (checked)
+  if s.clause.size != 0 || s.analyzed.size != 0 then ({ s with notPorted := true }, none, false) else
+  if implied != INVALID_LIT then
+    let notImplied := NOT implied
+    let s := s.vivifyAnalyze notImplied
+    let s := { s with clause := s.clause.push implied }
+    vivifyDeduceLoop cand false 0 s (s.vars.toNat + 1)
+  else
+    let reason := conflict.getD (.large cand)
+    let redundant := s.crefRedundant reason
+    let (s, allMarked) := vivifyDeduceStart (s.crefLits reason) 0 true s
+    let subsumes := conflict.isSome && allMarked
+    let s := match reason with
+      | .large r => if conflict.isSome && s.arena.redundant r then s.recomputeAndPromote r else s
+      | .binConflict => s
+    if subsumes then (s, some reason, false)
+    else vivifyDeduceLoop cand redundant 0 s (s.vars.toNat + 1)
+
+/-- `reset_vivify_analyzed` (vivify.c). -/
+def resetVivifyAnalyzed (s : Solver) : Solver :=
+  let an := s.analyzed
+  let s := (List.range an.size).foldl (fun s i => s.setABit (IDX (an.get! i)) ABits.analyzed false) s
+  { s with analyzed := s.analyzed.clear, clause := s.clause.clear }
+
+/-- `vivify_shrinkable` (vivify.c). -/
+def vivifyShrinkable (s : Solver) (sorted : Array Lit) (conflict : Bool) : Bool := Id.run do
+  if s.clause.size == sorted.size then return false
+  let mut countImplied := 0
+  for lit in sorted do
+    let v := s.value lit
+    if v == 0 then return true
+    if vPos v then
+      if conflict then return true
+      if countImplied != 0 then return true
+      countImplied := countImplied + 1
+    else
+      let idx := IDX lit
+      if !s.isAnalyzed idx then return true
+      if s.reasonIdx idx != DECISION_REASON then return true
+  return false
+
+/-! ### Learning -/
+
+/-- `vivify_learn_unit` (vivify.c). -/
+def vivifyLearnUnit (s : Solver) (c : Ref) : Solver :=
+  let s := s.backtrackWithoutUpdatingPhases 0
+  let unit := s.clause.get! 0
+  -- `kissat_learned_unit` asserts that the unit is unassigned (checked)
+  if s.value unit != 0 then { s with notPorted := true } else
+  let s := s.learnedUnit unit
+  let s := { s with iterating := true }
+  let s := s.markClauseAsGarbage c
+  -- vivify_units: STATISTIC
+  (s.probingPropagate none true).1
+
+/-- `vivify_learn_binary` (vivify.c). -/
+def vivifyLearnBinary (s : Solver) (c : Ref) : Solver :=
+  let s := s.backtrackWithoutUpdatingPhases 0
+  let s := if s.arena.redundant c then (s.newRedundantClause 1).2 else s.newIrredundantClause.2
+  s.markClauseAsGarbage c
+
+/-- `swap_first_literal_with_best_watch` (vivify.c) on the literals of `c` from position `off` (of
+  the `size` remaining ones). The loop runs only if the first literal is false (C tests the value
+  of the first literal in the loop condition). -/
+def swapFirstWithBestWatch (s : Solver) (c : Ref) (off size : Nat) : Solver := Id.run do
+  let first := s.arena.lit c off
+  let mut bestPos := off
+  let mut best := first
+  let mut bestLevel := s.level' first
+  if vNeg (s.value first) then
+    for p in [off + 1:off + size] do
+      let lit := s.arena.lit c p
+      if vNeg (s.value lit) then
+        let level := s.level' lit
+        if level ≤ bestLevel then continue
+        bestLevel := level
+      bestPos := p
+      best := lit
+  if bestPos == off then return s
+  return { s with arena := (s.arena.setLit c bestPos first).setLit c off best }
+
+/-- `vivify_unwatch_clause` (vivify.c). -/
+def vivifyUnwatchClause (s : Solver) (c : Ref) : Solver :=
+  let l0 := s.arena.lit c 0
+  let l1 := s.arena.lit c 1
+  (s.unwatchBlocking l0 c).unwatchBlocking l1 c
+
+/-- `vivify_watch_clause` (vivify.c). -/
+def vivifyWatchClause (s : Solver) (c : Ref) : Solver :=
+  let size := (s.arena.size c).toNat
+  let s := s.swapFirstWithBestWatch c 0 size
+  let s := s.swapFirstWithBestWatch c 1 (size - 1)
+  let l0 := s.arena.lit c 0
+  let l1 := s.arena.lit c 1
+  (s.watchBlocking l0 l1 c).watchBlocking l1 l0 c
+
+/-- `vivify_learn_large` (vivify.c): the deduced clause replaces the candidate in place. -/
+def vivifyLearnLarge (s : Solver) (c : Ref) (implied : Lit) : Solver :=
+  let s := s.vivifyUnwatchClause c
+  let irredundant := !s.arena.redundant c
+  let oldSize := (s.arena.size c).toNat
+  let s := if irredundant then s.markRemovedLiterals (s.arena.lits c) else s
+  let newSize := s.clause.size
+  let a := (List.range newSize).foldl (fun a i => a.setLit c i (s.clause.get! i)) s.arena
+  let s := { s with arena := a }
+  -- the size is still the old one when the added literals are marked (as in C)
+  let s := if irredundant then s.markAddedLiterals (s.arena.lits c) else s
+  let s := if !s.arena.shrunken c then
+    { s with arena := (s.arena.setShrunken c true).setLit c (oldSize - 1) INVALID_LIT } else s
+  let s := { s with arena := s.arena.setSize c (UInt32.ofNat newSize) }
+  let s := if !irredundant && s.arena.glue c ≥ UInt32.ofNat newSize then
+    s.promoteClause c (UInt32.ofNat newSize - 1) else s
+  let s := { s with arena := s.arena.setSearched c 2 }
+  -- `kissat_backtrack_without_updating_phases` asserts that the new level is at most the current
+  -- level (checked)
+  if implied == INVALID_LIT && UInt32.ofNat newSize - 2 > s.level then { s with notPorted := true } else
+  let s := if implied == INVALID_LIT then s.backtrackWithoutUpdatingPhases (UInt32.ofNat newSize - 2) else s
+  s.vivifyWatchClause c
+
+/-- `vivify_learn` (vivify.c). -/
+def vivifyLearn (s : Solver) (c : Ref) (implied : Lit) : Solver :=
+  if s.clause.size == 1 then s.vivifyLearnUnit c
+  else if s.clause.size == 2 then s.vivifyLearnBinary c
+  else s.vivifyLearnLarge c implied
+
+/-! ### Instantiation -/
+
+/-- `binary_strengthen_after_instantiation` (vivify.c). -/
+def binaryStrengthenAfterInstantiation (s : Solver) (c : Ref) (remove : Lit) : Solver :=
+  let others := (s.arena.lits c).filter (fun l => l != remove && s.level' l != 0)
+  -- C asserts that exactly two literals remain (checked)
+  if others.size != 2 then { s with notPorted := true } else
+  let s := { s with clause := (s.clause.clear.push others[0]!).push others[1]! }
+  let s := if s.arena.redundant c then (s.newRedundantClause 1).2 else s.newIrredundantClause.2
+  let s := s.markClauseAsGarbage c
+  s.backtrackWithoutUpdatingPhases 0
+
+/-- The literal loop of `large_strengthen_after_instantiation` over the positions `[i, n)`:
+  drops `remove` and the root-level false literals and writes the others from `newSize` on. -/
+def instFilter (s : Solver) (c : Ref) (remove : Lit) (irredundant : Bool) (i n newSize : Nat) : Solver × Nat :=
+  if i < n then
+    let lit := s.arena.lit c i
+    if lit == remove then
+      instFilter (if irredundant then s.markRemovedLiteral lit else s) c remove irredundant (i + 1) n newSize
+    else if !vNeg (s.fixedValue lit) then
+      let s := { s with arena := s.arena.setLit c newSize lit }
+      let s := if irredundant then s.markAddedLiteral lit else s
+      instFilter s c remove irredundant (i + 1) n (newSize + 1)
+    else instFilter s c remove irredundant (i + 1) n newSize
+  else (s, newSize)
+termination_by n - i
+
+/-- `large_strengthen_after_instantiation` (vivify.c). -/
+def largeStrengthenAfterInstantiation (s : Solver) (c : Ref) (remove : Lit) : Solver :=
+  let s := s.vivifyUnwatchClause c
+  let irredundant := !s.arena.redundant c
+  let oldSize := (s.arena.size c).toNat
+  let r := s.instFilter c remove irredundant 0 oldSize 0
+  let newSize := r.2
+  let s := r.1
+  -- C asserts that the strengthened clause stays large (checked)
+  if newSize ≤ 2 then { s with notPorted := true } else
+  let s := if !s.arena.shrunken c then
+    { s with arena := (s.arena.setShrunken c true).setLit c (oldSize - 1) INVALID_LIT } else s
+  let s := { s with arena := s.arena.setSize c (UInt32.ofNat newSize) }
+  let s := if !irredundant && s.arena.glue c ≥ UInt32.ofNat newSize then
+    s.promoteClause c (UInt32.ofNat newSize - 1) else s
+  let s := { s with arena := s.arena.setSearched c 2 }
+  let s := s.backtrackWithoutUpdatingPhases (s.level - 2)
+  s.vivifyWatchClause c
+
+/-- `vivify_strengthen_after_instantiation` (vivify.c). -/
+def vivifyStrengthenAfterInstantiation (s : Solver) (c : Ref) (remove : Lit) : Solver :=
+  if s.level == 3 then s.binaryStrengthenAfterInstantiation c remove
+  else s.largeStrengthenAfterInstantiation c remove
+
+/-! ### Vivifying one clause -/
+
+/-- `vivify_mark_sorted_literals` (vivify.c). -/
+def vivifyMarkSorted (s : Solver) (sorted : Array Lit) : Solver :=
+  { s with marks := sorted.foldl (fun m lit => (m.set! lit.toNat 1).set! (NOT lit).toNat 0xFF) s.marks }
+
+/-- `vivify_unmark_sorted_literals` (vivify.c). -/
+def vivifyUnmarkSorted (s : Solver) (sorted : Array Lit) : Solver :=
+  { s with marks := sorted.foldl (fun m lit => (m.set! lit.toNat 0).set! (NOT lit).toNat 0) s.marks }
+
+/-- `reestablish_watch_invariant_for_candidate` (vivify.c). -/
+def reestablishWatchInvariant (s : Solver) (c : Ref) : Solver :=
+  if s.level == 0 then s
+  else if s.arena.garbage c then s
+  else
+    let first := s.arena.lit c 0
+    let second := s.arena.lit c 1
+    let fv := s.value first
+    let sv := s.value second
+    let fl := if fv != 0 then s.level' first else 0
+    let sl := if sv != 0 then s.level' second else 0
+    let fNeg := vNeg fv
+    let sNeg := vNeg sv
+    let fPos := vPos fv
+    let sPos := vPos sv
+    if !fNeg && !sNeg then s
+    else
+      let newLevel? : Option UInt32 :=
+        if fNeg && sv == 0 then some fl
+        else if fNeg && sPos then (if fl ≥ sl then none else some fl)
+        else if sNeg && fv == 0 then some sl
+        else if sNeg && fPos then (if sl ≥ fl then none else some sl)
+        else some (min fl sl)
+      match newLevel? with
+      | none => s
+      | some newLevel =>
+        -- C asserts that the new level is positive (checked)
+        if newLevel == 0 then { s with notPorted := true } else
+        s.backtrackWithoutUpdatingPhases (newLevel - 1)
+
+/-- The root-level literals of a candidate in `vivify_clause`: `none` if it is satisfied at the
+  root, otherwise its literals not false at the root, in order. -/
+def vivifyRootLits (s : Solver) (lits : Array Lit) : Option (Array Lit) :=
+  if lits.any (fun l => vPos (s.fixedValue l)) then none
+  else some (lits.filter (fun l => !vNeg (s.fixedValue l)))
+
+/-- The unit-reason check of `vivify_clause`: the candidate is the reason of its only true
+  literal (all others false) above the root. -/
+def vivifyReasonUnit (s : Solver) (c : Ref) (lits : Array Lit) : Option Lit := Id.run do
+  let mut unit := INVALID_LIT
+  for lit in lits do
+    let v := s.value lit
+    if vNeg v then continue
+    if v == 0 then return none
+    if unit != INVALID_LIT then return none
+    unit := lit
+  if unit == INVALID_LIT then return none
+  let idx := IDX unit
+  if s.isBinaryReason idx then return none
+  if s.reasonIdx idx != c then return none
+  return some unit
+
+/-- The unit-reason check of `vivify_clause`: backtrack below the level of the literal the candidate
+  is the reason of. -/
+def vivifyReasonBacktrack (s : Solver) (c : Ref) (lits : Array Lit) : Solver :=
+  match s.vivifyReasonUnit c lits with
+  | some unit => s.backtrackWithoutUpdatingPhases (s.level' unit - 1)
+  | none => s
+
+/-- The outcome of the assumptions of `vivify_clause`. -/
+structure VivifyAssume where
+  s : Solver
+  implied : Lit
+  conflict : Option CRef
+
+/-- The trail scan after propagating an assumption: the first marked literal implied from
+  position `p` on. -/
+def vivifyImpliedFrom (s : Solver) (p : Nat) : Lit := Id.run do
+  for i in [p:s.asg.trail.size] do
+    let other := s.asg.trail.get! i
+    if vPos (s.mark other) then return other
+  return INVALID_LIT
+
+/-- The assumption loop of `vivify_clause` over the sorted literals from position `i`; `level` is
+  the C variable `level` (the number of literals tried). -/
+def vivifyAssumeLoop (cand : Ref) (sorted : Array Lit) (i : Nat) (level : UInt32) (s : Solver) :
+    VivifyAssume :=
+  if h : i < sorted.size then
+    let lit := sorted[i]
+    let old := level
+    let level := level + 1
+    let reuse := old < s.level && s.frameDecisionAt level == NOT lit
+    if reuse then
+      -- vivify_reused, vivify_probes: COUNTER
+      let s := INC! s vivify_reused
+      let s := INC! s vivify_probes
+      vivifyAssumeLoop cand sorted (i + 1) level s
+    else
+      let s := if old < s.level then s.backtrackWithoutUpdatingPhases (level - 1) else s
+      let v := s.value lit
+      if vNeg v then vivifyAssumeLoop cand sorted (i + 1) level s
+      else if vPos v then ⟨s, lit, none⟩
+      else
+        let s := INC! s vivify_probes
+        let s := s.internalAssume (NOT lit)
+        let p := s.propagate
+        let (s, conflict) := s.probingPropagate (some cand) true
+        match conflict with
+        | some c => ⟨s, INVALID_LIT, some c⟩
+        | none =>
+          let implied := s.vivifyImpliedFrom p
+          if implied != INVALID_LIT then ⟨s, implied, none⟩
+          else vivifyAssumeLoop cand sorted (i + 1) level s
+  else ⟨s, INVALID_LIT, none⟩
+termination_by sorted.size - i
+
+/-- The better implied literal of `vivify_clause`: the satisfied sorted literal earliest on the
+  trail (the last one among equal positions). -/
+def vivifyBetterImplied (s : Solver) (sorted : Array Lit) : Lit := Id.run do
+  let mut best := INVALID_LIT
+  let mut bestTrail := INVALID_TRAIL
+  for lit in sorted do
+    if !vPos (s.value lit) then continue
+    let t := s.trailIdx (IDX lit)
+    if t > bestTrail then continue
+    bestTrail := t
+    best := lit
+  return best
+
+/-- The handling of a subsuming clause in `vivify_clause`. -/
+def vivifySubsumed (s : Solver) (cand : Ref) (sub : CRef) : Solver :=
+  let s := if s.arena.redundant cand then
+      let s := s.markClauseAsGarbage cand
+      match sub with
+      | .large r =>
+        if s.arena.redundant r && s.arena.glue cand < s.arena.glue r then
+          s.promoteClause r (s.arena.glue cand) else s
+      | .binConflict => s
+    else if !s.crefRedundant sub then s.markClauseAsGarbage cand
+    else
+      match sub with
+      | .large r =>
+        let s := s.markClauseAsGarbage cand
+        let s := { s with arena := s.arena.setRedundant r false }
+        let s := DEC! s clauses_redundant
+        let s := INC! s clauses_irredundant
+        let s := s.updateLastIrredundant r
+        s.markAddedLiterals (s.arena.lits r)
+      | .binConflict => s.markClauseAsGarbage cand
+  s
+
+/-- The instantiation of `vivify_clause`: the last literal is assumed true instead; a conflict
+  strengthens the candidate by removing it. Returns whether it succeeded and the conflict. -/
+def vivifyInstantiate (s : Solver) (cand : Ref) (sorted : Array Lit) : Solver × Bool × Option CRef :=
+  -- C asserts that all sorted literals are decisions on their levels (checked)
+  if !(s.level > 2 && s.level.toNat == sorted.size) then ({ s with notPorted := true }, false, none) else
+  let lit := sorted.back!
+  if !(vNeg (s.value lit) && s.level' lit == s.level) then ({ s with notPorted := true }, false, none) else
+  let s := s.backtrackWithoutUpdatingPhases (s.level - 1)
+  if s.value lit != 0 then ({ s with notPorted := true }, false, none) else
+  let s := s.internalAssume lit
+  let (s, conflict) := s.probingPropagate (some cand) true
+  match conflict with
+  | some c => (s.vivifyStrengthenAfterInstantiation cand lit, true, some c)
+  | none => (s.backtrackWithoutUpdatingPhases (s.level - 2), false, none)
+
+/-- The outcome analysis of `vivify_clause` after the deduction (without the final resets).
+  Returns whether the candidate was vivified and the conflict (updated by instantiation). -/
+def vivifyOutcome (s : Solver) (cand : Ref) (sorted : Array Lit) (implied : Lit)
+    (conflict : Option CRef) (subsuming : Option CRef) (redundant : Bool) : Solver × Bool × Option CRef :=
+  match subsuming with
+  | some sub => (s.vivifySubsumed cand sub, true, conflict)
+  | none =>
+    if s.vivifyShrinkable sorted conflict.isSome then (s.vivifyLearn cand implied, true, conflict)
+    else if implied != INVALID_LIT && s.arena.redundant cand then
+      (s.markClauseAsGarbage cand, true, conflict)
+    else if (conflict.isSome || implied != INVALID_LIT) && !s.arena.redundant cand && !redundant then
+      (s.markClauseAsGarbage cand, true, conflict)
+    else if implied != INVALID_LIT then (s, false, conflict)
+    else s.vivifyInstantiate cand sorted
+
+/-- Port of `vivify_clause` (vivify.c). Returns whether the candidate was vivified. -/
+def vivifyClause (s : Solver) (counts : Array UInt32) (cand : Ref) : Solver × Bool :=
+  let lits := s.arena.lits cand
+  match s.vivifyRootLits lits with
+  | none => (s.markClauseAsGarbage cand, false)
+  | some sorted =>
+    -- C asserts that at least two literals are not false at the root (checked)
+    if sorted.size ≤ 1 then ({ s with notPorted := true }, false) else
+    if sorted.size == 2 then (s, false) else
+    -- vivify_checks: COUNTER
+    let s := INC! s vivify_checks
+    let s := s.vivifyReasonBacktrack cand lits
+    let sorted := Sorting.sortArray (moreOccurrences counts) sorted
+    let s := s.vivifyMarkSorted sorted
+    let A := vivifyAssumeLoop cand sorted 0 0 s
+    let s := A.s
+    let implied := if A.implied != INVALID_LIT then s.vivifyBetterImplied sorted else INVALID_LIT
+    let levelAfter := s.level
+    let (s, subsuming, redundant) := s.vivifyDeduce cand A.conflict implied
+    -- a failed check in the deduction stops the search
+    if s.notPorted then (s, false) else
+    let s := s.vivifyUnmarkSorted sorted
+    let (s, res, conflict) := s.vivifyOutcome cand sorted implied A.conflict subsuming redundant
+    let s := s.resetVivifyAnalyzed
+    let s := if conflict.isSome && s.level == levelAfter then
+      s.backtrackWithoutUpdatingPhases (s.level - 1) else s
+    let s := s.reestablishWatchInvariant cand
+    let s := if res then INC! s vivified else s
+    (s, res)
+
+/-! ### Rounds -/
+
+/-- The candidate loop of `vivify_round` (vivify.c): candidates are popped from the end of the
+  schedule. -/
+def vivifyRoundLoop (limit : UInt64) (counts : Array UInt32) (schedule : Array Ref) (tried vivified : Nat)
+    (s : Solver) : Solver × Array Ref × Nat × Nat :=
+  if _h : schedule.size = 0 then (s, schedule, tried, vivified)
+  else if s.stats.probing_ticks > limit then (s, schedule, tried, vivified)
+  else if s.terminationFlagged then (s, schedule, tried, vivified)
+  else
+    let cand := schedule.back!
+    let schedule := schedule.pop
+    -- C asserts that the candidate is not garbage (checked)
+    if s.arena.garbage cand then ({ s with notPorted := true }, schedule, tried, vivified) else
+    let tried := tried + 1
+    let (s, res) := s.vivifyClause counts cand
+    let vivified := if res then vivified + 1 else vivified
+    if s.notPorted || s.inconsistent then (s, schedule, tried, vivified) else
+    let s := { s with arena := s.arena.setVivify cand false }
+    vivifyRoundLoop limit counts schedule tried vivified s
+termination_by schedule.size
+decreasing_by all_goals (simp [Array.size_pop]; omega)
+
+/-- Port of `vivify_round` (vivify.c). -/
+def vivifyRound (s : Solver) (v : Vivifier) (limit : UInt64) : Solver × Vivifier :=
+  if v.tier != 0 && s.stats.clauses_redundant == 0 then (s, v) else
+  let s := s.flushLargeWatches
+  let (s, v) := s.scheduleVivificationCandidates v
+  let (s, v) := if s.options.vivifysort != 0 then
+      if v.tier != 0 || s.stats.clauses_irredundant / 10 ≤ s.stats.clauses_redundant then
+        s.sortVivificationCandidates v
+      else (s, v)
+    else (s, v)
+  let s := s.watchLargeClauses
+  -- a failed C assertion during scheduling stops the solver
+  if s.notPorted then (s, v) else
+  let (s, schedule, tried, vivified) := vivifyRoundLoop limit v.counts v.schedule 0 0 s
+  let s := if s.level != 0 && !s.notPorted then s.backtrackWithoutUpdatingPhases 0 else s
+  (s, { v with schedule := schedule, tried := tried, vivified := vivified })
+
+/-- `clear_vivifier` (vivify.c). -/
+def clearVivifier (v : Vivifier) : Vivifier :=
+  { v with counts := Array.replicate v.counts.size 0, schedule := #[], sorted := #[] }
+
+/-- `kissat_average` (utilities.h). -/
+@[inline] def average (a b : Nat) : Float := if b == 0 then 0 else a.toFloat / b.toFloat
+
+/-- A round of `kissat_vivify` (vivify.c) run if `run`: the limit grows by the share `b / sum` of the
+  `total` ticks (C: `limit += (total * b) / sum; vivify_tierN (&vivifier, limit)`). -/
+def vivifyBudgetRound (s : Solver) (v : Vivifier) (limit total : UInt64) (sum b : Float) (run : Bool)
+    (v' : Vivifier) : Solver × Vivifier × UInt64 :=
+  if run then
+    let limit := (limit.toFloat + total.toFloat * b / sum).toUInt64
+    let r := s.vivifyRound v' limit
+    (r.1, r.2, limit)
+  else (s, v, limit)
+
+/-- The irredundant round of `kissat_vivify` (vivify.c) after the tier rounds `r`, with the delay
+  update. -/
+def vivifyRoundsIrr (r : Solver × Vivifier × UInt64) (total : UInt64) (sum irrBudget : Float) : Solver :=
+  if r.1.notPorted then r.1 else
+  if irrBudget != 0 && !r.1.inconsistent && !r.1.terminationFlagged then
+    let r := r.1.vivifyBudgetRound r.2.1 r.2.2 total sum irrBudget true { clearVivifier r.2.1 with tier := 0 }
+    if r.1.notPorted then r.1 else
+    let d := r.1.delays.vivifyirr
+    let d := if average r.2.1.vivified r.2.1.tried < 0.01 then bumpDelay d else reduceDelay d
+    { r.1 with delays := { r.1.delays with vivifyirr := d } }
+  else r.1
+
+/-- The rounds of `kissat_vivify` (vivify.c) after the second tier round `r`. -/
+def vivifyRounds3 (r : Solver × Vivifier × UInt64) (total : UInt64) (sum tier3Budget irrBudget : Float) :
+    Solver :=
+  if r.1.notPorted then r.1 else
+  vivifyRoundsIrr (r.1.vivifyBudgetRound r.2.1 r.2.2 total sum tier3Budget
+    (tier3Budget != 0 && !r.1.inconsistent && !r.1.terminationFlagged) { clearVivifier r.2.1 with tier := 3 })
+    total sum irrBudget
+
+/-- The rounds of `kissat_vivify` (vivify.c) after the first tier round `r`. -/
+def vivifyRounds2 (r : Solver × Vivifier × UInt64) (total : UInt64) (sum tier2Budget tier3Budget irrBudget : Float) :
+    Solver :=
+  if r.1.notPorted then r.1 else
+  vivifyRounds3 (r.1.vivifyBudgetRound r.2.1 r.2.2 total sum tier2Budget
+    (tier2Budget != 0 && !r.1.inconsistent && !r.1.terminationFlagged) { clearVivifier r.2.1 with tier := 2 })
+    total sum tier3Budget irrBudget
+
+/-- The rounds of `kissat_vivify` (vivify.c) after the budget computation. -/
+def vivifyRounds (s : Solver) (total limit : UInt64) (sum tier1Budget tier2Budget tier3Budget irrBudget : Float) :
+    Solver :=
+  let v : Vivifier := { counts := Array.replicate (2 * s.vars.toNat) 0 }
+  vivifyRounds2 (s.vivifyBudgetRound v limit total sum tier1Budget (tier1Budget != 0) { v with tier := 1 })
+    total sum tier2Budget tier3Budget irrBudget
+
+/-- Port of `kissat_vivify` (vivify.c). -/
+def vivify (s : Solver) : Solver :=
+  if s.inconsistent then s
+  else if s.options.vivify == 0 then s
+  else if s.terminationFlagged then s
+  else
+    -- `DELAYING (vivifyirr)` decrements the delay counter
+    let d := s.delays.vivifyirr
+    let delaying := d.count != 0
+    let s := if delaying then
+      { s with delays := { s.delays with vivifyirr := { d with count := d.count - 1 } } } else s
+    let irrBudget : Float := if delaying then 0 else (UInt64.ofNat s.options.vivifyirr).toFloat
+    let noRed := s.stats.clauses_redundant == 0
+    let tier1Budget : Float := if noRed then 0 else (UInt64.ofNat s.options.vivifytier1).toFloat
+    let tier2Budget : Float := if noRed then 0 else (UInt64.ofNat s.options.vivifytier2).toFloat
+    let tier3Budget : Float := if noRed then 0 else (UInt64.ofNat s.options.vivifytier3).toFloat
+    let sum := irrBudget + tier1Budget + tier2Budget + tier3Budget
+    if sum == 0 then s else
+    -- vivifications: COUNTER
+    let s := INC! s vivifications
+    let (limit, o) := s.effortLimit s.stats.probing_ticks s.options.vivifyeffort
+    let s := if o then { s with overflowed := true } else s
+    let total := limit - s.stats.probing_ticks
+    let limit := s.stats.probing_ticks
+    let (tier1Budget, tier2Budget) :=
+      if tier1Budget != 0 && tier2Budget != 0 && s.vivifyTier1Limit == s.vivifyTier2Limit then
+        (tier1Budget + tier2Budget, 0) else (tier1Budget, tier2Budget)
+    s.vivifyRounds total limit sum tier1Budget tier2Budget tier3Budget irrBudget
+
+end Solver
+end LeanKissat

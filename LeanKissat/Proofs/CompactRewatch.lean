@@ -388,7 +388,7 @@ theorem rewatch_ren {R : RenMap} {a b : Solver} (hR : Ren R a b) (hl : a.arena.L
     (hwa : ∀ l, WordsOK (a.watchesOf l).data.toList) (hwsa : 2 * R.n ≤ a.watches.size) :
     Ren R (a.rewatchClauses 0) (b.rewatchClauses 0) := by
   have hC : b.arena.chain 0 b.arena.sizeWards = a.arena.chain 0 a.arena.sizeWards := hR.arena.chain
-  unfold rewatchClauses
+  rw [rewatchClauses_eq, rewatchClauses_eq]
   rw [hC]
   have h0 : RWC R a b a b := ⟨rfl, rfl, rfl, rfl, fun _ _ => ⟨rfl, rfl⟩, fun _ _ => ⟨rfl, rfl⟩,
     fun r hr => ⟨(hR.arena.cl r hr).2.1, fun i hi => ⟨(hR.arena.cl r hr).2.2.2 i hi, hR.arena.kept r hr i hi⟩⟩,

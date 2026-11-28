@@ -124,7 +124,7 @@ def BodyOut (Φ : (Nat → Bool) → Prop) (base s u : Solver) (c : CNF.Clause N
 
 theorem LitPhase.same {base s : Solver} {P : List (Literal Nat)} (h : LitPhase base s P) : Same s base := by
   have e := h.cfr
-  exact ⟨by rw [e], by rw [e], by rw [e], by rw [e], by rw [e], by rw [e], by rw [e], by rw [e], by rw [e]⟩
+  exact ⟨by rw [e], by rw [e], by rw [e], by rw [e], by rw [e], by rw [e], by rw [e], by rw [e], by rw [e], by rw [e]⟩
 
 theorem LitPhase.act {base s : Solver} {P : List (Literal Nat)} (h : LitPhase base s P) (ha : ActInv base) :
     ActInv s := ActInv.of_key (s := base) (by rw [h.cfr]; exact actKey_eq rfl rfl rfl rfl rfl rfl rfl rfl (fun _ => Iff.rfl) rfl rfl) ha
@@ -315,7 +315,7 @@ theorem newBinary_flags (s : Solver) (o : Bool) (a b : Lit) :
 
 theorem Quiet.symm' {t s : Solver} (h : Quiet t s) : Quiet s t :=
   ⟨⟨h.same.asg.symm, h.same.arena.symm, h.same.watches.symm, h.same.delayed.symm, h.same.vars.symm,
-    h.same.level.symm, h.same.frameTrail.symm, h.same.propagate.symm, h.same.options.symm⟩, h.ana.symm,
+    h.same.level.symm, h.same.frameTrail.symm, h.same.propagate.symm, h.same.options.symm, h.same.frameDecision.symm⟩, h.ana.symm,
     h.marks.symm, h.ll.symm, h.act.symm, h.units.symm, ⟨h.hq.1.symm, h.hq.2.1.symm, h.hq.2.2.1.symm, h.hq.2.2.2.symm⟩⟩
 
 theorem assigned_of_var {s : Solver} (hc : s.Core) (x : Lit) (h : s.asg.values.get! (2 * (IDX x).toNat) ≠ 0) :
@@ -643,7 +643,7 @@ theorem addClauseEnd_spec {Φ : (Nat → Bool) → Prop} {N : Nat} {base s : Sol
   rw [e1]
   dsimp only
   generalize ht : ({ ({ u with marks := M } : Solver) with clause := u.clause.clear, clauseSatisfied := false, clauseTrivial := false, clauseShrink := false } : Solver) = t
-  have hS : Same t u := by rw [← ht]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  have hS : Same t u := by rw [← ht]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   have tI : t.inconsistent = u.inconsistent := by rw [← ht]
   have tFl : (t.overflowed = u.overflowed ∧ t.outOfResources = u.outOfResources ∧ t.notPorted = u.notPorted) := by
     rw [← ht]; exact ⟨rfl, rfl, rfl⟩
@@ -663,7 +663,9 @@ theorem addClauseEnd_spec {Φ : (Nat → Bool) → Prop} {N : Nat} {base s : Sol
       rw [e]; exact hb.llInv
     have hszT : SzMono t u := by rw [← ht]; exact SzMono.of_eq rfl rfl rfl rfl rfl rfl e2 rfl rfl rfl rfl
     refine ⟨⟨⟨hS.sinv g.inv, fun d hd => ?_, fun i b hb' => ?_, ?_, fun e => ?_, ?_, ?_,
-        fun j => by rw [← ht]; exact e3 j, fun i hi hne => absurd (hllt i hi) hne,
+        ⟨fun j => by rw [← ht]; exact e3 j, by
+          rw [Flg.vars hflg, show t.marks = M by rw [← ht], e2, o2, h.msize]; exact hb.search.marks.2⟩,
+        fun i hi hne => absurd (hllt i hi) hne,
         ActInv.of_key (s := u) (by rw [← ht]; exact actKey_eq rfl rfl rfl rfl rfl rfl rfl rfl (fun _ => Iff.rfl) rfl rfl) g.act⟩,
       by rw [hS.level]; exact g.level, by rw [hS.propagate, g.prop]; simp [trailL, hS.asg],
       fun j => by rw [← ht]; exact e3 j, by rw [← ht], by rw [← ht], by rw [← ht],

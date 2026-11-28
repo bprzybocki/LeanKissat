@@ -1,4 +1,5 @@
 import LeanKissat.Proofs.ProbeTransitive
+import LeanKissat.Proofs.VivifyRound
 
 /-!
 # Probing (`kissat_probe`)
@@ -40,27 +41,6 @@ theorem factorEntry_cases (t : Solver) : SFr t.factorEntry t ∨ t.factorEntry.n
   repeat' split
   all_goals first | exact Or.inl (SFr.refl _) | exact Or.inr rfl
 
-theorem vivify_cases (t : Solver) : SFr t.vivify t ∨ t.vivify.notPorted = true := by
-  unfold vivify
-  split
-  · exact Or.inl (SFr.refl _)
-  split
-  · exact Or.inl (SFr.refl _)
-  split
-  · exact Or.inl (SFr.refl _)
-  dsimp only
-  have hD : SFr (if (t.delays.vivifyirr.count != 0) = true then
-      { t with delays := { t.delays with vivifyirr := { t.delays.vivifyirr with count := t.delays.vivifyirr.count - 1 } } }
-      else t) t := by
-    split
-    · exact sfr_delays _ _
-    · exact SFr.refl _
-  generalize (if (t.delays.vivifyirr.count != 0) = true then
-      { t with delays := { t.delays with vivifyirr := { t.delays.vivifyirr with count := t.delays.vivifyirr.count - 1 } } }
-      else t) = D at hD ⊢
-  repeat' split
-  all_goals first | exact Or.inl hD | exact Or.inr rfl
-
 theorem congruenceEntry_ok (Φ : (Nat → Bool) → Prop) (s0 : Solver) : PStepOK Φ s0 congruenceEntry :=
   PStepOK.of_sfr congruenceEntry_cases
 theorem substituteEntry_ok (Φ : (Nat → Bool) → Prop) (s0 : Solver) : PStepOK Φ s0 substituteEntry :=
@@ -70,7 +50,7 @@ theorem sweepEntry_ok (Φ : (Nat → Bool) → Prop) (s0 : Solver) : PStepOK Φ 
 theorem factorEntry_ok (Φ : (Nat → Bool) → Prop) (s0 : Solver) : PStepOK Φ s0 factorEntry :=
   PStepOK.of_sfr factorEntry_cases
 theorem vivify_ok (Φ : (Nat → Bool) → Prop) (s0 : Solver) : PStepOK Φ s0 vivify :=
-  PStepOK.of_sfr vivify_cases
+  vivify_ok' Φ s0
 
 /-! ### Transitive reduction -/
 

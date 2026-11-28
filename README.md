@@ -21,10 +21,9 @@ or `bv_decide`.
   options `chrono`, `otfs`, `eagersubsume`, `bumpreasons`, `jumpreasons`, `tumble`,
   `restartreusetrail`, `reorder`, `rephase` (with walking), `compact` and mode switching
   (`stable`) enabled on top. Probing (`simplify`, `probe`) is ported with the backbone
-  computation (`backbone`) and transitive reduction (`transitive`); for example
-  `--plain --simplify=1 --eliminate=0 --congruence=0 --substitute=0 --sweep=0 --factor=0
-  --vivifyirr=0 --vivifytier1=0 --vivifytier2=0 --vivifytier3=0` probes with exactly these two
-  techniques. Kissat's other techniques (preprocessing and the other inprocessing techniques) are
+  computation (`backbone`), transitive reduction (`transitive`) and vivification (`vivify`); for
+  example `--plain --simplify=1 --eliminate=0 --congruence=0 --substitute=0 --sweep=0 --factor=0`
+  probes with exactly these three techniques. Kissat's other techniques (preprocessing and the other inprocessing techniques) are
   not ported. Under configurations that use them, including the default, the solver stops with
   `s UNKNOWN` when it reaches an unported procedure.
 * **Faithfulness:** `--plain`, alone and with each of the options above, was compared against

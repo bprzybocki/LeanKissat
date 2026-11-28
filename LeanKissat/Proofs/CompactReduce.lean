@@ -100,8 +100,9 @@ theorem compact_out {Φ : (Nat → Bool) → Prop} {u : Solver} {Q : List Ref} (
     ⟨hP, hS.act.units, collect_bmaps hP hS.act.units, hR, hma.imap.1, hma.imap.2, hfx, hfa, hvA, hSa.inv.core,
       hma.mono.roots, hSa.act.core⟩
   have himp : ImportOK (u.sparseCollect true 0) := H.importOK
-  have hmk : MarksClean (u.sparseCollect true 0) := collect_marks hP hC hS.marks
   have hvb : (u.sparseCollect true 0).vars.toNat = cntK u.flags u.vars.toNat := hR.vars.2
+  have hmk : MarksClean (u.sparseCollect true 0) := by
+    have := collect_marks hP hC hS.marks; exact ⟨this.1, by rw [hvb]; exact this.2⟩
   have hun : UnitsOK (u.sparseCollect true 0) := H.unitsOK
   have hcore : ActF (u.sparseCollect true 0).flags (u.sparseCollect true 0).asg (u.sparseCollect true 0).vars.toNat := by
     rw [hvb]

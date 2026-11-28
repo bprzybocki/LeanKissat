@@ -29,8 +29,10 @@ structure Frame (s t : Solver) : Prop where
   marks : s.marks = t.marks
   lastLearned : s.lastLearned = t.lastLearned
   exportMap : s.exportMap = t.exportMap
+  frameDecision : s.frameDecision = t.frameDecision
+  analyzed : s.analyzed = t.analyzed
 
-theorem Frame.refl (s : Solver) : Frame s s := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+theorem Frame.refl (s : Solver) : Frame s s := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 theorem Frame.trans {s t u : Solver} (h1 : Frame s t) (h2 : Frame t u) : Frame s u :=
   ⟨h1.vars.trans h2.vars, h1.level.trans h2.level, h1.frameTrail.trans h2.frameTrail,
@@ -38,12 +40,14 @@ theorem Frame.trans {s t u : Solver} (h1 : Frame s t) (h2 : Frame t u) : Frame s
    h1.inconsistent.trans h2.inconsistent, h1.clause.trans h2.clause, h1.watching.trans h2.watching,
    h1.probing.trans h2.probing, h1.importBits.trans h2.importBits, h1.overflowed.trans h2.overflowed,
    h1.outOfResources.trans h2.outOfResources, h1.notPorted.trans h2.notPorted, h1.marks.trans h2.marks,
-   h1.lastLearned.trans h2.lastLearned, h1.exportMap.trans h2.exportMap⟩
+   h1.lastLearned.trans h2.lastLearned, h1.exportMap.trans h2.exportMap, h1.frameDecision.trans h2.frameDecision,
+   h1.analyzed.trans h2.analyzed⟩
 
 theorem Frame.symm {s t : Solver} (h : Frame s t) : Frame t s :=
   ⟨h.vars.symm, h.level.symm, h.frameTrail.symm, h.propagate.symm, h.importLit.symm,
    h.options.symm, h.inconsistent.symm, h.clause.symm, h.watching.symm, h.probing.symm, h.importBits.symm,
-   h.overflowed.symm, h.outOfResources.symm, h.notPorted.symm, h.marks.symm, h.lastLearned.symm, h.exportMap.symm⟩
+   h.overflowed.symm, h.outOfResources.symm, h.notPorted.symm, h.marks.symm, h.lastLearned.symm, h.exportMap.symm,
+   h.frameDecision.symm, h.analyzed.symm⟩
 
 /-- Analysis bytes only lose bits (an assignment resets them to `0` or `binary`). -/
 def BitsShrink (a' a : Asg) : Prop :=
@@ -72,7 +76,7 @@ theorem assign_bitsShrink (a : Asg) (probing : Bool) (k : UInt32) (bb : Bool) (x
   · left; rfl
 
 theorem frame_markFixed (s : Solver) (l : Lit) : Frame (s.markFixedLiteral l) s := by
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
     (simp [markFixedLiteral, deactivateVariable, setVarFlag]; try (split <;> rfl))
 
 theorem PS.step_frame (probing jump : Bool) (lv : UInt32) (notLit : Lit) (st : PS) (e : WEntry) :
@@ -83,7 +87,7 @@ theorem PS.step_frame (probing jump : Bool) (lv : UInt32) (notLit : Lit) (st : P
     split
     · exact Frame.refl _
     split
-    · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
     · simp only; split
       · exact frame_markFixed _ _
       · exact Frame.refl _
@@ -579,7 +583,7 @@ theorem propFinish_props (W : Array WVec) (n : Lit) (ws : WVec) (p q : Nat) (a :
     out.1.conflictLit0 = s'.conflictLit0 ∧ out.1.conflictLit1 = s'.conflictLit1 ∧ out.1.flags = s'.flags ∧
     out.1.queue = s'.queue ∧ out.1.scores = s'.scores ∧ out.1.stable = s'.stable ∧ out.1.units = s'.units := by
   intro out
-  exact ⟨rfl, rfl, rfl, rfl, rfl, ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl,
+  exact ⟨rfl, rfl, rfl, rfl, rfl, ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl,
     rfl, rfl, rfl, rfl⟩
 
 theorem propFinish_size (W : Array WVec) (n : Lit) (ws : WVec) (p q : Nat) (a : Asg)
@@ -698,7 +702,7 @@ theorem propagateLiteral_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {i : N
     at hcorr hR hW hJ hfr hbits hvs1 hact1 hactR hsz1
   have hfr' : Frame st.s s := by
     refine hfr.trans ?_
-    rw [← hcold]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    rw [← hcold]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   generalize propLoop none false s.probing jump lv (NOT lit) (s.watches[(NOT lit).toNat]!) 0 0
     s.asg s.arena s.delayed cold (1 + cacheLines (UInt64.ofNat (s.watches[(NOT lit).toNat]!).size))
     none = R at hcorr
@@ -791,7 +795,7 @@ theorem propagateLiteral_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {i : N
       by rw [esc]; exact z6⟩
   case lv =>
     have hL := hctx.levelOK
-    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
     · intro l hl; rw [hfrs.level]; exact hlvlT l hl
     · intro p' l hp
       rw [hpush]
@@ -812,6 +816,7 @@ theorem propagateLiteral_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {i : N
     · intro f hf; unfold framesL at hf; rw [hfrs.frameTrail] at hf
       rw [hext1]; have := hL.framesLt f hf; simp; omega
     · rw [hfrs.frameTrail]; exact hL.frames0
+    · rw [hfrs.frameDecision, hfrs.frameTrail]; exact hL.fsz
   case ws =>
     have hwsa := hW.wsa
     refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, fun a b => by

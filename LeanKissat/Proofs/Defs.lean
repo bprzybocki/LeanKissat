@@ -145,8 +145,9 @@ def intLit (s : Solver) (e : Int) : Lit :=
 def extSat (α : Nat → Bool) (e : Int) : Bool :=
   if e < 0 then !α (e.natAbs - 1) else α (e.natAbs - 1)
 
-/-- All marks are clear (`marks` is a scratch array, cleared after each use). -/
-def MarksClean (s : Solver) : Prop := ∀ j, s.marks.get! j = 0
+/-- All marks are clear (`marks` is a scratch array, cleared after each use) and there is a mark
+  for every literal (C: `marks` has `2 * vars` entries). -/
+def MarksClean (s : Solver) : Prop := (∀ j, s.marks.get! j = 0) ∧ 2 * s.vars.toNat ≤ s.marks.size
 
 /-- The recently learned clauses (`last_learned`, for eager subsumption) are clause references. -/
 def LLOK (s : Solver) : Prop :=
@@ -156,8 +157,9 @@ theorem LLOK.congr {s t : Solver} (h1 : t.lastLearned = s.lastLearned) (h2 : t.r
     (h : LLOK s) : LLOK t := by
   unfold LLOK; rw [h1, h2]; exact h
 
-theorem MarksClean.congr {s t : Solver} (h1 : t.marks = s.marks) (h : MarksClean s) : MarksClean t := by
-  unfold MarksClean; rw [h1]; exact h
+theorem MarksClean.congr {s t : Solver} (h1 : t.marks = s.marks) (hv : t.vars = s.vars) (h : MarksClean s) :
+    MarksClean t := by
+  unfold MarksClean; rw [h1, hv]; exact h
 
 /-- `t` evolved from `s` keeping the auxiliary invariants (clean marks, last-learned
   references). -/
@@ -171,12 +173,12 @@ theorem AuxR.trans {a b c : Solver} (h1 : AuxR a b) (h2 : AuxR b c) : AuxR a c :
   ⟨fun h => h1.marks (h2.marks h), fun h => h1.ll (h2.ll h)⟩
 
 theorem AuxR.of_eq {s t : Solver} (h1 : t.marks = s.marks) (h2 : t.lastLearned = s.lastLearned)
-    (h3 : t.refsL = s.refsL) : AuxR t s :=
-  ⟨MarksClean.congr h1, LLOK.congr h2 h3⟩
+    (h3 : t.refsL = s.refsL) (h4 : t.vars = s.vars) : AuxR t s :=
+  ⟨MarksClean.congr h1 h4, LLOK.congr h2 h3⟩
 
 theorem AuxR.of_arena {s t : Solver} (h1 : t.marks = s.marks) (h2 : t.lastLearned = s.lastLearned)
-    (h3 : t.arena = s.arena) : AuxR t s :=
-  AuxR.of_eq h1 h2 (by unfold refsL; rw [h3])
+    (h3 : t.arena = s.arena) (h4 : t.vars = s.vars) : AuxR t s :=
+  AuxR.of_eq h1 h2 (by unfold refsL; rw [h3]) h4
 
 /-- Clauses are only appended. -/
 theorem LLOK.mono {s t : Solver} (h1 : t.lastLearned = s.lastLearned) (h2 : ∀ r ∈ s.refsL, r ∈ t.refsL)

@@ -18,12 +18,12 @@ structure Quiet (t s : Solver) : Prop where
   units : t.units = s.units
   hq : t.queue = s.queue ∧ t.scores = s.scores ∧ t.stable = s.stable ∧ fxS t.flags = fxS s.flags
 
-theorem Quiet.refl (s : Solver) : Quiet s s := ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+theorem Quiet.refl (s : Solver) : Quiet s s := ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 theorem Quiet.trans {a b c : Solver} (h1 : Quiet a b) (h2 : Quiet b c) : Quiet a c :=
   ⟨⟨h1.same.asg.trans h2.same.asg, h1.same.arena.trans h2.same.arena, h1.same.watches.trans h2.same.watches,
     h1.same.delayed.trans h2.same.delayed, h1.same.vars.trans h2.same.vars, h1.same.level.trans h2.same.level,
     h1.same.frameTrail.trans h2.same.frameTrail, h1.same.propagate.trans h2.same.propagate,
-    h1.same.options.trans h2.same.options⟩, h1.ana.trans h2.ana, h1.marks.trans h2.marks, h1.ll.trans h2.ll,
+    h1.same.options.trans h2.same.options, h1.same.frameDecision.trans h2.same.frameDecision⟩, h1.ana.trans h2.ana, h1.marks.trans h2.marks, h1.ll.trans h2.ll,
     h1.act.trans h2.act, h1.units.trans h2.units, h1.hq.1.trans h2.hq.1, h1.hq.2.1.trans h2.hq.2.1,
     h1.hq.2.2.1.trans h2.hq.2.2.1, h1.hq.2.2.2.trans h2.hq.2.2.2⟩
 
@@ -44,19 +44,19 @@ structure QuietM (t s : Solver) : Prop where
   units : t.units = s.units
   hq : t.queue = s.queue ∧ t.scores = s.scores ∧ t.stable = s.stable ∧ fxS t.flags = fxS s.flags
 
-theorem QuietM.refl (s : Solver) : QuietM s s := ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+theorem QuietM.refl (s : Solver) : QuietM s s := ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 theorem QuietM.trans {a b c : Solver} (h1 : QuietM a b) (h2 : QuietM b c) : QuietM a c :=
   ⟨⟨h1.same.asg.trans h2.same.asg, h1.same.arena.trans h2.same.arena, h1.same.watches.trans h2.same.watches,
     h1.same.delayed.trans h2.same.delayed, h1.same.vars.trans h2.same.vars, h1.same.level.trans h2.same.level,
     h1.same.frameTrail.trans h2.same.frameTrail, h1.same.propagate.trans h2.same.propagate,
-    h1.same.options.trans h2.same.options⟩, h1.ana.trans h2.ana, h1.ll.trans h2.ll, h1.msize.trans h2.msize,
+    h1.same.options.trans h2.same.options, h1.same.frameDecision.trans h2.same.frameDecision⟩, h1.ana.trans h2.ana, h1.ll.trans h2.ll, h1.msize.trans h2.msize,
     h1.act.trans h2.act, h1.units.trans h2.units, h1.hq.1.trans h2.hq.1, h1.hq.2.1.trans h2.hq.2.1,
     h1.hq.2.2.1.trans h2.hq.2.2.1, h1.hq.2.2.2.trans h2.hq.2.2.2⟩
 theorem QuietM.quiet {t s : Solver} (h : QuietM t s) (hm : t.marks = s.marks) : Quiet t s :=
   ⟨h.same, h.ana, hm, h.ll, h.act, h.units, h.hq⟩
 theorem quietM_marks (s : Solver) (j : Nat) (v : UInt8) :
     QuietM ({ s with marks := s.marks.set! j v } : Solver) s :=
-  ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, by simp, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, by simp, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 theorem ByteArray.ext_get! (a b : ByteArray) (hs : a.size = b.size) (h : ∀ j, a.get! j = b.get! j) :
     a = b := by
@@ -194,7 +194,7 @@ theorem learnedClauseOK_spec (s : Solver) (hmk : MarksClean s) :
       obtain ⟨um1, um2⟩ := um j
       rw [hcl] at um1 um2
       by_cases hex : ∃ k, 0 ≤ k ∧ k < s.clause.size ∧ j = (s.clause.get! k).toNat
-      · rw [um1 hex]; exact (hmk j).symm
+      · rw [um1 hex]; exact (hmk.1 j).symm
       · rw [um2 hex]
         by_cases e : t.marks.get! j = s.marks.get! j
         · exact e

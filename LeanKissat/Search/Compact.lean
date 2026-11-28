@@ -186,13 +186,25 @@ def compactScores (s : Solver) (vars : UInt32) : Solver := Id.run do
     h := h.push midx
   return { s with scores := h }
 
-/-- Port of `compact_frames` (compact.c). -/
-def compactFrames (s : Solver) : Solver := Id.run do
-  let mut d := s.frameDecision
-  let s := { s with frameDecision := .empty }
-  for level in [1:d.size] do
-    d := d.set! level (s.mapLiteral (d.get! level))
-  return { s with frameDecision := d }
+/-- The loop of `compact_frames` (compact.c) over the levels from `level`. -/
+def compactFramesLoop (s : Solver) (d : U32Vec) (level : Nat) : U32Vec :=
+  if level < d.size then compactFramesLoop s (d.set! level (s.mapLiteral (d.get! level))) (level + 1)
+  else d
+termination_by d.size - level
+decreasing_by simp; omega
+
+theorem size_compactFramesLoop (s : Solver) (d : U32Vec) (level : Nat) :
+    (compactFramesLoop s d level).size = d.size := by
+  fun_induction compactFramesLoop s d level with
+  | case1 d level h ih => rw [ih]; simp
+  | case2 => rfl
+
+/-- Port of `compact_frames` (compact.c). The result keeps the size field of the decision
+  stack (`compactFramesLoop` does not change the size). -/
+def compactFrames (s : Solver) : Solver :=
+  let d := compactFramesLoop s s.frameDecision 1
+  { s with frameDecision := ⟨d.data, s.frameDecision.size, by
+      have := d.hsize; rw [size_compactFramesLoop] at this; exact this⟩ }
 
 /-- Port of `compact_export` (compact.c). -/
 def compactExport (s : Solver) (vars : UInt32) : Solver := Id.run do

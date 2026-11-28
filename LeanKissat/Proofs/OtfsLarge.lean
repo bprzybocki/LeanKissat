@@ -15,10 +15,13 @@ open Arena
 
 /-- The fields unchanged by large strengthening. -/
 def lfTuple (s : Solver) := (s.asg, anaSide s, s.level, s.frameTrail, s.propagate, s.delayed, s.marks,
-  s.lastLearned, s.queue, s.scores, s.stable, s.frameUsed, s.resolventSize, s.units)
+  s.lastLearned, s.queue, s.scores, s.stable, s.frameUsed, s.resolventSize, s.units, s.frameDecision)
 
 theorem lfTuple_ukey {s t : Solver} (h : lfTuple t = lfTuple s) : unitsKey t = unitsKey s :=
-  ukey_of_ana (congrArg (fun x => x.2.1) h) (congrArg (fun x => x.2.2.2.2.2.2.2.2.2.2.2.2.2) h)
+  ukey_of_ana (congrArg (fun x => x.2.1) h) (congrArg (fun x => x.2.2.2.2.2.2.2.2.2.2.2.2.2.1) h)
+
+theorem lf_frameDecision {s t : Solver} (h : lfTuple t = lfTuple s) : t.frameDecision = s.frameDecision :=
+  congrArg (fun x => x.2.2.2.2.2.2.2.2.2.2.2.2.2.2) h
 
 theorem lgTail_lf (t : Solver) (R : Ref) : lfTuple (lgTail t R) = lfTuple t := by
   unfold lgTail lfTuple anaSide; dsimp only; split <;> rfl
@@ -449,6 +452,7 @@ theorem LgRel.ws {s t : Solver} {R : Ref} {uip w l1 : Lit} {F : List Lit} (h : L
     (hne : uip ≠ l1 ∧ w ≠ l1) (huw' : uip ≠ w) (hndF : (w :: F).Nodup)
     (hsub : ∀ x ∈ w :: F, x ∈ s.clauseL R) (hF2 : 2 ≤ F.length) : t.WatchStruct := by
   obtain ⟨f1, f2, f3, f4, f5, f6, f7, f8, f9, f10, f11, f12, f13, _⟩ := lf_fields h.lf
+  have _hfd := lf_frameDecision h.lf
   have hRr : R ∈ s.refsL := hR.1
   have hlive : ∀ x, t.LiveRef x ↔ s.LiveRef x := by
     intro x; unfold LiveRef
@@ -605,14 +609,15 @@ structure OFr (t s : Solver) : Prop where
   resolventSize : t.resolventSize = s.resolventSize
   exportMap : t.exportMap = s.exportMap
   units : t.units = s.units
+  frameDecision : t.frameDecision = s.frameDecision
 
 theorem OFr.of_lf {s t : Solver} (h : lfTuple t = lfTuple s) : OFr t s := by
   unfold lfTuple anaSide at h
   simp only [Prod.mk.injEq] at h
   obtain ⟨h1, ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, _, _, a16, a17, a18, a19, a20⟩, h3, h4, h5, h6,
-    h7, h8, h9, h10, h11, h12, h13, h14⟩ := h
+    h7, h8, h9, h10, h11, h12, h13, h14, h15⟩ := h
   exact ⟨h1, h3, h4, h5, h6, h7, h8, h9, h10, h11, a18, a8, a11, a1, a2, a9, a10, a13, a12, a16, a17, a19, a3, a4,
-    a5, a6, a7, h12, h13, a20, h14⟩
+    a5, a6, a7, h12, h13, a20, h14, h15⟩
 
 theorem OFr.trans {a b c : Solver} (h1 : OFr a b) (h2 : OFr b c) : OFr a c :=
   ⟨h1.asg.trans h2.asg, h1.level.trans h2.level, h1.frameTrail.trans h2.frameTrail, h1.propagate.trans h2.propagate,
@@ -624,7 +629,7 @@ theorem OFr.trans {a b c : Solver} (h1 : OFr a b) (h2 : OFr b c) : OFr a c :=
    h1.notPorted.trans h2.notPorted, h1.removable.trans h2.removable, h1.poisoned.trans h2.poisoned,
    h1.shrinkable.trans h2.shrinkable, h1.minimize.trans h2.minimize, h1.levels.trans h2.levels,
    h1.frameUsed.trans h2.frameUsed, h1.resolventSize.trans h2.resolventSize, h1.exportMap.trans h2.exportMap,
-   h1.units.trans h2.units⟩
+   h1.units.trans h2.units, h1.frameDecision.trans h2.frameDecision⟩
 
 /-- The state after strengthening, as a precondition for the next analysis round. -/
 structure ONext (Φ : (Nat → Bool) → Prop) (s t : Solver) (c : CRef) (L : Nat) : Prop where
@@ -683,6 +688,7 @@ theorem large_next {Φ : (Nat → Bool) → Prop} {s : Solver} {L P p : Nat} {ui
   generalize hl1d : (s.largeOnTheFlyStrengthen R uip).arena.lit R 1 = l1 at H hl1F
   generalize htd : s.largeOnTheFlyStrengthen R uip = t at H hl1d ⊢
   obtain ⟨f1, _, f3, f4, f5, _, _, _, f9, f10, f11, f12, _, _, _, _⟩ := lf_fields H.lf
+  have _hfd := lf_frameDecision H.lf
   -- basic facts
   have huw : uip ≠ w := fun e => k2 (by rw [e]; exact List.mem_cons_self ..)
   have hul1 : uip ≠ l1 := fun e => k2 (by rw [e]; exact List.mem_cons_of_mem _ hl1F)

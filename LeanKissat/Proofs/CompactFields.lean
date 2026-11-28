@@ -145,7 +145,7 @@ theorem rewatchClause_impQ (s : Solver) (r : Ref) : impQ (s.rewatchClause r) = i
   exact impQ_arena s _
 
 theorem rewatch_impQ (s : Solver) (start : Ref) : impQ (s.rewatchClauses start) = impQ s := by
-  unfold rewatchClauses
+  rw [rewatchClauses_eq]
   generalize s.arena.chain start s.arena.sizeWards = L
   induction L generalizing s with
   | nil => rfl
@@ -175,10 +175,16 @@ theorem truncBytes_clean {b : ByteArray} (h : ∀ j, b.get! j = 0) (k : Nat) : �
   · exact h j
   · rfl
 
-/-- The marks of the compacting collection stay clean. -/
+/-- The marks of the compacting collection stay clean, with a mark for every kept literal. -/
 theorem collect_marks {Φ : (Nat → Bool) → Prop} {u : Solver} {Q : List Ref} (h : CmpPre Φ u)
-    (_hC : ColPre Φ u 0 [] Q) (hm : MarksClean u) : MarksClean (u.sparseCollect true 0) := by
+    (_hC : ColPre Φ u 0 [] Q) (hm : MarksClean u) :
+    (∀ j, (u.sparseCollect true 0).marks.get! j = 0) ∧
+      2 * cntK u.flags u.vars.toNat ≤ (u.sparseCollect true 0).marks.size := by
   obtain ⟨st, hI, hcl⟩ := compactLiterals_spec u h.em (fun v hv => h.act.elim v hv)
+  have hn := h.sinv.ws.varsBound
+  have hck := cntK_le u.flags u.vars.toNat
+  have hstn : st.2.2.2.2.toNat = cntK u.flags u.vars.toNat := by
+    rw [hI.vars]; exact UInt32.toNat_ofNat_of_lt (show cntK u.flags u.vars.toNat < 2 ^ 32 by omega)
   unfold sparseCollect
   simp only [ite_true]
   rw [sparseCollectCompact_eq]
@@ -193,13 +199,16 @@ theorem collect_marks {Φ : (Nat → Bool) → Prop} {u : Solver} {Q : List Ref}
   obtain ⟨res, u3⟩ := rb
   simp only at hq3 ⊢
   have hm3 : u3.marks = u.marks := (impQ_marks (hq3.trans hq2)).trans rfl
-  have hX : MarksClean (u3.finalizeCompacting st.2.2.2.2 st.2.2.2.1) := by
+  have hX : (∀ j, (u3.finalizeCompacting st.2.2.2.2 st.2.2.2.1).marks.get! j = 0) ∧
+      2 * cntK u.flags u.vars.toNat ≤ (u3.finalizeCompacting st.2.2.2.2 st.2.2.2.1).marks.size := by
     by_cases hne : st.2.2.2.2 = u3.vars
-    · rw [hne, finalize_eq_self]; unfold MarksClean; rw [hm3]; exact hm
+    · rw [hne, finalize_eq_self, hm3]; exact ⟨hm.1, by have := hm.2; omega⟩
     · rw [finalize_eq _ _ _ hne]
       obtain ⟨_, _, _, _, _, f6, _⟩ := finTail_fields { u3 with exportMap := clearExport u3 } st.2.2.2.2 st.2.2.2.1
-      unfold MarksClean; rw [f6]
-      exact truncBytes_clean (by rw [show ({ u3 with exportMap := clearExport u3 } : Solver).marks = u.marks from hm3]; exact hm) _
+      rw [f6]
+      have hmu : ({ u3 with exportMap := clearExport u3 } : Solver).marks = u.marks := hm3
+      refine ⟨truncBytes_clean (by rw [hmu]; exact hm.1) _, ?_⟩
+      rw [truncBytes_size, hmu, hstn]; have := hm.2; omega
   generalize u3.finalizeCompacting st.2.2.2.2 st.2.2.2.1 = X at hX ⊢
   have : impQ ((if (res != INVALID_REF) = true then X.moveRedundantClausesToTheEnd res else X).rewatchClauses 0) =
       impQ X := by
@@ -208,7 +217,7 @@ theorem collect_marks {Φ : (Nat → Bool) → Prop} {u : Solver} {Q : List Ref}
     · rfl
   have hmk : ((if (res != INVALID_REF) = true then X.moveRedundantClausesToTheEnd res else X).rewatchClauses 0).marks =
       X.marks := congrArg (fun p : Queue × Heap × ByteArray × U32Vec × U32Vec × ByteArray × U32Vec => p.2.2.1) this
-  unfold MarksClean; rw [hmk]; exact hX
+  rw [hmk]; exact hX
 
 end Solver
 end LeanKissat

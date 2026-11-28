@@ -106,7 +106,7 @@ theorem levelOK_withAssign {W : Solver} (hc : W.Core) (hl : W.LevelOK)
   refine ⟨?_, ?_, by rw [eFr]; exact hl.sorted, by rw [eFr, eLev]; exact hl.len,
     by rw [eFr, eProp]; exact hl.framesLe, by rw [htr, eProp]; have := hl.propLe; simp; omega,
     by rw [eFr]; exact hl.strict, fun f hf => by
-      rw [eFr] at hf; rw [htr]; have := hl.framesLt f hf; simp; omega, hl.frames0⟩
+      rw [eFr] at hf; rw [htr]; have := hl.framesLt f hf; simp; omega, hl.frames0, hl.fsz⟩
   · intro l ht
     rw [hlvl, eLev]
     split
@@ -176,14 +176,19 @@ theorem deactivateVariable_propagate (s : Solver) (idx : UInt32) : (s.deactivate
 theorem deactivateVariable_options (s : Solver) (idx : UInt32) : (s.deactivateVariable idx).options = s.options := by
   unfold deactivateVariable; dsimp only; split <;> rfl
 
+theorem deactivateVariable_frameDecision (s : Solver) (idx : UInt32) :
+    (s.deactivateVariable idx).frameDecision = s.frameDecision := by
+  unfold deactivateVariable; dsimp only; split <;> rfl
+
 theorem deactivateVariable_same (s : Solver) (idx : UInt32) : Same (s.deactivateVariable idx) s :=
   ⟨deactivateVariable_asg s idx, deactivateVariable_arena s idx, deactivateVariable_watches s idx,
    deactivateVariable_delayed s idx, deactivateVariable_vars s idx, deactivateVariable_level s idx,
-   deactivateVariable_frameTrail s idx, deactivateVariable_propagate s idx, deactivateVariable_options s idx⟩
+   deactivateVariable_frameTrail s idx, deactivateVariable_propagate s idx, deactivateVariable_options s idx,
+   deactivateVariable_frameDecision s idx⟩
 
 theorem markFixedLiteral_same (s : Solver) (lit : Lit) : Same (s.markFixedLiteral lit) s := by
   have h := deactivateVariable_same (s.setVarFlag (IDX lit) VarFlags.fixed true) (IDX lit)
-  exact ⟨h.asg, h.arena, h.watches, h.delayed, h.vars, h.level, h.frameTrail, h.propagate, h.options⟩
+  exact ⟨h.asg, h.arena, h.watches, h.delayed, h.vars, h.level, h.frameTrail, h.propagate, h.options, h.frameDecision⟩
 
 theorem assign_eq (s : Solver) (probing : Bool) (k : UInt32) (bb : Bool) (x : Lit) (rr : UInt32) :
     s.assign probing k bb x rr =
@@ -215,7 +220,7 @@ theorem assign_sinv {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInv Φ s)
   have hS : Same (if k == 0 then s.markFixedLiteral x else s) s := by
     split
     · exact markFixedLiteral_same s x
-    · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   generalize hW : (if k == 0 then s.markFixedLiteral x else s) = W at hS ⊢
   have hsW : SInv Φ W := hS.sinv hs
   have eAsg := hS.asg
@@ -267,7 +272,7 @@ theorem assign_irrMono {s : Solver} (hc : s.Core) {probing : Bool} {k : UInt32} 
   have hS : Same (if k == 0 then s.markFixedLiteral x else s) s := by
     split
     · exact markFixedLiteral_same s x
-    · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   generalize (if k == 0 then s.markFixedLiteral x else s) = W at hS
   have eA : (W.withAssign probing k bb x rr).asg = (s.withAssign probing k bb x rr).asg := by
     simp [withAssign, hS.asg]

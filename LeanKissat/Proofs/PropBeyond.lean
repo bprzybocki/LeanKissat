@@ -378,7 +378,7 @@ theorem propagateLiteralB_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {i : 
     at hcorr hR hW hJ hU hfr hbits hvs1 hact1 hactR
   have hfr' : Frame st.s s := by
     refine hfr.trans ?_
-    rw [← hcold]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    rw [← hcold]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   generalize propLoop none true s.probing jump lv (NOT lit) (s.watches[(NOT lit).toNat]!) 0 0
     s.asg s.arena s.delayed cold (1 + cacheLines (UInt64.ofNat (s.watches[(NOT lit).toNat]!).size))
     none = R at hcorr
@@ -455,7 +455,7 @@ theorem propagateLiteralB_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {i : 
         (UnitsOK.congr (s := { st.s with asg := st.a }) eun efr.importLit efr.importBits efr.exportMap efr.vars ea (fun _ => by rw [efl]) a4.2)⟩⟩
   case lv =>
     have hL := hctx.levelOK
-    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
     · intro l hl; rw [hfrs.level]; exact hlvlT l hl
     · intro p' l hp
       rw [hpush]
@@ -476,6 +476,7 @@ theorem propagateLiteralB_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {i : 
     · intro f hf; unfold framesL at hf; rw [hfrs.frameTrail] at hf
       rw [hext1]; have := hL.framesLt f hf; simp; omega
     · rw [hfrs.frameTrail]; exact hL.frames0
+    · rw [hfrs.frameDecision, hfrs.frameTrail]; exact hL.fsz
   case ws =>
     have hwsa := hW.wsa
     refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, fun a b => by

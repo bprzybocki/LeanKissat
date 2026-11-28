@@ -194,7 +194,8 @@ theorem newVar_base {Φ : (Nat → Bool) → Prop} (hs : ImpStruct N base) (he1 
     hb.search.incons, hb.search.watching,
     (importOKS_newVar e ST _ hs.imp hs.bsize hni hsm).weak
       (exportOK_newVar e ST hs.imp hb.search.imp.2 hni (by omega) (by omega) hsm),
-    hb.search.marks, hb.search.ll, actInv_newVar _ _ _ _ hb.search.inv hr hb.search.act
+    ⟨hb.search.marks.1, by rw [newVar_vars _ _ _ _ _ (by omega)]; have := hs.cap.marks; show _ ≤ base.marks.size; omega⟩,
+    hb.search.ll, actInv_newVar _ _ _ _ hb.search.inv hr hb.search.act
       (unitsOK_newVar e ST hs.imp hb.search.act.units hni (by omega) (by omega) hsm
         (hb.search.act.core.hi _ (Nat.le_refl _)).1)⟩,
     hb.level, hb.prop, hb.marks, hb.cs, hb.ct, hb.csh, hb.incons, hb.flags, hb.llInv⟩

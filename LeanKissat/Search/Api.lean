@@ -21,7 +21,7 @@ def setDecisionLimit (s : Solver) (limit : Nat) : Solver :=
            limits := { s.limits with decisions := s.stats.decisions + UInt64.ofNat limit } }
 
 /-- Port of `kissat_value` (internal.c). Eliminated variables take their value
-  from the `eliminated` stack (filled by `kissat_extend`, ported with elimination). -/
+  from the `eliminated` stack (filled by `kissat_extend`). -/
 def valueOf (s : Solver) (elit : Int) : Int :=
   let eidx := elit.natAbs
   if eidx ≥ s.importLit.size then 0 else
@@ -34,6 +34,12 @@ def valueOf (s : Solver) (elit : Int) : Int :=
   if tmp == 0 then 0 else
   let tmp := if elit < 0 then tmp.neg else tmp
   if vFalse tmp then -elit else elit
+
+/-- `kissat_solve` (internal.c) followed by the extension of a satisfying assignment to the
+  eliminated variables (C extends lazily in `kissat_value`, see `extendIfNeeded`). -/
+def solve (P : Procedures) (s : Solver) : UInt32 × Solver :=
+  let (res, s) := Solver.search P s
+  if res == 10 then (res, s.extendIfNeeded) else (res, s)
 
 /-- Procedures available so far. -/
 def procedures : Procedures :=
@@ -49,7 +55,7 @@ instance : SolverInterface Solver where
   solve s lim := do
     let s := match lim.conflicts with | some n => s.setConflictLimit n | none => s
     let s := match lim.decisions with | some n => s.setDecisionLimit n | none => s
-    let (res, s) := Solver.search Solver.procedures s
+    let (res, s) := Solver.solve Solver.procedures s
     let r : SolveResult := if res == 10 then .sat else if res == 20 then .unsat else .unknown
     if s.notPorted then
       IO.eprintln "c [lkissat] stopped: reached a procedure that is not ported yet"

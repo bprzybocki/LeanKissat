@@ -161,7 +161,7 @@ theorem modelOf_of_true {Φ : (Nat → Bool) → Prop} {t : Solver} (hs : SInv �
   rw [hn]
   have c1 : ¬ (l.1 + 1 ≥ t.importLit.size) := by omega
   have c2 : (t.importBits.get! (l.1 + 1) &&& ImportBits.imported == 0) = false := by
-    have : (t.importBits.get! (l.1 + 1) &&& ImportBits.imported) ≠ 0 := hi
+    have : (t.importBits.get! (l.1 + 1) &&& ImportBits.imported) ≠ 0 := hi.1
     simpa using this
   have c3 : (t.importBits.get! (l.1 + 1) &&& ImportBits.eliminated != 0) = false := by simp [e3]
   have hpos : ¬ ((l.1 : Int) + 1 < 0) := by omega
@@ -183,7 +183,7 @@ theorem modelOf_of_true {Φ : (Nat → Bool) → Prop} {t : Solver} (hs : SInv �
 /-- The coverage of the input after the import, in terms of root-true literals. -/
 theorem covS_of_coveredI {Φ : (Nat → Bool) → Prop} {F : CNF Nat} {s0 : Solver} (h0 : SInv Φ s0)
     (hcov : CoveredI s0 F) (hall : ∀ c ∈ F.clauses.toList, ∀ l ∈ c.literals, s0.Imported (l.1 + 1)) :
-    CovS F s0 := by
+    CovI F s0 := by
   intro c hc
   have rt : ∀ x, s0.RootFalse x → s0.RootTrue (NOT x) := fun x hf =>
     ⟨by have := (h0.core.valCons (NOT x)).1; rw [NOT_NOT] at this; exact this.mpr hf.1,
@@ -206,7 +206,7 @@ theorem modelOf_of_unassigned {t : Solver} (himp : ImportOK t) {l : Literal Nat}
   rw [hn]
   have c1 : ¬ (l.1 + 1 ≥ t.importLit.size) := by omega
   have c2 : (t.importBits.get! (l.1 + 1) &&& ImportBits.imported == 0) = false := by
-    have : (t.importBits.get! (l.1 + 1) &&& ImportBits.imported) ≠ 0 := hi
+    have : (t.importBits.get! (l.1 + 1) &&& ImportBits.imported) ≠ 0 := hi.1
     simpa using this
   have c3 : (t.importBits.get! (l.1 + 1) &&& ImportBits.eliminated != 0) = false := by simp [e3]
   simp only [c1, c2, c3, ite_false, Bool.false_eq_true, hv]
@@ -237,10 +237,9 @@ theorem tauOf_neg {t : Solver} (hvc : ValCons t) (x : Lit) : tauOf t (NOT x) = !
     rw [NOT_NOT] at a2
     exact (hvc x).2 ⟨a1, a2⟩
 
-/-- A satisfying end state yields a model of every covered input. -/
-theorem sat_final {Φ : (Nat → Bool) → Prop} {F : CNF Nat} {s0 t : Solver} (h : SATState Φ s0 t)
-    (hcov : CovS F s0) : F.Sat (modelOf t) := by
-  have hcv := h.cov F hcov
+/-- A satisfying end state yields a model of every input covered without elimination. -/
+theorem sat_final_covI {Φ : (Nat → Bool) → Prop} {F : CNF Nat} {s0 t : Solver} (h : SATState Φ s0 t)
+    (hcv : CovI F t) : F.Sat (modelOf t) := by
   rw [CNF.sat_iff_all_mem_sat]
   intro c hcF
   have hc : c ∈ F.clauses.toList := by simpa [CNF.Internal.mem_iff] using hcF

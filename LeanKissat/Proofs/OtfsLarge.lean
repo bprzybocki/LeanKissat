@@ -610,14 +610,18 @@ structure OFr (t s : Solver) : Prop where
   exportMap : t.exportMap = s.exportMap
   units : t.units = s.units
   frameDecision : t.frameDecision = s.frameDecision
+  extend : t.extend = s.extend
+  extended : t.extended = s.extended
+  eliminated : t.eliminated = s.eliminated
+  etrail : t.etrail = s.etrail
 
 theorem OFr.of_lf {s t : Solver} (h : lfTuple t = lfTuple s) : OFr t s := by
   unfold lfTuple anaSide at h
   simp only [Prod.mk.injEq] at h
-  obtain ⟨h1, ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, _, _, a16, a17, a18, a19, a20⟩, h3, h4, h5, h6,
-    h7, h8, h9, h10, h11, h12, h13, h14, h15⟩ := h
+  obtain ⟨h1, ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, _, _, a16, a17, a18, a19, a20, a21, a22, a23,
+    a24⟩, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15⟩ := h
   exact ⟨h1, h3, h4, h5, h6, h7, h8, h9, h10, h11, a18, a8, a11, a1, a2, a9, a10, a13, a12, a16, a17, a19, a3, a4,
-    a5, a6, a7, h12, h13, a20, h14, h15⟩
+    a5, a6, a7, h12, h13, a20, h14, h15, a21, a22, a23, a24⟩
 
 theorem OFr.trans {a b c : Solver} (h1 : OFr a b) (h2 : OFr b c) : OFr a c :=
   ⟨h1.asg.trans h2.asg, h1.level.trans h2.level, h1.frameTrail.trans h2.frameTrail, h1.propagate.trans h2.propagate,
@@ -629,7 +633,8 @@ theorem OFr.trans {a b c : Solver} (h1 : OFr a b) (h2 : OFr b c) : OFr a c :=
    h1.notPorted.trans h2.notPorted, h1.removable.trans h2.removable, h1.poisoned.trans h2.poisoned,
    h1.shrinkable.trans h2.shrinkable, h1.minimize.trans h2.minimize, h1.levels.trans h2.levels,
    h1.frameUsed.trans h2.frameUsed, h1.resolventSize.trans h2.resolventSize, h1.exportMap.trans h2.exportMap,
-   h1.units.trans h2.units, h1.frameDecision.trans h2.frameDecision⟩
+   h1.units.trans h2.units, h1.frameDecision.trans h2.frameDecision, h1.extend.trans h2.extend,
+   h1.extended.trans h2.extended, h1.eliminated.trans h2.eliminated, h1.etrail.trans h2.etrail⟩
 
 /-- The state after strengthening, as a precondition for the next analysis round. -/
 structure ONext (Φ : (Nat → Bool) → Prop) (s t : Solver) (c : CRef) (L : Nat) : Prop where

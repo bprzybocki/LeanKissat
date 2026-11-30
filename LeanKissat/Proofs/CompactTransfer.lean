@@ -696,8 +696,12 @@ theorem Ren.actFInv {f : U32Vec} {n : Nat} {hn : n < 2 ^ 30} {M : Lit → Lit} {
     rw [hR.ahi v (by rw [hn']; omega)] at hv; simp at hv
   · have e : fixF b.flags v = fixF a.flags (sigV f n v) := congrArg Prod.fst (eFl v hv).2
     rw [e, eAsg v hv, eLvl v hv]; exact hA.fixd _ (hS v hv).1
-  · have e : elimF b.flags v = elimF a.flags (sigV f n v) := congrArg Prod.snd (eFl v hv).2
-    rw [e]; exact hA.elim _ (hS v hv).1
+  · intro he
+    have e : elimF b.flags v = elimF a.flags (sigV f n v) := congrArg Prod.snd (eFl v hv).2
+    have e2 : fixF b.flags v = fixF a.flags (sigV f n v) := congrArg Prod.fst (eFl v hv).2
+    rw [e] at he
+    obtain ⟨b1, b2, b3⟩ := hA.elim _ (hS v hv).1 he
+    exact ⟨by rw [(eFl v hv).1]; exact b1, by rw [e2]; exact b2, by rw [eAsg v hv]; exact b3⟩
   · have := hR.fhi v (by rw [hn']; exact hv)
     exact ⟨congrArg Prod.fst this, congrArg Prod.snd this⟩
   · intro v hfv

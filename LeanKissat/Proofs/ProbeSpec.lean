@@ -1,5 +1,6 @@
 import LeanKissat.Proofs.ProbeTransitive
 import LeanKissat.Proofs.VivifyRound
+import LeanKissat.Proofs.SubstRoundSpec
 
 /-!
 # Probing (`kissat_probe`)
@@ -49,6 +50,9 @@ theorem sweepEntry_ok (Φ : (Nat → Bool) → Prop) (s0 : Solver) : PStepOK Φ 
   PStepOK.of_sfr sweepEntry_cases
 theorem factorEntry_ok (Φ : (Nat → Bool) → Prop) (s0 : Solver) : PStepOK Φ s0 factorEntry :=
   PStepOK.of_sfr factorEntry_cases
+theorem substitute_ok (Φ : (Nat → Bool) → Prop) (s0 : Solver) : PStepOK Φ s0 (substitute false) :=
+  substitute_ok' Φ s0
+
 theorem vivify_ok (Φ : (Nat → Bool) → Prop) (s0 : Solver) : PStepOK Φ s0 vivify :=
   vivify_ok' Φ s0
 
@@ -75,8 +79,8 @@ theorem probeRound_res {Φ : (Nat → Bool) → Prop} {s0 t : Solver}
   unfold probeRound
   dsimp only
   exact unlessNP_res (factorEntry_ok Φ s0) (unlessNP_res (backbone_ok Φ s0) (unlessNP_res (transitive_ok Φ s0)
-    (unlessNP_res (substituteEntry_ok Φ s0) (unlessNP_res (sweepEntry_ok Φ s0) (unlessNP_res (vivify_ok Φ s0)
-    (unlessNP_res (backbone_ok Φ s0) (unlessNP_res (substituteEntry_ok Φ s0)
+    (unlessNP_res (substitute_ok Φ s0) (unlessNP_res (sweepEntry_ok Φ s0) (unlessNP_res (vivify_ok Φ s0)
+    (unlessNP_res (backbone_ok Φ s0) (unlessNP_res (substitute_ok Φ s0)
     (unlessNP_res (congruenceEntry_ok Φ s0) h))))))))
 
 /-- The state after the probing rounds. -/

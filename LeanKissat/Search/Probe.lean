@@ -1,6 +1,7 @@
 import LeanKissat.Search.Reorder
 import LeanKissat.Search.Search
 import LeanKissat.Search.Vivify
+import LeanKissat.Search.Substitute
 
 /-!
 Probing (`probe.c`): the probing rounds with the binary clause backbone (`backbone.c`),
@@ -620,11 +621,11 @@ def probeRound (s : Solver) : Solver :=
   let s := unlessNP backtrackPropagateAndFlushTrail s
   -- STOP_SEARCH_AND_START_SIMPLIFIER and kissat_phase: profiling and output only
   let s := unlessNP congruenceEntry s
-  let s := unlessNP substituteEntry s
+  let s := unlessNP (substitute false) s
   let s := unlessNP binaryClausesBackbone s
   let s := unlessNP vivify s
   let s := unlessNP sweepEntry s
-  let s := unlessNP substituteEntry s
+  let s := unlessNP (substitute false) s
   let s := unlessNP transitiveReduction s
   let s := unlessNP binaryClausesBackbone s
   unlessNP factorEntry s

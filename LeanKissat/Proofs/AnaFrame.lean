@@ -45,10 +45,14 @@ structure AF (t s : Solver) : Prop where
   fx : fxS t.flags = fxS s.flags
   units : t.units = s.units
   frameDecision : t.frameDecision = s.frameDecision
+  extend : t.extend = s.extend
+  extended : t.extended = s.extended
+  eliminated : t.eliminated = s.eliminated
+  etrail : t.etrail = s.etrail
 
 theorem AF.refl (s : Solver) : AF s s :=
   ⟨rfl, rfl, rfl, rfl, rfl, fun _ => rfl, rfl, Arena.Same.refl _, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-   rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+   rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 theorem AF.trans {a b c : Solver} (h1 : AF a b) (h2 : AF b c) : AF a c :=
   ⟨h1.values.trans h2.values, h1.trail.trans h2.trail, h1.aLevel.trans h2.aLevel,
@@ -62,7 +66,8 @@ theorem AF.trans {a b c : Solver} (h1 : AF a b) (h2 : AF b c) : AF a c :=
    h1.marks.trans h2.marks, h1.ll.trans h2.ll, h1.unflushed.trans h2.unflushed, h1.act.trans h2.act,
    h1.queue.trans h2.queue, h1.scores.trans h2.scores, h1.stable.trans h2.stable,
    h1.exportMap.trans h2.exportMap, h1.fx.trans h2.fx, h1.units.trans h2.units,
-   h1.frameDecision.trans h2.frameDecision⟩
+   h1.frameDecision.trans h2.frameDecision, h1.extend.trans h2.extend,
+   h1.extended.trans h2.extended, h1.eliminated.trans h2.eliminated, h1.etrail.trans h2.etrail⟩
 
 section
 variable {t s : Solver} (h : AF t s)
@@ -71,7 +76,7 @@ include h
 theorem AF.isTrue : t.IsTrue = s.IsTrue := by funext l; simp [IsTrue, h.values]
 theorem AF.actKey' (hd : ∀ c, t.InDB c ↔ s.InDB c) : actKey t = actKey s :=
   actKey_eq h.act h.values h.unassigned h.aLevel h.vars h.queue h.scores h.stable hd h.fx
-    (unitsKey_eq h.units h.importLit h.importBits h.exportMap)
+    (unitsKey_eq h.units h.importLit h.importBits h.exportMap h.extend)
 theorem AF.isFalse : t.IsFalse = s.IsFalse := by funext l; simp [IsFalse, h.values]
 theorem AF.lvl : t.lvl = s.lvl := by funext l; simp [Solver.lvl, h.aLevel]
 theorem AF.trailL : t.trailL = s.trailL := by simp [Solver.trailL, h.trail]

@@ -30,7 +30,7 @@ theorem finalize_incons (X : Solver) (v : UInt32) (m : Lit) :
 
 theorem compact_incons {Φ : (Nat → Bool) → Prop} {u : Solver} (h : CmpPre Φ u) :
     (u.sparseCollect true 0).inconsistent = u.inconsistent := by
-  obtain ⟨st, hI, hcl⟩ := compactLiterals_spec u h.em (fun v hv => h.act.elim v hv)
+  obtain ⟨st, hI, hcl⟩ := compactLiterals_spec u h.em
   unfold sparseCollect
   simp only [ite_true]
   rw [sparseCollectCompact_eq]
@@ -59,7 +59,8 @@ theorem Ren.flagged {R : RenMap} {a b : Solver} (hR : Ren R a b) (h : Flagged a)
 theorem compact_out {Φ : (Nat → Bool) → Prop} {u : Solver} {Q : List Ref} (hS : SearchInv Φ u)
     (hC : ColPre Φ u 0 [] Q) (huf : u.asg.unflushed = 0) : ROutC Φ u (u.sparseCollect true 0) := by
   have hP : CmpPre Φ u :=
-    ⟨hS.inv, hS.invS, hS.act.core, fun v _ h => hS.act.core.fna v h, hS.act.db, hS.imp, huf, hC.empty⟩
+    ⟨hS.inv, hS.invS, hS.act.core, fun v _ h => hS.act.core.fna v h, hS.act.db, hS.imp, huf, hC.empty,
+      hS.act.units.2.2.2.2.2, hS.act.ext⟩
   have hinc : (u.sparseCollect true 0).inconsistent = true → ¬ ∃ β, Φ β := by
     rw [compact_incons hP]; exact hS.incons
   refine ⟨hinc, ?_⟩
@@ -97,8 +98,8 @@ theorem compact_out {Φ : (Nat → Bool) → Prop} {u : Solver} {Q : List Ref} (
     show M x = _
     rw [hM x hk.1, ite_eq_left hk.2, rL_compact _ _ _ _ hk.1]
   have H : CmpCtx Φ u (u.sparseCollect false 0) (u.sparseCollect true 0) M :=
-    ⟨hP, hS.act.units, collect_bmaps hP hS.act.units, hR, hma.imap.1, hma.imap.2, hfx, hfa, hvA, hSa.inv.core,
-      hma.mono.roots, hSa.act.core⟩
+    ⟨hP, hS.act.units, collect_bmaps hP hS.act.units, hR, hma.imap.1, hma.imap.2.1, hfx, hfa, hvA, hSa.inv.core,
+      hma.mono.roots, hSa.act.core, hma.imap.2.2, hSa.imp.2.2.1, hSa.imp.2.2.2.1, hSa.imp.2.2.2.2⟩
   have himp : ImportOK (u.sparseCollect true 0) := H.importOK
   have hvb : (u.sparseCollect true 0).vars.toNat = cntK u.flags u.vars.toNat := hR.vars.2
   have hmk : MarksClean (u.sparseCollect true 0) := by
@@ -112,8 +113,27 @@ theorem compact_out {Φ : (Nat → Bool) → Prop} {u : Solver} {Q : List Ref} (
   have hdec : DecF (u.sparseCollect true 0).flags (u.sparseCollect true 0).asg (u.sparseCollect true 0).vars.toNat
       (u.sparseCollect true 0).queue (u.sparseCollect true 0).scores (u.sparseCollect true 0).stable :=
     compact_dec hP hS.act.dec hR himp H.maps hfa hfx haV haS hcore
-  have hact : ActInv (u.sparseCollect true 0) := ⟨hcore, hR.dbAct hSa.act.db, hdec, hun⟩
-  have hcov : CovRel u (u.sparseCollect true 0) := fun F hF => H.cov hSa.act.units hKA F ((hma.cov hSa.inv.core) F hF)
+  -- every variable of the compacted state is active or fixed
+  have hnv : ∀ v < (u.sparseCollect true 0).vars.toNat,
+      nvF (u.sparseCollect true 0).flags (u.sparseCollect true 0).asg v = false := by
+    intro v hv
+    have hv' : v < (compactRen u.flags u.vars.toNat hP.sinv.ws.varsBound M).n' := by rw [← hR.vars.2]; exact hv
+    unfold nvF
+    rw [(hR.flags _ hv').1, hR.asgF_eq hv', compactRen_σ]
+    rw [hvb] at hv
+    obtain ⟨g1, g2, _⟩ := sigV_spec u.flags hv
+    generalize sigV u.flags u.vars.toNat v = j at g1 g2
+    unfold keepV at g2
+    rcases Bool.or_eq_true_iff.mp g2 with h1 | h1
+    · have hfj : fixF u.flags j = true := by unfold firstF at h1; simp at h1; exact h1.1
+      have hfa' : fixF (u.sparseCollect false 0).flags j = true := by
+        rw [fxK_fix (congrArg Prod.fst hfx)]; exact hfj
+      have := ((hSa.act.core.fixd j (by rw [hvA]; exact g1)).mp hfa').1
+      rw [this]; simp
+    · simp at h1; rw [hfa, h1.2]; rfl
+  have hact : ActInv (u.sparseCollect true 0) :=
+    ⟨hcore, hR.dbAct hSa.act.db, hdec, hun, fun x _ _ hlt => hnv _ hlt⟩
+  have hcov : CovRel u (u.sparseCollect true 0) := fun F hF => H.cov hKA F ((hma.cov hSa.inv.core) F hF)
   exact ⟨_, hR.searchInv hSa hshr hKA hMK himp hmk hact, ⟨phiR_unsat, hcov⟩⟩
 
 theorem fm_unflushed {Φ : (Nat → Bool) → Prop} {s : Solver} (hS : SearchInv Φ s) (hp : s.propagate = s.trailL.length)

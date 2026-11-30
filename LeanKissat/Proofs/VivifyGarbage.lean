@@ -251,7 +251,7 @@ theorem cov_of_sub {t u : Solver} {cand : Ref} {d : List Lit}
     (hsub : ∀ τ, TauOK u τ → ∃ y ∈ d, τ y = true)
     (hd : ∀ y ∈ d, y ∈ t.clauseL cand ∨ (t.IsFalse y ∧ t.lvl y = 0)) (hf : Flg u = Flg t) : CovRel t u := by
   refine CovRel.of_tau (fun τ hτ => ⟨hτ.neg, fun c hc' => ?_, fun x hx => hτ.roots x (hroots x hx)⟩)
-    (Flg.importLit hf) (Flg.importBits hf)
+    (Flg.importLit hf) (Flg.importBits hf) (Flg.extend hf)
   by_cases e : c = t.clauseL cand
   · subst e
     obtain ⟨y, hy, hv⟩ := hsub τ hτ

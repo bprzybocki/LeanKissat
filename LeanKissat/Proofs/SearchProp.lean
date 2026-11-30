@@ -390,10 +390,11 @@ theorem ActStep.trans_db {a b c : Solver} (h1 : ActStep a b) (h2 : ActStep b c) 
   exact ⟨c1, b2.trans c2, c3, c4⟩
 
 theorem ActInv.of_step {s t : Solver} (h : ActInv s) (hst : ActStep s t) (hv : t.vars = s.vars)
-    (hdb : DBRel s t) : ActInv t := by
+    (hdb : DBRel s t) (he : t.extend = s.extend) (hl : t.importLit = s.importLit) (hb : t.importBits = s.importBits) :
+    ActInv t := by
   obtain ⟨c1, c2, c3, c4⟩ := hst h.db h.core h.dec h.units
   rw [← hv] at c1 c3
-  exact ⟨c1, DBAct.of_dbrel hdb c2 hv h.db, c3, c4⟩
+  exact ⟨c1, DBAct.of_dbrel hdb c2 hv h.db, c3, c4, h.ext.of_nv' he hl hb hv (fun v hv' => c2 v hv')⟩
 
 theorem PropOut.dbrel {Φ : (Nat → Bool) → Prop} {s0 : Solver} {i : Nat} {s1 : Solver}
     {res : Option CRef} (h : PropOut Φ s0 i s1 res) : DBRel s0 s1 :=
@@ -735,7 +736,7 @@ theorem searchPropagate_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : S
   have hdbT : DBRel s ({ s with ticks := 0 } : Solver) :=
     ⟨fun _ => Iff.rfl, fun _ _ => List.Perm.refl _, fun _ _ => rfl, fun _ _ => Iff.rfl,
      fun _ h => ⟨h, rfl⟩, rfl⟩
-  have hfrT : Frame ({ s with ticks := 0 } : Solver) s := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  have hfrT : Frame ({ s with ticks := 0 } : Solver) s := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   have hlenT : ({ s with ticks := 0 } : Solver).trailL = s.trailL := rfl
   generalize searchPropagateLoop s.vars.toNat { s with ticks := 0 } s.propagate = r at L ⊢
   obtain ⟨s2, conflict, i⟩ := r
@@ -1003,6 +1004,45 @@ theorem searchPropagate_exportMap {Φ : (Nat → Bool) → Prop} {s : Solver} (h
   obtain ⟨-, hfr, -⟩ := L
   rw [searchPropFinish_eq, spTail_exportMap]
   exact hfr.exportMap
+
+theorem spTail_extend (saved : Nat) (c : Option CRef) (u : Solver) :
+    (spTail saved c u).1.extend = u.extend := by
+  unfold spTail updateConflictsAndTrail; cases c <;> dsimp only <;> repeat' split
+  all_goals rfl
+
+theorem spTail_ext4 (saved : Nat) (c : Option CRef) (u : Solver) :
+    (spTail saved c u).1.extended = u.extended ∧ (spTail saved c u).1.eliminated = u.eliminated ∧
+    (spTail saved c u).1.etrail = u.etrail := by
+  unfold spTail updateConflictsAndTrail; cases c <;> dsimp only <;> repeat' split
+  all_goals exact ⟨rfl, rfl, rfl⟩
+
+theorem searchPropagate_ext4 {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInv Φ s)
+    (hinv : ∀ c, s.InDB c → s.InvS c) : s.searchPropagate.1.extended = s.extended ∧
+    s.searchPropagate.1.eliminated = s.eliminated ∧ s.searchPropagate.1.etrail = s.etrail := by
+  rw [searchPropagate_eq]
+  have L := searchPropagateLoop_spec (Φ := Φ) s.vars.toNat { s with ticks := 0 } s.propagate
+    (Same.sinv (t := { s with ticks := 0 }) (s := s) ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ hs) rfl
+    (Nat.le_refl _) hs.levelOK.propLe hinv
+  generalize searchPropagateLoop s.vars.toNat { s with ticks := 0 } s.propagate = r at L ⊢
+  obtain ⟨s2, conflict, i⟩ := r
+  obtain ⟨-, hfr, -⟩ := L
+  rw [searchPropFinish_eq]
+  refine ⟨?_, ?_, ?_⟩
+  · rw [(spTail_ext4 _ _ _).1]; exact hfr.extended
+  · rw [(spTail_ext4 _ _ _).2.1]; exact hfr.eliminated
+  · rw [(spTail_ext4 _ _ _).2.2]; exact hfr.etrail
+
+theorem searchPropagate_extend {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInv Φ s)
+    (hinv : ∀ c, s.InDB c → s.InvS c) : s.searchPropagate.1.extend = s.extend := by
+  rw [searchPropagate_eq]
+  have L := searchPropagateLoop_spec (Φ := Φ) s.vars.toNat { s with ticks := 0 } s.propagate
+    (Same.sinv (t := { s with ticks := 0 }) (s := s) ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ hs) rfl
+    (Nat.le_refl _) hs.levelOK.propLe hinv
+  generalize searchPropagateLoop s.vars.toNat { s with ticks := 0 } s.propagate = r at L ⊢
+  obtain ⟨s2, conflict, i⟩ := r
+  obtain ⟨-, hfr, -⟩ := L
+  rw [searchPropFinish_eq, spTail_extend]
+  exact hfr.extend
 
 theorem spTail_flags_values (saved : Nat) (c : Option CRef) (u : Solver) :
     (spTail saved c u).1.flags = u.flags ∧ (spTail saved c u).1.asg.values = u.asg.values := by

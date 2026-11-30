@@ -1,4 +1,5 @@
 import LeanKissat.Proofs.Decide
+import LeanKissat.Proofs.ExtSem
 
 /-!
 # Restarts, propagation and analysis at the search level
@@ -409,16 +410,18 @@ theorem searchProp_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (h : SearchI
   have sp := searchPropagate_spec h.inv h.invS
   have hib := searchPropagate_importBits h.inv h.invS
   have hex := searchPropagate_exportMap h.inv h.invS
+  have hxt := searchPropagate_extend h.inv h.invS
+  obtain ⟨hx1, hx2, hx3⟩ := searchPropagate_ext4 h.inv h.invS
   obtain ⟨q1, q2, q3, q4, q5, q6⟩ := searchPropagate_side h.inv h.invS
   obtain ⟨-, -, -, nf1, nf2, nf3⟩ := searchPropagate_nf h.inv h.invS
-  generalize s.searchPropagate = R at sp q1 q2 q3 q4 q5 q6 hib hex nf1 nf2 nf3 ⊢
+  generalize s.searchPropagate = R at sp q1 q2 q3 q4 q5 q6 hib hex hxt hx1 hx2 hx3 nf1 nf2 nf3 ⊢
   obtain ⟨t, res⟩ := R
-  dsimp only at sp q1 q2 q3 q4 q5 q6 hib hex nf1 nf2 nf3 ⊢
-  have himp : ImportOK t := h.imp.congr sp.importLit hib sp.vars hex
+  dsimp only at sp q1 q2 q3 q4 q5 q6 hib hex hxt hx1 hx2 hx3 nf1 nf2 nf3 ⊢
+  have himp : ImportOK t := h.imp.congr sp.importLit hib sp.vars hex (h9 := sp.options)
   have hmk : MarksClean t := h.marks.congr nf1 sp.vars
   have hll : LLOK t := h.ll.congr nf2 nf3
-  have hact : ActInv t := h.act.of_step sp.act sp.vars sp.db
-  refine ⟨⟨sp.db.irrMono, ⟨sp.importLit, hib⟩⟩, fun hn => ?_, fun c hc => ?_⟩
+  have hact : ActInv t := h.act.of_step sp.act sp.vars sp.db hxt sp.importLit hib
+  refine ⟨⟨sp.db.irrMono, ⟨sp.importLit, hib, hxt⟩⟩, fun hn => ?_, fun c hc => ?_⟩
   · obtain ⟨n1, n2⟩ := sp.none hn
     refine ⟨⟨sp.inv, n2, clean_of_bits q4 h.clean, by rw [q1]; exact h.clauseEmpty,
       fun e => h.incons (by rw [← q5 hn]; exact e), by rw [q2]; exact h.watching, himp, hmk, hll, hact⟩, n1⟩
@@ -482,11 +485,32 @@ structure TauOK (s : Solver) (τ : Lit → Bool) : Prop where
 
 /-- Every clause of the input `F` is a tautology or, under every assignment satisfying the
   irredundant clauses and the root-level units of `s`, has an imported literal whose internal literal
-  (under the import map of `s`) is true. -/
-def CovS (F : Std.Sat.CNF Nat) (s : Solver) : Prop :=
+  (under the import map of `s`) is true (the coverage of the input before any variable is
+  eliminated). -/
+def CovI (F : Std.Sat.CNF Nat) (s : Solver) : Prop :=
   ∀ c ∈ F.clauses.toList,
     (∃ v, (v, true) ∈ c.literals ∧ (v, false) ∈ c.literals) ∨
     ∀ τ, TauOK s τ → ∃ l ∈ c.literals, s.Imported (l.1 + 1) ∧ τ (s.cnfLit l) = true
+
+/-- The external variable `e` is imported and not eliminated. -/
+abbrev LiveImp (s : Solver) (e : Nat) : Prop := s.Imported e
+
+/-- The assignment `α` of the external variables agrees with the assignment `τ` of the internal
+  literals on the imported variables that are not eliminated. -/
+def AgreeE (s : Solver) (τ : Lit → Bool) (α : Nat → Bool) : Prop :=
+  ∀ e, s.LiveImp e → α e = τ (s.importLit.get! e)
+
+/-- The assignments of the external variables that satisfy the irredundant clauses and the
+  root-level units of `s` (on the variables that are not eliminated). -/
+def GS (s : Solver) (α : Nat → Bool) : Prop := ∃ τ, TauOK s τ ∧ s.AgreeE τ α
+
+/-- The extension stack of `s`, from the top. -/
+def extTop (s : Solver) : List Extension := s.extend.toList.reverse
+
+/-- The coverage of the input `F`: running the extension stack on a partial assignment all of whose
+  completions satisfy the irredundant clauses and the root-level units yields a partial assignment
+  all of whose completions satisfy `F`. -/
+def CovS (F : Std.Sat.CNF Nat) (s : Solver) : Prop := Ext.Rec F s.extTop s.GS
 
 theorem NEGATED_NOT' (x : UInt32) : NEGATED (NOT x) = !NEGATED x := by
   unfold NEGATED NOT
@@ -508,7 +532,7 @@ theorem importLit_pos {t : Solver} (_hc : t.Core) (hU : UnitsOK t) {e : Nat} (he
     (hun : ¬ t.IsTrue (t.importLit.get! e) ∧ ¬ t.IsTrue (NOT (t.importLit.get! e))) :
     NEGATED (t.importLit.get! e) = false := by
   rcases hU.2.2.1 e he with ⟨x, hx, ex, _⟩ | ⟨i, hi, ei⟩
-  · rw [← ex, (hU.1 x hx).2.2]; exact NEGATED_LIT' _
+  · rw [← ex, hU.1.lit hx (by rw [ex]; exact he)]; exact NEGATED_LIT' _
   · exfalso
     have hr := (hU.2.1 i hi).2.1
     unfold intLit at hr
@@ -538,7 +562,7 @@ theorem cnfLit_compl {t : Solver} (hU : UnitsOK t) (hsm : t.vars.toNat < 2 ^ 30)
       ∃ x < t.vars.toNat, (t.exportMap.get! x).toNat = l.1 + 1 ∧ t.importLit.get! (l.1 + 1) = LIT (UInt32.ofNat x) := by
     intro l hi hn
     rcases hU.2.2.1 _ hi with ⟨x, hxv, ex, _⟩ | ⟨i, hi', ei⟩
-    · exact ⟨x, hxv, ex, by rw [← ex]; exact (hU.1 x hxv).2.2⟩
+    · exact ⟨x, hxv, ex, by rw [← ex]; exact hU.1.lit hxv (by rw [ex]; exact hi)⟩
     · exfalso
       have hr := (hU.2.1 i hi').2.1
       unfold intLit at hr; dsimp only at hr; rw [ei] at hr
@@ -579,19 +603,19 @@ theorem CovRel.trans {a b c : Solver} (h1 : CovRel a b) (h2 : CovRel b c) : CovR
 /-- Coverage carries over when every assignment satisfying `t` satisfies `s`, and the import maps
   agree. -/
 theorem CovRel.of_tau {s t : Solver} (hτ : ∀ τ, TauOK t τ → TauOK s τ) (hl : t.importLit = s.importLit)
-    (hb : t.importBits = s.importBits) : CovRel s t := by
-  intro F hF c hc
-  have eC : ∀ l, t.cnfLit l = s.cnfLit l := fun l => by unfold cnfLit; rw [hl]
-  have eI : ∀ e, t.Imported e ↔ s.Imported e := fun e => by unfold Imported; rw [hb]
-  rcases hF c hc with h1 | h2
-  · exact Or.inl h1
-  · right; intro τ hτt
-    obtain ⟨l, hl', hi, ht⟩ := h2 τ (hτ τ hτt)
-    exact ⟨l, hl', (eI _).mpr hi, by rw [eC]; exact ht⟩
+    (hb : t.importBits = s.importBits) (he : t.extend = s.extend) : CovRel s t := by
+  intro F hF
+  unfold CovS extTop at *
+  rw [he]
+  refine hF.mono (fun α hα => ?_)
+  obtain ⟨τ, hτt, hag⟩ := hα
+  refine ⟨τ, hτ τ hτt, fun e he' => ?_⟩
+  have : t.LiveImp e := by unfold LiveImp Imported at *; rw [hb]; exact he'
+  rw [hag e this, hl]
 
 theorem IMono.cov {s t : Solver} (h : IMono s t) (_ht : t.Core) : CovRel s t := by
   refine CovRel.of_tau (fun τ hτ => ⟨hτ.neg, fun d hd => ?_, fun x hx => hτ.roots x (h.mono.roots _ hx)⟩)
-    h.imap.1 h.imap.2
+    h.imap.1 h.imap.2.1 h.imap.2.2
   have nb : ∀ x, t.RootTrue (NOT x) → τ x = true → False := fun x hn hx => by
     have := hτ.roots _ hn; rw [hτ.neg, hx] at this; simp at this
   rcases h.mono.irr d hd with ⟨x, hrx, hx⟩ | ⟨d', hd', hsub'⟩

@@ -699,7 +699,7 @@ theorem finish_clean {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (h : AOut Φ
   have hrf : m.refsL = t.refsL := by unfold refsL; rw [hS.arena]
   have hact : ActInv t → ActInv m := fun ha => by
     rw [← hm]
-    exact ⟨ha.core, ha.db, finishAnalysis_dec ha.core ha.dec, ha.units.congr rfl rfl rfl rfl rfl rfl (fun _ => rfl)⟩
+    exact ⟨ha.core, ha.db, finishAnalysis_dec ha.core ha.dec, ha.units.congr rfl rfl rfl rfl rfl rfl (fun _ => rfl), ha.ext⟩
   refine ⟨f1.sinv (hS.sinv h.inv), fun c hc => ?_, fun i b hb => ?_, by rw [f4]; exact h.clauseEmpty,
     f1.flg.trans (hflg.trans h.incons), h.mono.trans ((IrrMono.of_eq hS.asg hS.arena hS.watches).trans f1.irrMono),
     f1.marks.trans (hmk.trans h.marks), fun hl => (h.ll hl).congr (f1.ll.trans hll) (f1.refsL.trans hrf),
@@ -802,7 +802,7 @@ theorem AF.crel {t s : Solver} (h : AF t s) : CRel s t :=
 theorem ONext.crel {Φ : (Nat → Bool) → Prop} {s t : Solver} {c : CRef} {L : Nat} (h : ONext Φ s t c L) : CRel s t := by
   have hflg : Flg t = Flg s := by
     unfold Flg; rw [h.fr.options, h.fr.inconsistent, h.fr.watching, h.fr.probing, h.fr.importLit, h.fr.importBits,
-      h.fr.vars, h.fr.exportMap]
+      h.fr.vars, h.fr.exportMap, h.fr.extend, h.fr.extended, h.fr.eliminated, h.fr.etrail]
   exact ⟨hflg, h.mono, h.fr.marks, fun hl => hl.congr h.fr.ll h.refs, fun r hr => by rw [h.refs]; exact hr, h.act⟩
 
 /-- The next analysis round after on-the-fly strengthening. -/
@@ -872,7 +872,7 @@ theorem otfs_finish {Φ : (Nat → Bool) → Prop} {s3 t : Solver} {c : CRef} {L
   have hcr1 : CRel t7 m := by
     refine ⟨by rw [← hm]; rfl, IrrMono.of_eq hS.asg hS.arena hS.watches, by rw [← hm], fun hl => by rw [← hm]; exact hl,
       fun r hr => by rw [← hm]; exact hr, fun ha => ?_⟩
-    rw [← hm]; exact ⟨ha.core, ha.db, finishAnalysis_dec ha.core ha.dec, ha.units.congr rfl rfl rfl rfl rfl rfl (fun _ => rfl)⟩
+    rw [← hm]; exact ⟨ha.core, ha.db, finishAnalysis_dec ha.core ha.dec, ha.units.congr rfl rfl rfl rfl rfl rfl (fun _ => rfl), ha.ext⟩
   have hcr : CRel t t7.finishAnalysis := A7.crel.trans (hcr1.trans f1.crel)
   have hlevu : t7.finishAnalysis.level.toNat = L := by rw [f1.level, hS.level, A7.level, hlev]
   have hinvu := f1.sinvA hinvm

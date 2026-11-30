@@ -385,7 +385,7 @@ theorem VB.rewatch {Φ : (Nat → Bool) → Prop} {s0 b : Solver} (h : VB Φ s0 
   · rw [eT] at hl; rw [eL] at hl0 ⊢; rw [eB] at hb'; rw [eR] at hr; rw [g8]; exact h.dr l hl hl0 hb' hr
   · rw [eT] at hl; rw [eL] at hl0; rw [eB] at hb'; rw [eBW, eR]; exact h.bok l hl hl0 hb'
   · refine h.act.of_mem (by rw [g12]; exact hF) g2 g10 g13 g14 g15 (by rw [g12]; exact hFx)
-      (unitsKey_eq g16 (Flg.importLit hfl) (Flg.importBits hfl) (Flg.exportMap hfl)) (fun c hc' x hx => ?_)
+      (unitsKey_eq g16 (Flg.importLit hfl) (Flg.importBits hfl) (Flg.exportMap hfl) (Flg.extend hfl)) (fun c hc' x hx => ?_)
     rcases hInDB c hc' with h1 | rfl
     · exact Or.inl ⟨c, h1, hx⟩
     · exact Or.inl ⟨b.clauseL cand, (inDB_iff _ _).mpr (Or.inl ⟨cand, hc, rfl⟩), hNsub x (hNc x hx)⟩

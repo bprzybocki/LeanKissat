@@ -375,9 +375,38 @@ Code changes for provability (behavior-preserving, difftested `--plain`, `--basi
       (`NW`, `simplify_spec`, `schedule_spec`), sorts them (`sort_spec`; sorting the literals of a
       clause permutes a segment of the arena, `SortFrame`) and watches the large clauses again
       (`NW.rewatch`, `roundSetup_spec`). `vivifyRounds_spec` (the tiers), `vivify_ok`.
+    * Equivalent-literal substitution (`substitute.c`; `SubstDR` to `SubstRoundSpec`): a round
+      determines the representatives (`SubstDR`: Tarjan's algorithm over the binary implication
+      graph, `dr_res`/`DRes`: every literal and its representative reach each other, the
+      representative is the smallest literal of its component and `rep (NOT l) = NOT (rep l)`; the
+      units, failed literals of roots reaching both literals of a variable, are implied, and a
+      component with both literals of a variable refutes the formula), substitutes the binary
+      clauses (`sb_spec`) and the large clauses (`sC_spec`), and eliminates the substituted variables
+      (`re_loop`), pushing `x ↔ rep x` on the extension stack. The first round starts with all
+      watches (`SearchInv`); `substitute_binaries` drops the large watches, so the later rounds and
+      the rest of the first one run with binary watches only: `BSt` states the search invariants of
+      the state without its large clauses (`sh`: every clause garbage, `SubstShadow`) plus the facts
+      on the live large clauses. Propagation with binary watches only does not depend on the arena
+      (`SubstProp`) and only assigns representatives (`AsgExt`, `SubstTrace`), so the substituted
+      variables stay active and unassigned until they are eliminated (`ElimPre`, `SubstElim`). At
+      the end the large clauses are watched again with nothing propagated (`bst_final`): their
+      false literals are on the trail (`NoFF`). `round_after`, `round_W`, `round_B`,
+      `roundsLoop_spec`, `substitute_ok'`.
+      Coverage with eliminated variables (`ExtSem`, `ExtFinal`): `CovS F s := Ext.Rec F s.extTop
+      s.GS`, where `Ext.Rec` states that running the extension stack on a partial assignment whose
+      completions satisfy `G` yields one whose completions satisfy `F`; `GS s` are the external
+      assignments agreeing with a `TauOK s` assignment on the imported variables that are not
+      eliminated (`AgreeE`). `sat_final` reads the model after `extendIfNeeded` (`extendLoop_ext`:
+      the port refines `Ext.ExtL`). A round keeps the coverage (`SubstCov`: the four shapes of the
+      pushes of `x ↔ r`, by the value of `r` and the `incremental` option; `gs_back`: an assignment
+      `τ` satisfying the state after the round gives `τ ∘ rep` satisfying the state before;
+      `baseOK_gs`). The import invariants account for eliminated variables (`Imported` excludes
+      them, `ExportOK`, `ExtS`: the extension stack is well formed, every eliminated position is
+      used and below `2 ^ 31`; `EClean`; `ActF.elim`; compaction drops no eliminated variable).
     * Coverage is semantic (`CovS`, `TauOK`): every input clause is covered under every assignment
       satisfying the irredundant clauses and the root units, since transitive reduction removes
-      irredundant clauses implied by others.
+      irredundant clauses implied by others; with eliminated variables through the extension stack
+      (see above).
     * New global invariant: `WatchStruct.binCnt` (every binary clause is watched equally often in
       the watch lists of both its literals).
     Port refactors (behavior-preserving, difftested): `probeRound` skips every step after a stop,
@@ -402,6 +431,21 @@ Code changes for provability (behavior-preserving, difftested `--plain`, `--basi
     tail-recursively for `clauseRefsFrom` and `rewatchClauses` (`chainArr`; the non-tail-recursive
     version overflowed the stack on large instances). Difftested with the options above with
     vivification enabled (alone and with compaction) and on SAT Anniversary Track instances.
+    Substitution port (`Core/Extend.lean`, `Search/Substitute.lean`): the extension stack
+    (`weaken_binary`, `weaken_unit`, `kissat_extend_solution`; `Solver.solve` extends the model
+    after the search, C extends it lazily in `kissat_value`, which is not observable), the
+    representatives with a fuel bound on the Tarjan search (running out is a failed check), and
+    `remove_representative_equivalences` over the variables chosen before `substitute_binaries`
+    (equivalent: substituted variables stay unassigned). Port check (C assert): a component
+    containing both literals of a variable has made the solver inconsistent. C's bound on the
+    positions of eliminated variables is proven (`ExtS.bnd`), not checked. Options are clamped to
+    their ranges as by `kissat_set_option` (`Options.clamp` in `solveCNF`, invariant `OptsOK`):
+    with `substituterounds = 0`, outside C's range 1..100, `substitute_rounds` would watch the
+    already watched large clauses again. Difftested with `--plain --simplify=1 --eliminate=0
+    --congruence=0 --sweep=0 --factor=0 --probeinit=10 --probeint=10` (alone, with `--vivify=0`,
+    compaction, `--incremental=1` and `--substituterounds=1`) on instances where a metrics build
+    of C Kissat reports substituted variables, on random equivalence-chain instances and on SAT
+    Anniversary Track instances.
 
 ### Findings (not bugs, implicit invariants made explicit)
 * C allocates one mark per literal; `flush_large_watches` removes duplicate binary watches with

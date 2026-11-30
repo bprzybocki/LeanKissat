@@ -1,4 +1,5 @@
 import LeanKissat.Proofs.ImportAdd
+import LeanKissat.Proofs.ExtFinal
 
 /-!
 # Main theorems
@@ -168,7 +169,13 @@ theorem reserve_units (s : Solver) (n : Nat) : (s.reserve n).units = s.units := 
   · rw [reserveActivate_units, reserveImport_units]; exact increaseSize_units _ _
   · exact increaseSize_units _ _
 
-theorem init_units (opts : Options) : (Solver.init opts).units.size = 0 := rfl
+theorem init_units (opts : Options) : (Solver.init opts.clamp).units.size = 0 := rfl
+
+theorem reserved_noElim {opts : Options} {n : Nat} {s : Solver} (hr : Reserved s opts n) (e : Nat) :
+    ¬ s.ElimImp e := fun h => by
+  have := hr.bits e (fun hi => h.2 hi.2)
+  have h1 := h.1
+  rw [this] at h1; exact h1 rfl
 
 theorem reserved_actInv {opts : Options} {n : Nat} {s : Solver} (hr : Reserved s opts n) (hu0 : s.units.size = 0) :
     ActInv s := by
@@ -186,26 +193,42 @@ theorem reserved_actInv {opts : Options} {n : Nat} {s : Solver} (hr : Reserved s
       ∃ i < s.units.size, (u32ToInt (s.units.get! i)).natAbs = e := by
     intro e he
     obtain ⟨_, a2, a3, _⟩ := hr.imp.1 e he
-    obtain ⟨_, b2, b3⟩ := hr.exp _ a2
+    obtain ⟨b2, b3⟩ := hr.exp.live a2 (reserved_noElim hr _)
     refine Or.inl ⟨_, a2, hr.imp.2 _ _ b2 he ?_, (hr.fxz _).1⟩
     rw [b3, UInt32.ofNat_toNat, ← a3]
   refine ⟨⟨?_, fun v _ h1 _ => by rw [hA] at h1; exact absurd h1 (by simp), hr.bound,
-    fun v _ => by rw [(hr.fxz v).1, hA]; simp, fun v _ => (hr.fxz v).2, hr.fsize, fun v _ => hr.fxz v,
+    fun v _ => by rw [(hr.fxz v).1, hA]; simp, fun v _ he => absurd he (by rw [(hr.fxz v).2]; simp), hr.fsize,
+    fun v _ => hr.fxz v,
     fun v h => absurd h (by rw [(hr.fxz v).1]; simp)⟩,
     fun c hc => absurd hc (hf.not_inDB c), hr.dec, ⟨hr.exp, fun i hi => absurd hi (by omega), hcov,
-    fun e he => by have := (hr.range e he).2; have := hf.small; rw [hr.vars] at this; omega, hr.emsz⟩⟩
+    fun e he => by have := (hr.range e he).2; have := hf.small; rw [hr.vars] at this; omega, hr.emsz,
+    fun v _ => ⟨fun h => absurd h (by rw [(hr.fxz v).2]; simp), fun h => absurd h (reserved_noElim hr _)⟩⟩,
+    fun x hx => by rw [hr.fresh.ext0.1] at hx; simp at hx⟩
   have e1 : cntAF s.asg s.vars.toNat = 0 := List.countP_eq_zero.mpr (fun v _ => by simp [hA v])
   have e2 : cntNF s.flags s.asg s.vars.toNat = 0 :=
     List.countP_eq_zero.mpr (fun v hv => by simp [hN v (List.mem_range.mp hv)])
   rw [e1, e2, hf.unassigned]; rfl
 
+theorem reserved_extS {opts : Options} {n : Nat} {s : Solver} (hr : Reserved s opts n) : ExtS s := by
+  have hf := hr.fresh
+  have hne : ∀ e, ¬ s.ElimImp e := fun e h => by
+    have := hr.bits e (fun hi => h.2 hi.2)
+    have h1 := h.1
+    rw [this] at h1; exact h1 rfl
+  refine ⟨fun e he => (hr.imp.1 e ⟨he, Classical.byContradiction fun hc => hne e ⟨he, hc⟩⟩).1,
+    fun x hx => ?_, fun x hx => ?_, fun e he => absurd he (hne e), fun e _ he => absurd he (hne e),
+    fun i hi => by rw [hf.ext0.2.2.2.2] at hi; omega, fun e he => absurd he (hne e)⟩
+  · rw [hf.ext0.1] at hx; simp at hx
+  · rw [hf.ext0.1] at hx; simp at hx
+
 theorem reserved_impBase {Φ : (Nat → Bool) → Prop} {opts : Options} {n : Nat} {s : Solver} (hr : Reserved s opts n)
-    (hu0 : s.units.size = 0) : ImpBase Φ s := by
+    (hu0 : s.units.size = 0) (ho : ∃ o : Options, opts = o.clamp) : ImpBase Φ s := by
   have hf := hr.fresh
   have hsinv : SInv Φ s := hf.sinv
   refine ⟨⟨hsinv, fun d hd => absurd hd (hf.not_inDB d), fun i b _ => by unfold abit abits; simp [hf.aBits],
       hr.clause, fun e => by rw [hr.inconsistent] at e; simp at e, hr.watching,
-      hr.imp.weak hr.exp, ⟨hr.marks, by rw [hr.vars]; exact hr.marksSize⟩, fun i hi hne => absurd (hr.ll i hi) hne,
+      hr.imp.weak hr.exp (reserved_extS hr) ⟨hf.ext0.2.1, hf.ext0.2.2.1, hf.ext0.2.2.2.1⟩
+        (let ⟨o, e⟩ := ho; ⟨o, hr.options.trans e⟩), ⟨hr.marks, by rw [hr.vars]; exact hr.marksSize⟩, fun i hi hne => absurd (hr.ll i hi) hne,
       reserved_actInv hr hu0⟩, hf.level,
     by rw [hf.propagate, hf.trailL]; rfl, hr.marks, hr.cs, hr.ct, hr.csh, hr.inconsistent, ?_, hr.ll⟩
   obtain ⟨n1, n2, n3⟩ := hr.notFlagged
@@ -226,7 +249,7 @@ theorem countP_interval (k : Nat) : ∀ N, k ≤ N →
 
 theorem reserved_good {F : CNF Nat} {opts : Options} {k N : Nat} {s : Solver} (hr : Reserved s opts k)
     (hcap : CapOK N s) (hk : k ≤ N) (htum : opts.tumble = 0 → k = N)
-    (hu0 : s.units.size = 0) : ImpGood F N s := by
+    (hu0 : s.units.size = 0) (ho : ∃ o : Options, opts = o.clamp) : ImpGood F N s := by
   have hcnt : s.nImp N = k := by
     unfold nImp
     rw [← countP_interval k N hk]
@@ -237,7 +260,7 @@ theorem reserved_good {F : CNF Nat} {opts : Options} {k N : Nat} {s : Solver} (h
     simp [this]
   refine ⟨⟨hcap, hr.imp, hr.bsize, fun e he => ⟨(hr.range e he).1, by have := (hr.range e he).2; omega⟩, hr.bits,
     by rw [hr.vars, hcnt], fun ht e h1 h2 => hr.all e h1 (by rw [htum (by rw [← hr.options]; exact ht)]; exact h2)⟩,
-    fun _ _ => reserved_impBase hr hu0⟩
+    fun _ _ => reserved_impBase hr hu0 ho⟩
 
 theorem search_flagged {P : Procedures} (hpre : ∀ s, (P.preprocess s).1 = 0 ∧ Flagged (P.preprocess s).2)
     {s : Solver} (hf : Flagged s) (hi : s.inconsistent = false) : (search P s).1 = 0 := by
@@ -285,20 +308,27 @@ theorem procsOK {Φ : (Nat → Bool) → Prop} (hred : ReduceOK Φ Solver.reduce
 
 /-- The state handed to `kissat_search` after importing `F`. -/
 theorem import_spec {opts : Options} {F : CNF Nat} (hv : CNF.ValidVars F) :
-    ImpAll F F.maxVar F.clauses.toList (F.clauses.foldl addClause ((Solver.init opts).reserve F.maxVar)) := by
+    ImpAll F F.maxVar F.clauses.toList (F.clauses.foldl addClause ((Solver.init opts.clamp).reserve F.maxVar)) := by
   have hn := (maxVar_spec F).2 hv
   have hF : ∀ c ∈ F.clauses.toList, ∀ l ∈ c.literals, l.1 < 2 ^ 30 := by
     intro c hc l hl; have := (maxVar_spec F).1 c hc l hl; omega
-  have hu0 : ((Solver.init opts).reserve F.maxVar).units.size = 0 := by rw [reserve_units]; rfl
-  have hg : ImpGood F F.maxVar ((Solver.init opts).reserve F.maxVar) := by
-    by_cases ht : opts.tumble = 0
-    · obtain ⟨hr, hcap⟩ := init_reserve_spec opts F.maxVar hn ht
-      exact reserved_good hr hcap (Nat.le_refl _) (fun _ => rfl) hu0
-    · obtain ⟨hr, hcap⟩ := init_reserve_lazy opts F.maxVar hn ht
-      exact reserved_good hr hcap (Nat.zero_le _) (fun h => absurd h ht) hu0
+  have hu0 : ((Solver.init opts.clamp).reserve F.maxVar).units.size = 0 := by rw [reserve_units]; rfl
+  have hg : ImpGood F F.maxVar ((Solver.init opts.clamp).reserve F.maxVar) := by
+    by_cases ht : opts.clamp.tumble = 0
+    · obtain ⟨hr, hcap⟩ := init_reserve_spec opts.clamp F.maxVar hn ht
+      exact reserved_good hr hcap (Nat.le_refl _) (fun _ => rfl) hu0 ⟨opts, rfl⟩
+    · obtain ⟨hr, hcap⟩ := init_reserve_lazy opts.clamp F.maxVar hn ht
+      exact reserved_good hr hcap (Nat.zero_le _) (fun h => absurd h ht) hu0 ⟨opts, rfl⟩
   have := importAll F F.maxVar (fun c hc l hl => (maxVar_spec F).1 c hc l hl) hF F.clauses.toList (fun c h => h) [] _
     (Or.inr (Or.inr ⟨hg, fun c hc => by simp at hc⟩))
   rw [← Array.foldl_toList]; simpa using this
+
+theorem solve_fst (P : Procedures) (s : Solver) : (Solver.solve P s).1 = (Solver.search P s).1 := by
+  unfold Solver.solve
+  split
+  rename_i heq
+  rw [heq]
+  split <;> rfl
 
 /-- Soundness of UNSAT answers (assuming the reduce, rephase and probe procedures keep the invariants). -/
 theorem solveCNF_unsat {opts : Options} {F : CNF Nat} (hv : CNF.ValidVars F)
@@ -311,6 +341,7 @@ theorem solveCNF_unsat {opts : Options} {F : CNF Nat} (hv : CNF.ValidVars F)
   obtain ⟨_, hp3⟩ := procedures_hyps
   unfold solveCNF at h20
   dsimp only at h20
+  rw [solve_fst] at h20
   rcases import_spec hv with ⟨_, hu⟩ | ⟨hf, hi⟩ | ⟨hg, _⟩
   · exact hu
   · rw [search_flagged hp3 hf hi] at h20; simp at h20
@@ -327,11 +358,22 @@ theorem solveCNF_sat {opts : Options} {F : CNF Nat} (hv : CNF.ValidVars F)
   obtain ⟨_, hp3⟩ := procedures_hyps
   unfold solveCNF at h10 ⊢
   dsimp only at h10 ⊢
+  rw [solve_fst] at h10
+  have hsol : Solver.solve procedures (F.clauses.foldl addClause ((Solver.init opts.clamp).reserve F.maxVar)) =
+      ((Solver.search procedures (F.clauses.foldl addClause ((Solver.init opts.clamp).reserve F.maxVar))).1,
+        (Solver.search procedures (F.clauses.foldl addClause ((Solver.init opts.clamp).reserve F.maxVar))).2.extendIfNeeded) := by
+    unfold Solver.solve
+    generalize Solver.search procedures (F.clauses.foldl addClause ((Solver.init opts.clamp).reserve F.maxVar)) = R at h10 ⊢
+    obtain ⟨r, t⟩ := R
+    simp only at h10 ⊢
+    rw [h10]; rfl
+  rw [hsol]
   rcases import_spec hv with ⟨hi, _⟩ | ⟨hf, hi⟩ | ⟨hg, hcov⟩
   · unfold search at h10; rw [ite_eq_left hi] at h10; simp at h10
   · rw [search_flagged hp3 hf hi] at h10; simp at h10
   · have hb := hg.base
     obtain ⟨Φ', hS⟩ := (kissatSearch_spec (P := procedures) (fun _ => procsOK (hred _) (hreph _) (hprobe _)) hp3 hb.search).2 h10
-    exact sat_final hS (covS_of_coveredI hb.search.inv (fun c hc => (hcov c hc).1) (fun c hc => (hcov c hc).2))
+    have hcI := covS_of_coveredI hb.search.inv (fun c hc => (hcov c hc).1) (fun c hc => (hcov c hc).2)
+    exact sat_final hS (covS_of_covI hg.1.noElim hb.search.imp hcI)
 
 end LeanKissat

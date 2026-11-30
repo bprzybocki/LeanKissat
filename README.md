@@ -21,15 +21,18 @@ or `bv_decide`.
   options `chrono`, `otfs`, `eagersubsume`, `bumpreasons`, `jumpreasons`, `tumble`,
   `restartreusetrail`, `reorder`, `rephase` (with walking), `compact` and mode switching
   (`stable`) enabled on top. Probing (`simplify`, `probe`) is ported with the backbone
-  computation (`backbone`), transitive reduction (`transitive`) and vivification (`vivify`); for
-  example `--plain --simplify=1 --eliminate=0 --congruence=0 --substitute=0 --sweep=0 --factor=0`
-  probes with exactly these three techniques. Kissat's other techniques (preprocessing and the other inprocessing techniques) are
+  computation (`backbone`), transitive reduction (`transitive`), vivification (`vivify`) and
+  equivalent-literal substitution (`substitute`, with the extension stack that assigns the
+  eliminated variables in the model); for example
+  `--plain --simplify=1 --eliminate=0 --congruence=0 --sweep=0 --factor=0` probes with exactly
+  these four techniques. Kissat's other techniques (preprocessing and the other inprocessing techniques) are
   not ported. Under configurations that use them, including the default, the solver stops with
   `s UNKNOWN` when it reaches an unported procedure.
 * **Faithfulness:** `--plain`, alone and with each of the options above, was compared against
   C Kissat 4.0.4 on thousands of random instances. Results and search statistics (conflicts, decisions, propagations, restarts,
   reductions) matched exactly. A few small, documented deviations exist where the proof
-  required a runtime check (see `LeanKissat/Proofs/PROOF_PLAN.md`).
+  required a runtime check (see `LeanKissat/Proofs/PROOF_PLAN.md`). Option values are clamped to
+  Kissat's ranges, as Kissat's own option setter does.
 * **Performance:** it is much slower than C Kissat, roughly 5–7× under `--plain` on the
   instances measured (random formulas and SAT Anniversary Track benchmarks).
 * **Input:** plain DIMACS CNF only, from a file or standard input. Compressed input

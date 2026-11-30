@@ -87,6 +87,8 @@ theorem probingPropRootX {Φ : (Nat → Bool) → Prop} {s : Solver} (hS : Searc
   have sp := searchPropagate_spec hS.inv hS.invS
   have hib := searchPropagate_importBits hS.inv hS.invS
   have hex := searchPropagate_exportMap hS.inv hS.invS
+  have hxt := searchPropagate_extend hS.inv hS.invS
+  obtain ⟨hx1, hx2, hx3⟩ := searchPropagate_ext4 hS.inv hS.invS
   obtain ⟨q1, q2, _, q4, q5, q6⟩ := searchPropagate_side hS.inv hS.invS
   obtain ⟨_, _, nf3, nf4, nf5, nf6⟩ := searchPropagate_nf hS.inv hS.invS
   have hana := probingPropagate_analyzed hS.inv hS.invS
@@ -94,14 +96,14 @@ theorem probingPropRootX {Φ : (Nat → Bool) → Prop} {s : Solver} (hS : Searc
   have hunf : (s.probingPropagate none true).2 = none → (s.probingPropagate none true).1.level = 0 →
       (s.probingPropagate none true).1.asg.unflushed = 0 := probingPropagate_unflushed s none
   have hlev : (s.probingPropagate none true).1.level = 0 := by rw [e2.same.level, sp.level, hl]
-  generalize hR : s.searchPropagate = R at sp hib hex q1 q2 q4 q5 q6 nf3 nf4 nf5 nf6 e1 e2
+  generalize hR : s.searchPropagate = R at sp hib hex hxt hx1 hx2 hx3 q1 q2 q4 q5 q6 nf3 nf4 nf5 nf6 e1 e2
   obtain ⟨t, res⟩ := R
-  dsimp only at sp hib hex q1 q2 q4 q5 q6 nf3 nf4 nf5 nf6 e1 e2
-  have himp : ImportOK t := hS.imp.congr sp.importLit hib sp.vars hex
+  dsimp only at sp hib hex hxt hx1 hx2 hx3 q1 q2 q4 q5 q6 nf3 nf4 nf5 nf6 e1 e2
+  have himp : ImportOK t := hS.imp.congr sp.importLit hib sp.vars hex (h9 := sp.options)
   have hmk : MarksClean t := hS.marks.congr nf4 sp.vars
   have hll : LLOK t := hS.ll.congr nf5 nf6
-  have hact : ActInv t := hS.act.of_step sp.act sp.vars sp.db
-  have hm : IMono s t := ⟨sp.db.irrMono, ⟨sp.importLit, hib⟩⟩
+  have hact : ActInv t := hS.act.of_step sp.act sp.vars sp.db hxt sp.importLit hib
+  have hm : IMono s t := ⟨sp.db.irrMono, ⟨sp.importLit, hib, hxt⟩⟩
   have hsf := e2
   generalize (s.probingPropagate none true) = P at e1 hsf hlev hana hnpP hunf ⊢
   obtain ⟨u, c⟩ := P
@@ -271,7 +273,8 @@ theorem VB.addBin {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (h : VB Φ s0 t
     · rw [eT] at hl; rw [eL] at hl0; rw [eB] at hb'; rw [eR]
       exact (h.bok l hl hl0 hb').mono (fun x y hxy => (W2 x y).mpr (Or.inl hxy))
     · refine h.act.of_mem (by rw [e11]) e1 e8 e12 e13 e14 (by rw [e11]) (unitsKey_eq e15
-        (Flg.importLit (flg_of_anaSide e3)) (Flg.importBits (flg_of_anaSide e3)) (Flg.exportMap (flg_of_anaSide e3)))
+        (Flg.importLit (flg_of_anaSide e3)) (Flg.importBits (flg_of_anaSide e3)) (Flg.exportMap (flg_of_anaSide e3))
+        (Flg.extend (flg_of_anaSide e3)))
         (fun c hc x hx => ?_)
       rcases hInDB c hc with h1 | rfl | rfl
       · exact Or.inl ⟨c, h1, hx⟩

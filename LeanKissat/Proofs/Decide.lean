@@ -24,22 +24,92 @@ theorem ImportOKS.congr {s t : Solver} (h1 : t.importLit = s.importLit) (h2 : t.
     (h3 : t.vars = s.vars) (h : ImportOKS s) : ImportOKS t := by
   unfold ImportOKS Imported at *; rw [h1, h2, h3]; exact h
 
+/-- The extension stack: its literals are imported and non-zero, its witnesses eliminated, and
+  the eliminated variables have distinct positions on the `eliminated` stack. -/
+def ExtS (s : Solver) : Prop :=
+  (∀ e, s.ImpBit e → e < s.importLit.size) ∧
+  (∀ x ∈ s.extend.toList, x.lit ≠ 0 ∧ s.ImpBit x.lit.natAbs) ∧
+  (∀ x ∈ s.extend.toList, x.blocking = true → s.ElimImp x.lit.natAbs) ∧
+  (∀ e, s.ElimImp e → (s.importLit.get! e).toNat < s.eliminated.size) ∧
+  (∀ e e', s.ElimImp e → s.ElimImp e' → s.importLit.get! e = s.importLit.get! e' → e = e') ∧
+  (∀ i < s.eliminated.size, ∃ e, s.ElimImp e ∧ (s.importLit.get! e).toNat = i) ∧
+  (∀ e, s.ElimImp e → e < 2 ^ 31)
+
+theorem ExtS.size {s : Solver} (h : ExtS s) : ∀ e, s.ImpBit e → e < s.importLit.size := h.1
+theorem ExtS.lits {s : Solver} (h : ExtS s) : ∀ x ∈ s.extend.toList, x.lit ≠ 0 ∧ s.ImpBit x.lit.natAbs := h.2.1
+theorem ExtS.wit {s : Solver} (h : ExtS s) : ∀ x ∈ s.extend.toList, x.blocking = true → s.ElimImp x.lit.natAbs :=
+  h.2.2.1
+theorem ExtS.pos {s : Solver} (h : ExtS s) : ∀ e, s.ElimImp e → (s.importLit.get! e).toNat < s.eliminated.size :=
+  h.2.2.2.1
+theorem ExtS.inj {s : Solver} (h : ExtS s) :
+    ∀ e e', s.ElimImp e → s.ElimImp e' → s.importLit.get! e = s.importLit.get! e' → e = e' := h.2.2.2.2.1
+theorem ExtS.surj {s : Solver} (h : ExtS s) :
+    ∀ i < s.eliminated.size, ∃ e, s.ElimImp e ∧ (s.importLit.get! e).toNat = i := h.2.2.2.2.2.1
+theorem ExtS.bnd {s : Solver} (h : ExtS s) : ∀ e, s.ElimImp e → e < 2 ^ 31 := h.2.2.2.2.2.2
+
+/-- No extension happened yet: the values of the eliminated variables are clear. -/
+def EClean (s : Solver) : Prop := s.extended = false ∧ s.etrail.size = 0 ∧ ∀ i, s.eliminated.get! i = 0
+
+theorem ExtS.congr {s t : Solver} (hS : ExtS s) (f1 : t.extend = s.extend) (f2 : t.importLit = s.importLit)
+    (f3 : t.importBits = s.importBits) (f5 : t.eliminated.size = s.eliminated.size) : ExtS t := by
+  have eI : ∀ e, t.ImpBit e ↔ s.ImpBit e := fun e => by unfold ImpBit; rw [f3]
+  have eE : ∀ e, t.ElimImp e ↔ s.ElimImp e := fun e => by unfold ElimImp; rw [f3]
+  refine ⟨fun e he => ?_, fun x hx => ?_, fun x hx hb => ?_, fun e he => ?_, fun e e' he he' hq => ?_,
+    fun i hi => ?_, fun e he => hS.bnd e ((eE e).mp he)⟩
+  · rw [f2]; exact hS.size e ((eI e).mp he)
+  · rw [f1] at hx; obtain ⟨a, b⟩ := hS.lits x hx; exact ⟨a, (eI _).mpr b⟩
+  · rw [f1] at hx; exact (eE _).mpr (hS.wit x hx hb)
+  · rw [f2, f5]; exact hS.pos e ((eE e).mp he)
+  · rw [f2] at hq; exact hS.inj e e' ((eE e).mp he) ((eE e').mp he') hq
+  · rw [f5] at hi; obtain ⟨e, he, hq⟩ := hS.surj i hi; exact ⟨e, (eE e).mpr he, by rw [f2]; exact hq⟩
+
+theorem EClean.congr {s t : Solver} (h : EClean s) (f1 : t.extended = s.extended) (f2 : t.etrail = s.etrail)
+    (f3 : t.eliminated = s.eliminated) : EClean t := by
+  unfold EClean at *; rw [f1, f2, f3]; exact h
+
+/-- The options are within their ranges: they were set through `kissat_options_set_opt`
+  (`solveCNF` clamps them). -/
+def OptsOK (s : Solver) : Prop := ∃ o : Options, s.options = o.clamp
+
+theorem OptsOK.congr {s t : Solver} (h : OptsOK s) (e : t.options = s.options) : OptsOK t := by
+  obtain ⟨o, ho⟩ := h; exact ⟨o, e.trans ho⟩
+
+theorem OptsOK.substituterounds {s : Solver} (h : OptsOK s) : 1 ≤ s.options.substituterounds := by
+  obtain ⟨o, ho⟩ := h
+  rw [ho]
+  show 1 ≤ clampOpt o.substituterounds 1 100
+  unfold clampOpt
+  split
+  · exact Nat.le_refl _
+  · split <;> omega
+
 /-- The import map during the search: imported external variables map to (possibly negated)
   internal literals that are not eliminated (compaction maps all fixed variables to one literal),
-  and the export map inverts it. -/
+  the export map inverts it, the extension stack is well formed and unused (and the options are
+  within their ranges). -/
 def ImportOK (s : Solver) : Prop :=
   (∀ e, s.Imported e → e < s.importLit.size ∧ (IDX (s.importLit.get! e)).toNat < s.vars.toNat ∧
-    (s.importBits.get! e &&& ImportBits.eliminated) = 0) ∧ ExportOK s
+    (s.importBits.get! e &&& ImportBits.eliminated) = 0) ∧ ExportOK s ∧ ExtS s ∧ EClean s ∧ OptsOK s
 
-theorem ImportOKS.weak {s : Solver} (h : ImportOKS s) (he : ExportOK s) : ImportOK s :=
-  ⟨fun e hi => by obtain ⟨a, b, _, d⟩ := h.1 e hi; exact ⟨a, b, d⟩, he⟩
+theorem ImportOKS.weak {s : Solver} (h : ImportOKS s) (he : ExportOK s) (hx : ExtS s) (hc : EClean s)
+    (ho : OptsOK s) : ImportOK s :=
+  ⟨fun e hi => by obtain ⟨a, b, _, d⟩ := h.1 e hi; exact ⟨a, b, d⟩, he, hx, hc, ho⟩
 
 theorem ImportOK.congr {s t : Solver} (h1 : t.importLit = s.importLit) (h2 : t.importBits = s.importBits)
-    (h3 : t.vars = s.vars) (h4 : t.exportMap = s.exportMap) (h : ImportOK s) : ImportOK t := by
-  unfold ImportOK ExportOK Imported at *; rw [h1, h2, h3, h4]; exact h
+    (h3 : t.vars = s.vars) (h4 : t.exportMap = s.exportMap) (h : ImportOK s)
+    (h5 : t.extend = s.extend := by first | rfl | assumption)
+    (h6 : t.extended = s.extended := by first | rfl | assumption)
+    (h7 : t.eliminated = s.eliminated := by first | rfl | assumption)
+    (h8 : t.etrail = s.etrail := by first | rfl | assumption)
+    (h9 : t.options = s.options := by first | rfl | assumption) : ImportOK t := by
+  obtain ⟨a, b, c, d, o⟩ := h
+  refine ⟨?_, ?_, c.congr h5 h1 h2 (by rw [h7]), d.congr h6 h8 h7, o.congr h9⟩
+  · unfold Imported at *; rw [h1, h2, h3]; exact a
+  · exact b.congr h1 h2 h4 h3
 
 theorem ImportOK.flg {s t : Solver} (hf : Flg t = Flg s) (h : ImportOK s) : ImportOK t :=
-  h.congr (Flg.importLit hf) (Flg.importBits hf) (Flg.vars hf) (Flg.exportMap hf)
+  h.congr (Flg.importLit hf) (Flg.importBits hf) (Flg.vars hf) (Flg.exportMap hf) (Flg.extend hf)
+    (Flg.extended hf) (Flg.eliminated hf) (Flg.etrail hf) (Flg.options hf)
 
 /-- The invariants between two search steps. -/
 structure SearchInv (Φ : (Nat → Bool) → Prop) (s : Solver) : Prop where
@@ -110,7 +180,7 @@ theorem SFrF.sfr {s t : Solver} (h : SFrF t s) (hd : DecStep t s) : SFr t s :=
   ⟨h.same, h.clause, h.flg, h.bits, h.marks, h.ll, h.act, h.fx, hd, h.units⟩
 
 theorem SFr.ukey {s t : Solver} (h : SFr t s) : unitsKey t = unitsKey s :=
-  unitsKey_eq h.units (Flg.importLit h.flg) (Flg.importBits h.flg) (Flg.exportMap h.flg)
+  unitsKey_eq h.units (Flg.importLit h.flg) (Flg.importBits h.flg) (Flg.exportMap h.flg) (Flg.extend h.flg)
 
 theorem SFr.searchInv {Φ : (Nat → Bool) → Prop} {s t : Solver} (h : SFr t s) (hs : SearchInv Φ s) :
     SearchInv Φ t := by
@@ -125,12 +195,13 @@ theorem SFr.irrMono {s t : Solver} (h : SFr t s) : IrrMono s t :=
   IrrMono.of_eq h.same.asg h.same.arena h.same.watches
 
 /-- The import map is unchanged. -/
-def IMap (t s : Solver) : Prop := t.importLit = s.importLit ∧ t.importBits = s.importBits
+def IMap (t s : Solver) : Prop := t.importLit = s.importLit ∧ t.importBits = s.importBits ∧ t.extend = s.extend
 
-theorem IMap.refl (s : Solver) : IMap s s := ⟨rfl, rfl⟩
+theorem IMap.refl (s : Solver) : IMap s s := ⟨rfl, rfl, rfl⟩
 theorem IMap.trans {a b c : Solver} (h1 : IMap a b) (h2 : IMap b c) : IMap a c :=
-  ⟨h1.1.trans h2.1, h1.2.trans h2.2⟩
-theorem IMap.of_flg {s t : Solver} (h : Flg t = Flg s) : IMap t s := ⟨Flg.importLit h, Flg.importBits h⟩
+  ⟨h1.1.trans h2.1, h1.2.1.trans h2.2.1, h1.2.2.trans h2.2.2⟩
+theorem IMap.of_flg {s t : Solver} (h : Flg t = Flg s) : IMap t s :=
+  ⟨Flg.importLit h, Flg.importBits h, Flg.extend h⟩
 
 /-- `IrrMono` with an unchanged import map (the search never imports). -/
 structure IMono (s t : Solver) : Prop where
@@ -379,8 +450,13 @@ theorem sfr_of_fields {t s : Solver} (h1 : t.asg = s.asg) (h2 : t.arena = s.aren
     (h13 : t.probing = s.probing) (h14 : t.importLit = s.importLit) (h15 : t.importBits = s.importBits)
     (h16 : t.marks = s.marks) (h17 : t.lastLearned = s.lastLearned) (h18 : actF t.flags = actF s.flags)
     (h19 : DecStep t s) (h20 : t.exportMap = s.exportMap) (h21 : t.flags = s.flags)
-    (h22 : t.units = s.units) (h23 : t.frameDecision = s.frameDecision := by first | rfl | assumption) : SFr t s :=
-  ⟨⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h23⟩, h10, by simp only [Flg, h5, h9, h11, h12, h13, h14, h15, h20], by rw [h1],
+    (h22 : t.units = s.units) (h23 : t.frameDecision = s.frameDecision := by first | rfl | assumption)
+    (h24 : t.extend = s.extend := by first | rfl | assumption)
+    (h25 : t.extended = s.extended := by first | rfl | assumption)
+    (h26 : t.eliminated = s.eliminated := by first | rfl | assumption)
+    (h27 : t.etrail = s.etrail := by first | rfl | assumption) : SFr t s :=
+  ⟨⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h23⟩, h10, by simp only [Flg, h5, h9, h11, h12, h13, h14, h15, h20, h24, h25,
+    h26, h27], by rw [h1],
     h16, h17, h18, by rw [h21], h19, h22⟩
 
 @[simp] theorem conflictsPlus_exportMap (s : Solver) (d : UInt64) : (s.conflictsPlus d).2.exportMap = s.exportMap := by
@@ -435,12 +511,22 @@ theorem sfr_of_fields {t s : Solver} (h1 : t.asg = s.asg) (h2 : t.arena = s.aren
     (s.conflictsPlus d).2.frameDecision = s.frameDecision := by
   unfold conflictsPlus; dsimp only; split <;> rfl
 
+@[simp] theorem conflictsPlus_extend (s : Solver) (d : UInt64) : (s.conflictsPlus d).2.extend = s.extend := by
+  unfold conflictsPlus; dsimp only; split <;> rfl
+@[simp] theorem conflictsPlus_extended (s : Solver) (d : UInt64) : (s.conflictsPlus d).2.extended = s.extended := by
+  unfold conflictsPlus; dsimp only; split <;> rfl
+@[simp] theorem conflictsPlus_eliminated (s : Solver) (d : UInt64) : (s.conflictsPlus d).2.eliminated = s.eliminated := by
+  unfold conflictsPlus; dsimp only; split <;> rfl
+@[simp] theorem conflictsPlus_etrail (s : Solver) (d : UInt64) : (s.conflictsPlus d).2.etrail = s.etrail := by
+  unfold conflictsPlus; dsimp only; split <;> rfl
+
 macro "sf_fields" : tactic => `(tactic| (apply sfr_of_fields <;> ((try dsimp only) <;> (try simp only [conflictsPlus_asg,
   conflictsPlus_arena, conflictsPlus_watches, conflictsPlus_delayed, conflictsPlus_vars, conflictsPlus_level,
   conflictsPlus_frameTrail, conflictsPlus_propagate, conflictsPlus_options, conflictsPlus_clause,
   conflictsPlus_inconsistent, conflictsPlus_watching, conflictsPlus_probing, conflictsPlus_importLit,
   conflictsPlus_importBits, conflictsPlus_marks, conflictsPlus_lastLearned, conflictsPlus_flags,
-  conflictsPlus_exportMap, conflictsPlus_units, conflictsPlus_frameDecision]) <;>
+  conflictsPlus_exportMap, conflictsPlus_units, conflictsPlus_frameDecision, conflictsPlus_extend,
+  conflictsPlus_extended, conflictsPlus_eliminated, conflictsPlus_etrail]) <;>
   (try exact fun _ h => h) <;>
   (try (apply DecStep.of_eq <;> simp only [conflictsPlus_queue, conflictsPlus_scores, conflictsPlus_stable])))))
 

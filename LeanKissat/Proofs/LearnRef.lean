@@ -173,7 +173,7 @@ def anaRest (s : Solver) := (anaSide s).2
 
 /-- Flags that analysis preserves. -/
 def Flg (s : Solver) := (s.options, s.inconsistent, s.watching, s.probing, s.importLit, s.importBits, s.vars,
-  s.exportMap)
+  s.exportMap, s.extend, s.extended, s.eliminated, s.etrail)
 
 theorem flg_of_anaSide {s t : Solver} (h : anaSide t = anaSide s) : Flg t = Flg s := by
   simp only [anaSide, Prod.mk.injEq] at h
@@ -184,7 +184,8 @@ theorem flg_of_anaRest {s t : Solver} (h : anaRest t = anaRest s) : Flg t = Flg 
   simp only [Flg, h]
 
 theorem AF.flg {s t : Solver} (h : AF t s) : Flg t = Flg s := by
-  simp only [Flg, h.options, h.inconsistent, h.watching, h.probing, h.importLit, h.importBits, h.vars, h.exportMap]
+  simp only [Flg, h.options, h.inconsistent, h.watching, h.probing, h.importLit, h.importBits, h.vars, h.exportMap,
+    h.extend, h.extended, h.eliminated, h.etrail]
 
 theorem Flg.inconsistent {s t : Solver} (h : Flg t = Flg s) : t.inconsistent = s.inconsistent := by
   simp only [Flg, Prod.mk.injEq] at h; exact h.2.1
@@ -201,7 +202,15 @@ theorem Flg.importBits {s t : Solver} (h : Flg t = Flg s) : t.importBits = s.imp
 theorem Flg.vars {s t : Solver} (h : Flg t = Flg s) : t.vars = s.vars := by
   simp only [Flg, Prod.mk.injEq] at h; exact h.2.2.2.2.2.2.1
 theorem Flg.exportMap {s t : Solver} (h : Flg t = Flg s) : t.exportMap = s.exportMap := by
-  simp only [Flg, Prod.mk.injEq] at h; exact h.2.2.2.2.2.2.2
+  simp only [Flg, Prod.mk.injEq] at h; exact h.2.2.2.2.2.2.2.1
+theorem Flg.extend {s t : Solver} (h : Flg t = Flg s) : t.extend = s.extend := by
+  simp only [Flg, Prod.mk.injEq] at h; exact h.2.2.2.2.2.2.2.2.1
+theorem Flg.extended {s t : Solver} (h : Flg t = Flg s) : t.extended = s.extended := by
+  simp only [Flg, Prod.mk.injEq] at h; exact h.2.2.2.2.2.2.2.2.2.1
+theorem Flg.eliminated {s t : Solver} (h : Flg t = Flg s) : t.eliminated = s.eliminated := by
+  simp only [Flg, Prod.mk.injEq] at h; exact h.2.2.2.2.2.2.2.2.2.2.1
+theorem Flg.etrail {s t : Solver} (h : Flg t = Flg s) : t.etrail = s.etrail := by
+  simp only [Flg, Prod.mk.injEq] at h; exact h.2.2.2.2.2.2.2.2.2.2.2
 
 theorem markFixedLiteral_anaSide (s : Solver) (lit : Lit) : anaSide (s.markFixedLiteral lit) = anaSide s := by
   have h : ∀ (t : Solver) (idx : UInt32), anaSide (t.deactivateVariable idx) = anaSide t := by
@@ -343,7 +352,7 @@ theorem largeTail_act {s t : Solver} (ref : Ref) {x : Lit} (nF : actF t.flags = 
 
 theorem AF.of_arena (t : Solver) (a : Arena) (h : Arena.Same t.arena a) : AF ({ t with arena := a } : Solver) t :=
   ⟨rfl, rfl, rfl, rfl, rfl, fun _ => rfl, rfl, h, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-    rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 theorem withUsed_af {Φ : (Nat → Bool) → Prop} {t : Solver} {ref : Ref} (n1 : SInv Φ t) (n2 : t.LiveRef ref) :
     AF (withUsed t ref) t :=

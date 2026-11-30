@@ -4,7 +4,7 @@ import LeanKissat.Proofs.ProbeSpec
 /-!
 # Soundness of `solveCNF`
 
-For every option setting:
+For every option setting (clamped to the option ranges by `solveCNF`, as by `kissat_set_option`):
 * result 20 (UNSAT) implies that `F` is unsatisfiable;
 * result 10 (SAT) implies that the reported model satisfies `F`.
 

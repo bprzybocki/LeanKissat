@@ -425,7 +425,7 @@ theorem subsume_next {Φ : (Nat → Bool) → Prop} {s t : Solver} {c : CRef} {L
     · exact ⟨[a, b], Or.inr ⟨a, b, (hbin a b).mpr hab, rfl⟩, fun x hx => Or.inl hx⟩
   exact ⟨hinvA, hstale, hstp, hconf, hinvP, hF.trans hO.fr, hrefs.trans hO.refs, hO.mono.trans hmono,
     fun ha => (hO.act ha).of_mem (u3.trans m4) hF.asg hF.vars hF.queue hF.scores hF.stable hfx
-      (unitsKey_eq hF.units hF.importLit hF.importBits hF.exportMap) (fun e he x hx => Or.inl ⟨e, hInDB e he, hx⟩)⟩
+      (unitsKey_eq hF.units hF.importLit hF.importBits hF.exportMap hF.extend) (fun e he x hx => Or.inl ⟨e, hInDB e he, hx⟩)⟩
 
 end Solver
 end LeanKissat

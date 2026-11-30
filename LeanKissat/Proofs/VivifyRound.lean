@@ -15,7 +15,7 @@ open Arena
 theorem setVivify_af (t : Solver) (r : Ref) (b : Bool) (hl : t.arena.Layout) (hr : r ∈ t.arena.chain 0 t.arena.sizeWards) :
     AF { t with arena := t.arena.setVivify r b } t :=
   ⟨rfl, rfl, rfl, rfl, rfl, fun _ => rfl, rfl, setVivify_same hl hr b, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-    rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 theorem VC.setVivify {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (h : VC Φ s0 t) {r : Ref} (hr : r ∈ t.refsL)
     (b : Bool) : VC Φ s0 { t with arena := t.arena.setVivify r b } ∧

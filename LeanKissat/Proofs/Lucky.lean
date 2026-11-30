@@ -559,7 +559,7 @@ theorem lucky_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (h : SearchInv Φ
   · rw [ite_eq_left hl]; exact ⟨fun e => by simp at e, fun e => by simp at e, fun _ => Or.inr ⟨h, IMono.refl _, id⟩⟩
   rw [ite_eq_right hl]
   have h0 := h.setProbing true
-  have m0 : IMono s { s with probing := true } := ⟨IrrMono.of_eq rfl rfl rfl, ⟨rfl, rfl⟩⟩
+  have m0 : IMono s { s with probing := true } := ⟨IrrMono.of_eq rfl rfl rfl, ⟨rfl, rfl, rfl⟩⟩
   obtain ⟨a1, a2⟩ := luckyAssignPhase_spec h0
   dsimp only
   generalize ({ s with probing := true } : Solver).luckyAssignPhase = R at a1 a2
@@ -599,11 +599,11 @@ theorem lucky_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (h : SearchInv Φ
     simp only [Bool.and_eq_true, beq_iff_eq] at hcomp
     have hv := v1.setProbing false
     exact ⟨hv.inv, hv.invS, by show v.propagate = v.trailL.length; rw [hcomp.2, length_trailL],
-      hcomp.1, ((hu.2.trans v2).1.trans (⟨IrrMono.of_eq rfl rfl rfl, ⟨rfl, rfl⟩⟩ :
+      hcomp.1, ((hu.2.trans v2).1.trans (⟨IrrMono.of_eq rfl rfl rfl, ⟨rfl, rfl, rfl⟩⟩ :
         IMono v { v with probing := false })).cov hv.inv.core, hv.imp, hv.act⟩
   · rcases l3 e with hf | ⟨v1, v2⟩
     · exact Or.inl hf
-    · exact Or.inr ⟨v1.setProbing false, (hu.2.trans v2).1.trans ⟨IrrMono.of_eq rfl rfl rfl, ⟨rfl, rfl⟩⟩,
+    · exact Or.inr ⟨v1.setProbing false, (hu.2.trans v2).1.trans ⟨IrrMono.of_eq rfl rfl rfl, ⟨rfl, rfl, rfl⟩⟩,
         fun e => (hu.2.trans v2).2 e⟩
 
 end Solver

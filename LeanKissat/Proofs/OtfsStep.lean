@@ -146,7 +146,7 @@ theorem ONext.pre {Φ : (Nat → Bool) → Prop} {s s' t : Solver} {c : CRef} {L
   have hrefs : s'.refsL = s.refsL := by unfold refsL; rw [ha]
   exact ⟨h.inv, h.stale, h.stp, h.conflict, h.invP, h.fr.trans hF, h.refs.trans hrefs, hm.trans h.mono,
     fun hA => h.act (ActInv.of_eq hf hF.asg hF.vars hF.queue hF.scores hF.stable (inDB_of_eq hw ha) hx
-      (unitsKey_eq hF.units hF.importLit hF.importBits hF.exportMap) hA)⟩
+      (unitsKey_eq hF.units hF.importLit hF.importBits hF.exportMap hF.extend) hA)⟩
 
 /-- The strengthening branch of a deduction round. -/
 theorem otfs_tail_next {Φ : (Nat → Bool) → Prop} {s0 s3 : Solver} {L P p u rr cs : Nat} {uip : Lit} {c : CRef}

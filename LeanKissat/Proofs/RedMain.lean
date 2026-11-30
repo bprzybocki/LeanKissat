@@ -362,7 +362,7 @@ theorem collect_false_out {Φ : (Nat → Bool) → Prop} {v : Solver} {start : R
       rcases (by omega : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3) with rfl | rfl | rfl | rfl <;> rfl
     have hactF : ActInv (v.sparseCollect false start) :=
       hSv.act.of_memA (by rw [hC.act]) (by rw [hC.asg]) (by rw [hC.asg]) (by rw [hC.asg]) hC.vars hC.fq.1 hC.fq.2.1
-        hC.fq.2.2 hC.fx (unitsKey_eq hC.units (Flg.importLit hC.flg) (Flg.importBits hC.flg) (Flg.exportMap hC.flg))
+        hC.fq.2.2 hC.fx (unitsKey_eq hC.units (Flg.importLit hC.flg) (Flg.importBits hC.flg) (Flg.exportMap hC.flg) (Flg.extend hC.flg))
         (fun d hd x hx => hC.dbMem hpv hd hx)
     refine ⟨hinc, Or.inr ⟨⟨f1, f2, fun i b hb => ?_, ?_, hinc, ?_, ?_,
       hSv.marks.congr hC.marks hC.vars, hll, hactF⟩, IMono.of f3 hC.flg, hC.act, hC.fx, hC.vars, by rw [hC.asg], hC.fq.1, hC.fq.2.1, hC.fq.2.2,

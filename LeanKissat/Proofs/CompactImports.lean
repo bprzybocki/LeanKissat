@@ -64,6 +64,10 @@ structure CmpCtx (Φ : (Nat → Bool) → Prop) (u a b : Solver) (M : Lit → Li
   acore : a.Core
   aroots : ∀ l, u.RootTrue l → a.RootTrue l
   aact' : ActF a.flags a.asg a.vars.toNat
+  aext : a.extend = u.extend
+  aExtS : ExtS a
+  aEC : EClean a
+  aOpt : OptsOK a
 
 section
 variable {Φ : (Nat → Bool) → Prop} {u a b : Solver} {M : Lit → Lit} (H : CmpCtx Φ u a b M)
@@ -89,6 +93,23 @@ theorem CmpCtx.il_kept {e : Nat} (he : b.Imported e) (hk : keepV u.flags (IDX (u
     · rw [H.maps.fixedF e he hf hr, (newLit_mfx H.pre hxn hf hk).2 hr]
 
 theorem CmpCtx.vars_b : b.vars.toNat = cntK u.flags u.vars.toNat := H.ren.vars.2
+
+/-- A live external variable whose internal variable is kept or fixed is not the export of a
+  dropped variable. -/
+theorem CmpCtx.nd_imp {e : Nat} (he : u.Imported e)
+    (hkf : keepV u.flags (IDX (u.importLit.get! e)).toNat = true ∨ fixF u.flags (IDX (u.importLit.get! e)).toNat = true) :
+    ∀ j < u.vars.toNat, dropV u.flags j = true → (u.exportMap.get! j).toNat ≠ e := by
+  intro j hj hd hje
+  have el : u.importLit.get! e = LIT (UInt32.ofNat j) := by
+    rw [← hje]; exact H.units.1.lit hj (by rw [hje]; exact he)
+  have hsm := H.pre.sinv.ws.varsBound
+  have hx : (IDX (u.importLit.get! e)).toNat = j := by
+    rw [el, IDX_LIT_toNat _ (by rw [UInt32.toNat_ofNat_of_lt' (by simp [UInt32.size]; omega)]; omega)]
+    exact UInt32.toNat_ofNat_of_lt' (by simp [UInt32.size]; omega)
+  rw [hx] at hkf
+  rcases hkf with hk | hf
+  · rw [keepV_not_drop hk] at hd; simp at hd
+  · unfold dropV at hd; rw [hf] at hd; simp at hd
 
 /-- Root-true literals of kept variables stay root-true. -/
 theorem CmpCtx.root_newLit {l : Lit} (hl : (IDX l).toNat < u.vars.toNat) (hk : keepV u.flags (IDX l).toNat = true)
@@ -162,20 +183,93 @@ theorem CmpCtx.exportOK : ExportOK b := by
   obtain ⟨g1, g2, g3⟩ := sigV_spec u.flags hv
   generalize hj : sigV u.flags u.vars.toNat v = j at g1 g2 g3
   rw [H.maps.em v hv, hj]
-  obtain ⟨e1, e2, e3⟩ := H.units.1 j g1
+  have hne := hEM.nelim g1 (keepV_not_drop g2)
+  have e1 := (H.units.1 j g1).1
+  obtain ⟨e2, e3⟩ := H.pre.live g1 hne
   have hnd : ∀ j' < u.vars.toNat, dropV u.flags j' = true → (u.exportMap.get! j').toNat ≠ (u.exportMap.get! j).toNat := by
     intro j' hj' hd he'
-    have := hEM.inj j' hj' j g1 he'
+    have := hEM.inj j g1 j' hj' hne he'.symm
     subst this; rw [keepV_not_drop g2] at hd; simp at hd
   have hbI : b.Imported (u.exportMap.get! j).toNat := (H.maps.imp _).mpr ⟨e2, hnd⟩
   have hjv : (UInt32.ofNat j).toNat = j := UInt32.toNat_ofNat_of_lt' (by simp [UInt32.size]; omega)
   have hx : (IDX (u.importLit.get! (u.exportMap.get! j).toNat)).toNat = j := by
     rw [e3, IDX_LIT_toNat _ (by rw [hjv]; omega), hjv]
-  refine ⟨e1, hbI, ?_⟩
+  refine ⟨e1, Or.inr ⟨hbI, ?_⟩⟩
   rw [H.il_kept hbI (by rw [hx]; exact g2), e3, newLit_LIT _ (by omega), g3]
 
+/-- The extension stack and the values of the eliminated variables are those of `a`. -/
+theorem CmpCtx.ext4 : b.extend = u.extend ∧ b.extended = a.extended ∧ b.eliminated = a.eliminated ∧
+    b.etrail = a.etrail :=
+  ⟨(show b.extend = a.extend by have := congrArg Solver.extend H.ren.strip; exact this).trans H.aext,
+    by have := congrArg Solver.extended H.ren.strip; exact this,
+    by have := congrArg Solver.eliminated H.ren.strip; exact this,
+    by have := congrArg Solver.etrail H.ren.strip; exact this⟩
+
+/-- The external variables on the extension stack are not cleared (their variables are active,
+  fixed or eliminated). -/
+theorem CmpCtx.ext_nclr {x : Extension} (hx : x ∈ u.extend.toList) :
+    ∀ j < u.vars.toNat, clrV u.flags j = true → (u.exportMap.get! j).toNat ≠ x.lit.natAbs := by
+  intro j hj hc hje
+  have hel : elimF u.flags j = false := by
+    unfold clrV at hc; simp only [Bool.and_eq_true, Bool.not_eq_true'] at hc; exact hc.2
+  obtain ⟨hi, hl⟩ := H.pre.live hj hel
+  rw [hje] at hi hl
+  have hsm := H.pre.sinv.ws.varsBound
+  have hx' : (IDX (u.importLit.get! x.lit.natAbs)).toNat = j := by
+    rw [hl, IDX_LIT_toNat _ (by rw [UInt32.toNat_ofNat_of_lt' (by simp [UInt32.size]; omega)]; omega)]
+    exact UInt32.toNat_ofNat_of_lt' (by simp [UInt32.size]; omega)
+  have := H.pre.ext x hx hi (by rw [hx']; exact hj)
+  rw [hx', H.pre.dropV_nv hj (dropV_of_clrV hc)] at this
+  simp at this
+
+/-- The eliminated external variables are those of `u`. -/
+theorem CmpCtx.elimImp (e : Nat) : b.ElimImp e ↔ u.ElimImp e := by
+  have hb := H.maps.ibit e
+  have he := H.maps.elim e
+  unfold ImpBit at hb
+  unfold ElimImp
+  rw [he]
+  constructor
+  · rintro ⟨a, c⟩; exact ⟨(hb.mp a).1, c⟩
+  · rintro ⟨a, c⟩
+    refine ⟨hb.mpr ⟨a, fun j hj hc hje => ?_⟩, c⟩
+    have hel : elimF u.flags j = false := by
+      unfold clrV at hc; simp only [Bool.and_eq_true, Bool.not_eq_true'] at hc; exact hc.2
+    have := (H.pre.live hj hel).1; rw [hje] at this
+    exact c this.2
+
+theorem CmpCtx.extS : ExtS b := by
+  obtain ⟨x1, -, x3, -⟩ := H.ext4
+  have hA := H.aExtS
+  have hIB : ∀ e, a.ImpBit e ↔ u.ImpBit e := fun e => by unfold ImpBit; rw [H.aib]
+  have hEA : ∀ e, a.ElimImp e ↔ u.ElimImp e := fun e => by unfold ElimImp; rw [H.aib]
+  refine ⟨fun e he => ?_, fun x hx => ?_, fun x hx hw => ?_, fun e he => ?_, fun e e' he he' hq => ?_,
+    fun i hi => ?_, fun e he => hA.bnd e ((hEA e).mpr ((H.elimImp e).mp he))⟩
+  rotate_right
+  · rw [x3] at hi
+    obtain ⟨e, he, hq⟩ := hA.surj i hi
+    have hu := (hEA e).mp he
+    exact ⟨e, (H.elimImp e).mpr hu, by rw [H.maps.eil e hu, ← H.ail]; exact hq⟩
+  · rw [H.maps.ilsz, ← H.ail]; exact hA.size e ((hIB e).mpr ((H.maps.ibit e).mp he).1)
+  · rw [x1] at hx
+    obtain ⟨l1, l2⟩ := hA.lits x (by rw [H.aext]; exact hx)
+    exact ⟨l1, (H.maps.ibit _).mpr ⟨(hIB _).mp l2, H.ext_nclr hx⟩⟩
+  · rw [x1] at hx
+    exact (H.elimImp _).mpr ((hEA _).mp (hA.wit x (by rw [H.aext]; exact hx) hw))
+  · have hu := (H.elimImp e).mp he
+    rw [H.maps.eil e hu, x3, ← H.ail]; exact hA.pos e ((hEA e).mpr hu)
+  · have hu := (H.elimImp e).mp he
+    have hu' := (H.elimImp e').mp he'
+    rw [H.maps.eil e hu, H.maps.eil e' hu', ← H.ail] at hq
+    exact hA.inj e e' ((hEA e).mpr hu) ((hEA e').mpr hu') hq
+
+theorem CmpCtx.eclean : EClean b := by
+  obtain ⟨-, x2, x3, x4⟩ := H.ext4
+  exact H.aEC.congr x2 x4 x3
+
 theorem CmpCtx.importOK : ImportOK b := by
-  refine ⟨fun e he => ⟨?_, H.idx_lt he, ?_⟩, H.exportOK⟩
+  refine ⟨fun e he => ⟨?_, H.idx_lt he, ?_⟩, H.exportOK, H.extS, H.eclean,
+    H.aOpt.congr (by have := congrArg Solver.options H.ren.strip; exact this)⟩
   · rw [H.maps.ilsz]; exact (H.pre.imp.1 e ((H.maps.imp e).mp he).1).1
   · rw [H.maps.elim]; exact (H.pre.imp.1 e ((H.maps.imp e).mp he).1).2.2
 
@@ -191,7 +285,7 @@ theorem CmpCtx.unitsOK : UnitsOK b := by
   have hc := H.pre.sinv.core
   have hEM := H.pre.em
   refine ⟨H.exportOK, fun i hi => ?_, fun e he => ?_, fun e he => H.units.2.2.2.1 e ((H.maps.imp e).mp he).1,
-    by rw [H.maps.emsz, H.vars_b]⟩
+    by rw [H.maps.emsz, H.vars_b], fun v hv => ?_⟩
   · rw [H.maps.units] at hi ⊢
     generalize hie : (u32ToInt (u.units.get! i)).natAbs = e
     have hf := unit_fixed H.pre H.units hi hie
@@ -199,7 +293,7 @@ theorem CmpCtx.unitsOK : UnitsOK b := by
     rw [hie] at ui1
     have hnd : ∀ j < u.vars.toNat, dropV u.flags j = true → (u.exportMap.get! j).toNat ≠ e := by
       intro j hj hd hje
-      have el : u.importLit.get! e = LIT (UInt32.ofNat j) := by rw [← hje]; exact (H.units.1 j hj).2.2
+      have el : u.importLit.get! e = LIT (UInt32.ofNat j) := by rw [← hje]; exact H.units.1.lit hj (by rw [hje]; exact ui1)
       have hsm := H.pre.sinv.ws.varsBound
       have hx : (IDX (u.importLit.get! e)).toNat = j := by
         rw [el, IDX_LIT_toNat _ (by rw [UInt32.toNat_ofNat_of_lt' (by simp [UInt32.size]; omega)]; omega)]
@@ -231,6 +325,24 @@ theorem CmpCtx.unitsOK : UnitsOK b := by
       · rw [H.maps.em _ (cntK_lt u.flags hy hk), sigV_cntK u.flags hy hk]; exact hey
       · rw [H.fixF_b hy hk]; exact hfy
     · right; rw [H.maps.units]; exact ⟨i, hi, hie⟩
+  · -- the kept variables are not eliminated and export live external variables
+    have hRv : v < (compactRen u.flags u.vars.toNat H.pre.sinv.ws.varsBound M).n' := by
+      rw [← H.ren.vars.2]; exact hv
+    have e := (H.ren.flags _ hRv).2
+    rw [compactRen_σ] at e
+    have hv' : v < cntK u.flags u.vars.toNat := by rw [← H.vars_b]; exact hv
+    obtain ⟨g1, g2, _⟩ := sigV_spec u.flags hv'
+    have hne := hEM.nelim g1 (keepV_not_drop g2)
+    have e2 : elimF b.flags v = elimF u.flags (sigV u.flags u.vars.toNat v) := by
+      rw [show elimF b.flags v = elimF a.flags (sigV u.flags u.vars.toNat v) from congrArg Prod.snd e]
+      exact fxK_elim (fxS_fxK H.afx) _
+    rw [e2, hne]
+    have := (H.exportOK v hv).2
+    rcases this with h1 | h1
+    · exact ⟨fun h => absurd h (by simp), fun h => absurd h1 (by
+        have := ((H.elimImp _).mp h1); rw [H.maps.em v hv'] at this
+        exact fun _ => by rw [(H.pre.elink _ g1).mpr this] at hne; simp at hne)⟩
+    · exact ⟨fun h => absurd h (by simp), fun h => absurd h (not_elimImp_of_imported h1.1)⟩
 
 theorem CmpCtx.root_newLitA {l : Lit} (hl : (IDX l).toNat < u.vars.toNat) (hk : keepV u.flags (IDX l).toNat = true)
     (hr : a.RootTrue l) : b.RootTrue (newLit u.flags l) := by
@@ -256,68 +368,51 @@ theorem CmpCtx.rootU_of_rootA {y : Lit} (hy : (IDX y).toNat < u.vars.toNat) (hf 
       by unfold lvl; rw [IDX_NOT, hl0]; rfl⟩
     exact absurd (H.aroots _ hnr) (rootTrue_not H.acore hr)
 
-/-- Input coverage carries over from the non-compacting result to the compacting one. -/
-theorem CmpCtx.cov (hUa : UnitsOK a)
+/-- A root-true imported literal of `a` stays root-true in `b`. -/
+theorem CmpCtx.root_imp {e : Nat} (he : u.Imported e) (hR : a.RootTrue (u.importLit.get! e)) :
+    b.Imported e ∧ b.RootTrue (b.importLit.get! e) := by
+  have hxn : (IDX (u.importLit.get! e)).toNat < u.vars.toNat := (H.pre.imp.1 _ he).2.1
+  have hfx := H.fix_of_rootA hxn hR
+  have hbI : b.Imported e := (H.maps.imp _).mpr ⟨he, H.nd_imp he (Or.inr hfx)⟩
+  refine ⟨hbI, ?_⟩
+  by_cases hk : keepV u.flags (IDX (u.importLit.get! e)).toNat = true
+  · rw [H.il_kept hbI hk]; exact H.root_newLitA hxn hk hR
+  · have hRu := H.rootU_of_rootA hxn hfx hR
+    have hany : anyFixed u.flags u.vars.toNat = true := (anyFixed_iff _ _).mpr ⟨_, hxn, hfx⟩
+    rw [H.maps.fixedT _ hbI hfx hRu]; exact H.root_mfx hany
+
+/-- A root-false imported literal of `a` stays root-false in `b`. -/
+theorem CmpCtx.root_impN {e : Nat} (he : u.Imported e) (hR : a.RootTrue (NOT (u.importLit.get! e))) :
+    b.Imported e ∧ b.RootTrue (NOT (b.importLit.get! e)) := by
+  have hc := H.pre.sinv.core
+  have hxn : (IDX (u.importLit.get! e)).toNat < u.vars.toNat := (H.pre.imp.1 _ he).2.1
+  have hxn' : (IDX (NOT (u.importLit.get! e))).toNat < u.vars.toNat := by rw [IDX_NOT]; exact hxn
+  have hfx := H.fix_of_rootA hxn' hR
+  rw [IDX_NOT] at hfx
+  have hbI : b.Imported e := (H.maps.imp _).mpr ⟨he, H.nd_imp he (Or.inr hfx)⟩
+  refine ⟨hbI, ?_⟩
+  by_cases hk : keepV u.flags (IDX (u.importLit.get! e)).toNat = true
+  · rw [H.il_kept hbI hk, ← newLit_not]
+    exact H.root_newLitA hxn' (by rw [IDX_NOT]; exact hk) hR
+  · have hRu := H.rootU_of_rootA hxn' (by rw [IDX_NOT]; exact hfx) hR
+    have hany : anyFixed u.flags u.vars.toNat = true := (anyFixed_iff _ _).mpr ⟨_, hxn, hfx⟩
+    rw [H.maps.fixedF _ hbI hfx (fun h' => rootTrue_not hc h' hRu), NOT_NOT]; exact H.root_mfx hany
+
+/-- Input coverage carries over from the non-compacting result to the compacting one: an
+  assignment of the external variables agreeing with a model of `b` agrees with a model of `a`
+  (the variables that are not kept get the values of their external variables). -/
+theorem CmpCtx.cov
     (hKA : ∀ x, a.IsTrue x → 0 < a.lvl x → (compactRen u.flags u.vars.toNat H.pre.sinv.ws.varsBound M).KA x)
     (F : Std.Sat.CNF Nat) (hF : CovS F a) : CovS F b := by
   have hc := H.pre.sinv.core
-  have hEM := H.pre.em
+  have hsm := H.pre.sinv.ws.varsBound
+  have hext : b.extTop = a.extTop := by
+    unfold extTop; rw [show b.extend = a.extend by have := congrArg Solver.extend H.ren.strip; exact this]
+  unfold CovS at hF ⊢
+  rw [hext]
+  refine hF.mono (fun α hα => ?_)
+  obtain ⟨τ', hτ', hag⟩ := hα
   have hIa : ∀ e, a.Imported e ↔ u.Imported e := fun e => by unfold Imported; rw [H.aib]
-  have hCa : ∀ l, a.cnfLit l = u.cnfLit l := fun l => by unfold cnfLit; rw [H.ail]
-  have hcnf : ∀ l, u.cnfLit l = (if l.2 then u.importLit.get! (l.1 + 1) else NOT (u.importLit.get! (l.1 + 1))) :=
-    fun _ => rfl
-  have hcnfb : ∀ l, b.cnfLit l = (if l.2 then b.importLit.get! (l.1 + 1) else NOT (b.importLit.get! (l.1 + 1))) :=
-    fun _ => rfl
-  have hidxc : ∀ l, IDX (u.cnfLit l) = IDX (u.importLit.get! (l.1 + 1)) := fun l => by
-    rw [hcnf]; split
-    · rfl
-    · rw [IDX_NOT]
-  -- not the export of a dropped variable
-  have hnd : ∀ l, u.Imported (l.1 + 1) → keepV u.flags (IDX (u.cnfLit l)).toNat = true ∨
-      fixF u.flags (IDX (u.cnfLit l)).toNat = true →
-      ∀ j < u.vars.toNat, dropV u.flags j = true → (u.exportMap.get! j).toNat ≠ l.1 + 1 := by
-    intro l he hkf j hj hd hje
-    have el : u.importLit.get! (l.1 + 1) = LIT (UInt32.ofNat j) := by rw [← hje]; exact (H.units.1 j hj).2.2
-    have hsm := H.pre.sinv.ws.varsBound
-    have hx : (IDX (u.cnfLit l)).toNat = j := by
-      rw [hidxc, el, IDX_LIT_toNat _ (by rw [UInt32.toNat_ofNat_of_lt' (by simp [UInt32.size]; omega)]; omega)]
-      exact UInt32.toNat_ofNat_of_lt' (by simp [UInt32.size]; omega)
-    rw [hx] at hkf
-    rcases hkf with hk | hf
-    · rw [keepV_not_drop hk] at hd; simp at hd
-    · unfold dropV at hd; rw [hf] at hd; simp at hd
-  -- a kept imported literal maps to its new literal
-  have hkept : ∀ l, b.Imported (l.1 + 1) → keepV u.flags (IDX (u.cnfLit l)).toNat = true →
-      b.cnfLit l = newLit u.flags (u.cnfLit l) := by
-    intro l hb hk
-    rw [hidxc] at hk
-    rw [hcnfb, H.il_kept hb hk, hcnf]
-    split
-    · rfl
-    · rw [newLit_not]
-  -- a root-true imported literal stays root-true
-  have hroot : ∀ l, a.Imported (l.1 + 1) → a.RootTrue (a.cnfLit l) →
-      b.Imported (l.1 + 1) ∧ b.RootTrue (b.cnfLit l) := by
-    intro l hIl hRl
-    rw [hIa] at hIl; rw [hCa] at hRl
-    have hxn : (IDX (u.cnfLit l)).toNat < u.vars.toNat := by rw [hidxc]; exact (H.pre.imp.1 _ hIl).2.1
-    have hfx := H.fix_of_rootA hxn hRl
-    have hbI : b.Imported (l.1 + 1) := (H.maps.imp _).mpr ⟨hIl, hnd l hIl (Or.inr hfx)⟩
-    refine ⟨hbI, ?_⟩
-    by_cases hk : keepV u.flags (IDX (u.cnfLit l)).toNat = true
-    · rw [hkept l hbI hk]; exact H.root_newLitA hxn hk hRl
-    · have hRu := H.rootU_of_rootA hxn hfx hRl
-      have hany : anyFixed u.flags u.vars.toNat = true := (anyFixed_iff _ _).mpr ⟨_, hxn, hfx⟩
-      rw [hidxc] at hfx
-      rw [hcnfb]
-      rw [hcnf] at hRu
-      split
-      · rename_i hpos
-        rw [ite_eq_left hpos] at hRu
-        rw [H.maps.fixedT _ hbI hfx hRu]; exact H.root_mfx hany
-      · rename_i hpos
-        rw [ite_eq_right hpos] at hRu
-        rw [H.maps.fixedF _ hbI hfx (fun h' => rootTrue_not hc h' hRu), NOT_NOT]; exact H.root_mfx hany
   -- the irredundant clauses of `a` are renamed irredundant clauses of `b`
   have hirr : ∀ d, a.InIrrDB d → (∀ z ∈ d, (compactRen u.flags u.vars.toNat H.pre.sinv.ws.varsBound M).KA z) ∧
       b.InIrrDB (d.map (compactRen u.flags u.vars.toNat H.pre.sinv.ws.varsBound M).rL) := by
@@ -341,40 +436,13 @@ theorem CmpCtx.cov (hUa : UnitsOK a)
       rcases hz with rfl | rfl
       · exact hxK
       · exact hyK
-  intro c hcF
-  by_cases htc : ∃ v, (v, true) ∈ c.literals ∧ (v, false) ∈ c.literals
-  · exact Or.inl htc
-  rcases hF c hcF with ht | h2
-  · exact absurd ht htc
-  right
-  intro τ' hτ'
   classical
   let R := compactRen u.flags u.vars.toNat H.pre.sinv.ws.varsBound M
-  let inC : Lit → Prop := fun x => ∃ l ∈ c.literals, a.Imported (l.1 + 1) ∧ a.cnfLit l = x
   let τ : Lit → Bool := fun x =>
     if R.KA x then τ' (R.rL x)
     else if a.IsTrue x then true else if a.IsTrue (NOT x) then false
-    else if inC x then false else if inC (NOT x) then true else NEGATED x
+    else if NEGATED x then !α (u.exportMap.get! (IDX x).toNat).toNat else α (u.exportMap.get! (IDX x).toNat).toNat
   have hvc := H.acore.valCons
-  -- an unassigned literal and its negation are not both literals of the clause
-  have hnc : ∀ x, ¬ a.IsTrue x → ¬ a.IsTrue (NOT x) → inC x → ¬ inC (NOT x) := by
-    rintro x h1 h2 ⟨l1, hl1, hi1, e1⟩ ⟨l2, hl2, hi2, e2⟩
-    have hsm : a.vars.toNat < 2 ^ 30 := by rw [H.avars]; exact H.pre.sinv.ws.varsBound
-    obtain ⟨he, hs⟩ := cnfLit_compl hUa hsm hi1 hi2 (by rw [e2, e1]) (by rw [e1]; exact ⟨h1, h2⟩)
-    apply htc
-    cases e3 : l1.2
-    · have : l2.2 = true := by revert hs; rw [e3]; cases l2.2 <;> simp
-      refine ⟨l1.1, ?_, ?_⟩
-      · rw [he]; have : l2 = (l2.1, true) := by rw [← this]
-        rw [this] at hl2; exact hl2
-      · have : l1 = (l1.1, false) := by rw [← e3]
-        rw [this] at hl1; exact hl1
-    · have : l2.2 = false := by revert hs; rw [e3]; cases l2.2 <;> simp
-      refine ⟨l1.1, ?_, ?_⟩
-      · have : l1 = (l1.1, true) := by rw [← e3]
-        rw [this] at hl1; exact hl1
-      · rw [he]; have : l2 = (l2.1, false) := by rw [← this]
-        rw [this] at hl2; exact hl2
   have hτ : TauOK a τ := by
     refine ⟨fun x => ?_, fun d hd => ?_, fun x hx => ?_⟩
     · by_cases hk : R.KA x
@@ -389,13 +457,8 @@ theorem CmpCtx.cov (hUa : UnitsOK a)
           simp [h1, h2]
         · by_cases h2 : a.IsTrue (NOT x)
           · simp [h1, h2]
-          · simp only [h1, h2, ite_false]
-            by_cases h3 : inC x
-            · have h4 := hnc x h1 h2 h3
-              simp [h3, h4]
-            · by_cases h4 : inC (NOT x)
-              · simp [h3, h4]
-              · simp only [h3, h4, ite_false]; exact NEGATED_NOT' x
+          · simp only [h1, h2, ite_false, IDX_NOT, NEGATED_NOT']
+            cases NEGATED x <;> simp
     · obtain ⟨hK, hb⟩ := hirr d hd
       obtain ⟨y, hy, hty⟩ := hτ'.irr _ hb
       obtain ⟨z, hz, rfl⟩ := List.mem_map.mp hy
@@ -407,29 +470,49 @@ theorem CmpCtx.cov (hUa : UnitsOK a)
         have := H.fix_of_rootA hxn hx
         exact hk.2 (by show fixF u.flags (IDX x).toNat = true; exact this)
       simp only [τ, hfx, ite_false, hx.1, ite_true]
-  obtain ⟨l, hl, hi, hτl⟩ := h2 τ hτ
-  by_cases hk : R.KA (a.cnfLit l)
-  · simp only [τ, hk, ite_true] at hτl
-    have hKL := hk.kl
-    have hzn : (IDX (a.cnfLit l)).toNat < u.vars.toNat := hKL.1
-    rw [hIa] at hi
-    rw [hCa] at hKL hzn hτl
-    have hk2 : keepV u.flags (IDX (u.cnfLit l)).toNat = true := hKL.2
-    have hbI : b.Imported (l.1 + 1) := (H.maps.imp _).mpr ⟨hi, hnd l hi (Or.inl hk2)⟩
-    refine ⟨l, hl, hbI, ?_⟩
-    rw [hkept l hbI hk2, ← rL_compact _ _ _ _ hzn]; exact hτl
-  · simp only [τ, hk, ite_false] at hτl
-    by_cases h1 : a.IsTrue (a.cnfLit l)
-    · have hlv : a.lvl (a.cnfLit l) = 0 := by
+  refine ⟨τ, hτ, fun e he' => ?_⟩
+  have he : u.Imported e := (hIa e).mp he'
+  show α e = τ (a.importLit.get! e)
+  rw [H.ail]
+  generalize hxe : u.importLit.get! e = x
+  have hxn : (IDX x).toNat < u.vars.toNat := by rw [← hxe]; exact (H.pre.imp.1 e he).2.1
+  by_cases hk : R.KA x
+  · simp only [τ, hk, ite_true]
+    have hk2 : keepV u.flags (IDX x).toNat = true := hk.kl.2
+    have hbI : b.Imported e := (H.maps.imp _).mpr ⟨he, H.nd_imp he (Or.inl (by rw [hxe]; exact hk2))⟩
+    rw [hag e hbI, H.il_kept hbI (by rw [hxe]; exact hk2), hxe, ← rL_compact _ _ _ _ hxn]
+  · simp only [τ, hk, ite_false]
+    by_cases h1 : a.IsTrue x
+    · simp only [h1, ite_true]
+      have hlv : a.lvl x = 0 := by
         apply Classical.byContradiction; intro hne
         exact hk (hKA _ h1 (by omega))
-      obtain ⟨hbI, hbR⟩ := hroot l hi ⟨h1, hlv⟩
-      exact ⟨l, hl, hbI, hτ'.roots _ hbR⟩
-    · simp only [h1, ite_false] at hτl
-      by_cases h2 : a.IsTrue (NOT (a.cnfLit l))
-      · simp [h2] at hτl
-      · have hin : inC (a.cnfLit l) := ⟨l, hl, hi, rfl⟩
-        simp [h2, hin] at hτl
+      obtain ⟨hbI, hbR⟩ := H.root_imp he (by rw [hxe]; exact ⟨h1, hlv⟩)
+      rw [hag e hbI]; exact hτ'.roots _ hbR
+    · simp only [h1, ite_false]
+      by_cases h2 : a.IsTrue (NOT x)
+      · simp only [h2, ite_true]
+        have hlv : a.lvl (NOT x) = 0 := by
+          apply Classical.byContradiction; intro hne
+          exact hk ((RenMap.KA_not R).mp (hKA _ h2 (by omega)))
+        obtain ⟨hbI, hbR⟩ := H.root_impN he (by rw [hxe]; exact ⟨h2, hlv⟩)
+        rw [hag e hbI]
+        have := hτ'.roots _ hbR; rw [hτ'.neg] at this; simpa using this
+      · simp only [h2, ite_false]
+        -- an unassigned imported variable is exported by its own (positive) internal literal
+        rcases H.units.2.2.1 e he with ⟨y, hy, hey, _⟩ | ⟨i, hi, hie⟩
+        · have el : x = LIT (UInt32.ofNat y) := by
+            rw [← hxe, ← hey]; exact H.units.1.lit hy (by rw [hey]; exact he)
+          have hI : (IDX x).toNat = y := by
+            rw [el, IDX_LIT_toNat _ (by rw [UInt32.toNat_ofNat_of_lt' (by simp [UInt32.size]; omega)]; omega)]
+            exact UInt32.toNat_ofNat_of_lt' (by simp [UInt32.size]; omega)
+          rw [el, NEGATED_LIT', ← el, hI, hey]; rfl
+        · exfalso
+          have hr := H.aroots _ (H.units.2.1 i hi).2
+          unfold intLit at hr; dsimp only at hr; rw [hie, hxe] at hr
+          split at hr
+          · exact h2 hr.1
+          · exact h1 hr.1
 
 end
 

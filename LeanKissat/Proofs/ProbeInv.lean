@@ -22,7 +22,7 @@ theorem SearchInv.withProbing {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : 
     hs.act.of_dec rfl rfl rfl (fun _ => Iff.rfl) (DecStep.of_eq rfl rfl rfl) rfl rfl⟩
 
 theorem IMono.withProbing (s : Solver) (b : Bool) : IMono s { s with probing := b } :=
-  ⟨IrrMono.of_eq rfl rfl rfl, ⟨rfl, rfl⟩⟩
+  ⟨IrrMono.of_eq rfl rfl rfl, ⟨rfl, rfl, rfl⟩⟩
 
 /-! ### The invariant during probing -/
 

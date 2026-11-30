@@ -19,9 +19,15 @@ theorem impQ_arena (x : Solver) (A : Arena) : impQ { x with arena := A } = impQ 
 theorem sweepBinary_impQ (s : Solver) (dst src : Ref) (L : SweepLits) :
     impQ (s.sweepBinary dst src L) = impQ s := by
   unfold sweepBinary
-  dsimp only
-  repeat' split
-  all_goals rfl
+  dsimp (config := { zeta := true, beta := true, eta := false, proj := false, iota := false }) only
+  generalize hw : (if (INC! s clauses_binary).arena.redundant dst = true then DEC! (INC! s clauses_binary) clauses_redundant
+    else DEC! (INC! s clauses_binary) clauses_irredundant).watchBinary L.mfirst L.msecond = w
+  have hq : impQ w = impQ s := by rw [← hw]; split <;> rfl
+  split
+  · split
+    · exact hq
+    · exact hq
+  · exact hq
 
 theorem updateLargeReason_impQ (u : Solver) (f : Lit) (d : Ref) : impQ (u.updateLargeReason f d) = impQ u := by
   cases h : (u.reasonIdx (IDX f) != d) <;> simp [updateLargeReason, h, impQ]
@@ -180,7 +186,7 @@ theorem collect_marks {Φ : (Nat → Bool) → Prop} {u : Solver} {Q : List Ref}
     (_hC : ColPre Φ u 0 [] Q) (hm : MarksClean u) :
     (∀ j, (u.sparseCollect true 0).marks.get! j = 0) ∧
       2 * cntK u.flags u.vars.toNat ≤ (u.sparseCollect true 0).marks.size := by
-  obtain ⟨st, hI, hcl⟩ := compactLiterals_spec u h.em (fun v hv => h.act.elim v hv)
+  obtain ⟨st, hI, hcl⟩ := compactLiterals_spec u h.em
   have hn := h.sinv.ws.varsBound
   have hck := cntK_le u.flags u.vars.toNat
   have hstn : st.2.2.2.2.toNat = cntK u.flags u.vars.toNat := by

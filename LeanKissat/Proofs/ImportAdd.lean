@@ -196,12 +196,14 @@ theorem body_propagate {Φ : (Nat → Bool) → Prop} {base s u : Solver} {c : C
   obtain ⟨n1, n2, n3, n4, n5, -⟩ := searchPropagate_nf hu hinv
   have hib := searchPropagate_importBits hu hinv
   have hex := searchPropagate_exportMap hu hinv
+  have hxt := searchPropagate_extend hu hinv
+  obtain ⟨hx1, hx2, hx3⟩ := searchPropagate_ext4 hu hinv
   have hsz' := searchPropagate_sz hu hinv
   have hcov' : CovC u.searchPropagate.1 c :=
     hcov.mono sp.db.irrMono hu.core sp.inv.core (fun l _ => by rw [cnfLit_congr sp.importLit])
-  generalize hR : u.searchPropagate = R at sp q1 q2 q3 q4 q5 q6 n1 n2 n3 n4 n5 hib hex hcov' hsz'
+  generalize hR : u.searchPropagate = R at sp q1 q2 q3 q4 q5 q6 n1 n2 n3 n4 n5 hib hex hxt hx1 hx2 hx3 hcov' hsz'
   obtain ⟨w, res⟩ := R
-  simp only at sp q1 q2 q3 q4 q5 q6 n1 n2 n3 n4 n5 hib hex hcov' hsz' ⊢
+  simp only at sp q1 q2 q3 q4 q5 q6 n1 n2 n3 n4 n5 hib hex hxt hx1 hx2 hx3 hcov' hsz' ⊢
   refine ⟨by rw [q1, hcl], by rw [n4, hmk], by rw [sp.importLit, hil], by rw [hib, hib0], ?_⟩
   cases res with
   | some cr =>
@@ -213,9 +215,9 @@ theorem body_propagate {Φ : (Nat → Bool) → Prop} {base s u : Solver} {c : C
     right; right
     obtain ⟨p1, p2⟩ := sp.none rfl
     have hflg' : Flg w = Flg u := by
-      simp only [Flg, sp.options, q5 rfl, q2, q3, sp.importLit, hib, sp.vars, hex]
+      simp only [Flg, sp.options, q5 rfl, q2, q3, sp.importLit, hib, sp.vars, hex, hxt, hx1, hx2, hx3]
     refine ⟨⟨sp.inv, p2, p1, by rw [sp.level, hlev], clean_of_bits q4 hclean, hflg'.trans hflg, ?_,
-      hmono.trans sp.db.irrMono, hcov', n5.trans hll, hact'.of_step sp.act sp.vars sp.db⟩, hsz'.trans hsz⟩
+      hmono.trans sp.db.irrMono, hcov', n5.trans hll, hact'.of_step sp.act sp.vars sp.db hxt sp.importLit hib⟩, hsz'.trans hsz⟩
     intro hf; apply hnf; unfold Flagged at *; rw [n1, n2, n3] at hf; exact hf
 
 theorem body_unit {Φ : (Nat → Bool) → Prop} {base s : Solver} {c : CNF.Clause Nat} (hb : ImpBase Φ base)
@@ -605,7 +607,7 @@ theorem addClauseBody_spec {Φ : (Nat → Bool) → Prop} {N : Nat} {base s : So
   obtain ⟨o1, o2, o3, o4, o5⟩ := body_main k1 h1 himp1 hactC1
   have hflg1 : Flg base1 = Flg base := by
     simp only [Flg, k3.options, k3.inconsistent, k3.watching, k3.probing, k3.importLit, k3.importBits, k3.vars,
-      k3.exportMap]
+      k3.exportMap, k3.extend, k3.extended, k3.eliminated, k3.etrail]
   have hmono1 : IrrMono base base1 :=
     IrrMono.of_keep k3.arena k3.watches k3.aLevel (fun l hl _ => by unfold IsTrue at *; rw [k3.values]; exact hl)
   have hsz1 : SzMono (cfrU base1 M C a b cc) s := by

@@ -97,6 +97,23 @@ theorem markFixedLiteral_vars (s : Solver) (lit : Lit) : (s.markFixedLiteral lit
   simp [markFixedLiteral, deactivateVariable, setVarFlag]
   split <;> rfl
 
+theorem markFixedLiteral_ext3 (s : Solver) (lit : Lit) : (s.markFixedLiteral lit).extend = s.extend ∧
+    (s.markFixedLiteral lit).importLit = s.importLit ∧ (s.markFixedLiteral lit).importBits = s.importBits ∧
+    (s.markFixedLiteral lit).exportMap = s.exportMap := by
+  simp [markFixedLiteral, deactivateVariable, setVarFlag]
+  split <;> exact ⟨rfl, rfl, rfl, rfl⟩
+
+theorem assign_ext3 (s : Solver) (probing : Bool) (level : UInt32) (binary : Bool) (lit : Lit) (reason : UInt32) :
+    (s.assign probing level binary lit reason).extend = s.extend ∧
+    (s.assign probing level binary lit reason).importLit = s.importLit ∧
+    (s.assign probing level binary lit reason).importBits = s.importBits ∧
+    (s.assign probing level binary lit reason).exportMap = s.exportMap := by
+  unfold Solver.assign
+  split
+  · simp [(markFixedLiteral_ext3 _ _).1, (markFixedLiteral_ext3 _ _).2.1, (markFixedLiteral_ext3 _ _).2.2.1,
+      (markFixedLiteral_ext3 _ _).2.2.2]
+  · exact ⟨rfl, rfl, rfl, rfl⟩
+
 theorem assign_vars (s : Solver) (probing : Bool) (level : UInt32) (binary : Bool) (lit : Lit)
     (reason : UInt32) : (s.assign probing level binary lit reason).vars = s.vars := by
   unfold Solver.assign

@@ -10,12 +10,33 @@ decision structures (`DecF`) and the external units (`UnitsOK`).
 namespace LeanKissat
 namespace Solver
 
+/-- The literals on the extension stack whose variables are not eliminated are not
+  never-activated. -/
+def ExtAct (s : Solver) : Prop :=
+  ∀ x ∈ s.extend.toList, s.Imported x.lit.natAbs → (IDX (s.importLit.get! x.lit.natAbs)).toNat < s.vars.toNat →
+    nvF s.flags s.asg (IDX (s.importLit.get! x.lit.natAbs)).toNat = false
+
+theorem ExtAct.of_nv' {s t : Solver} (h : ExtAct s) (h5 : t.extend = s.extend) (h2 : t.importLit = s.importLit)
+    (h3 : t.importBits = s.importBits) (hv : t.vars = s.vars)
+    (hN : ∀ v, v < s.vars.toNat → nvF t.flags t.asg v = nvF s.flags s.asg v) : ExtAct t := by
+  intro x hx hi hlt
+  rw [h5] at hx; rw [hv] at hlt
+  have hi' : s.Imported x.lit.natAbs := by unfold Imported at *; rw [← h3]; exact hi
+  rw [h2] at hlt ⊢
+  rw [hN _ hlt]; exact h x hx hi' hlt
+
+theorem ExtAct.of_nv {s t : Solver} (h : ExtAct s) (hk : unitsKey t = unitsKey s) (hv : t.vars = s.vars)
+    (hN : ∀ v, v < s.vars.toNat → nvF t.flags t.asg v = nvF s.flags s.asg v) : ExtAct t := by
+  obtain ⟨-, h2, h3, -, h5⟩ := unitsKey_parts hk
+  exact h.of_nv' h5 h2 h3 hv hN
+
 /-- The activity invariant of the solver. -/
 structure ActInv (s : Solver) : Prop where
   core : ActF s.flags s.asg s.vars.toNat
   db : DBAct s
   dec : DecF s.flags s.asg s.vars.toNat s.queue s.scores s.stable
   units : UnitsOK s
+  ext : ExtAct s
 
 theorem DBAct.of_key {s t : Solver} (hk : actKey t = actKey s) (h : DBAct s) : DBAct t := by
   obtain ⟨hf, hv, -, -, hn, -, -, -, hd⟩ := actKey_parts hk
@@ -24,8 +45,11 @@ theorem DBAct.of_key {s t : Solver} (hk : actKey t = actKey s) (h : DBAct s) : D
   intro c hc x hx hxv
   rw [hN]; rw [hn] at hxv; exact h c ((hd c).mp hc) x hx hxv
 
-theorem ActInv.of_key {s t : Solver} (hk : actKey t = actKey s) (h : ActInv s) : ActInv t :=
-  ⟨(ActF.of_key hk h.core).1, h.db.of_key hk, DecF.of_key hk h.dec, h.units.of_key hk⟩
+theorem ActInv.of_key {s t : Solver} (hk : actKey t = actKey s) (h : ActInv s) : ActInv t := by
+  obtain ⟨hf, hv, -, -, hn, -, -, -, -⟩ := actKey_parts hk
+  have hA : asgF t.asg = asgF s.asg := by funext v; unfold asgF; rw [hv]
+  exact ⟨(ActF.of_key hk h.core).1, h.db.of_key hk, DecF.of_key hk h.dec, h.units.of_key hk,
+    h.ext.of_nv (actKey_ukey hk) hn (fun v _ => by unfold nvF; rw [hf, hA])⟩
 
 theorem ActInv.of_eq {s t : Solver} (hf : actF t.flags = actF s.flags) (ha : t.asg = s.asg)
     (hv : t.vars = s.vars) (hq : t.queue = s.queue) (hh : t.scores = s.scores) (hs : t.stable = s.stable)
@@ -60,11 +84,16 @@ theorem ActInv.assign {W : Solver} (h : ActInv W) (hc : W.Core) {x : Lit} (hx : 
     (by rw [← assign_asg_eq, ← assign_flags_eq]; exact c2)
   obtain ⟨e1, e2, e3⟩ := assign_parts W probing k bb x rr
   rw [← assign_asg_eq, ← assign_flags_eq, ← e1, ← e2, ← e3] at hd
+  obtain ⟨g1, g2, g3, -⟩ := assign_ext3 W probing k bb x rr
   refine ⟨by rw [hv]; exact c1, ?_, by rw [hv]; exact hd,
-    h.units.assign hc hx hun (by have := h.core.fsize; omega) probing k bb rr⟩
-  intro c hc' y hy hyv
-  rw [hv] at hyv
-  rw [c2 _ hyv]; exact h.db c ((hdb c).mp hc') y hy hyv
+    h.units.assign hc hx hun (by have := h.core.fsize; omega) (h.core.elim_of_nv hx hN) probing k bb rr, ?_⟩
+  · intro c hc' y hy hyv
+    rw [hv] at hyv
+    rw [c2 _ hyv]; exact h.db c ((hdb c).mp hc') y hy hyv
+  · intro y hy hi hlt
+    rw [g1] at hy; rw [g2, hv] at hlt; rw [g2]
+    have hi' : W.Imported y.lit.natAbs := by unfold Imported at *; rw [← g3]; exact hi
+    rw [c2 _ hlt]; exact h.ext y hy hi' hlt
 
 /-- Changing the database: every clause is old or has active literals. -/
 theorem ActInv.of_mem {s t : Solver} (h : ActInv s) (hf : actF t.flags = actF s.flags) (ha : t.asg = s.asg)
@@ -73,7 +102,8 @@ theorem ActInv.of_mem {s t : Solver} (h : ActInv s) (hf : actF t.flags = actF s.
     (hdb : ∀ c, t.InDB c → ∀ x ∈ c, (∃ c', s.InDB c' ∧ x ∈ c') ∨ actF s.flags (IDX x).toNat = true) : ActInv t := by
   have hA : asgF t.asg = asgF s.asg := by funext v; unfold asgF; rw [ha]
   have hN : nvF t.flags t.asg = nvF s.flags s.asg := by funext v; unfold nvF; rw [hf, hA]
-  refine ⟨?_, ?_, ?_, h.units.of_ukey hk hv hx (fun l hl => (rootTrue_congr ha l).mpr hl)⟩
+  refine ⟨?_, ?_, ?_, h.units.of_ukey hk hv hx (fun l hl => (rootTrue_congr ha l).mpr hl),
+    h.ext.of_nv hk hv (fun v _ => by rw [hN])⟩
   · rw [ha, hv]; exact h.core.of_act hf (fxS_fxK hx) (fxS_size hx)
   · intro c hc x hx' hxv
     rw [hN]; rw [hv] at hxv
@@ -124,7 +154,8 @@ theorem ActInv.of_dec {s t : Solver} (h : ActInv s) (hf : actF t.flags = actF s.
     (hk : unitsKey t = unitsKey s) : ActInv t := by
   have hA : asgF t.asg = asgF s.asg := by funext v; unfold asgF; rw [ha]
   have hN : nvF t.flags t.asg = nvF s.flags s.asg := by funext v; unfold nvF; rw [hf, hA]
-  refine ⟨?_, ?_, ?_, h.units.of_ukey hk hv hx (fun l hl => (rootTrue_congr ha l).mpr hl)⟩
+  refine ⟨?_, ?_, ?_, h.units.of_ukey hk hv hx (fun l hl => (rootTrue_congr ha l).mpr hl),
+    h.ext.of_nv hk hv (fun v _ => by rw [hN])⟩
   · rw [ha, hv]; exact h.core.of_act hf (fxS_fxK hx) (fxS_size hx)
   · intro c hc x hx' hxv
     rw [hN]; rw [hv] at hxv
@@ -135,8 +166,8 @@ theorem ActF.congr_asg {f : U32Vec} {a a' : Asg} {n : Nat} (h : ActF f a n) (hv 
     (hu : a'.unassigned = a.unassigned) (hl : a'.aLevel = a.aLevel) : ActF f a' n := by
   have hA : asgF a' = asgF a := by funext v; unfold asgF; rw [hv]
   have hN : nvF f a' = nvF f a := by funext v; unfold nvF; rw [hA]
-  refine ⟨?_, fun v hv' h1 h2 => ?_, h.bound, fun v hv' => by rw [hA, hl]; exact h.fixd v hv', h.elim, h.fsize, h.hi,
-    h.fna⟩
+  refine ⟨?_, fun v hv' h1 h2 => ?_, h.bound, fun v hv' => by rw [hA, hl]; exact h.fixd v hv',
+    fun v hv' he => by rw [hA]; exact h.elim v hv' he, h.fsize, h.hi, h.fna⟩
   · unfold cntAF cntNF; rw [hA, hN, hu]; exact h.count
   · rw [hA] at h1; rw [hl] at h2; exact h.shape v hv' h1 h2
 
@@ -149,7 +180,8 @@ theorem ActInv.of_memA {s t : Solver} (h : ActInv s) (hf : actF t.flags = actF s
     (hdb : ∀ c, t.InDB c → ∀ x ∈ c, ∃ c', s.InDB c' ∧ x ∈ c') : ActInv t := by
   have hA : asgF t.asg = asgF s.asg := by funext v; unfold asgF; rw [hv]
   have hN : nvF t.flags t.asg = nvF s.flags s.asg := by funext v; unfold nvF; rw [hf, hA]
-  refine ⟨?_, ?_, ?_, h.units.of_ukey hk hn hx (fun l hr => by unfold RootTrue IsTrue lvl at *; rw [hv, hl]; exact hr)⟩
+  refine ⟨?_, ?_, ?_, h.units.of_ukey hk hn hx (fun l hr => by unfold RootTrue IsTrue lvl at *; rw [hv, hl]; exact hr),
+    h.ext.of_nv hk hn (fun v _ => by rw [hN])⟩
   · rw [hn]; exact (h.core.of_act hf (fxS_fxK hx) (fxS_size hx)).congr_asg hv hu hl
   · intro c hc x hx' hxv
     rw [hN]; rw [hn] at hxv
@@ -187,7 +219,9 @@ theorem ActStep.key_right {a b c : Solver} (h : ActStep a b) (hk : actKey c = ac
   have hN : nvF c.flags c.asg = nvF b.flags b.asg := by funext v; unfold nvF; rw [hf, hA']
   refine ⟨⟨?_, fun v hv' g1 g2 => ?_, fun v hv' => h1.bound v (by rw [← hf]; exact hv'),
     fun v hv' => by rw [fxK_fix (fxS_fxK hx), hA', hl]; exact h1.fixd v hv',
-    fun v hv' => by rw [fxK_elim (fxS_fxK hx)]; exact h1.elim v hv', by rw [fxS_size hx]; exact h1.fsize,
+    fun v hv' he => by
+      rw [fxK_elim (fxS_fxK hx)] at he; rw [hf, fxK_fix (fxS_fxK hx), hA']; exact h1.elim v hv' he,
+    by rw [fxS_size hx]; exact h1.fsize,
     fun v hv' => by rw [fxK_fix (fxS_fxK hx), fxK_elim (fxS_fxK hx)]; exact h1.hi v hv',
     fun v hv' => by rw [hf]; exact h1.fna v (by rw [← fxK_fix (fxS_fxK hx)]; exact hv')⟩,
     fun v hv' => by rw [hN]; exact h2 v hv', ?_, ?_⟩

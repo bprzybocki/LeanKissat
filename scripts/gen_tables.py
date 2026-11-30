@@ -46,6 +46,13 @@ L.append('  match name with')
 for n, *_ in opts:
     L.append(f'  | "{n}" => some {{ o with {n} := v }}')
 L.append('  | _ => none\n')
+L.append('/-- The range check of `kissat_options_set_opt` (options.c): `v` clamped to `[low, high]`. -/')
+L.append('def clampOpt (v low high : Nat) : Nat := if v < low then low else if v > high then high else v\n')
+L.append('/-- Every option clamped to its range, as after setting it with `kissat_options_set_opt`. -/')
+L.append('def Options.clamp (o : Options) : Options where')
+for n, v, lo, hi, d in opts:
+    L.append(f'  {n} := clampOpt o.{n} {lo} {hi}')
+L.append('')
 L.append('end LeanKissat')
 open(os.path.join(out, 'OptionsTable.lean'), 'w').write('\n'.join(L) + '\n')
 

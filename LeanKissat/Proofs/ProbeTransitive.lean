@@ -279,7 +279,7 @@ theorem prioritize_rstart {Φ : (Nat → Bool) → Prop} {s0 s : Solver} (hR : R
     ⟨IrrMono.mk' (fun d hd => Or.inr ⟨d, by
         rcases hd with ⟨r, h1, h2, h3⟩ | ⟨a, b, h1, h2⟩
         · exact Or.inl ⟨r, h1, h2, h3⟩
-        · exact Or.inr ⟨a, b, (hB a b).mpr h1, h2⟩, fun x hx => hx⟩) (fun l h => h), ⟨rfl, rfl⟩⟩
+        · exact Or.inr ⟨a, b, (hB a b).mpr h1, h2⟩, fun x hx => hx⟩) (fun l h => h), ⟨rfl, rfl, rfl⟩⟩
   rw [e1]
   exact ⟨⟨hR.inc, hS', hR.cont.trans (hM.cont hS'.inv.core), hR.level, hR.prop, hR.unfl⟩, rfl⟩
 
@@ -1768,7 +1768,7 @@ theorem tFinal_spec {Φ : (Nat → Bool) → Prop} {S f : Solver} {src : Lit} {D
   have hSf := SearchInv.of_watches f.watches a2 hWf hdb
   rw [← e] at hSf
   refine ⟨hSf, ⟨id, CovRel.of_tau (fun τ hτ => ?_) (by have := congrArg Solver.importLit hs; exact this)
-    (by have := congrArg Solver.importBits hs; exact this)⟩⟩
+    (by have := congrArg Solver.importBits hs; exact this) (by have := congrArg Solver.extend hs; exact this)⟩⟩
   have hRT : ∀ l, S.RootTrue l → f.RootTrue l := fun l ⟨h1, h2⟩ => by
     refine ⟨by unfold IsTrue at h1 ⊢; rw [hv]; exact h1, ?_⟩
     have : f.asg.aLevel = S.asg.aLevel := by

@@ -15,7 +15,8 @@ namespace Solver
 open Std.Sat
 
 /-- `Imported` as a Boolean. -/
-def impB (s : Solver) (e : Nat) : Bool := (s.importBits.get! e &&& ImportBits.imported) != 0
+def impB (s : Solver) (e : Nat) : Bool :=
+  (s.importBits.get! e &&& ImportBits.imported) != 0 && (s.importBits.get! e &&& ImportBits.eliminated) == 0
 
 theorem impB_iff (s : Solver) (e : Nat) : s.impB e = true ↔ s.Imported e := by
   unfold impB Imported; simp
@@ -183,6 +184,65 @@ theorem newVar_mapExt (hs : ImpStruct N base) (hni : ¬ base.Imported e) :
   have hne : j ≠ e := fun h => hni (h ▸ hj)
   exact ⟨(newVar_imported base e ST EM j).mpr (Or.inr hj), newIL_get base e j hne (hs.imp.1 j hj).1⟩
 
+theorem ImpStruct.noElim {N : Nat} {s : Solver} (hs : ImpStruct N s) (e : Nat) : ¬ s.ElimImp e := by
+  intro h
+  have := hs.bits e (fun hi => h.2 hi.2)
+  have h1 := h.1
+  rw [this] at h1; exact h1 rfl
+
+theorem newVar_noElim {N : Nat} {base : Solver} (hs : ImpStruct N base) (e : Nat) (ST : Counters) (EM : U32Vec)
+    (j : Nat) : ¬ (newVar base (newIL base e) (newIB base e) ST EM).ElimImp j := by
+  intro h
+  unfold ElimImp at h
+  have hb : (newVar base (newIL base e) (newIB base e) ST EM).importBits.get! j = (newIB base e).get! j := rfl
+  rw [hb, newIB_get] at h
+  by_cases hj : j = e
+  · rw [ite_eq_left hj] at h; exact h.2 (by decide)
+  · rw [ite_eq_right hj] at h
+    split at h
+    · exact hs.noElim j h
+    · exact h.1 (by decide)
+
+theorem newVar_extS {N : Nat} {base : Solver} (hs : ImpStruct N base) (hx : ExtS base) (e : Nat) (ST : Counters)
+    (EM : U32Vec) (hni : ¬ base.Imported e) (hsm : base.vars.toNat + 1 < 2 ^ 31) :
+    ExtS (newVar base (newIL base e) (newIB base e) ST EM) := by
+  have hne := newVar_noElim hs e ST EM
+  have hok := importOKS_newVar e ST EM hs.imp hs.bsize hni hsm
+  have himpb : ∀ j, base.ImpBit j → j ≠ e ∧ (newVar base (newIL base e) (newIB base e) ST EM).ImpBit j := by
+    intro j hj
+    have hI : base.Imported j := ⟨hj, Classical.byContradiction fun hc => hs.noElim j ⟨hj, hc⟩⟩
+    have hje : j ≠ e := fun h => hni (h ▸ hI)
+    refine ⟨hje, ?_⟩
+    unfold ImpBit at *
+    have hb : (newVar base (newIL base e) (newIB base e) ST EM).importBits.get! j = (newIB base e).get! j := rfl
+    rw [hb, newIB_get, ite_eq_right hje]
+    split
+    · exact hj
+    · rename_i hsz; rw [ByteArray.get!_oob _ _ (by omega)] at hj; exact absurd rfl hj
+  refine ⟨fun j hj => ?_, fun x hx' => ?_, fun x hx' hb => absurd (hx.wit x hx' hb) (hs.noElim _), fun j hj => absurd hj (hne j),
+    fun j _ hj _ _ => absurd hj (hne j), fun i hi => ?_, fun j hj => absurd hj (hne j)⟩
+  rotate_right
+  · obtain ⟨j, hj, -⟩ := hx.surj i hi; exact absurd hj (hs.noElim j)
+  · have hI : (newVar base (newIL base e) (newIB base e) ST EM).Imported j :=
+      ⟨hj, Classical.byContradiction fun hc => hne j ⟨hj, hc⟩⟩
+    exact (hok.1 j hI).1
+  · obtain ⟨a, b⟩ := hx.lits x hx'
+    exact ⟨a, (himpb _ b).2⟩
+
+theorem newVar_extAct {N : Nat} {base : Solver} (hs : ImpStruct N base) (hx : ExtS base) (ha : ExtAct base)
+    (e : Nat) (ST : Counters) (EM : U32Vec) (hni : ¬ base.Imported e) :
+    ExtAct (newVar base (newIL base e) (newIB base e) ST EM) := by
+  intro x hx' hi hlt
+  have hb := (hx.lits x hx').2
+  have hI : base.Imported x.lit.natAbs := ⟨hb, Classical.byContradiction fun hc => hs.noElim _ ⟨hb, hc⟩⟩
+  have hne : x.lit.natAbs ≠ e := fun h => hni (h ▸ hI)
+  have hsz : x.lit.natAbs < base.importLit.size := (hs.imp.1 _ hI).1
+  have hIL : (newIL base e).get! x.lit.natAbs = base.importLit.get! x.lit.natAbs := newIL_get base e _ hne hsz
+  have hlt' : (IDX (base.importLit.get! x.lit.natAbs)).toNat < base.vars.toNat := (hs.imp.1 _ hI).2.1
+  show nvF base.flags base.asg (IDX ((newIL base e).get! x.lit.natAbs)).toNat = false
+  rw [hIL]
+  exact ha x hx' hI hlt'
+
 theorem newVar_base {Φ : (Nat → Bool) → Prop} (hs : ImpStruct N base) (he1 : 1 ≤ e) (he2 : e ≤ N)
     (hni : ¬ base.Imported e) (hb : ImpBase Φ base) :
     ImpBase Φ (newVar base (newIL base e) (newIB base e) ST (newEM base e)) := by
@@ -193,11 +253,13 @@ theorem newVar_base {Φ : (Nat → Bool) → Prop} (hs : ImpStruct N base) (he1 
   exact ⟨⟨sinv_newVar _ _ _ _ hb.search.inv hr, hb.search.invS, hb.search.clean, hb.search.clauseEmpty,
     hb.search.incons, hb.search.watching,
     (importOKS_newVar e ST _ hs.imp hs.bsize hni hsm).weak
-      (exportOK_newVar e ST hs.imp hb.search.imp.2 hni (by omega) (by omega) hsm),
+      (exportOK_newVar e ST hs.imp hb.search.imp.2.1 hni (by omega) (by omega) hsm hs.noElim)
+      (newVar_extS hs hb.search.imp.2.2.1 e ST _ hni hsm) hb.search.imp.2.2.2.1 hb.search.imp.2.2.2.2,
     ⟨hb.search.marks.1, by rw [newVar_vars _ _ _ _ _ (by omega)]; have := hs.cap.marks; show _ ≤ base.marks.size; omega⟩,
     hb.search.ll, actInv_newVar _ _ _ _ hb.search.inv hr hb.search.act
       (unitsOK_newVar e ST hs.imp hb.search.act.units hni (by omega) (by omega) hsm
-        (hb.search.act.core.hi _ (Nat.le_refl _)).1)⟩,
+        (hb.search.act.core.hi _ (Nat.le_refl _)).1 (hb.search.act.core.hi _ (Nat.le_refl _)).2 hs.noElim)
+      (newVar_extAct hs hb.search.imp.2.2.1 hb.search.act.ext e ST _ hni)⟩,
     hb.level, hb.prop, hb.marks, hb.cs, hb.ct, hb.csh, hb.incons, hb.flags, hb.llInv⟩
 
 theorem newVar_struct (hs : ImpStruct N base) (he1 : 1 ≤ e) (he2 : e ≤ N) (hni : ¬ base.Imported e) :

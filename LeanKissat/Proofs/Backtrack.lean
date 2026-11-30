@@ -804,7 +804,7 @@ theorem BTRel.actInv {s t : Solver} {n : UInt32} (h : BTRel s t n) (hk : unitsKe
   rw [← h.flags] at c1
   have hdb : ∀ c, t.InDB c ↔ s.InDB c := inDB_congr h.watches h.arena
   refine ⟨by rw [h.vars]; exact c1, ?_, h.dec ha.core ha.dec,
-    ha.units.of_ukey hk h.vars (by rw [h.flags]) h.roots⟩
+    ha.units.of_ukey hk h.vars (by rw [h.flags]) h.roots, ha.ext.of_nv hk h.vars (fun v hv => c2' v hv)⟩
   intro c hc x hx hxv
   rw [h.vars] at hxv
   rw [c2' _ hxv]; exact ha.db c ((hdb c).mp hc) x hx hxv

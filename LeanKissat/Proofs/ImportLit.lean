@@ -30,7 +30,7 @@ theorem importLiteralAux_old (s : Solver) (elit : Int) (hok : ImportOKS s) (hi :
   have c1 : (s.importBitsAt elit.natAbs &&& ImportBits.eliminated != 0) = false := by
     unfold importBitsAt; simp [hel]
   have c2 : (s.importBitsAt elit.natAbs &&& ImportBits.imported == 0) = false := by
-    have : (s.importBits.get! elit.natAbs &&& ImportBits.imported) ≠ 0 := hi
+    have : (s.importBits.get! elit.natAbs &&& ImportBits.imported) ≠ 0 := hi.1
     unfold importBitsAt; simpa using this
   simp only [c1, c2, Bool.false_eq_true, ite_false]
 
@@ -134,8 +134,8 @@ theorem sinv_newVar {Φ : (Nat → Bool) → Prop} {s : Solver} (IL : U32Vec) (I
       r4, r5⟩
 
 theorem actInv_newVar {Φ : (Nat → Bool) → Prop} {s : Solver} (IL : U32Vec) (IB : ByteArray) (ST : Counters)
-    (EM : U32Vec) (hs : SInv Φ s) (hr : Room s) (ha : ActInv s) (hU : UnitsOK (newVar s IL IB ST EM)) :
-    ActInv (newVar s IL IB ST EM) := by
+    (EM : U32Vec) (hs : SInv Φ s) (hr : Room s) (ha : ActInv s) (hU : UnitsOK (newVar s IL IB ST EM))
+    (hX : ExtAct (newVar s IL IB ST EM)) : ActInv (newVar s IL IB ST EM) := by
   have hv := newVar_vars s IL IB ST EM (by have := hr.small; omega)
   have hA0 : asgF s.asg s.vars.toNat = false := by
     unfold asgF; rw [hs.rsizes.2.2.1 _ (Nat.le_refl _)]; rfl
@@ -161,7 +161,7 @@ theorem actInv_newVar {Φ : (Nat → Bool) → Prop} {s : Solver} (IL : U32Vec) 
   have hd := ha.dec
   refine ⟨⟨?_, fun v hv' h1 h2 => ?_, fun v h1 => ?_, fun v hv' => ?_, fun v hv' => ?_,
     by show (newVar s IL IB ST EM).vars.toNat ≤ s.flags.size; rw [hv]; exact hr.flags,
-    fun v hv' => ha.core.hi v (by rw [hv] at hv'; omega), ha.core.fna⟩, fun c hc' x hx hxv => ?_, ?_, hU⟩
+    fun v hv' => ha.core.hi v (by rw [hv] at hv'; omega), ha.core.fna⟩, fun c hc' x hx hxv => ?_, ?_, hU, hX⟩
   · show s.asg.unassigned.toNat + cntAF s.asg (newVar s IL IB ST EM).vars.toNat +
       cntNF s.flags s.asg (newVar s IL IB ST EM).vars.toNat = (newVar s IL IB ST EM).vars.toNat
     rw [hv, cA, cN]; omega
@@ -176,11 +176,12 @@ theorem actInv_newVar {Φ : (Nat → Bool) → Prop} {s : Solver} (IL : U32Vec) 
     by_cases e : v = s.vars.toNat
     · subst e; rw [(ha.core.hi _ (Nat.le_refl _)).1, hA0]; simp
     · exact ha.core.fixd v (by omega)
-  · show elimF s.flags v = false
+  · show elimF s.flags v = true → actF s.flags v = false ∧ fixF s.flags v = false ∧ asgF s.asg v = false
+    intro he
     rw [hv] at hv'
     by_cases e : v = s.vars.toNat
-    · subst e; exact (ha.core.hi _ (Nat.le_refl _)).2
-    · exact ha.core.elim v (by omega)
+    · subst e; rw [(ha.core.hi _ (Nat.le_refl _)).2] at he; exact absurd he (by simp)
+    · exact ha.core.elim v (by omega) he
   · have hxv' := db_valid hs hc' hx
     exact ha.db c hc' x hx hxv'
   · show DecF s.flags s.asg (newVar s IL IB ST EM).vars.toNat s.queue s.scores s.stable
@@ -213,10 +214,10 @@ theorem newIL_get_self (s : Solver) (e : Nat) : (newIL s e).get! e = 2 * s.vars 
 theorem newVar_imported (s : Solver) (e : Nat) (ST : Counters) (EM : U32Vec) (j : Nat) :
     (newVar s (newIL s e) (newIB s e) ST EM).Imported j ↔ j = e ∨ s.Imported j := by
   unfold Imported
-  show ((newIB s e).get! j &&& ImportBits.imported) ≠ 0 ↔ _
+  show (((newIB s e).get! j &&& ImportBits.imported) ≠ 0 ∧ ((newIB s e).get! j &&& ImportBits.eliminated) = 0) ↔ _
   rw [newIB_get]
   by_cases h : j = e
-  · simp [h, ImportBits.imported]
+  · simp [h, ImportBits.imported, ImportBits.eliminated]
   · rw [ite_eq_right h]
     split
     · simp [h]
@@ -285,15 +286,16 @@ theorem importOKS_newVar {s : Solver} (e : Nat) (ST : Counters) (EM : U32Vec) (h
 def newEM (s : Solver) (e : Nat) : U32Vec := (growU32 s.exportMap (s.vars.toNat + 1)).set! s.vars.toNat (UInt32.ofNat e)
 
 theorem exportOK_newVar {s : Solver} (e : Nat) (ST : Counters) (hok : ImportOKS s) (hex : ExportOK s)
-    (hni : ¬ s.Imported e) (he : 0 < e) (he2 : e < 2 ^ 32) (hsm : s.vars.toNat + 1 < 2 ^ 31) :
+    (hni : ¬ s.Imported e) (he : 0 < e) (he2 : e < 2 ^ 32) (hsm : s.vars.toNat + 1 < 2 ^ 31)
+    (hne : ∀ j, ¬ s.ElimImp j) :
     ExportOK (newVar s (newIL s e) (newIB s e) ST (newEM s e)) := by
   have hv := newVar_vars s (newIL s e) (newIB s e) ST (newEM s e) (by omega)
   intro v hvl
   rw [hv] at hvl
   have hI := newVar_imported s e ST (newEM s e)
-  show 0 < ((newEM s e).get! v).toNat ∧
+  refine (fun (h : 0 < ((newEM s e).get! v).toNat ∧
     (newVar s (newIL s e) (newIB s e) ST (newEM s e)).Imported ((newEM s e).get! v).toNat ∧
-    (newIL s e).get! ((newEM s e).get! v).toNat = LIT (UInt32.ofNat v)
+    (newIL s e).get! ((newEM s e).get! v).toNat = LIT (UInt32.ofNat v)) => ⟨h.1, Or.inr h.2⟩) ?_
   by_cases hvv : v = s.vars.toNat
   · subst hvv
     have hg : (newEM s e).get! s.vars.toNat = UInt32.ofNat e := by
@@ -303,7 +305,8 @@ theorem exportOK_newVar {s : Solver} (e : Nat) (ST : Counters) (hok : ImportOKS 
     refine ⟨he, (hI e).mpr (Or.inl rfl), ?_⟩
     rw [newIL_get_self, two_mul_LIT]; simp
   · have hvs : v < s.vars.toNat := by omega
-    obtain ⟨g1, g2, g3⟩ := hex v hvs
+    have g1 := (hex v hvs).1
+    obtain ⟨g2, g3⟩ := hex.live hvs (hne _)
     have hlt : v < s.exportMap.size := by
       apply Classical.byContradiction; intro hc
       rw [U32Vec.get!_eq, dite_eq_right hc] at g1; simp at g1
@@ -317,16 +320,36 @@ theorem exportOK_newVar {s : Solver} (e : Nat) (ST : Counters) (hok : ImportOKS 
 /-- The external units after importing a new external variable `e` (a fresh unfixed variable). -/
 theorem unitsOK_newVar {s : Solver} (e : Nat) (ST : Counters) (hok : ImportOKS s) (hu : UnitsOK s)
     (hni : ¬ s.Imported e) (he : 0 < e) (he31 : e < 2 ^ 31) (hsm : s.vars.toNat + 1 < 2 ^ 31)
-    (hfx : fixF s.flags s.vars.toNat = false) :
+    (hfx : fixF s.flags s.vars.toNat = false) (hel : elimF s.flags s.vars.toNat = false)
+    (hne : ∀ j, ¬ s.ElimImp j) :
     UnitsOK (newVar s (newIL s e) (newIB s e) ST (newEM s e)) := by
-  obtain ⟨u0, u1, u2, u3, u4⟩ := hu
+  obtain ⟨u0, u1, u2, u3, u4, u5⟩ := hu
   have hv := newVar_vars s (newIL s e) (newIB s e) ST (newEM s e) (by omega)
   have hI := newVar_imported s e ST (newEM s e)
   have hIL : ∀ j, s.Imported j → (newIL s e).get! j = s.importLit.get! j := fun j hj =>
     newIL_get s e j (fun h => hni (h ▸ hj)) (hok.1 j hj).1
   have hsz : (newEM s e).size = (newVar s (newIL s e) (newIB s e) ST (newEM s e)).vars.toNat := by
     rw [hv]; unfold newEM; simp [growU32_size, u4]
-  refine ⟨exportOK_newVar e ST hok u0 hni he (by omega) hsm, fun i hi => ?_, fun j hj => ?_, fun j hj => ?_, hsz⟩
+  have hne' : ∀ j, ¬ (newVar s (newIL s e) (newIB s e) ST (newEM s e)).ElimImp j := by
+    intro j h
+    unfold ElimImp at h
+    have hb : (newVar s (newIL s e) (newIB s e) ST (newEM s e)).importBits.get! j = (newIB s e).get! j := rfl
+    rw [hb, newIB_get] at h
+    by_cases hj : j = e
+    · rw [ite_eq_left hj] at h; exact h.2 (by decide)
+    · rw [ite_eq_right hj] at h
+      split at h
+      · exact hne j h
+      · exact h.1 (by decide)
+  have hEL : ElimLink (newVar s (newIL s e) (newIB s e) ST (newEM s e)) := by
+    intro v hv'
+    rw [hv] at hv'
+    refine ⟨fun h => ?_, fun h => absurd h (hne' _)⟩
+    have h' : elimF s.flags v = true := h
+    by_cases e1 : v = s.vars.toNat
+    · rw [e1, hel] at h'; exact absurd h' (by simp)
+    · exact absurd ((u5 v (by omega)).mp h') (hne _)
+  refine ⟨exportOK_newVar e ST hok u0 hni he (by omega) hsm hne, fun i hi => ?_, fun j hj => ?_, fun j hj => ?_, hsz, hEL⟩
   · obtain ⟨a1, a2⟩ := u1 i hi
     refine ⟨(hI _).mpr (Or.inr a1), ?_⟩
     have : (newVar s (newIL s e) (newIB s e) ST (newEM s e)).intLit (u32ToInt (s.units.get! i)) =

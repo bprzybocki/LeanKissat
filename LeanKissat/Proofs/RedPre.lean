@@ -38,7 +38,9 @@ theorem RF.af {t s : Solver} (h : RF t s) : AF t s := by
     e (fun x => x.asg.unflushed) (fun _ => rfl), e (fun x => actF x.flags) (fun _ => rfl),
     e (fun x => x.queue) (fun _ => rfl), e (fun x => x.scores) (fun _ => rfl), e (fun x => x.stable) (fun _ => rfl),
     e (fun x => x.exportMap) (fun _ => rfl), e (fun x => fxS x.flags) (fun _ => rfl), e (fun x => x.units) (fun _ => rfl),
-    e (fun x => x.frameDecision) (fun _ => rfl)⟩
+    e (fun x => x.frameDecision) (fun _ => rfl), e (fun x => x.extend) (fun _ => rfl),
+    e (fun x => x.extended) (fun _ => rfl), e (fun x => x.eliminated) (fun _ => rfl),
+    e (fun x => x.etrail) (fun _ => rfl)⟩
 
 theorem RF.fields {t s : Solver} (h : RF t s) : t.asg = s.asg ∧ t.clause = s.clause ∧ t.notPorted = s.notPorted ∧
     t.overflowed = s.overflowed ∧ t.outOfResources = s.outOfResources ∧ t.watches = s.watches ∧

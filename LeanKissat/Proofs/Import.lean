@@ -28,6 +28,8 @@ structure Fresh (s : Solver) : Prop where
   frameDecision : s.frameDecision.size = 1
   propagate : s.propagate = 0
   unflushed : s.asg.unflushed = 0
+  ext0 : s.extend = #[] ∧ s.extended = false ∧ s.etrail.size = 0 ∧ (∀ i, s.eliminated.get! i = 0) ∧
+    s.eliminated.size = 0
 
 theorem Fresh.entries {s : Solver} (h : s.Fresh) (l : Lit) : s.entries l = [] := by
   unfold Solver.entries watchesOf
@@ -181,8 +183,12 @@ structure IFr (t s : Solver) : Prop where
   ll : t.lastLearned = s.lastLearned
   queue : t.queue = s.queue
   scores : t.scores = s.scores
+  extend : t.extend = s.extend
+  extended : t.extended = s.extended
+  eliminated : t.eliminated = s.eliminated
+  etrail : t.etrail = s.etrail
 
-theorem IFr.refl (s : Solver) : IFr s s := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+theorem IFr.refl (s : Solver) : IFr s s := by constructor <;> rfl
 theorem IFr.trans {a b c : Solver} (h1 : IFr a b) (h2 : IFr b c) : IFr a c :=
   ⟨h1.asg.trans h2.asg, h1.arena.trans h2.arena, h1.watches.trans h2.watches, h1.delayed.trans h2.delayed,
    h1.level.trans h2.level, h1.frameTrail.trans h2.frameTrail, h1.frameDecision.trans h2.frameDecision,
@@ -192,9 +198,10 @@ theorem IFr.trans {a b c : Solver} (h1 : IFr a b) (h2 : IFr b c) : IFr a c :=
    h1.size.trans h2.size, h1.probing.trans h2.probing, h1.stable.trans h2.stable, h1.cs.trans h2.cs,
    h1.ct.trans h2.ct, h1.csh.trans h2.csh, h1.overflowed.trans h2.overflowed,
    h1.outOfResources.trans h2.outOfResources, h1.notPorted.trans h2.notPorted, h1.ll.trans h2.ll,
-   h1.queue.trans h2.queue, h1.scores.trans h2.scores⟩
+   h1.queue.trans h2.queue, h1.scores.trans h2.scores, h1.extend.trans h2.extend, h1.extended.trans h2.extended,
+   h1.eliminated.trans h2.eliminated, h1.etrail.trans h2.etrail⟩
 
-macro "ifr_rfl" : tactic => `(tactic| exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩)
+macro "ifr_rfl" : tactic => `(tactic| (constructor <;> rfl))
 
 theorem enlargeVariables_noinc (s : Solver) (h1 : s.vars < s.vars + 1) (h2 : (s.vars + 1).toNat ≤ s.size.toNat) :
     s.enlargeVariables (s.vars + 1) = { s with vars := s.vars + 1 } := by
@@ -385,8 +392,12 @@ structure AFr (t s : Solver) : Prop where
   ll : t.lastLearned = s.lastLearned
   unflushed : t.asg.unflushed = s.asg.unflushed
   exportMap : t.exportMap = s.exportMap
+  extend : t.extend = s.extend
+  extended : t.extended = s.extended
+  eliminated : t.eliminated = s.eliminated
+  etrail : t.etrail = s.etrail
 
-theorem AFr.refl (s : Solver) : AFr s s := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+theorem AFr.refl (s : Solver) : AFr s s := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 theorem AFr.trans {a b c : Solver} (h1 : AFr a b) (h2 : AFr b c) : AFr a c :=
   ⟨h1.values.trans h2.values, h1.trail.trans h2.trail, h1.aLevel.trans h2.aLevel, h1.aReason.trans h2.aReason,
    h1.aBits.trans h2.aBits, h1.arena.trans h2.arena, h1.watches.trans h2.watches, h1.delayed.trans h2.delayed,
@@ -397,9 +408,10 @@ theorem AFr.trans {a b c : Solver} (h1 : AFr a b) (h2 : AFr b c) : AFr a c :=
    h1.importLit.trans h2.importLit, h1.importBits.trans h2.importBits, h1.stable.trans h2.stable,
    h1.cs.trans h2.cs, h1.ct.trans h2.ct, h1.csh.trans h2.csh, h1.overflowed.trans h2.overflowed,
    h1.outOfResources.trans h2.outOfResources, h1.notPorted.trans h2.notPorted, h1.probing.trans h2.probing,
-   h1.ll.trans h2.ll, h1.unflushed.trans h2.unflushed, h1.exportMap.trans h2.exportMap⟩
+   h1.ll.trans h2.ll, h1.unflushed.trans h2.unflushed, h1.exportMap.trans h2.exportMap, h1.extend.trans h2.extend,
+   h1.extended.trans h2.extended, h1.eliminated.trans h2.eliminated, h1.etrail.trans h2.etrail⟩
 
-macro "afr_rfl" : tactic => `(tactic| exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩)
+macro "afr_rfl" : tactic => `(tactic| (constructor <;> rfl))
 
 theorem markRemovedLiteral_flags (s : Solver) (lit : Lit) :
     AFr (s.markRemovedLiteral lit) s ∧ (s.markRemovedLiteral lit).asg.unassigned = s.asg.unassigned ∧
@@ -924,6 +936,13 @@ theorem init_reserve_spec (opts : Options) (n : Nat) (hn : n < 2 ^ 30) (ht : opt
     have : i < 4 := by rw [hsz] at hi; exact hi
     show (#[INVALID_REF, INVALID_REF, INVALID_REF, INVALID_REF] : Array Ref)[i]! = INVALID_REF
     rcases (by omega : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3) with rfl | rfl | rfl | rfl <;> rfl
+  have hext3 : s3.extend = #[] ∧ s3.extended = false ∧ s3.etrail.size = 0 ∧ (∀ i, s3.eliminated.get! i = 0) ∧
+      s3.eliminated.size = 0 := by
+    have iE : s0.eliminated.size = 0 := by rw [← hs0]; rfl
+    rw [a1.extend, m3.extend, G.ifr.extend, a1.extended, m3.extended, G.ifr.extended, a1.etrail, m3.etrail,
+      G.ifr.etrail, a1.eliminated, m3.eliminated, G.ifr.eliminated]
+    refine ⟨by rw [← hs0]; rfl, by rw [← hs0]; rfl, by rw [← hs0]; rfl, fun i => ByteArray.get!_oob _ _ (by rw [iE]; omega),
+      iE⟩
   -- the identity import map is well formed
   obtain ⟨m1a, m1b, m1c, m1d, m1e⟩ := m1
   have hrng : ∀ e, s3.Imported e → 1 ≤ e ∧ e ≤ n := by
@@ -931,15 +950,15 @@ theorem init_reserve_spec (opts : Options) (n : Nat) (hn : n < 2 ^ 30) (ht : opt
     unfold Imported at he; rw [a1.importBits] at he
     by_cases hn0 : n = 0
     · have := (m1a hn0).2
-      rw [ByteArray.get!_oob _ _ (by omega)] at he; exact absurd rfl he
+      rw [ByteArray.get!_oob _ _ (by omega)] at he; exact absurd rfl he.1
     · obtain ⟨z1, z2, z3⟩ := m1b (by omega)
       refine ⟨?_, ?_⟩
       · by_cases e0 : e = 0
-        · subst e0; rw [z3] at he; exact absurd rfl he
+        · subst e0; rw [z3] at he; exact absurd rfl he.1
         · omega
       · by_cases hle : e ≤ n
         · exact hle
-        · rw [ByteArray.get!_oob _ _ (by omega)] at he; exact absurd rfl he
+        · rw [ByteArray.get!_oob _ _ (by omega)] at he; exact absurd rfl he.1
   have hent : ∀ e, 1 ≤ e → e ≤ n → s3.importLit.get! e = LIT (UInt32.ofNat (e - 1)) ∧
       s3.importBits.get! e = ImportBits.imported := by
     intro e h1 h2
@@ -953,7 +972,7 @@ theorem init_reserve_spec (opts : Options) (n : Nat) (hn : n < 2 ^ 30) (ht : opt
     have hE : (UInt32.ofNat (v + 1)).toNat = v + 1 := UInt32.toNat_ofNat_of_lt' (by simp [UInt32.size]; omega)
     rw [hg, hE]
     obtain ⟨g1, g2⟩ := hent (v + 1) (by omega) (by omega)
-    refine ⟨by omega, by unfold Imported; rw [g2]; decide, by rw [g1]; simp⟩
+    refine ⟨by omega, Or.inr ⟨by unfold Imported; rw [g2]; decide, by rw [g1]; simp⟩⟩
   have himp : ImportOKS s3 := by
     refine ⟨fun e he => ?_, fun e e' he he' heq => ?_⟩
     · obtain ⟨r1, r2⟩ := hrng e he
@@ -1002,7 +1021,7 @@ theorem init_reserve_spec (opts : Options) (n : Nat) (hn : n < 2 ^ 30) (ht : opt
     by rw [a1.delayed, m3.delayed, f2]; exact i11, by rw [a1.level, m3.level, f3]; exact i12,
     by rw [a1.frameTrail, m3.frameTrail, f4]; exact i13, by rw [a1.frameDecision, m3.frameDecision, f4d]; exact i13d,
     by rw [a1.propagate, m3.propagate, f5]; exact i14,
-    by rw [a1.unflushed, m3.asg]; exact G.unflushed⟩,
+    by rw [a1.unflushed, m3.asg]; exact G.unflushed, hext3⟩,
     himp, hexp, hv3, a3, by rw [a1.options, m3.options, g1], by rw [a1.clause, m3.clause, f6]; exact i15,
     fun j => by rw [a1.marks, m3.marks]; exact G.marks j, by rw [a1.marks, m3.marks]; exact G.marksSize,
     by rw [a1.inconsistent, m3.inconsistent, f7]; exact i16, by rw [a1.watching, m3.watching, f8]; exact i17,
@@ -1062,7 +1081,7 @@ theorem init_reserve_lazy (opts : Options) (n : Nat) (hn : n < 2 ^ 30) (ht : opt
   rw [ite_eq_right (by simp [g1, ht])]
   have hv1 : s1.vars.toNat = 0 := by rw [G.vars, i1]; rfl
   have hIB : ∀ e, s1.importBits.get! e = 0 := fun e => ByteArray.get!_oob _ _ (by rw [G.importBits, i4]; omega)
-  have hnI : ∀ e, ¬ s1.Imported e := fun e h => by unfold Imported at h; rw [hIB] at h; exact h rfl
+  have hnI : ∀ e, ¬ s1.Imported e := fun e h => by unfold Imported at h; rw [hIB] at h; exact h.1 rfl
   have hst1 : s1.stable = false := G.ifr.stable.trans i18
   have hD : DecF s1.flags s1.asg s1.vars.toNat s1.queue s1.scores s1.stable := by
     refine ⟨Queue.QOK.mk' (Or.inl G.qsearch) (Or.inl G.qlast)
@@ -1075,7 +1094,12 @@ theorem init_reserve_lazy (opts : Options) (n : Nat) (hn : n < 2 ^ 30) (ht : opt
   refine ⟨⟨⟨by omega, G.values, by omega, G.trail, by omega, by omega, G.aBits, by omega,
     by rw [G.unassigned, hv1]; rfl, by rw [G.ifr.arena]; exact i10, G.watches, by omega,
     by rw [G.ifr.delayed]; exact i11, by rw [G.ifr.level]; exact i12, by rw [G.ifr.frameTrail]; exact i13,
-    by rw [G.ifr.frameDecision]; exact i13d, by rw [G.ifr.propagate]; exact i14, G.unflushed⟩,
+    by rw [G.ifr.frameDecision]; exact i13d, by rw [G.ifr.propagate]; exact i14, G.unflushed,
+    ⟨by rw [G.ifr.extend, ← hs0]; rfl, by rw [G.ifr.extended, ← hs0]; rfl, by rw [G.ifr.etrail, ← hs0]; rfl,
+      fun i => by
+        have iE : s0.eliminated.size = 0 := by rw [← hs0]; rfl
+        rw [G.ifr.eliminated]; exact ByteArray.get!_oob _ _ (by rw [iE]; omega),
+      by rw [G.ifr.eliminated, ← hs0]; rfl⟩⟩,
     ⟨fun e he => absurd he (hnI e), fun e _ he => absurd he (hnI e)⟩, fun v hv => by rw [hv1] at hv; omega, hv1,
     fun v hv => absurd hv (by omega), g1,
     by rw [G.ifr.clause]; exact i15, G.marks, by omega, by rw [G.ifr.inconsistent]; exact i16,

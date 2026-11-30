@@ -83,7 +83,8 @@ theorem ImpBase.of_afr {Φ : (Nat → Bool) → Prop} {s t : Solver} (hb : ImpBa
   have htr : t.trailL = s.trailL := by unfold trailL; rw [hA.trail]
   refine ⟨⟨hsi, fun c hc => ?_, fun i b hb' => ?_, by rw [hA.clause]; exact hb.search.clauseEmpty,
     fun e => hb.search.incons (by rw [← hA.inconsistent]; exact e), by rw [hA.watching]; exact hb.search.watching,
-    hb.search.imp.congr hA.importLit hA.importBits hA.vars hA.exportMap,
+    hb.search.imp.congr hA.importLit hA.importBits hA.vars hA.exportMap hA.extend hA.extended hA.eliminated hA.etrail
+      hA.options,
     hb.search.marks.congr hA.marks hA.vars,
     hb.search.ll.congr hA.ll (by unfold refsL; rw [hA.arena]), hact⟩,
     by rw [hA.level]; exact hb.level, by rw [hA.propagate, htr]; exact hb.prop,
@@ -115,7 +116,8 @@ theorem activateLiteral_units (s : Solver) (x : Lit) : (s.activateLiteral x).uni
 
 /-- Activating the variable of an unassigned literal keeps the activity invariant. -/
 theorem activateLiteral_actInv {s : Solver} {x : Lit} (ha : ActInv s) (hv : (IDX x).toNat < s.vars.toNat)
-    (hfs : (IDX x).toNat < s.flags.size) (hu : asgF s.asg (IDX x).toNat = false) (hsm : s.vars.toNat < 2 ^ 30) :
+    (hfs : (IDX x).toNat < s.flags.size) (hu : asgF s.asg (IDX x).toNat = false) (hsm : s.vars.toNat < 2 ^ 30)
+    (hne : elimF s.flags (IDX x).toNat = false) :
     ActInv (s.activateLiteral x) ∧ actF (s.activateLiteral x).flags (IDX x).toNat = true ∧
     (∀ v, actF s.flags v = true → actF (s.activateLiteral x).flags v = true) ∧ AFr (s.activateLiteral x) s := by
   by_cases hact : s.isActive (IDX x) = true
@@ -157,13 +159,24 @@ theorem activateLiteral_actInv {s : Solver} {x : Lit} (ha : ActInv s) (hv : (IDX
     · rw [hF v e]; exact ha.core.fna v hfv
   refine ⟨⟨⟨?_, fun v hv' h1 h2 => ?_, fun v h1 => ?_,
     fun v hv' => by rw [hvt] at hv'; rw [fxK_fix (fxS_fxK hx), hA, a1.aLevel]; exact ha.core.fixd v hv',
-    fun v hv' => by rw [hvt] at hv'; rw [fxK_elim (fxS_fxK hx)]; exact ha.core.elim v hv',
+    fun v hv' he => by
+      rw [hvt] at hv'; rw [fxK_elim (fxS_fxK hx)] at he
+      by_cases e : v = (IDX x).toNat
+      · subst e; rw [hne] at he; exact absurd he (by simp)
+      · obtain ⟨b1, b2, b3⟩ := ha.core.elim v hv' he
+        exact ⟨by rw [hF v e]; exact b1, by rw [fxK_fix (fxS_fxK hx)]; exact b2, by rw [hA]; exact b3⟩,
     by rw [hvt, fxS_size hx]; exact ha.core.fsize,
     fun v hv' => by rw [hvt] at hv'; rw [fxK_fix (fxS_fxK hx), fxK_elim (fxS_fxK hx)]; exact ha.core.hi v hv',
     hfna⟩,
     fun c hc' y hy hyv => ?_, by rw [hvt]; exact hD,
-    ha.units.mono hun a1.importLit a1.importBits a1.exportMap hvt (fxK_fix (fxS_fxK hx))
-      (fun l hl => by unfold RootTrue IsTrue lvl at *; rw [a1.values, a1.aLevel]; exact hl)⟩, hT, hmono, a1⟩
+    ha.units.mono hun a1.importLit a1.importBits a1.exportMap hvt (congrFun (fxS_fxK hx))
+      (fun l hl => by unfold RootTrue IsTrue lvl at *; rw [a1.values, a1.aLevel]; exact hl),
+    fun y hy hi hlt => by
+      rw [a1.extend] at hy; rw [a1.importLit, hvt] at hlt; rw [a1.importLit]
+      have hi' : s.Imported y.lit.natAbs := by unfold Imported at *; rw [← a1.importBits]; exact hi
+      by_cases e : (IDX (s.importLit.get! y.lit.natAbs)).toNat = (IDX x).toNat
+      · rw [e]; unfold nvF; rw [hT]; rfl
+      · rw [← hNS _ e]; exact ha.ext y hy hi' hlt⟩, hT, hmono, a1⟩
   · rw [hvt, hu1]
     have e1 : cntAF t.asg s.vars.toNat = cntAF s.asg s.vars.toNat := by unfold cntAF; rw [hA]
     have e2 : cntNF s.flags s.asg s.vars.toNat = cntNF t.flags t.asg s.vars.toNat + 1 := hcnt
@@ -199,7 +212,11 @@ theorem activate_fold {Φ : (Nat → Bool) → Prop} {N : Nat} :
     obtain ⟨hxv, hxu⟩ := hL x (List.mem_cons_self ..)
     have hfs : (IDX x).toNat < s.flags.size := by
       have := hs.cap.flags; have := hs.vars_le; unfold ValidLit at hxv; omega
-    obtain ⟨b1, b2, b3, b4⟩ := activateLiteral_actInv hb.search.act hxv hfs hxu hs.small
+    have hne : elimF s.flags (IDX x).toNat = false := by
+      cases e : elimF s.flags (IDX x).toNat
+      · rfl
+      · exact absurd ((hb.search.act.units.2.2.2.2.2 _ hxv).mp e) (hs.noElim _)
+    obtain ⟨b1, b2, b3, b4⟩ := activateLiteral_actInv hb.search.act hxv hfs hxu hs.small hne
     have hb1 : ImpBase Φ (s.activateLiteral x) := hb.of_afr b4 (activateLiteral_asg s x) b1
     have hs1 : ImpStruct N (s.activateLiteral x) := hs.of_afr b4 (activateLiteral_sz s x)
     have hA : asgF (s.activateLiteral x).asg = asgF s.asg := by funext v; unfold asgF; rw [b4.values]

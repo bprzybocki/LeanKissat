@@ -270,7 +270,8 @@ theorem keepV_congr {f f' : U32Vec} (ha : actF f' = actF f) (hx : fxS f' = fxS f
 /-- The literal map of the finalization (after clearing the exports of the dropped variables). -/
 theorem mapLiteral_clear {u u3 : Solver} {st : U32Vec × ByteArray × U32Vec × Lit × UInt32}
     (hI : CLInv u u.vars.toNat st) (hF : EMFacts u)
-    (hel : ∀ j < u.vars.toNat, (u.importBits.get! (u.exportMap.get! j).toNat &&& ImportBits.eliminated) = 0)
+    (hel : ∀ j < u.vars.toNat, (u.importBits.get! (u.exportMap.get! j).toNat &&& ImportBits.eliminated) = 0 ↔
+      elimF u.flags j = false)
     (hfna : ∀ v < u.vars.toNat, fixF u.flags v = true → actF u.flags v = false)
     (h1 : u3.importLit = st.1) (h2 : u3.importBits = st.2.1) (h3 : u3.exportMap = st.2.2.1) (h4 : u3.vars = u.vars)
     (ha : actF u3.flags = actF u.flags) (hx : fxS u3.flags = fxS u.flags) (x : Lit)
@@ -289,30 +290,27 @@ theorem mapLiteral_clear {u u3 : Solver} {st : U32Vec × ByteArray × U32Vec × 
         cases h1' : fixF u.flags j <;> cases h2' : actF u.flags j <;> simp_all
       have hnc : ¬ (j < u.vars.toNat ∧ firstF u.flags j = false ∧ actF u.flags j = false) := by
         rintro ⟨_, e1, e2⟩; unfold keepV at hk; rw [e1, e2] at hk; simp at hk
-      rw [ite_eq_right hnc, ite_eq_right (by rw [hd]; simp), ite_eq_left hk]
+      rw [ite_eq_right hnc, ite_eq_right (fun h => by rw [dropV_of_clrV h.2] at hd; simp at hd), ite_eq_left hk]
     · rw [ite_eq_right hk]
       by_cases hc : j < u.vars.toNat ∧ firstF u.flags j = false ∧ actF u.flags j = false
       · rw [ite_eq_left hc]
-      · rw [ite_eq_right hc]
-        have hd : dropV u.flags j = true := by
-          apply Classical.byContradiction; intro hd
-          apply hc
-          refine ⟨hxn, ?_, ?_⟩
-          · cases e : firstF u.flags j
-            · rfl
-            · exfalso; apply hk; unfold keepV; rw [e]; rfl
-          · cases e : actF u.flags j
-            · rfl
-            · exfalso
-              have hf0 : firstF u.flags j = false := by
-                cases e' : firstF u.flags j
-                · rfl
-                · exfalso; apply hk; unfold keepV; rw [e']; rfl
-              have hfix : fixF u.flags j = true := by
-                apply Classical.byContradiction; intro hnf
-                apply hk; unfold keepV; rw [hf0, e, Bool.eq_false_iff.mpr hnf]; rfl
-              have := hfna j hxn hfix; rw [e] at this; simp at this
-        rw [ite_eq_left ⟨hxn, hd⟩]
+      · exfalso
+        apply hc
+        refine ⟨hxn, ?_, ?_⟩
+        · cases e : firstF u.flags j
+          · rfl
+          · exfalso; apply hk; unfold keepV; rw [e]; rfl
+        · cases e : actF u.flags j
+          · rfl
+          · exfalso
+            have hf0 : firstF u.flags j = false := by
+              cases e' : firstF u.flags j
+              · rfl
+              · exfalso; apply hk; unfold keepV; rw [e']; rfl
+            have hfix : fixF u.flags j = true := by
+              apply Classical.byContradiction; intro hnf
+              apply hk; unfold keepV; rw [hf0, e, Bool.eq_false_iff.mpr hnf]; rfl
+            have := hfna j hxn hfix; rw [e] at this; simp at this
   unfold mapLiteral mapLit
   dsimp only
   rw [hj]
@@ -333,8 +331,10 @@ theorem mapLiteral_clear {u u3 : Solver} {st : U32Vec × ByteArray × U32Vec × 
     have hib : st.2.1.get! (u.exportMap.get! j).toNat = u.importBits.get! (u.exportMap.get! j).toNat := by
       apply hI.ibB
       intro j' hj' hd' e
-      have := hF.inj j' hj' j hxn e
-      subst this; rw [hd] at hd'; simp at hd'
+      have hne' : elimF u.flags j' = false := by
+        unfold clrV at hd'; simp only [Bool.and_eq_true, Bool.not_eq_true'] at hd'; exact hd'.2
+      have := hF.inj j' hj' j hxn hne' e
+      subst this; rw [dropV_of_clrV hd'] at hd; simp at hd
     have htgt : tgt u j = LIT (UInt32.ofNat (cntK u.flags j)) := by
       unfold tgt
       by_cases hf : firstF u.flags j = true
@@ -343,7 +343,7 @@ theorem mapLiteral_clear {u u3 : Solver} {st : U32Vec × ByteArray × U32Vec × 
         have hnf : fixF u.flags j = false := by
           unfold keepV at hk; rw [Bool.eq_false_iff.mpr hf] at hk; simp at hk; exact hk.1
         rw [ite_eq_right (by rw [hnf]; simp)]
-    rw [h2, hib, hel j hxn, h1, hI.ilA j hxn hd, htgt]
+    rw [h2, hib, (hel j hxn).mpr (hF.nelim hxn hd), h1, hI.ilA j hxn hd, htgt]
     simp only [bne_self_eq_false, Bool.false_eq_true, ite_false]
     unfold newLit
     rw [hj]
@@ -390,7 +390,8 @@ theorem newLit_LIT (f : U32Vec) {i : Nat} (hi : i < 2 ^ 30) :
 theorem finalize_ren {u u3 a2 : Solver} {st : U32Vec × ByteArray × U32Vec × Lit × UInt32} {N : List Ref}
     {R : RenMap} (hI : CLInv u u.vars.toNat st) (hF : EMFacts u)
     (hR : R = compactRen u.flags u.vars.toNat hF.small ({ u3 with exportMap := clearExport u3 } : Solver).mapLiteral)
-    (hel : ∀ j < u.vars.toNat, (u.importBits.get! (u.exportMap.get! j).toNat &&& ImportBits.eliminated) = 0)
+    (hel : ∀ j < u.vars.toNat, (u.importBits.get! (u.exportMap.get! j).toNat &&& ImportBits.eliminated) = 0 ↔
+      elimF u.flags j = false)
     (hfna : ∀ v < u.vars.toNat, fixF u.flags v = true → actF u.flags v = false)
     (h1 : u3.importLit = st.1) (h2 : u3.importBits = st.2.1) (h3 : u3.exportMap = st.2.2.1)
     (hfa : actF u3.flags = actF u.flags) (hfx : fxS u3.flags = fxS u.flags)
@@ -691,7 +692,8 @@ theorem cntK_all {f : U32Vec} {n : Nat} (h : cntK f n = n) :
 theorem finalize_ren_same {u u3 a2 : Solver} {st : U32Vec × ByteArray × U32Vec × Lit × UInt32} {N : List Ref}
     {R : RenMap} (hI : CLInv u u.vars.toNat st) (hF : EMFacts u)
     (hR : R = compactRen u.flags u.vars.toNat hF.small ({ u3 with exportMap := clearExport u3 } : Solver).mapLiteral)
-    (hel : ∀ j < u.vars.toNat, (u.importBits.get! (u.exportMap.get! j).toNat &&& ImportBits.eliminated) = 0)
+    (hel : ∀ j < u.vars.toNat, (u.importBits.get! (u.exportMap.get! j).toNat &&& ImportBits.eliminated) = 0 ↔
+      elimF u.flags j = false)
     (hfna : ∀ v < u.vars.toNat, fixF u.flags v = true → actF u.flags v = false)
     (h1 : u3.importLit = st.1) (h2 : u3.importBits = st.2.1) (h3 : u3.exportMap = st.2.2.1)
     (hfa : actF u3.flags = actF u.flags) (hfx : fxS u3.flags = fxS u.flags)

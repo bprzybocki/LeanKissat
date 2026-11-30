@@ -124,6 +124,13 @@ def imported : UInt8 := 2
 def eliminated : UInt8 := 4
 end ImportBits
 
+/-- An entry of the extension stack (`struct extension`, extend.h): an external literal, the
+  first literal of a witness-labelled clause being `blocking` (the witness). -/
+structure Extension where
+  blocking : Bool
+  lit : Int
+  deriving Inhabited, BEq
+
 /-- The assignment-related ("hot") part of `struct kissat`: everything that
   `kissat_assign` writes. Kept in its own small structure so that the propagation
   loop can thread it separately from the rest of the solver state. -/
@@ -192,6 +199,8 @@ structure Solver where
   /-- `eliminated` values of eliminated variables. -/
   eliminated : ByteArray := .empty
   etrail : U32Vec := .empty
+  /-- `extend`: the extension (reconstruction) stack. -/
+  extend : Array Extension := #[]
 
   /-- VMTF queue together with `links`. -/
   queue : Queue := {}

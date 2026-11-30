@@ -783,7 +783,7 @@ theorem mapIdx_compact {Φ : (Nat → Bool) → Prop} {u b W X : Solver} {st : U
   have hce := clearExport_spec X (by rw [x5]; exact hn) j
   rw [hfirst, x6, x5, x3, hI.em j] at hce
   have hW : W.exportMap.get! j = if j < u.vars.toNat ∧ firstF u.flags j = false ∧ actF u.flags j = false then 0
-      else (if j < u.vars.toNat ∧ dropV u.flags j = true then 0 else u.exportMap.get! j) := by rw [hE]; exact hce
+      else (if j < u.vars.toNat ∧ clrV u.flags j = true then 0 else u.exportMap.get! j) := by rw [hE]; exact hce
   unfold mapIdx
   dsimp only
   rw [hIB, hIL, hjT, hW]
@@ -801,12 +801,13 @@ theorem mapIdx_compact {Φ : (Nat → Bool) → Prop} {u b W X : Solver} {st : U
     rfl
   · have hc : ¬ (j < u.vars.toNat ∧ firstF u.flags j = false ∧ actF u.flags j = false) := by
       rintro ⟨_, h1, h2⟩; unfold keepV at hk; rw [h1, h2] at hk; simp at hk
-    have hd : ¬ (j < u.vars.toNat ∧ dropV u.flags j = true) := by
-      rintro ⟨_, h1⟩
-      unfold keepV firstF at hk; unfold dropV at h1
-      cases e1 : fixF u.flags j <;> cases e2 : actF u.flags j <;> simp_all
+    have hd0 : dropV u.flags j = false := keepV_not_drop hk
+    have hd : ¬ (j < u.vars.toNat ∧ clrV u.flags j = true) := by
+      rintro ⟨_, h1⟩; rw [dropV_of_clrV h1] at hd0; simp at hd0
     rw [ite_eq_right hc, ite_eq_right hd]
-    obtain ⟨e1, e2, e3⟩ := h.imp.2 j hj
+    have hne0 := h.em.nelim hj hd0
+    have e1 := (h.imp.2.1 j hj).1
+    obtain ⟨e2, e3⟩ := h.live hj hne0
     generalize hen : u.exportMap.get! j = en at e1 e2 e3 ⊢
     have hne : (en == 0) = false := by
       simp only [beq_eq_false_iff_ne]; intro e; rw [e] at e1; simp at e1
@@ -814,14 +815,18 @@ theorem mapIdx_compact {Φ : (Nat → Bool) → Prop} {u b W X : Solver} {st : U
     -- the external variable stays imported
     have hIb : b.Imported en.toNat := by
       refine (hB.imp _).mpr ⟨e2, fun k hkv hdk e => ?_⟩
-      obtain ⟨_, _, f3⟩ := h.imp.2 k hkv
+      have hke : elimF u.flags k = false := by
+        cases e' : elimF u.flags k
+        · rfl
+        · have := (h.elink k hkv).mp e'; rw [e] at this; exact absurd this (not_elimImp_of_imported e2)
+      have f3 := (h.live hkv hke).2
       rw [e, e3] at f3
       have hkj : k = j := by
         have := congrArg (fun l : Lit => (IDX l).toNat) f3
         rw [IDX_LIT_toNat _ (by rw [hjT]; omega), IDX_LIT_toNat _ (by simp; omega), hjT,
           UInt32.toNat_ofNat_of_lt' (by simp [UInt32.size]; omega)] at this
         exact this.symm
-      rw [hkj] at hdk; exact hd ⟨hj, hdk⟩
+      rw [hkj, hd0] at hdk; simp at hdk
     rw [ite_eq_right (by have := (himp.1 _ hIb).2.2; simp [this])]
     have hidx : (IDX (u.importLit.get! en.toNat)).toNat = j := by
       rw [e3, IDX_LIT_toNat _ (by rw [hjT]; omega), hjT]

@@ -27,7 +27,8 @@ theorem setABit_bits (s : Solver) (idx : UInt32) (b : UInt8) (on : Bool) (j : Na
 theorem setABit_af (s : Solver) (idx : UInt32) (b : UInt8) (on : Bool) (hb : b &&& ABits.binary = 0) :
     AF (s.setABit idx b on) s := by
   refine ⟨rfl, rfl, rfl, rfl, by simp [setABit], fun i => ?_, rfl, Arena.Same.refl _, rfl, rfl, rfl,
-    rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
+    rfl, rfl, rfl, rfl⟩
   rw [setABit_bits]
   split
   · split
@@ -84,7 +85,8 @@ theorem AF.trans_left {a b c : Solver} (h2 : AF b c) (h1 : AF a b) : AF a c := h
 
 /-- `AF` for updates that leave all frame fields syntactically equal. -/
 macro "af_rfl" : term => `(⟨rfl, rfl, rfl, rfl, rfl, fun _ => rfl, rfl, Arena.Same.refl _, rfl, rfl, rfl, rfl,
-  rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩)
+  rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
+  rfl, rfl, rfl, rfl⟩)
 
 /-- Close `AF (f b) s` from `h : AF b s` when `f` only touches non-frame fields. -/
 macro "af_step" : tactic => `(tactic|

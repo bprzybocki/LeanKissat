@@ -325,7 +325,7 @@ theorem bin_rel {s : Solver} (hW : s.WatchStruct) {R : Ref} (hR : s.LiveRef R) (
       this.scores, this.stable, this.vars, this.options, this.watching, this.clause, this.analyzed, this.inconsistent,
       this.overflowed, this.outOfResources, this.probing, this.importLit, this.importBits, this.notPorted,
       this.removable, this.poisoned, this.shrinkable, this.minimize, this.levels, this.frameUsed, this.resolventSize,
-      this.exportMap, this.units, this.frameDecision⟩
+      this.exportMap, this.units, this.frameDecision, this.extend, this.extended, this.eliminated, this.etrail⟩
   · show WordsOK (s4.watchesOf l).data.toList
     unfold watchesOf; rw [m3]; exact (v1 l).2
   · show WEntry.bin y ∈ s4.entries x ↔ _
@@ -602,7 +602,7 @@ theorem bin_next {Φ : (Nat → Bool) → Prop} {s : Solver} {L P p : Nat} {uip 
       · exact ⟨[x, y], Or.inr ⟨x, y, (H.bin x y).mpr (Or.inl hxy), rfl⟩, fun _ h => h⟩
     · intro l hl; unfold RootTrue IsTrue lvl at *; rw [F.asg]; exact hl
   · refine ha'.of_mem H.act F.asg F.vars F.queue F.scores F.stable H.fx
-      (unitsKey_eq F.units F.importLit F.importBits F.exportMap) (fun c hc x hx => Or.inl ?_)
+      (unitsKey_eq F.units F.importLit F.importBits F.exportMap F.extend) (fun c hc x hx => Or.inl ?_)
     rcases hInDB c hc with rfl | rfl | hc'
     · exact ⟨_, (inDB_iff _ _).mpr (Or.inl ⟨R, hlive, rfl⟩), (habR x hx).1⟩
     · exact ⟨_, (inDB_iff _ _).mpr (Or.inl ⟨R, hlive, rfl⟩), (habR x (by simp at hx ⊢; rcases hx with h | h <;> simp [h])).1⟩

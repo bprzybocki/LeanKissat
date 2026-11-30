@@ -55,7 +55,8 @@ structure ActF (f : U32Vec) (a : Asg) (n : Nat) : Prop where
   shape : ∀ v, v < n → asgF a v = true → a.aLevel.get! v ≠ 0 → actF f v = true
   bound : ∀ v, actF f v = true → v < n
   fixd : ∀ v, v < n → (fixF f v = true ↔ asgF a v = true ∧ a.aLevel.get! v = 0)
-  elim : ∀ v, v < n → elimF f v = false
+  /-- eliminated variables are inactive, unfixed and unassigned -/
+  elim : ∀ v, v < n → elimF f v = true → actF f v = false ∧ fixF f v = false ∧ asgF a v = false
   fsize : n ≤ f.size
   hi : ∀ v, n ≤ v → fixF f v = false ∧ elimF f v = false
   /-- fixed variables are deactivated (`kissat_mark_fixed_literal`) -/
@@ -64,6 +65,15 @@ structure ActF (f : U32Vec) (a : Asg) (n : Nat) : Prop where
 /-- The never-activated variables agree. -/
 def NSame (f : U32Vec) (a : Asg) (f' : U32Vec) (a' : Asg) (n : Nat) : Prop :=
   ∀ v, v < n → nvF f' a' v = nvF f a v
+
+
+/-- A variable that is not never-activated is not eliminated. -/
+theorem ActF.elim_of_nv {f : U32Vec} {a : Asg} {n : Nat} (h : ActF f a n) {v : Nat} (hv : v < n)
+    (hN : nvF f a v = false) : elimF f v = false := by
+  cases e : elimF f v
+  · rfl
+  · obtain ⟨h1, -, h3⟩ := h.elim v hv e
+    unfold nvF at hN; rw [h1, h3] at hN; simp at hN
 
 theorem NSame.refl (f : U32Vec) (a : Asg) (n : Nat) : NSame f a f a n := fun _ _ => rfl
 
@@ -86,7 +96,8 @@ theorem ActF.of_act {f f' : U32Vec} {a : Asg} {n : Nat} (he : actF f' = actF f) 
     (hs : f'.size = f.size) (h : ActF f a n) : ActF f' a n := by
   have hN : nvF f' a = nvF f a := by funext v; unfold nvF; rw [he]
   refine ⟨?_, fun v hv h1 h2 => ?_, fun v hv => h.bound v (by rw [← he]; exact hv),
-    fun v hv => by rw [fxK_fix hx]; exact h.fixd v hv, fun v hv => by rw [fxK_elim hx]; exact h.elim v hv,
+    fun v hv => by rw [fxK_fix hx]; exact h.fixd v hv,
+    fun v hv he' => by rw [fxK_elim hx] at he'; rw [he, fxK_fix hx]; exact h.elim v hv he',
     by rw [hs]; exact h.fsize, fun v hv => by rw [fxK_fix hx, fxK_elim hx]; exact h.hi v hv,
     fun v hv => by rw [he]; exact h.fna v (by rw [← fxK_fix hx]; exact hv)⟩
   · unfold cntNF; rw [hN]; exact h.count
@@ -240,9 +251,13 @@ theorem actF_assign {f f' : U32Vec} {a : Asg} {n : Nat} (h : ActF f a n)
     · rw [fxK_fixP (hfx v e), ite_eq_right (fun hc => e hc.1.symm)]
       have hAv : asgF (a.assign probing k bb x rr) v = asgF a v := by rw [hA]; simp [e]
       rw [hAv]; exact h.fixd v hv
-  · by_cases e : v = (IDX x).toNat
-    · subst e; rw [hel]; exact h.elim _ hx
-    · rw [fxK_elimP (hfx v e)]; exact h.elim v hv
+  · intro he'
+    by_cases e : v = (IDX x).toNat
+    · subst e; rw [hel] at he'; have := (h.elim _ hx he').1; rw [hact] at this; exact absurd this (by simp)
+    · rw [fxK_elimP (hfx v e)] at he'
+      obtain ⟨a1, a2, a3⟩ := h.elim v hv he'
+      have hAv : asgF (a.assign probing k bb x rr) v = asgF a v := by rw [hA]; simp [e]
+      exact ⟨by rw [hf v e]; exact a1, by rw [fxK_fixP (hfx v e)]; exact a2, by rw [hAv]; exact a3⟩
   · rw [hcntN, hcntA]
     have eu : (a.assign probing k bb x rr).unassigned = a.unassigned - 1 := rfl
     rw [eu]
@@ -307,7 +322,9 @@ theorem actF_unassign {f : U32Vec} {a a' : Asg} {n : Nat} (h : ActF f a n) (S : 
     have hS' : S.length ≤ cntAF a n := by unfold cntAF; omega
     have e1 : (UInt32.ofNat S.length).toNat = S.length := by simp; omega
     rw [hu, UInt32.toNat_add, e1, Nat.mod_eq_of_lt (by omega)]
-  refine ⟨⟨by rw [hu', hcntN]; omega, fun v hv h1 h2 => ?_, h.bound, fun v hv => ?_, h.elim, h.fsize, h.hi, h.fna⟩, hNS⟩
+  refine ⟨⟨by rw [hu', hcntN]; omega, fun v hv h1 h2 => ?_, h.bound, fun v hv => ?_,
+    fun v hv he' => by obtain ⟨a1, a2, a3⟩ := h.elim v hv he'; exact ⟨a1, a2, by rw [hA]; simp [a3]⟩,
+    h.fsize, h.hi, h.fna⟩, hNS⟩
   · rw [hA] at h1; rw [hL] at h2
     simp only [Bool.and_eq_true] at h1
     exact h.shape v hv h1.1 h2
@@ -650,15 +667,17 @@ theorem hq_newBinaryClauseAux (s : Solver) (o w : Bool) (a b : Lit) :
   · exact k (s.watchBinary a b)
   · exact k s
 
-/-- The external units and the import and export maps. -/
-def unitsKey (s : Solver) := (s.units, s.importLit, s.importBits, s.exportMap)
+/-- The external units, the import and export maps and the extension stack. -/
+def unitsKey (s : Solver) := (s.units, s.importLit, s.importBits, s.exportMap, s.extend)
 
 theorem unitsKey_eq {s t : Solver} (hu : t.units = s.units) (hi : t.importLit = s.importLit)
-    (hb : t.importBits = s.importBits) (he : t.exportMap = s.exportMap) : unitsKey t = unitsKey s := by
-  unfold unitsKey; rw [hu, hi, hb, he]
+    (hb : t.importBits = s.importBits) (he : t.exportMap = s.exportMap)
+    (hx : t.extend = s.extend := by first | rfl | assumption) : unitsKey t = unitsKey s := by
+  unfold unitsKey; rw [hu, hi, hb, he, hx]
 
 theorem unitsKey_parts {s t : Solver} (h : unitsKey t = unitsKey s) :
-    t.units = s.units ∧ t.importLit = s.importLit ∧ t.importBits = s.importBits ∧ t.exportMap = s.exportMap := by
+    t.units = s.units ∧ t.importLit = s.importLit ∧ t.importBits = s.importBits ∧ t.exportMap = s.exportMap ∧
+    t.extend = s.extend := by
   unfold unitsKey at h; simp only [Prod.mk.injEq] at h; exact h
 
 theorem ukey_markAddedLiterals (L : List Lit) : ∀ s : Solver,
@@ -962,7 +981,8 @@ theorem ActF.of_key {s t : Solver} (hk : actKey t = actKey s) (h : ActF s.flags 
   · unfold cntAF cntNF; rw [hA, hN, hu, hn]; exact h.count
   · rw [hn] at hv'; rw [hA] at h1; rw [hl] at h2; rw [hf]; exact h.shape v hv' h1 h2
   · rw [hn] at hv'; rw [fxK_fix (fxS_fxK hx), hA, hl]; exact h.fixd v hv'
-  · rw [hn] at hv'; rw [fxK_elim (fxS_fxK hx)]; exact h.elim v hv'
+  · intro he'
+    rw [hn] at hv'; rw [fxK_elim (fxS_fxK hx)] at he'; rw [hf, fxK_fix (fxS_fxK hx), hA]; exact h.elim v hv' he'
 
 theorem DecF.of_key {s t : Solver} (hk : actKey t = actKey s)
     (h : DecF s.flags s.asg s.vars.toNat s.queue s.scores s.stable) :

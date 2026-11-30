@@ -393,7 +393,7 @@ theorem VB.propagate {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (h : VB Φ s
   refine ⟨⟨P.inv, P.r0, P.unfl, fun q l hq => ?_, fun j hj1 hj2 => ?_, fun l hl1 hl0 hb hr => ?_, P.bok,
     by rw [Flg.watching P.flg]; exact h.watching, by rw [Flg.inconsistent P.flg]; exact h.incons, h.imp.flg P.flg,
     h.ll.congr P.ll (by have := P.db.refs; unfold refsL at this; exact this),
-    h.act.of_step P.act (by rw [Flg.vars P.flg]) P.db,
+    h.act.of_step P.act (by rw [Flg.vars P.flg]) P.db (Flg.extend P.flg) (Flg.importLit P.flg) (Flg.importBits P.flg),
     h.cont.trans (IMono.cont (IMono.of P.db.irrMono P.flg) P.inv.core)⟩,
     ⟨P.level, P.frameTrail, P.frameDecision, P.analyzed, P.clause, P.marks, P.notPorted, P.flg, P.bits, P.db,
       P.propGe, P.done, P.conf, ⟨ext, hext⟩, P.top, P.newL, P.newNR, P.oldR⟩⟩

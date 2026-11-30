@@ -115,7 +115,8 @@ theorem decideW_spec {Φ : (Nat → Bool) → Prop} {u s : Solver} (h : WS Φ u 
   exact decideOnW_spec h hp d1 _ d2
 
 theorem frame_flg {s t : Solver} (h : Frame t s) : Flg t = Flg s := by
-  simp [Flg, h.options, h.inconsistent, h.watching, h.probing, h.importLit, h.importBits, h.vars, h.exportMap]
+  simp [Flg, h.options, h.inconsistent, h.watching, h.probing, h.importLit, h.importBits, h.vars, h.exportMap,
+    h.extend, h.extended, h.eliminated, h.etrail]
 
 theorem pbc_spec {Φ : (Nat → Bool) → Prop} {u s : Solver} (h : WS Φ u s) :
     WS Φ u s.propagateBeyondConflicts ∧
@@ -134,7 +135,7 @@ theorem pbc_spec {Φ : (Nat → Bool) → Prop} {u s : Solver} (h : WS Φ u s) :
   have hW : WS Φ u { r with propagate := i } :=
     ⟨hs1, l5, l6, (hw0.mono.trans l4.irrMono).trans (IrrMono.of_eq rfl rfl rfl), hw0.bits.trans l3, l2.clause.trans hw0.clause,
       (frame_flg l2).trans hw0.flg, l2.marks.trans hw0.marks, l2.lastLearned.trans hw0.ll, l4.refs.trans hw0.refs,
-      ActInv.of_key (s := r) (actKey_eq rfl rfl rfl rfl rfl rfl rfl rfl (fun _ => Iff.rfl) rfl rfl) (hw0.act.of_step l9 l2.vars l4)⟩
+      ActInv.of_key (s := r) (actKey_eq rfl rfl rfl rfl rfl rfl rfl rfl (fun _ => Iff.rfl) rfl rfl) (hw0.act.of_step l9 l2.vars l4 l2.extend l2.importLit l2.importBits)⟩
   exact ⟨hW.sfr (by sf_rfl), l8⟩
 
 theorem warmupLoop_spec {Φ : (Nat → Bool) → Prop} {u : Solver} : ∀ (fuel : Nat) (s : Solver), WS Φ u s →

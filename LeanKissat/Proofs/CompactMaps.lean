@@ -202,7 +202,7 @@ theorem collect_chain {Φ : (Nat → Bool) → Prop} {u : Solver} (h : CmpPre Φ
       X.units = u.units ∧ X.vars = u.vars ∧ actF X.flags = actF u.flags ∧ fxS X.flags = fxS u.flags ∧
       X.queue = u.queue ∧ X.scores = u.scores ∧
       impQ (u.sparseCollect true 0) = impQ (X.finalizeCompacting st.2.2.2.2 st.2.2.2.1) := by
-  obtain ⟨st, hI, hcl⟩ := compactLiterals_spec u h.em (fun v hv => h.act.elim v hv)
+  obtain ⟨st, hI, hcl⟩ := compactLiterals_spec u h.em
   unfold sparseCollect
   simp only [ite_true]
   rw [sparseCollectCompact_eq]
@@ -266,6 +266,8 @@ structure BMaps (u b : Solver) : Prop where
   em : ∀ p < cntK u.flags u.vars.toNat, b.exportMap.get! p = u.exportMap.get! (sigV u.flags u.vars.toNat p)
   units : b.units = u.units
   ilsz : b.importLit.size = u.importLit.size
+  ibit : ∀ e, b.ImpBit e ↔ u.ImpBit e ∧ ∀ j < u.vars.toNat, clrV u.flags j = true → (u.exportMap.get! j).toNat ≠ e
+  eil : ∀ e, u.ElimImp e → b.importLit.get! e = u.importLit.get! e
 
 /-- Root-true literals are not root-false. -/
 theorem rootTrue_not {s : Solver} (hc : s.Core) {l : Lit} (h : s.RootTrue l) : ¬ s.RootTrue (NOT l) :=
@@ -305,7 +307,7 @@ theorem imported_cases {Φ : (Nat → Bool) → Prop} {u : Solver} (h : CmpPre �
     have := (fixF_of_root h hr).2
     rw [hI] at this; exact this
   rcases U2 e he with ⟨y, hy, hey, hfy⟩ | ⟨i, hi, hie⟩
-  · have hl : u.importLit.get! e = LIT (UInt32.ofNat y) := by rw [← hey]; exact (E y hy).2.2
+  · have hl : u.importLit.get! e = LIT (UInt32.ofNat y) := by rw [← hey]; exact E.lit hy (by rw [hey]; exact he)
     have hx : (IDX (u.importLit.get! e)).toNat = y := by
       rw [hl]; rw [IDX_LIT_toNat _ (by rw [UInt32.toNat_ofNat_of_lt' (by simp [UInt32.size]; omega)]; omega)]
       exact UInt32.toNat_ofNat_of_lt' (by simp [UInt32.size]; omega)
@@ -394,6 +396,17 @@ theorem keepV_not_drop {f : U32Vec} {j : Nat} (h : keepV f j = true) : dropV f j
   unfold keepV firstF at h; unfold dropV
   cases h1 : fixF f j <;> cases h2 : actF f j <;> simp_all
 
+/-- For a live external variable, the dropped variables exporting it are the cleared ones. -/
+theorem CmpPre.nclr_iff {Φ : (Nat → Bool) → Prop} {u : Solver} (h : CmpPre Φ u) {e : Nat} (he : u.Imported e) :
+    (∀ j < u.vars.toNat, clrV u.flags j = true → (u.exportMap.get! j).toNat ≠ e) ↔
+      (∀ j < u.vars.toNat, dropV u.flags j = true → (u.exportMap.get! j).toNat ≠ e) := by
+  constructor
+  · intro hc j hj hd hje
+    cases hel : elimF u.flags j
+    · exact hc j hj (clrV_of_dropV hd hel) hje
+    · have := (h.elink j hj).mp hel; rw [hje] at this; exact not_elimImp_of_imported he this
+  · intro hd j hj hc hje; exact hd j hj (dropV_of_clrV hc) hje
+
 /-- The export map after clearing the exports of the dropped variables. -/
 theorem clearExport_keep {u u3 : Solver} {st : U32Vec × ByteArray × U32Vec × Lit × UInt32}
     (hI : CLInv u u.vars.toNat st) (hn : u.vars.toNat < 2 ^ 30)
@@ -411,39 +424,36 @@ theorem clearExport_keep {u u3 : Solver} {st : U32Vec × ByteArray × U32Vec × 
     · have hd : dropV u.flags j = false := keepV_not_drop hk
       have hnc : ¬ (j < u.vars.toNat ∧ firstF u.flags j = false ∧ actF u.flags j = false) := by
         rintro ⟨_, e1, e2⟩; unfold keepV at hk; rw [e1, e2] at hk; simp at hk
-      rw [ite_eq_right hnc, ite_eq_right (by rw [hd]; simp), ite_eq_left hk]
+      rw [ite_eq_right hnc, ite_eq_right (fun h => by rw [dropV_of_clrV h.2] at hd; simp at hd), ite_eq_left hk]
     · rw [ite_eq_right hk]
       by_cases hc : j < u.vars.toNat ∧ firstF u.flags j = false ∧ actF u.flags j = false
       · rw [ite_eq_left hc]
-      · rw [ite_eq_right hc]
-        have hd : dropV u.flags j = true := by
-          apply Classical.byContradiction; intro hd
-          apply hc
-          refine ⟨hxn, ?_, ?_⟩
-          · cases e : firstF u.flags j
-            · rfl
-            · exfalso; apply hk; unfold keepV; rw [e]; rfl
-          · cases e : actF u.flags j
-            · rfl
-            · exfalso
-              have hf0 : firstF u.flags j = false := by
-                cases e' : firstF u.flags j
-                · rfl
-                · exfalso; apply hk; unfold keepV; rw [e']; rfl
-              have hfix : fixF u.flags j = true := by
-                apply Classical.byContradiction; intro hnf
-                apply hk; unfold keepV; rw [hf0, e, Bool.eq_false_iff.mpr hnf]; rfl
-              have := hfna j hxn hfix; rw [e] at this; simp at this
-        rw [ite_eq_left ⟨hxn, hd⟩]
+      · exfalso
+        apply hc
+        refine ⟨hxn, ?_, ?_⟩
+        · cases e : firstF u.flags j
+          · rfl
+          · exfalso; apply hk; unfold keepV; rw [e]; rfl
+        · cases e : actF u.flags j
+          · rfl
+          · exfalso
+            have hf0 : firstF u.flags j = false := by
+              cases e' : firstF u.flags j
+              · rfl
+              · exfalso; apply hk; unfold keepV; rw [e']; rfl
+            have hfix : fixF u.flags j = true := by
+              apply Classical.byContradiction; intro hnf
+              apply hk; unfold keepV; rw [hf0, e, Bool.eq_false_iff.mpr hnf]; rfl
+            have := hfna j hxn hfix; rw [e] at this; simp at this
   · rw [ite_eq_right hxn, ite_eq_right (fun h' => hxn h'.1), ite_eq_right (fun h' => hxn h'.1)]
 
 /-- The imported bit after `compactLiterals`. -/
 theorem ib1_imported {u : Solver} {st : U32Vec × ByteArray × U32Vec × Lit × UInt32}
     (hI : CLInv u u.vars.toNat st) (e : Nat) :
-    ((st.2.1.get! e &&& ImportBits.imported) ≠ 0 ↔ u.Imported e ∧
-      ∀ j < u.vars.toNat, dropV u.flags j = true → (u.exportMap.get! j).toNat ≠ e) ∧
+    ((st.2.1.get! e &&& ImportBits.imported) ≠ 0 ↔ u.ImpBit e ∧
+      ∀ j < u.vars.toNat, clrV u.flags j = true → (u.exportMap.get! j).toNat ≠ e) ∧
     (st.2.1.get! e &&& ImportBits.eliminated) = (u.importBits.get! e &&& ImportBits.eliminated) := by
-  by_cases hd : ∃ j < u.vars.toNat, dropV u.flags j = true ∧ (u.exportMap.get! j).toNat = e
+  by_cases hd : ∃ j < u.vars.toNat, clrV u.flags j = true ∧ (u.exportMap.get! j).toNat = e
   · obtain ⟨j, hj, hdj, hje⟩ := hd
     have hA := hI.ibA j hj hdj
     rw [hje] at hA
@@ -451,7 +461,7 @@ theorem ib1_imported {u : Solver} {st : U32Vec × ByteArray × U32Vec × Lit × 
     refine ⟨⟨fun hne => absurd ?_ hne, fun ⟨_, h2⟩ => absurd hje (h2 j hj hdj)⟩, ?_⟩
     · generalize u.importBits.get! e = w; simp only [ImportBits.imported]; bv_k
     · generalize u.importBits.get! e = w; simp only [ImportBits.imported, ImportBits.eliminated]; bv_k
-  · have hne : ∀ j < u.vars.toNat, dropV u.flags j = true → (u.exportMap.get! j).toNat ≠ e :=
+  · have hne : ∀ j < u.vars.toNat, clrV u.flags j = true → (u.exportMap.get! j).toNat ≠ e :=
       fun j hj hdj hje => hd ⟨j, hj, hdj, hje⟩
     rw [hI.ibB e hne]
     exact ⟨⟨fun h' => ⟨h', hne⟩, fun h' => h'.1⟩, rfl⟩
@@ -552,7 +562,7 @@ theorem bmaps_em {Φ : (Nat → Bool) → Prop} {u : Solver} (h : CmpPre Φ u) (
   have hsm := h.sinv.ws.varsBound
   have hEM := h.em
   have hE := hU.1
-  have hEsz := hU.2.2.2.2
+  have hEsz := hU.2.2.2.2.1
   have hCE := clearExport_keep hI hsm h.fna x3 x5 x6 x7
   have hEX : ∀ j, T.exportMap.get! j = if j < u.vars.toNat then (if keepV u.flags j then u.exportMap.get! j else 0)
       else u.exportMap.get! j := fun j => by rw [t1]; exact hCE j
@@ -579,10 +589,11 @@ theorem bmaps_em {Φ : (Nat → Bool) → Prop} {u : Solver} (h : CmpPre Φ u) (
       (IDX (T.importLit.get! (T.exportMap.get! j).toNat)).toNat = cntK u.flags j := by
     intro j ⟨hj, hk⟩
     rw [hEX j, ite_eq_left hj, ite_eq_left hk]
-    obtain ⟨_, ei, el⟩ := hE j hj
+    have hne := hEM.nelim hj (keepV_not_drop hk)
+    obtain ⟨ei, el⟩ := h.live hj hne
     have hnd : ∀ j' < u.vars.toNat, dropV u.flags j' = true → (u.exportMap.get! j').toNat ≠ (u.exportMap.get! j).toNat := by
       intro j' hj' hd he'
-      have := hEM.inj j' hj' j hj he'
+      have := hEM.inj j hj j' hj' hne he'.symm
       subst this; rw [keepV_not_drop hk] at hd; simp at hd
     have hFi : F.Imported (u.exportMap.get! j).toNat := (hIb _).mpr ⟨ei, hnd⟩
     refine ⟨?_, ?_⟩
@@ -657,11 +668,20 @@ theorem bmaps_diff {Φ : (Nat → Bool) → Prop} {u : Solver} (h : CmpPre Φ u)
     exact hcu.unit e he i0 hi0 hie
   have hIb : ∀ e, (finTail { X with exportMap := clearExport X } st.2.2.2.2 st.2.2.2.1).Imported e ↔
       u.Imported e ∧ ∀ j < u.vars.toNat, dropV u.flags j = true → (u.exportMap.get! j).toNat ≠ e := by
-    intro e; unfold Imported; rw [fb1]; show (X.importBits.get! e &&& _) ≠ 0 ↔ _; rw [x2]
-    exact (ib1_imported hI e).1
+    intro e
+    obtain ⟨i1, i2⟩ := ib1_imported hI e
+    unfold Imported
+    rw [fb1]
+    show ((X.importBits.get! e &&& _) ≠ 0 ∧ (X.importBits.get! e &&& _) = 0) ↔ _
+    rw [x2, i2]
+    unfold ImpBit at i1
+    constructor
+    · rintro ⟨a, b⟩; exact ⟨⟨(i1.mp a).1, b⟩, (h.nclr_iff ⟨(i1.mp a).1, b⟩).mp (i1.mp a).2⟩
+    · rintro ⟨⟨a, b⟩, c⟩; exact ⟨i1.mpr ⟨a, (h.nclr_iff ⟨a, b⟩).mpr c⟩, b⟩
   have hF := fun e (he : (finTail { X with exportMap := clearExport X } st.2.2.2.2 st.2.2.2.1).Imported e) =>
     ilu_facts h hU hI hO hUn ((hIb e).mp he).1 ((hIb e).mp he).2
-  refine ⟨hIb, fun e => ?_, fun e he hf => ?_, fun e he hf hr => ?_, fun e he hf hr => ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨hIb, fun e => ?_, fun e he hf => ?_, fun e he hf hr => ?_, fun e he hf hr => ?_, ?_, ?_, ?_, ?_,
+    fun e => ?_, fun e he => ?_⟩
   · rw [fb1]; show (X.importBits.get! e &&& _) = _; rw [x2]; exact (ib1_imported hI e).2
   · rw [t4]; exact (hF e he).1 hf
   · rw [t4]; exact (hF e he).2.1 hf hr
@@ -673,6 +693,12 @@ theorem bmaps_diff {Φ : (Nat → Bool) → Prop} {u : Solver} (h : CmpPre Φ u)
   · rw [t4, hILU]; split
     · rw [hcu.size, hI.ilsz]
     · exact hI.ilsz
+  · have := (ib1_imported hI e).1; unfold ImpBit at this ⊢
+    rw [fb1]; show (X.importBits.get! e &&& _) ≠ 0 ↔ _; rw [x2]; exact this
+  · rw [t4, hO e (fun i hi hie => by
+        have := (hU.2.1 i hi).1; rw [hie] at this; exact not_elimImp_of_imported this he),
+      hI.ilB e (fun j hj hd hje => by
+        have := (h.live hj (hEM.nelim hj hd)).1; rw [hje] at this; exact not_elimImp_of_imported this he)]
 
 /-- The finalization when no variable is dropped (it returns the state). -/
 theorem bmaps_same {Φ : (Nat → Bool) → Prop} {u : Solver} (h : CmpPre Φ u) (hU : UnitsOK u)
@@ -690,7 +716,14 @@ theorem bmaps_same {Φ : (Nat → Bool) → Prop} {u : Solver} (h : CmpPre Φ u)
   obtain ⟨hall1, hall2⟩ := cntK_all hcn
   have hIb : ∀ e, X.Imported e ↔
       u.Imported e ∧ ∀ j < u.vars.toNat, dropV u.flags j = true → (u.exportMap.get! j).toNat ≠ e := by
-    intro e; unfold Imported; rw [x2]; exact (ib1_imported hI e).1
+    intro e
+    obtain ⟨i1, i2⟩ := ib1_imported hI e
+    unfold Imported
+    rw [x2, i2]
+    unfold ImpBit at i1
+    constructor
+    · rintro ⟨a, b⟩; exact ⟨⟨(i1.mp a).1, b⟩, (h.nclr_iff ⟨(i1.mp a).1, b⟩).mp (i1.mp a).2⟩
+    · rintro ⟨⟨a, b⟩, c⟩; exact ⟨i1.mpr ⟨a, (h.nclr_iff ⟨a, b⟩).mpr c⟩, b⟩
   -- the import of a fixed imported variable is its new literal
   have hfix : ∀ e, X.Imported e → fixF u.flags (IDX (u.importLit.get! e)).toNat = true →
       X.importLit.get! e = newLit u.flags (u.importLit.get! e) := by
@@ -700,7 +733,7 @@ theorem bmaps_same {Φ : (Nat → Bool) → Prop} {u : Solver} (h : CmpPre Φ u)
     rw [x1]
     by_cases hex : ∃ j < u.vars.toNat, (u.exportMap.get! j).toNat = e
     · obtain ⟨j, hj, hje⟩ := hex
-      have el : u.importLit.get! e = LIT (UInt32.ofNat j) := by rw [← hje]; exact (hU.1 j hj).2.2
+      have el : u.importLit.get! e = LIT (UInt32.ofNat j) := by rw [← hje]; exact hU.1.lit hj (by rw [hje]; exact he1)
       have hx : (IDX (u.importLit.get! e)).toNat = j := by
         rw [el, IDX_LIT_toNat _ (by rw [UInt32.toNat_ofNat_of_lt' (by simp [UInt32.size]; omega)]; omega)]
         exact UInt32.toNat_ofNat_of_lt' (by simp [UInt32.size]; omega)
@@ -719,7 +752,11 @@ theorem bmaps_same {Φ : (Nat → Bool) → Prop} {u : Solver} (h : CmpPre Φ u)
       rw [hc, UInt32.ofNat_toNat]
       exact (lit_of_idx l).symm
   refine ⟨hIb, fun e => by rw [x2]; exact (ib1_imported hI e).2, fun e he hf => ?_, fun e he hf hr => ?_,
-    fun e he hf hr => ?_, by rw [x3, hI.emsz, hU.2.2.2.2, hcn], fun p hp => ?_, x4, by rw [x1, hI.ilsz]⟩
+    fun e he hf hr => ?_, by rw [x3, hI.emsz, hU.2.2.2.2.1, hcn], fun p hp => ?_, x4, by rw [x1, hI.ilsz],
+    fun e => by have := (ib1_imported hI e).1; unfold ImpBit at this ⊢; rw [x2]; exact this,
+    fun e he => by
+      rw [x1, hI.ilB e (fun j hj hd hje => by
+        have := (h.live hj (hEM.nelim hj hd)).1; rw [hje] at this; exact not_elimImp_of_imported this he)]⟩
   · obtain ⟨he1, hnd⟩ := (hIb e).mp he
     rw [x1]; exact il1_unfixed h hU hI he1 hnd hf
   · have hxn : (IDX (u.importLit.get! e)).toNat < u.vars.toNat := (h.imp.1 e ((hIb e).mp he).1).2.1
@@ -729,8 +766,8 @@ theorem bmaps_same {Φ : (Nat → Bool) → Prop} {u : Solver} (h : CmpPre Φ u)
   · rw [hcn] at hp
     have hsg : sigV u.flags u.vars.toNat p = p := by
       have := sigV_cntK u.flags hp (hall2 p hp); rw [hall1 p (by omega)] at this; exact this
-    rw [x3, hI.em p, ite_eq_right (fun h' => by rw [keepV_not_drop (hall2 p hp)] at h'; exact absurd h'.2 (by simp)),
-      hsg]
+    rw [x3, hI.em p, ite_eq_right (fun h' => by
+      have := dropV_of_clrV h'.2; rw [keepV_not_drop (hall2 p hp)] at this; exact absurd this (by simp)), hsg]
 
 theorem BMaps.congr {u F b : Solver} (h : BMaps u F) (hq : impQ b = impQ F) : BMaps u b := by
   unfold impQ at hq; simp only [Prod.mk.injEq] at hq
@@ -741,7 +778,8 @@ theorem BMaps.congr {u F b : Solver} (h : BMaps u F) (hq : impQ b = impQ F) : BM
     fun e he hf hr => by rw [e5]; exact h.fixedT e ((hI e).mp he) hf hr,
     fun e he hf hr => by rw [e5]; exact h.fixedF e ((hI e).mp he) hf hr,
     by rw [e7]; exact h.emsz, fun p hp => by rw [e7]; exact h.em p hp, by rw [e4]; exact h.units,
-    by rw [e5]; exact h.ilsz⟩
+    by rw [e5]; exact h.ilsz, fun e => by have := h.ibit e; unfold ImpBit at this ⊢; rw [e6]; exact this,
+    fun e he => by rw [e5]; exact h.eil e he⟩
 
 theorem collect_bmaps {Φ : (Nat → Bool) → Prop} {u : Solver} (h : CmpPre Φ u) (hU : UnitsOK u) :
     BMaps u (u.sparseCollect true 0) := by

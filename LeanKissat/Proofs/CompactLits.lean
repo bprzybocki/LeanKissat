@@ -32,6 +32,16 @@ theorem forIn_range_yield {β : Type} (P : Nat → β → Prop) (n : Nat) (f : N
 /-- Variable `j` is dropped by compaction: neither fixed nor active. -/
 def dropV (f : U32Vec) (j : Nat) : Bool := !fixF f j && !actF f j
 
+/-- Variable `j` is dropped and not eliminated: compaction clears its import entry (eliminated
+  variables keep their import entries). -/
+def clrV (f : U32Vec) (j : Nat) : Bool := dropV f j && !elimF f j
+
+theorem dropV_of_clrV {f : U32Vec} {j : Nat} (h : clrV f j = true) : dropV f j = true := by
+  unfold clrV at h; simp only [Bool.and_eq_true] at h; exact h.1
+
+theorem clrV_of_dropV {f : U32Vec} {j : Nat} (h : dropV f j = true) (he : elimF f j = false) : clrV f j = true := by
+  unfold clrV; rw [h, he]; rfl
+
 /-- Some variable below `i` is fixed. -/
 def anyFixed (f : U32Vec) (i : Nat) : Bool := (List.range i).any (fixF f)
 
@@ -163,26 +173,39 @@ theorem ofNat_succ (k : Nat) : UInt32.ofNat k + 1 = UInt32.ofNat (k + 1) := by
 structure CLInv (s : Solver) (i : Nat) (st : U32Vec × ByteArray × U32Vec × Lit × UInt32) : Prop where
   vars : st.2.2.2.2 = UInt32.ofNat (cntK s.flags i)
   mf : st.2.2.2.1 = if anyFixed s.flags i then mfx s else INVALID_LIT
-  em : ∀ j, st.2.2.1.get! j = if j < i ∧ dropV s.flags j = true then 0 else s.exportMap.get! j
+  em : ∀ j, st.2.2.1.get! j = if j < i ∧ clrV s.flags j = true then 0 else s.exportMap.get! j
   emsz : st.2.2.1.size = s.exportMap.size
-  ibA : ∀ j < i, dropV s.flags j = true →
+  ibA : ∀ j < i, clrV s.flags j = true →
     st.2.1.get! (s.exportMap.get! j).toNat = s.importBits.get! (s.exportMap.get! j).toNat &&& ~~~ImportBits.imported
-  ibB : ∀ e, (∀ j < i, dropV s.flags j = true → (s.exportMap.get! j).toNat ≠ e) → st.2.1.get! e = s.importBits.get! e
+  ibB : ∀ e, (∀ j < i, clrV s.flags j = true → (s.exportMap.get! j).toNat ≠ e) → st.2.1.get! e = s.importBits.get! e
   ibsz : st.2.1.size = s.importBits.size
   ilA : ∀ j < i, dropV s.flags j = false → st.1.get! (s.exportMap.get! j).toNat = tgt s j
   ilB : ∀ e, (∀ j < i, dropV s.flags j = false → (s.exportMap.get! j).toNat ≠ e) → st.1.get! e = s.importLit.get! e
   ilsz : st.1.size = s.importLit.size
 
 
-/-- The facts about the export map used by the loop. -/
+/-- The facts about the export map used by the loop: a variable that is not eliminated is the
+  import of its external variable, which no other variable exports; eliminated variables are
+  neither fixed nor active. -/
 structure EMFacts (s : Solver) : Prop where
   pos : ∀ j < s.vars.toNat, 0 < (s.exportMap.get! j).toNat
-  inj : ∀ j < s.vars.toNat, ∀ j' < s.vars.toNat, (s.exportMap.get! j).toNat = (s.exportMap.get! j').toNat → j = j'
+  inj : ∀ j < s.vars.toNat, ∀ j' < s.vars.toNat, elimF s.flags j = false →
+    (s.exportMap.get! j).toNat = (s.exportMap.get! j').toNat → j = j'
   ilsz : ∀ j < s.vars.toNat, (s.exportMap.get! j).toNat < s.importLit.size
   ibsz : ∀ j < s.vars.toNat, (s.exportMap.get! j).toNat < s.importBits.size
   emsz : s.vars.toNat ≤ s.exportMap.size
-  lit : ∀ j < s.vars.toNat, s.importLit.get! (s.exportMap.get! j).toNat = LIT (UInt32.ofNat j)
+  lit : ∀ j < s.vars.toNat, elimF s.flags j = false →
+    s.importLit.get! (s.exportMap.get! j).toNat = LIT (UInt32.ofNat j)
+  elim : ∀ j < s.vars.toNat, elimF s.flags j = true → fixF s.flags j = false ∧ actF s.flags j = false
   small : s.vars.toNat < 2 ^ 30
+
+/-- A variable that is not dropped is not eliminated. -/
+theorem EMFacts.nelim {s : Solver} (hF : EMFacts s) {j : Nat} (hj : j < s.vars.toNat) (hd : dropV s.flags j = false) :
+    elimF s.flags j = false := by
+  cases e : elimF s.flags j
+  · rfl
+  · obtain ⟨h1, h2⟩ := hF.elim j hj e
+    unfold dropV at hd; rw [h1, h2] at hd; simp at hd
 
 theorem ByteArray.lt_size_of_get!_ne {b : ByteArray} {e : Nat} (h : b.get! e ≠ 0) : e < b.size := by
   apply Classical.byContradiction; intro hc
@@ -191,24 +214,6 @@ theorem ByteArray.lt_size_of_get!_ne {b : ByteArray} {e : Nat} (h : b.get! e ≠
 theorem U32Vec.lt_size_of_get!_ne {a : U32Vec} {j : Nat} (h : a.get! j ≠ 0) : j < a.size := by
   apply Classical.byContradiction; intro hc
   apply h; rw [U32Vec.get!_eq, dite_eq_right (by omega)]
-
-theorem emFacts_of (s : Solver) (hE : ExportOK s) (hI : ImportOK s) (hn : s.vars.toNat < 2 ^ 30) : EMFacts s := by
-  have hlit : ∀ j < s.vars.toNat, s.importLit.get! (s.exportMap.get! j).toNat = LIT (UInt32.ofNat j) :=
-    fun j hj => (hE j hj).2.2
-  refine ⟨fun j hj => (hE j hj).1, fun j hj j' hj' he => ?_, fun j hj => (hI.1 _ (hE j hj).2.1).1,
-    fun j hj => ?_, ?_, hlit, hn⟩
-  · have := hlit j hj; rw [he, hlit j' hj'] at this
-    exact (LIT_ofNat_inj (by omega) (by omega) this).symm
-  · have hi := (hE j hj).2.1
-    unfold Imported at hi
-    apply ByteArray.lt_size_of_get!_ne
-    intro h0; rw [h0] at hi; exact hi rfl
-  · by_cases h0 : s.vars.toNat = 0
-    · omega
-    · have := (hE (s.vars.toNat - 1) (by omega)).1
-      have hne : s.exportMap.get! (s.vars.toNat - 1) ≠ 0 := by
-        intro e; rw [e] at this; simp at this
-      have := U32Vec.lt_size_of_get!_ne hne; omega
 
 theorem CLInv.zero (s : Solver) : CLInv s 0 (s.importLit, s.importBits, s.exportMap, INVALID_LIT, 0) := by
   refine ⟨by simp [cntK], by simp [anyFixed], fun j => by simp, rfl, fun j hj => by omega, fun e _ => rfl, rfl,
@@ -222,10 +227,11 @@ theorem CLInv.keep {s : Solver} (hF : EMFacts s) {j : Nat} (hj : j < s.vars.toNa
     (vs' : UInt32) (hvs : vs' = UInt32.ofNat (cntK s.flags (j + 1))) :
     CLInv s (j + 1) (IL', IB, EM, mf', vs') := by
   have hEMj : EM.get! j = s.exportMap.get! j := by rw [h.em j]; simp
+  have hne := hF.nelim hj hd
   have hnot : ∀ j' < j, (s.exportMap.get! j').toNat ≠ (s.exportMap.get! j).toNat := by
-    intro j' hj' e; have := hF.inj j' (by omega) j hj e; omega
+    intro j' hj' e; have := hF.inj j hj j' (by omega) hne e.symm; omega
   have hIL0 : IL.get! (s.exportMap.get! j).toNat = LIT (UInt32.ofNat j) := by
-    rw [h.ilB _ (fun j' hj' _ => hnot j' hj'), hF.lit j hj]
+    rw [h.ilB _ (fun j' hj' _ => hnot j' hj'), hF.lit j hj hne]
   have hILj : IL'.get! (s.exportMap.get! j).toNat = tgt s j := by
     rcases hIL with e | ⟨e, ht⟩
     · rw [e, hEMj, U32Vec.get!_set!_self _ _ _ (by rw [h.ilsz]; exact hF.ilsz j hj)]
@@ -236,16 +242,16 @@ theorem CLInv.keep {s : Solver} (hF : EMFacts s) {j : Nat} (hj : j < s.vars.toNa
     · rw [e', hEMj, U32Vec.get!_set!_ne _ _ _ _ (Ne.symm he)]
     · rw [e']
   have hsz : IL'.size = IL.size := by rcases hIL with e | ⟨e, _⟩ <;> rw [e]; simp
-  have hdj : ∀ j', j' < j + 1 → dropV s.flags j' = true → j' < j := by
+  have hdj : ∀ j', j' < j + 1 → clrV s.flags j' = true → j' < j := by
     intro j' hj' hd'; rcases Nat.lt_or_ge j' j with h1 | h1
     · exact h1
     · have : j' = j := by omega
-      subst this; rw [hd] at hd'; simp at hd'
+      subst this; have := dropV_of_clrV hd'; rw [hd] at this; simp at this
   refine ⟨hvs, hmf, fun j' => ?_, h.emsz, fun j' hj' hd' => h.ibA j' (hdj j' hj' hd') hd',
     fun e he => h.ibB e (fun j' hj' hd' => he j' (by omega) hd'), h.ibsz, fun j' hj' hd' => ?_, fun e he => ?_,
     by rw [hsz, h.ilsz]⟩
   · rw [h.em j']
-    by_cases e1 : j' < j ∧ dropV s.flags j' = true
+    by_cases e1 : j' < j ∧ clrV s.flags j' = true
     · rw [ite_eq_left e1, ite_eq_left ⟨by omega, e1.2⟩]
     · rw [ite_eq_right e1, ite_eq_right]; intro ⟨a, b⟩; exact e1 ⟨hdj j' a b, b⟩
   · rcases Nat.lt_or_ge j' j with h1 | h1
@@ -257,12 +263,14 @@ theorem CLInv.keep {s : Solver} (hF : EMFacts s) {j : Nat} (hj : j < s.vars.toNa
 
 /-- One dropped variable: its external variable is not imported anymore. -/
 theorem CLInv.drop {s : Solver} (hF : EMFacts s) {j : Nat} (hj : j < s.vars.toNat) {IL : U32Vec} {IB : ByteArray}
-    {EM : U32Vec} {mf : Lit} {vs : UInt32} (h : CLInv s j (IL, IB, EM, mf, vs)) (hd : dropV s.flags j = true) :
+    {EM : U32Vec} {mf : Lit} {vs : UInt32} (h : CLInv s j (IL, IB, EM, mf, vs)) (hc : clrV s.flags j = true) :
     CLInv s (j + 1) (IL, IB.set! (EM.get! j).toNat (IB.get! (EM.get! j).toNat &&& ~~~ImportBits.imported),
       EM.set! j 0, mf, vs) := by
+  have hd := dropV_of_clrV hc
+  have hel : elimF s.flags j = false := by unfold clrV at hc; simp only [Bool.and_eq_true, Bool.not_eq_true'] at hc; exact hc.2
   have hEMj : EM.get! j = s.exportMap.get! j := by rw [h.em j]; simp
   have hnot : ∀ j' < j, (s.exportMap.get! j').toNat ≠ (s.exportMap.get! j).toNat := by
-    intro j' hj' e; have := hF.inj j' (by omega) j hj e; omega
+    intro j' hj' e; have := hF.inj j hj j' (by omega) hel e.symm; omega
   have hfx : fixF s.flags j = false := by unfold dropV at hd; simp at hd; exact hd.1
   have hac : actF s.flags j = false := by unfold dropV at hd; simp at hd; exact hd.2
   have hk : keepV s.flags j = false := by unfold keepV firstF; rw [hfx, hac]; simp
@@ -276,9 +284,9 @@ theorem CLInv.drop {s : Solver} (hF : EMFacts s) {j : Nat} (hj : j < s.vars.toNa
     by_cases e1 : j = j'
     · subst e1
       have : j < EM.size := by rw [h.emsz]; exact Nat.lt_of_lt_of_le hj hF.emsz
-      rw [ite_eq_left ⟨rfl, this⟩, ite_eq_left ⟨by omega, hd⟩]
+      rw [ite_eq_left ⟨rfl, this⟩, ite_eq_left ⟨by omega, hc⟩]
     · rw [ite_eq_right (fun h' => e1 h'.1), h.em j']
-      by_cases e2 : j' < j ∧ dropV s.flags j' = true
+      by_cases e2 : j' < j ∧ clrV s.flags j' = true
       · rw [ite_eq_left e2, ite_eq_left ⟨by omega, e2.2⟩]
       · rw [ite_eq_right e2, ite_eq_right]; intro ⟨a, b⟩; exact e2 ⟨by omega, b⟩
   · rw [ByteArray.get!_set!]
@@ -287,12 +295,39 @@ theorem CLInv.drop {s : Solver} (hF : EMFacts s) {j : Nat} (hj : j < s.vars.toNa
     · have : j' = j := by omega
       subst this
       rw [ite_eq_left ⟨rfl, by rw [h.ibsz]; exact hF.ibsz j' hj⟩, hIBj]
-  · rw [ByteArray.get!_set!, ite_eq_right (fun h' => he j (by omega) hd h'.1)]
+  · rw [ByteArray.get!_set!, ite_eq_right (fun h' => he j (by omega) hc h'.1)]
     exact h.ibB e (fun j' hj' hd' => he j' (by omega) hd')
   · rcases Nat.lt_or_ge j' j with h1 | h1
     · exact h.ilA j' h1 hd'
     · have : j' = j := by omega
       subst this; rw [hd] at hd'; simp at hd'
+
+/-- One eliminated variable: nothing changes. -/
+theorem CLInv.elim {s : Solver} (hF : EMFacts s) {j : Nat} (hj : j < s.vars.toNat)
+    {st : U32Vec × ByteArray × U32Vec × Lit × UInt32} (h : CLInv s j st) (he : elimF s.flags j = true) :
+    CLInv s (j + 1) st := by
+  obtain ⟨hfx, hac⟩ := hF.elim j hj he
+  have hd : dropV s.flags j = true := by unfold dropV; rw [hfx, hac]; rfl
+  have hc : clrV s.flags j = false := by unfold clrV; rw [he]; simp
+  have hk : keepV s.flags j = false := by unfold keepV firstF; rw [hfx, hac]; simp
+  have hdj : ∀ j', j' < j + 1 → clrV s.flags j' = true → j' < j := by
+    intro j' hj' hd'; rcases Nat.lt_or_ge j' j with h1 | h1
+    · exact h1
+    · have : j' = j := by omega
+      subst this; rw [hc] at hd'; simp at hd'
+  have hdj' : ∀ j', j' < j + 1 → dropV s.flags j' = false → j' < j := by
+    intro j' hj' hd'; rcases Nat.lt_or_ge j' j with h1 | h1
+    · exact h1
+    · have : j' = j := by omega
+      subst this; rw [hd] at hd'; simp at hd'
+  refine ⟨by rw [h.vars, cntK_succ, hk]; rfl, by rw [h.mf, anyFixed_succ, hfx]; simp, fun j' => ?_, h.emsz,
+    fun j' hj' hd' => h.ibA j' (hdj j' hj' hd') hd', fun e he' => h.ibB e (fun j' hj' hd' => he' j' (by omega) hd'),
+    h.ibsz, fun j' hj' hd' => h.ilA j' (hdj' j' hj' hd') hd',
+    fun e he' => h.ilB e (fun j' hj' hd' => he' j' (by omega) hd'), h.ilsz⟩
+  rw [h.em j']
+  by_cases e1 : j' < j ∧ clrV s.flags j' = true
+  · rw [ite_eq_left e1, ite_eq_left ⟨by omega, e1.2⟩]
+  · rw [ite_eq_right e1, ite_eq_right]; intro ⟨a, b⟩; exact e1 ⟨hdj j' a b, b⟩
 
 
 theorem mfx_ne_invalid (s : Solver) (hn : s.vars.toNat < 2 ^ 30) : mfx s ≠ INVALID_LIT := by
@@ -315,7 +350,7 @@ def CLOut (s : Solver) (r : UInt32 × Lit × Solver) : Prop :=
     { s with importLit := st.1, importBits := st.2.1, exportMap := st.2.2.1 })
 
 /-- `compactLiterals`: the loop state satisfies `CLInv` for all variables. -/
-theorem compactLiterals_spec (s : Solver) (hF : EMFacts s) (hel : ∀ v < s.vars.toNat, elimF s.flags v = false) :
+theorem compactLiterals_spec (s : Solver) (hF : EMFacts s) :
     CLOut s s.compactLiterals := by
   have hn := hF.small
   have hfv : ∀ x, ({ s with importLit := .empty, importBits := .empty, exportMap := .empty } : Solver).fixedValue x =
@@ -328,7 +363,12 @@ theorem compactLiterals_spec (s : Solver) (hF : EMFacts s) (hel : ∀ v < s.vars
   have hjn : (UInt32.ofNat j).toNat = j := UInt32.toNat_ofNat_of_lt' (by simp [UInt32.size]; omega)
   dsimp only
   simp only [varFlags, hfv, hjn]
-  have e1 : (s.flags.get! j &&& VarFlags.eliminated != 0) = false := hel j hj
+  by_cases hel : elimF s.flags j = true
+  · have e1 : (s.flags.get! j &&& VarFlags.eliminated != 0) = true := hel
+    simp only [e1, ite_true]
+    exact ⟨_, rfl, hb.elim hF hj hel⟩
+  have hel : elimF s.flags j = false := by simpa using hel
+  have e1 : (s.flags.get! j &&& VarFlags.eliminated != 0) = false := hel
   simp only [e1, Bool.false_eq_true, ite_false]
   have hEMj : EM.get! j = s.exportMap.get! j := by rw [hb.em j]; simp
   have hvs : vs = UInt32.ofNat (cntK s.flags j) := hb.vars
@@ -417,7 +457,7 @@ theorem compactLiterals_spec (s : Solver) (hF : EMFacts s) (hel : ∀ v < s.vars
       have e5 : (EM.get! j != 0) = true := by
         rw [hEMj]; have := hF.pos j hj; simp only [bne_iff_ne, ne_eq]; intro h0; rw [h0] at this; simp at this
       simp only [e5, ite_true]
-      exact ⟨_, rfl, hb.drop hF hj hd⟩
+      exact ⟨_, rfl, hb.drop hF hj (clrV_of_dropV hd hel)⟩
 
 end Solver
 end LeanKissat

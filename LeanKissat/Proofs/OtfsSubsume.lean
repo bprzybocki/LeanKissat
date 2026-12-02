@@ -82,6 +82,93 @@ theorem shr_setGlue (w g : UInt32) :
     (((w &&& ~~~MAX_GLUE) ||| (g &&& MAX_GLUE)) &&& ClauseHeader.shrunkenBit != 0) = (w &&& ClauseHeader.shrunkenBit != 0) :=
   shrunken_setGlue w g
 
+/-- `last_irredundant` after `kissat_update_last_irredundant`. -/
+def updLI (li r : Ref) (n : Nat) : Ref :=
+  if (li != INVALID_REF && r ≤ li) = true then li else if UInt32.ofNat n ≤ r then INVALID_REF else r
+
+theorem updateLastIrredundant_li (u : Solver) (r : Ref) :
+    (u.updateLastIrredundant r).lastIrredundant = updLI u.lastIrredundant r u.arena.sizeWards := by
+  unfold updateLastIrredundant updLI
+  split
+  · rfl
+  · split <;> rfl
+
+theorem setRedundant_sizeWards (a : Arena) (r : Ref) (b : Bool) : (a.setRedundant r b).sizeWards = a.sizeWards := by
+  simp [Arena.setRedundant, Arena.setFlag, Arena.setWord0, Arena.sizeWards, U32Vec.size_set!]
+
+theorem updLI_spec (li r : Ref) (n : Nat) (hn : n ≤ 2 ^ 31) (hr : r.toNat < n) (hli : li ≠ INVALID_REF) :
+    updLI li r n ≠ INVALID_REF ∧ r ≤ updLI li r n ∧ li ≤ updLI li r n := by
+  unfold updLI
+  split
+  · rename_i h
+    simp only [Bool.and_eq_true, bne_iff_ne, ne_eq, decide_eq_true_eq] at h
+    exact ⟨hli, h.2, UInt32.le_refl _⟩
+  · rename_i h
+    simp only [Bool.and_eq_true, bne_iff_ne, ne_eq, decide_eq_true_eq, not_and] at h
+    have hlt : li < r := by
+      have := h hli; rw [UInt32.not_le] at this; exact this
+    have hn' : ¬ UInt32.ofNat n ≤ r := by
+      rw [UInt32.le_iff_toNat_le, UInt32.toNat_ofNat_of_lt' (by show n < 4294967296; omega)]; omega
+    rw [ite_eq_right hn']
+    refine ⟨fun e => ?_, UInt32.le_refl _, UInt32.le_of_lt hlt⟩
+    have : r.toNat = 4294967295 := by rw [e]; rfl
+    omega
+
+theorem OFr.setLi (u : Solver) (x : Ref) : OFr { u with lastIrredundant := x } u := by
+  constructor <;> rfl
+
+/-- `last_irredundant` and the redundancy of the subsuming clause after on-the-fly subsumption: unchanged,
+  or the subsuming clause is promoted to irredundant (the subsumed clause is irredundant). -/
+theorem subsume_li (t : Solver) (c : CRef) (d : Ref) :
+    ((t.onTheFlySubsume c d).lastIrredundant = (t.markClauseAsGarbage d).lastIrredundant ∧
+      ∀ r, c = .large r → (t.onTheFlySubsume c d).arena.redundant r = (t.markClauseAsGarbage d).arena.redundant r) ∨
+    ∃ r, c = .large r ∧ (t.markClauseAsGarbage d).arena.redundant d = false ∧
+      (t.markClauseAsGarbage d).arena.redundant r = true ∧
+      (t.onTheFlySubsume c d).lastIrredundant =
+        updLI (t.markClauseAsGarbage d).lastIrredundant r (t.markClauseAsGarbage d).arena.sizeWards := by
+  unfold onTheFlySubsume
+  generalize t.markClauseAsGarbage d = t1
+  have k : ∀ (x y : UInt32), (x = 0 ↔ y = 0) → (x != 0) = (y != 0) := by
+    intro x y h; cases h1 : (x != 0) <;> cases h2 : (y != 0) <;> simp_all
+  cases c with
+  | binConflict =>
+    dsimp only
+    split
+    · exact Or.inl ⟨rfl, fun r h => by cases h⟩
+    · split
+      · exact Or.inl ⟨rfl, fun r h => by cases h⟩
+      · exact Or.inl ⟨rfl, fun r h => by cases h⟩
+  | large r =>
+    dsimp only
+    split
+    · split
+      · unfold promoteClause
+        split
+        · exact Or.inl ⟨rfl, fun r' _ => rfl⟩
+        · refine Or.inl ⟨rfl, fun r' h => ?_⟩
+          cases h
+          show (t1.arena.setGlue r _).redundant r = t1.arena.redundant r
+          unfold Arena.setGlue Arena.redundant Arena.flag
+          by_cases hb : Arena.base r < t1.arena.words.size
+          · rw [Arena.word0_setWord0 _ _ _ hb]
+            simp only [MAX_GLUE, ClauseHeader.redundantBit]
+            exact k _ _ (by constructor <;> intro h <;> bv_k)
+          · unfold Arena.setWord0 Arena.word0
+            rw [U32Vec.get!_set!]; rw [ite_eq_right (fun h => hb h.2)]
+      · exact Or.inl ⟨rfl, fun r' _ => rfl⟩
+    · rename_i hred
+      split
+      · exact Or.inl ⟨rfl, fun r' _ => rfl⟩
+      · split
+        · rename_i hc _
+          right
+          refine ⟨r, rfl, by simpa using hred, by simpa using hc, ?_⟩
+          show (({ t1 with arena := t1.arena.setRedundant r false } : Solver).updateLastIrredundant r).lastIrredundant = _
+          rw [updateLastIrredundant_li]
+          show updLI t1.lastIrredundant r (t1.arena.setRedundant r false).sizeWards = _
+          rw [setRedundant_sizeWards]
+        · exact Or.inl ⟨rfl, fun r' _ => rfl⟩
+
 /-- The arena effect of on-the-fly subsumption after marking the subsumed clause garbage. -/
 theorem onTheFlySubsume_flags (t : Solver) (c : CRef) (d : Ref) :
     (t.onTheFlySubsume c d).flags = (t.markClauseAsGarbage d).flags := by
@@ -96,7 +183,8 @@ theorem onTheFlySubsume_flags (t : Solver) (c : CRef) (d : Ref) :
     all_goals ((try unfold promoteClause); (try unfold updateLastIrredundant); (repeat' split) <;> rfl)
 
 theorem subsume_frame (t : Solver) (c : CRef) (d : Ref) :
-    lfTuple (t.onTheFlySubsume c d) = lfTuple (t.markClauseAsGarbage d) ∧
+    lfTuple (t.onTheFlySubsume c d) = lfTuple { t.markClauseAsGarbage d with
+      lastIrredundant := (t.onTheFlySubsume c d).lastIrredundant } ∧
     (t.onTheFlySubsume c d).watches = (t.markClauseAsGarbage d).watches ∧
     actF (t.onTheFlySubsume c d).flags = actF (t.markClauseAsGarbage d).flags ∧
     ((t.onTheFlySubsume c d).arena = (t.markClauseAsGarbage d).arena ∨
@@ -145,7 +233,9 @@ theorem subsume_frame (t : Solver) (c : CRef) (d : Ref) :
       split
       · rename_i hc
         exact ⟨rfl, rfl, rfl, Or.inl rfl, fun r' h _ _ => by cases h; exact Or.inl ⟨rfl, by simpa using hc⟩⟩
-      · have hl : ∀ u : Solver, lfTuple (u.updateLastIrredundant r) = lfTuple u ∧ (u.updateLastIrredundant r).arena = u.arena ∧
+      · have hl : ∀ u : Solver, lfTuple (u.updateLastIrredundant r) =
+              lfTuple { u with lastIrredundant := (u.updateLastIrredundant r).lastIrredundant } ∧
+            (u.updateLastIrredundant r).arena = u.arena ∧
             (u.updateLastIrredundant r).watches = u.watches ∧ (u.updateLastIrredundant r).flags = u.flags := by
           intro u; unfold updateLastIrredundant; split
           · exact ⟨rfl, rfl, rfl, rfl⟩
@@ -155,10 +245,11 @@ theorem subsume_frame (t : Solver) (c : CRef) (d : Ref) :
         split
         · obtain ⟨l1, l2, l3, l4⟩ := hl ({ t1 with arena := t1.arena.setRedundant r false } : Solver)
           generalize ({ t1 with arena := t1.arena.setRedundant r false } : Solver).updateLastIrredundant r = u at l1 l2 l3 l4
-          have hu : lfTuple u = lfTuple t1 := by rw [l1]; unfold lfTuple anaSide; rfl
+          have hu : lfTuple u = lfTuple { t1 with lastIrredundant := u.lastIrredundant } := by
+            rw [l1]; unfold lfTuple anaSide; rfl
           refine ⟨?_, ?_, ?_, Or.inr ⟨r, rfl, _, ?_, (gr_setRed _).1, (gr_setRed _).2.1,
             Or.inr ⟨by simpa using hred, (gr_setRed _).2.2⟩⟩, fun r' h _ _ => ?_⟩
-          · rw [← hu]; unfold lfTuple anaSide; rfl
+          · unfold lfTuple anaSide at hu ⊢; exact hu
           · rw [← l3]
           · rw [← l4]
           · show u.arena = _; rw [l2]; rfl
@@ -186,8 +277,9 @@ theorem subsume_next {Φ : (Nat → Bool) → Prop} {s t : Solver} {c : CRef} {L
     rw [onTheFlySubsume_flags]; exact markClauseAsGarbage_fxS t d
   obtain ⟨m1, m2, m3, m4⟩ := markClauseAsGarbage_lf t d
   obtain ⟨u1, u2, u3, u4, u5⟩ := subsume_frame t c d
-  generalize ht1 : t.markClauseAsGarbage d = t1 at m1 m2 m3 m4 u1 u2 u3 u4 u5
-  generalize ht2 : t.onTheFlySubsume c d = t2 at u1 u2 u3 u4 u5 hfx
+  have u6 := subsume_li t c d
+  generalize ht1 : t.markClauseAsGarbage d = t1 at m1 m2 m3 m4 u1 u2 u3 u4 u5 u6
+  generalize ht2 : t.onTheFlySubsume c d = t2 at u1 u2 u3 u4 u5 u6 hfx
   obtain ⟨G1, G2, G3⟩ := setGarbage_gset hs.layout hd.1
   rw [← m2] at G1 G2 G3
   have hl1 : t1.arena.Layout := G1.layout hs.layout
@@ -236,7 +328,7 @@ theorem subsume_next {Φ : (Nat → Bool) → Prop} {s t : Solver} {c : CRef} {L
         · left; unfold redundant flag; rw [H2, e]; exact (gf r hr).1
         · right; refine ⟨by rw [← (gf d hd.1).1]; exact e1, by unfold redundant flag; rw [H2]; exact e2⟩
   obtain ⟨A1, A2, A3, A4, A5, A6, A7⟩ := hA
-  have hF : OFr t2 t := (OFr.of_lf (u1.trans m1))
+  have hF : OFr t2 t := (OFr.of_lf u1).trans ((OFr.setLi t1 _).trans (OFr.of_lf m1))
   have hw : t2.watches = t.watches := u2.trans m3
   have hrefs : t2.refsL = t.refsL := A1
   have hcl : ∀ x ∈ t.refsL, t2.clauseL x = t.clauseL x := fun x hx => (A3 x hx).2.1
@@ -286,7 +378,8 @@ theorem subsume_next {Φ : (Nat → Bool) → Prop} {s t : Solver} {c : CRef} {L
     have hW := hs.ws
     refine ⟨fun l => by unfold watchesOf; rw [hw]; exact hW.words l, fun l b r he => ?_, fun r hr => ?_,
       fun a b hab => ?_, by rw [hF.delayed]; exact hW.delayed, by rw [hw, hF.vars]; exact hW.watchesSize,
-      by rw [hF.vars]; exact hW.varsBound, fun a b => by rw [hent, hent]; exact hW.binCnt a b⟩
+      by rw [hF.vars]; exact hW.varsBound, fun a b => by rw [hent, hent]; exact hW.binCnt a b,
+      fun l hl => by rw [hent]; rw [hF.vars] at hl; exact hW.high l hl⟩
     · rw [hent] at he
       obtain ⟨g1, g2⟩ := hW.refOK l b r he
       refine ⟨by rw [hrefs]; exact g1, fun hg => ?_⟩
@@ -345,9 +438,11 @@ theorem subsume_next {Φ : (Nat → Bool) → Prop} {s t : Solver} {c : CRef} {L
     · have := hs.rsizes; unfold ReasonSizes at *; rw [hF.asg, hF.vars, eTr]; exact this
   have hstale : StaleOK t2 := hO.stale.of_reasons eT eL hF.level (fun l htl _ hr => hRA l htl hr)
   have hc01 : t2.conflictLit0 = t.conflictLit0 ∧ t2.conflictLit1 = t.conflictLit1 := by
-    have := u1.trans m1; unfold lfTuple anaSide at this; simp only [Prod.mk.injEq] at this
-    obtain ⟨_, ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, c0, c1, _⟩, _⟩ := this
-    exact ⟨c0, c1⟩
+    have h1 := u1; unfold lfTuple anaSide at h1; simp only [Prod.mk.injEq] at h1
+    have h2 := m1; unfold lfTuple anaSide at h2; simp only [Prod.mk.injEq] at h2
+    obtain ⟨_, ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, c0, c1, _⟩, _⟩ := h1
+    obtain ⟨_, ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, c0', c1', _⟩, _⟩ := h2
+    exact ⟨c0.trans c0', c1.trans c1'⟩
   have hcsz : t2.crefSize c = t.crefSize c := by
     cases c with
     | binConflict => rfl
@@ -423,9 +518,80 @@ theorem subsume_next {Φ : (Nat → Bool) → Prop} {s t : Solver} {c : CRef} {L
           · exact h2
         · rw [A6 r hr.1 (fun r' hcr e' => hc ⟨r', hcr, e'⟩)]; exact hred
     · exact ⟨[a, b], Or.inr ⟨a, b, (hbin a b).mpr hab, rfl⟩, fun x hx => Or.inl hx⟩
+  have hxi : XInv s → XInv t2 := by
+    intro hx
+    have xt := hO.x hx
+    have hli1 : LKey t1 = LKey t := lfTuple_li m1
+    have hfr2 : t2.firstReducible = t.firstReducible := by
+      have h1 := lfTuple_li u1
+      have h2 := LKey.fr h1
+      rw [← LKey.fr hli1]; exact h2
+    have hrx : ∀ x, t2.LiveRef x → t.LiveRef x → (∀ r, c = .large r → x ≠ r) →
+        t2.arena.redundant x = t.arena.redundant x := fun x _ hxt hne => A6 x hxt.1 hne
+    -- the live redundant clauses of `t2` are live redundant clauses of `t`
+    have hRsub : ∀ x, t2.LiveRef x → t2.arena.redundant x = true → t.LiveRef x ∧ t.arena.redundant x = true := by
+      intro x hx2 hr2
+      obtain ⟨hxt, -⟩ := (hlive x).mp hx2
+      refine ⟨hxt, ?_⟩
+      by_cases hc : ∃ r, c = .large r ∧ x = r
+      · obtain ⟨r, hcr, rfl⟩ := hc
+        rcases A7 x hcr with h1 | ⟨_, h2⟩
+        · rw [← h1]; exact hr2
+        · rw [h2] at hr2; exact absurd hr2 (by simp)
+      · rw [← hrx x hx2 hxt (fun r hcr e => hc ⟨r, hcr, e⟩)]; exact hr2
+    have hfr : FROK t2 := xt.fr.monoR hfr2 hRsub (fun x hx => by unfold refsL at *; rw [A1]; exact hx)
+    refine XInv.of_li xt (fun x hx2 hred2 => ?_) hfr (fun e he => Or.inl (hInDB e he))
+    obtain ⟨hxt, hxd⟩ := (hlive x).mp hx2
+    rcases u6 with ⟨hl1, hrr⟩ | ⟨r, hcr, hdr, hrr1, hl2⟩
+    · have hrx' : t.arena.redundant x = false := by
+        by_cases hc : ∃ r, c = .large r ∧ x = r
+        · obtain ⟨r, hcr, rfl⟩ := hc
+          rw [← (G1.flags hxt.1).1, ← hrr x hcr]; exact hred2
+        · rw [← hrx x hx2 hxt (fun r hcr e => hc ⟨r, hcr, e⟩)]; exact hred2
+      rcases xt.li x hxt hrx' with g | ⟨g1, g2⟩
+      · left; rw [hl1, LKey.li hli1]; exact g
+      · right
+        exact ⟨by rw [hl1, LKey.li hli1]; exact g1, fun c' hc' hcr' => g2 c' (hRsub c' hc' hcr').1 (hRsub c' hc' hcr').2⟩
+    · left
+      have hrc := hO.conflict; rw [hcr] at hrc
+      have hr : r ∈ t.arena.chain 0 t.arena.sizeWards := hrc.1.1
+      have hrlive : t.LiveRef r := hrc.1
+      have hrred : t.arena.redundant r = true := by rw [← (G1.flags hr).1]; exact hrr1
+      have hn : t1.arena.sizeWards ≤ 2 ^ 31 := hl1.bound
+      have hrn : r.toNat < t1.arena.sizeWards := by
+        have h1 := hl1.mem_bounds (show r ∈ t1.arena.chain 0 t1.arena.sizeWards by rw [hch1]; exact hr)
+        have h2 := Arena.wardsOfClause_pos (t1.arena.ext r)
+        omega
+      have hxr : x ≠ r → t.arena.redundant x = false := fun e => by
+        rw [← hrx x hx2 hxt (fun r' hcr' e' => by cases hcr.symm.trans hcr'; exact e e')]; exact hred2
+      rw [hl2]
+      by_cases hli0 : t1.lastIrredundant = INVALID_REF
+      · have hn' : ¬ UInt32.ofNat t1.arena.sizeWards ≤ r := by
+          rw [UInt32.le_iff_toNat_le, UInt32.toNat_ofNat_of_lt' (by show t1.arena.sizeWards < 4294967296; omega)]
+          omega
+        have e : updLI t1.lastIrredundant r t1.arena.sizeWards = r := by
+          unfold updLI; rw [hli0]; simp only [bne_self_eq_false, Bool.false_and, Bool.false_eq_true, ite_false]
+          rw [ite_eq_right hn']
+        rw [e]
+        refine ⟨fun e' => ?_, ?_⟩
+        · have : r.toNat = 4294967295 := by rw [e']; rfl
+          omega
+        · by_cases ex : x = r
+          · rw [ex]; exact UInt32.le_refl _
+          · rcases xt.li x hxt (hxr ex) with g | ⟨-, g2⟩
+            · exact absurd (by rw [← LKey.li hli1]; exact hli0) g.1
+            · exact UInt32.le_of_lt (g2 r hrlive hrred)
+      · obtain ⟨k1, k2, k3⟩ := updLI_spec t1.lastIrredundant r t1.arena.sizeWards hn hrn hli0
+        refine ⟨k1, ?_⟩
+        by_cases e : x = r
+        · rw [e]; exact k2
+        · rcases xt.li x hxt (hxr e) with g | ⟨g1, -⟩
+          · exact UInt32.le_trans g.2 (by rw [← LKey.li hli1]; exact k3)
+          · exact absurd (by rw [LKey.li hli1]; exact g1) hli0
   exact ⟨hinvA, hstale, hstp, hconf, hinvP, hF.trans hO.fr, hrefs.trans hO.refs, hO.mono.trans hmono,
     fun ha => (hO.act ha).of_mem (u3.trans m4) hF.asg hF.vars hF.queue hF.scores hF.stable hfx
-      (unitsKey_eq hF.units hF.importLit hF.importBits hF.exportMap hF.extend) (fun e he x hx => Or.inl ⟨e, hInDB e he, hx⟩)⟩
+      (unitsKey_eq hF.units hF.importLit hF.importBits hF.exportMap hF.extend) (fun e he x hx => Or.inl ⟨e, hInDB e he, hx⟩),
+    hxi⟩
 
 end Solver
 end LeanKissat

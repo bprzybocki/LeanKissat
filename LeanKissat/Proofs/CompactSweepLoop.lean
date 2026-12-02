@@ -22,7 +22,8 @@ theorem rootT_congr' {s w : Solver} (h : s.asg = { w.asg with aReason := s.asg.a
 theorem sweepLoop_couple {w : Solver} {Q : List Ref} {m : Lit → Lit} {mv : Lit → Prop}
     (hp : SwPre w 0 Q) (hm : MapOK w Q mapLiteralNoCompact) (hH : SwMapH w Q m mv) :
     ∀ (fuel : Nat) (a b : Solver) (st : SweepState) (src : Ref) (rest D N : List Ref),
-    rest.length ≤ fuel → SwI w 0 Q mapLiteralNoCompact a st src rest D N → SwR m mv N st.dst src a b →
+    rest.length ≤ fuel → SwI w 0 Q mapLiteralNoCompact a st src rest D N → SwK w 0 a st N →
+    SwR m mv N st.dst src a b →
     ((a.sweepLoop mapLiteralNoCompact 0 (UInt32.ofNat w.arena.sizeWards) st src fuel).1.notPorted = true ∧
       (b.sweepLoop m 0 (UInt32.ofNat w.arena.sizeWards) st src fuel).1.notPorted = true) ∨
     ((a.sweepLoop mapLiteralNoCompact 0 (UInt32.ofNat w.arena.sizeWards) st src fuel).2 =
@@ -39,14 +40,14 @@ theorem sweepLoop_couple {w : Solver} {Q : List Ref} {m : Lit → Lit} {mv : Lit
   intro fuel
   induction fuel with
   | zero =>
-    intro a b st src rest D N hf hI hR
+    intro a b st src rest D N hf hI hK hR
     have : rest = [] := List.eq_nil_of_length_eq_zero (by omega)
     subst this
     have hq : D = Q := by have := hI.qsplit; simp at this; exact this.symm
     subst hq
     right; exact ⟨rfl, src, N, hI, hR⟩
   | succ n ih =>
-    intro a b st src rest D N hf hI hR
+    intro a b st src rest D N hf hI hK hR
     unfold sweepLoop
     cases rest with
     | nil =>
@@ -95,7 +96,7 @@ theorem sweepLoop_couple {w : Solver} {Q : List Ref} {m : Lit → Lit} {mv : Lit
           rw [(rootF_congr hI.asg _).1] at hf; rw [(rootF_congr hI.asg _).2.1] at ht
           exact hH.moved src hsrcQ (by rw [← hga]; exact hg) _ (hmemA k hk) hf ht)
       rw [← c1]
-      rcases sweepClause_spec hp hm hI with hnp | ⟨N', hN', hI'⟩
+      rcases sweepClause_spec hp hm hI hK with hnp | ⟨N', hN', hI', hK'⟩
       · left
         have hnpb : (b.sweepClause m 0 st src).1.notPorted = true := by
           rcases c3 with ⟨_, h⟩ | ⟨_, h⟩ <;> rw [stripC_np h.strip]; exact hnp; exact hnp
@@ -118,7 +119,7 @@ theorem sweepLoop_couple {w : Solver} {Q : List Ref} {m : Lit → Lit} {mv : Lit
               have e2 := hpre.end_eq
               omega
             · exact h
-        exact ih _ _ _ _ rest' (D ++ [src]) N' (by simp at hf; omega) hI' hR'
+        exact ih _ _ _ _ rest' (D ++ [src]) N' (by simp at hf; omega) hI' hK' hR'
 
 
 /-- The relation after the sweep: the chain clauses `N` of the non-compacting result are mapped. -/
@@ -171,7 +172,8 @@ theorem sparseSweep_couple {w v : Solver} {Q : List Ref} {m : Lit → Lit} {mv :
   have hlen := hp.lq.length_le
   have L := sweepLoop_couple hp hm hH w.arena.sizeWards w v _ 0 Q [] [] (by omega) (sweep_init hp
     { dst := 0, lastIrredundant := if (0 : Ref) != 0 then
-        (if w.lastIrredundant == INVALID_REF then none else some w.lastIrredundant) else none } rfl rfl) hR0
+        (if w.lastIrredundant == INVALID_REF then none else some w.lastIrredundant) else none } rfl rfl)
+    (swk_init0 w) hR0
   generalize w.sweepLoop mapLiteralNoCompact 0 (UInt32.ofNat w.arena.sizeWards)
     { dst := 0, lastIrredundant := if (0 : Ref) != 0 then
         (if w.lastIrredundant == INVALID_REF then none else some w.lastIrredundant) else none }

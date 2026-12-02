@@ -124,7 +124,8 @@ theorem sinv_newVar {Φ : (Nat → Bool) → Prop} {s : Solver} (IL : U32Vec) (I
    ⟨hs.levelOK.1, hs.levelOK.2, hs.levelOK.3, hs.levelOK.4, hs.levelOK.5, hs.levelOK.6, hs.levelOK.7,
     hs.levelOK.8, hs.levelOK.9, hs.levelOK.10⟩,
    ⟨hs.ws.1, hs.ws.2, fun r hr' => ?_, fun a b hab => ?_, hs.ws.5, by rw [hv]; exact hr.watches,
-    by rw [hv]; exact hr.small, hs.ws.binCnt⟩, hs.layout, hs.reasons, hs.roots, ?_, hs.db, hs.binImp⟩
+    by rw [hv]; exact hr.small, hs.ws.binCnt, fun l hl => hs.ws.high l (by rw [hv] at hl; omega)⟩,
+    hs.layout, hs.reasons, hs.roots, ?_, hs.db, hs.binImp⟩
   · obtain ⟨l1, l2, l3, l4, l5, l6, l7⟩ := hs.ws.live r hr'
     exact ⟨l1, l2, l3, l4, l5, l6, fun x hx => mono x (l7 x hx)⟩
   · obtain ⟨b1, b2, b3, b4⟩ := hs.ws.bin a b hab

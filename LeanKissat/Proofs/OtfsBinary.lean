@@ -261,6 +261,8 @@ structure BnRel (s t : Solver) (R : Ref) (a b : Lit) : Prop where
   large : ∀ l b' r, r ≠ R → (WEntry.large b' r ∈ t.entries l ↔ WEntry.large b' r ∈ s.entries l)
   count : ∀ l r, r ≠ R → countRef r (t.entries l) = countRef r (s.entries l)
   bcnt : ∀ x y, (t.entries x).count (.bin y) = (t.entries y).count (.bin x)
+  high : ∀ l : Lit, 2 * s.vars.toNat ≤ l.toNat → t.entries l = []
+  li : LKey t = LKey s
 
 theorem filter_keep_bin {r : Ref} {E : List WEntry} {x : Lit} : WEntry.bin x ∈ E.filter (keepRef r) ↔ WEntry.bin x ∈ E := by
   rw [mem_filter_keepRef]; exact ⟨fun h => h.1, fun h => ⟨h, fun b e => by cases e⟩⟩
@@ -319,7 +321,8 @@ theorem bin_rel {s : Solver} (hW : s.WatchStruct) {R : Ref} (hR : s.LiveRef R) (
     by rw [show ({ s4 with conflictLit0 := a, conflictLit1 := b } : Solver).flags = s4.flags from rfl, hm5, hs3x],
     rfl, rfl, by rw [show ({ s4 with conflictLit0 := a, conflictLit1 := b } : Solver).arena = s4.arena from rfl, m2, hs3f.2.1],
     fun l => ?_, by rw [show ({ s4 with conflictLit0 := a, conflictLit1 := b } : Solver).watches = s4.watches from rfl, m3, v2, u2, hsz1],
-    fun x y => ?_, fun l b' r hr => ?_, fun l r hr => ?_, fun x y => ?_⟩
+    fun x y => ?_, fun l b' r hr => ?_, fun l r hr => ?_, fun x y => ?_, fun l hl => ?_,
+    by show LKey s4 = LKey s; exact lfTuple_li (m1.trans hs3f.1)⟩
   · have := OFr.of_lf (m1.trans hs3f.1)
     exact ⟨this.asg, this.level, this.frameTrail, this.propagate, this.delayed, this.marks, this.ll, this.queue,
       this.scores, this.stable, this.vars, this.options, this.watching, this.clause, this.analyzed, this.inconsistent,
@@ -342,6 +345,14 @@ theorem bin_rel {s : Solver} (hW : s.WatchStruct) {R : Ref} (hR : s.LiveRef R) (
       intro l z; rw [hent l]; split <;> split <;> simp only [count_bin_filter_keepRef]
     show (s4.entries x).count _ = (s4.entries y).count _
     rw [hbc, hbc]; exact w1.binCnt x y
+  · show s4.entries l = []
+    have g7 := (hW.live R hR).2.2.2.2.2.2
+    have h0 : l ≠ s.lit0 R := by
+      intro e; subst e; have := validLit_lt (g7 _ (lit_mem_litsL _ _ 0 (by omega))); unfold lit0 at hl; omega
+    have h1 : l ≠ s.lit1 R := by
+      intro e; subst e; have := validLit_lt (g7 _ (lit_mem_litsL _ _ 1 (by omega))); unfold lit1 at hl; omega
+    rw [hent l, ite_eq_right h1, ite_eq_right h0]
+    exact w1.high l (by simpa [watchBinary, watchOther, modifyWatches] using hl)
 
 end Solver
 end LeanKissat
@@ -449,7 +460,8 @@ theorem bin_next {Φ : (Nat → Bool) → Prop} {s : Solver} {L P p : Nat} {uip 
   -- the watch structure
   have hWt : t.WatchStruct := by
     refine ⟨H.words, fun l b' r he => ?_, fun r hr => ?_, fun x y hxy => ?_, by rw [F.delayed]; exact hs.ws.delayed,
-      by rw [H.wsize, F.vars]; exact hs.ws.watchesSize, by rw [F.vars]; exact hs.ws.varsBound, H.bcnt⟩
+      by rw [H.wsize, F.vars]; exact hs.ws.watchesSize, by rw [F.vars]; exact hs.ws.varsBound, H.bcnt,
+      fun l hl => H.high l (by rw [F.vars] at hl; exact hl)⟩
     · by_cases hr : r = R
       · subst hr; exact ⟨by rw [hrefs]; exact hRr, fun hg => by rw [G2] at hg; exact absurd hg (by simp)⟩
       · obtain ⟨g1', g2'⟩ := hs.ws.refOK l b' r ((H.large l b' r hr).mp he)
@@ -587,8 +599,19 @@ theorem bin_next {Φ : (Nat → Bool) → Prop} {s : Solver} {L P p : Nat} {uip 
     · exact key a b (Or.inl ⟨rfl, rfl⟩)
     · exact key b a (Or.inr ⟨rfl, rfl⟩)
     · rw [eFr, invSAt_congr F.asg F.frameTrail]; exact hinvP d hd'
-  refine ⟨⟨hinvA, hstale, hstp, hconf, hinvP', F, hrefs, ?_, fun ha' => ?_⟩, H.c0, H.c1,
+  refine ⟨⟨hinvA, hstale, hstp, hconf, hinvP', F, hrefs, ?_, fun ha' => ?_, fun hx => ?_⟩, H.c0, H.c1,
     fun x hx hne => ⟨hlive' x hne, hcl x hx⟩⟩
+  rotate_left 2
+  · refine hx.of_new H.li (fun r hr => ?_) ?_ (fun d hd => ?_)
+    · have hne : r ≠ R := fun e => hnotR (e ▸ hr)
+      have hr' := (hlive' r hne).mp hr
+      exact ⟨hr', (G1.flags hr'.1).1⟩
+    · intro x hx; unfold refsL at *; rw [G1.chain hs.layout]; exact hx
+    · have hntR := hx.taut R hlive
+      rcases hInDB d hd with rfl | rfl | hd'
+      · exact Or.inr (hntR.sub (fun y hy => (habR y hy).1))
+      · exact Or.inr (hntR.sub (fun y hy => (habR y (by simp at hy ⊢; rcases hy with h | h <;> simp [h])).1))
+      · exact Or.inl hd'
   · apply IrrMono.mk'
     · intro d hd
       right

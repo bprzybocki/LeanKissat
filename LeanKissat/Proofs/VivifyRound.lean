@@ -15,7 +15,7 @@ open Arena
 theorem setVivify_af (t : Solver) (r : Ref) (b : Bool) (hl : t.arena.Layout) (hr : r ∈ t.arena.chain 0 t.arena.sizeWards) :
     AF { t with arena := t.arena.setVivify r b } t :=
   ⟨rfl, rfl, rfl, rfl, rfl, fun _ => rfl, rfl, setVivify_same hl hr b, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-    rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 theorem VC.setVivify {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (h : VC Φ s0 t) {r : Ref} (hr : r ∈ t.refsL)
     (b : Bool) : VC Φ s0 { t with arena := t.arena.setVivify r b } ∧
@@ -72,7 +72,7 @@ theorem vivifyRoundLoop_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} (limit
 /-- The search invariant at the root from the root-level invariants without the analysis. -/
 theorem SearchInvX.toSearchInv {Φ : (Nat → Bool) → Prop} {t : Solver} (h : SearchInvX Φ t)
     (hc : ∀ i b, AnaBit b → t.abit i b = false) (he : t.clause.size = 0) : SearchInv Φ t :=
-  ⟨h.inv, h.invS, hc, he, h.incons, h.watching, h.imp, h.marks, h.ll, h.act⟩
+  ⟨h.inv, h.invS, hc, he, h.incons, h.watching, h.imp, h.marks, h.ll, h.act, h.x⟩
 
 /-- A round state at the root is a probing state. -/
 theorem VC.pgood {Φ : (Nat → Bool) → Prop} {S t : Solver} (h : VC Φ S t) (hl : t.level = 0) : PGood Φ S t := by

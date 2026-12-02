@@ -87,6 +87,18 @@ structure WatchStruct (s : Solver) : Prop where
   varsBound : s.vars.toNat < 2 ^ 30
   /-- every binary clause is watched equally often in the watch lists of both its literals -/
   binCnt : ∀ a b, (s.entries a).count (.bin b) = (s.entries b).count (.bin a)
+  /-- the watch lists beyond the literals are empty -/
+  high : ∀ l : Lit, 2 * s.vars.toNat ≤ l.toNat → s.entries l = []
+
+/-- A list of entries without binary and large entries is empty. -/
+theorem entries_nil_of {L : List WEntry} (hb : ∀ b, WEntry.bin b ∉ L) (hl : ∀ b r, WEntry.large b r ∉ L) :
+    L = [] := by
+  cases L with
+  | nil => rfl
+  | cons e L =>
+    cases e with
+    | bin b => exact absurd (List.mem_cons_self) (hb b)
+    | large b r => exact absurd (List.mem_cons_self) (hl b r)
 
 theorem count_bin_ite (c : Prop) [Decidable c] (y z : Lit) :
     (if c then [WEntry.bin z] else []).count (.bin y) = if c ∧ y = z then 1 else 0 := by

@@ -101,6 +101,107 @@ theorem dropLast_fr (st : SweepState) (src first : Ref) :
     (st.dropLast src first).firstRedundant = st.firstRedundant := by
   unfold SweepState.dropLast; split <;> rfl
 
+/-! ### The arena bounds through the sweep -/
+
+/-- `last_irredundant` and `first_reducible` of the sweep state: the kept irredundant clauses are at or
+  before `last_irredundant` (also the live irredundant clauses before `start`), the kept redundant ones
+  at or after `first_reducible` (a kept clause). -/
+structure SwK (w : Solver) (start : Ref) (s : Solver) (st : SweepState) (N : List Ref) : Prop where
+  lia : ∀ y, st.lastIrredundant = some y → ∀ x, w.LiveRef x → w.arena.redundant x = false → x < start → x ≤ y
+  lib : ∀ n ∈ N, s.arena.redundant n = false → ∃ y, st.lastIrredundant = some y ∧ n ≤ y ∧ y.toNat < st.dst.toNat
+  frc : ∀ f, st.firstReducible = some f → f ∈ N
+  frd : ∀ n ∈ N, s.arena.redundant n = true → ∃ f, st.firstReducible = some f ∧ f ≤ n
+  frq : st.firstReducible = st.firstRedundant
+
+theorem sweepLarge_eqS (s : Solver) (dst src : Ref) (newSize : Nat) (L : SweepLits) (st : SweepState) :
+    ∃ S : Solver, s.sweepLarge dst src newSize L st = (S, { (if S.arena.redundant dst then
+      { st with firstReducible := if st.firstReducible.isNone then some dst else st.firstReducible,
+                firstRedundant := if st.firstRedundant.isNone then some dst else st.firstRedundant }
+      else { st with lastIrredundant := some dst }) with dst := S.arena.nextClause dst }) :=
+  ⟨(s.sweepLarge dst src newSize L st).1, by unfold sweepLarge; rfl⟩
+
+theorem red_lo {s s' : Solver} {start : Ref} {e : Nat} {N : List Ref} (hN : LayoutTo s.arena start e N)
+    (hlo : EqOn s'.arena s.arena 0 (4 * e)) : ∀ n ∈ N, s'.arena.redundant n = s.arena.redundant n := by
+  intro n hn
+  have hb := (hN.mem_bounds n hn).2.1
+  have hw := wardsOfClause_pos (s.arena.ext n)
+  have := (header_eq_of_eqOn (hlo.mono (Nat.zero_le _) (by omega) : EqOn s'.arena s.arena (4 * n.toNat) (4 * n.toNat + 3))).1
+  unfold redundant; exact flag_eq_of_word0 this _
+
+theorem SwK.drop {w : Solver} {start : Ref} {s s' : Solver} {st : SweepState} {N : List Ref} {src : Ref}
+    (hK : SwK w start s st N) (hN : LayoutTo s.arena start st.dst.toNat N) (hd2 : st.dst.toNat ≤ src.toNat)
+    (hlo : EqOn s'.arena s.arena 0 (4 * st.dst.toNat)) : SwK w start s' (st.dropLast src start) N := by
+  have hr := red_lo hN hlo
+  have hdst : (st.dropLast src start).dst = st.dst := by unfold SweepState.dropLast; split <;> rfl
+  have hfr : (st.dropLast src start).firstReducible = st.firstReducible := by
+    unfold SweepState.dropLast; split <;> rfl
+  refine ⟨fun y hy x hx hxr hxs => ?_, fun n hn hnr => ?_, fun f hf => hK.frc f (by rw [← hfr]; exact hf),
+    fun n hn hnr => by rw [hfr]; exact hK.frd n hn (by rw [← hr n hn]; exact hnr),
+    by rw [hfr, dropLast_fr]; exact hK.frq⟩
+  · unfold SweepState.dropLast at hy
+    by_cases h1 : (st.lastIrredundant == some src) = true
+    · rw [ite_eq_left h1] at hy
+      by_cases h0 : (start == 0) = true
+      · rw [ite_eq_left h0] at hy; simp at hy
+      · rw [ite_eq_right h0] at hy; simp only [Option.some.injEq] at hy; rw [← hy]; exact UInt32.le_of_lt hxs
+    · rw [ite_eq_right h1] at hy; exact hK.lia y hy x hx hxr hxs
+  · obtain ⟨y, hy, h1, h2⟩ := hK.lib n hn (by rw [← hr n hn]; exact hnr)
+    have hys : y ≠ src := fun e => by subst e; omega
+    have hne : (st.lastIrredundant == some src) = false := by rw [hy]; simp [hys]
+    refine ⟨y, ?_, h1, by rw [hdst]; exact h2⟩
+    unfold SweepState.dropLast; rw [hne]; simp [hy]
+
+theorem SwK.large {w : Solver} {start : Ref} {s S : Solver} {st : SweepState} {N : List Ref}
+    (hK : SwK w start s st N) (hN : LayoutTo s.arena start st.dst.toNat N) (hd1 : start.toNat ≤ st.dst.toNat)
+    (hlo : EqOn S.arena s.arena 0 (4 * st.dst.toNat))
+    (hlt : st.dst.toNat < (S.arena.nextClause st.dst).toNat) :
+    SwK w start S { (if S.arena.redundant st.dst then
+      { st with firstReducible := if st.firstReducible.isNone then some st.dst else st.firstReducible,
+                firstRedundant := if st.firstRedundant.isNone then some st.dst else st.firstRedundant }
+      else { st with lastIrredundant := some st.dst }) with dst := S.arena.nextClause st.dst } (N ++ [st.dst]) := by
+  have hr := red_lo hN hlo
+  have hNlt : ∀ n ∈ N, n.toNat < st.dst.toNat := fun n hn => by
+    have := (hN.mem_bounds n hn).2.1; have := wardsOfClause_pos (s.arena.ext n); omega
+  cases hb : S.arena.redundant st.dst
+  · -- an irredundant clause: it becomes the last irredundant one
+    simp only [Bool.false_eq_true, ite_false]
+    refine ⟨fun y hy x _ _ hxs => ?_, fun n hn hnr => ⟨st.dst, rfl, ?_, hlt⟩, fun f hf => ?_, fun n hn hnr => ?_,
+      hK.frq⟩
+    · simp only [Option.some.injEq] at hy; rw [← hy]
+      exact UInt32.le_iff_toNat_le.mpr (Nat.le_of_lt (Nat.lt_of_lt_of_le (UInt32.lt_iff_toNat_lt.mp hxs) hd1))
+    · rcases List.mem_append.mp hn with hn | hn
+      · exact UInt32.le_of_lt (UInt32.lt_iff_toNat_lt.mpr (hNlt n hn))
+      · simp at hn; rw [hn]; exact UInt32.le_refl _
+    · exact List.mem_append_left _ (hK.frc f hf)
+    · rcases List.mem_append.mp hn with hn | hn
+      · exact hK.frd n hn (by rw [← hr n hn]; exact hnr)
+      · simp at hn; rw [hn, hb] at hnr; simp at hnr
+  · -- a redundant clause: it may become the first reducible one
+    simp only [ite_true]
+    refine ⟨fun y hy x hx hxr hxs => hK.lia y hy x hx hxr hxs, fun n hn hnr => ?_, fun f hf => ?_, fun n hn hnr => ?_,
+      by show (if st.firstReducible.isNone then some st.dst else st.firstReducible) =
+        (if st.firstRedundant.isNone then some st.dst else st.firstRedundant); rw [hK.frq]⟩
+    · rcases List.mem_append.mp hn with hn | hn
+      · obtain ⟨y, hy, h1, h2⟩ := hK.lib n hn (by rw [← hr n hn]; exact hnr)
+        exact ⟨y, hy, h1, by show y.toNat < (S.arena.nextClause st.dst).toNat; omega⟩
+      · simp at hn; rw [hn, hb] at hnr; simp at hnr
+    · cases hf0 : st.firstReducible with
+      | none => rw [hf0] at hf; simp at hf; rw [← hf]; simp
+      | some f0 => rw [hf0] at hf; simp at hf; rw [← hf]; exact List.mem_append_left _ (hK.frc f0 hf0)
+    · cases hf0 : st.firstReducible with
+      | none =>
+        refine ⟨st.dst, by simp, ?_⟩
+        rcases List.mem_append.mp hn with hn | hn
+        · obtain ⟨f, hf, -⟩ := hK.frd n hn (by rw [← hr n hn]; exact hnr); rw [hf0] at hf; simp at hf
+        · simp at hn; rw [hn]; exact UInt32.le_refl _
+      | some f0 =>
+        refine ⟨f0, by simp, ?_⟩
+        rcases List.mem_append.mp hn with hn | hn
+        · obtain ⟨f, hf, h1⟩ := hK.frd n hn (by rw [← hr n hn]; exact hnr)
+          rw [hf0] at hf; simp at hf; rw [hf]; exact h1
+        · simp at hn; rw [hn]
+          exact UInt32.le_of_lt (UInt32.lt_iff_toNat_lt.mpr (hNlt f0 (hK.frc f0 hf0)))
+
 /-! ### Basic facts -/
 
 theorem lt_of_bound {w : Solver} (h : w.arena.Layout) {x : Ref} {e : Nat} (he : e ≤ w.arena.sizeWards)
@@ -987,17 +1088,35 @@ theorem filt_valid {w : Solver} {start : Ref} {Q : List Ref} (hp : SwPre w start
 theorem stripS_arena (t : Solver) (A : Arena) : stripS { t with arena := A } = stripS t := rfl
 theorem stripS_arena_asg (t : Solver) (A : Arena) (a : Asg) : stripS { t with arena := A, asg := a } = stripS t := rfl
 
+theorem swk_of_large {w : Solver} {start : Ref} {Q : List Ref} {m : Lit → Lit} {s S : Solver} {st st' : SweepState}
+    {src src' : Ref} {rest rest' D D' N : List Ref} (hKs : SwK w start s st N) (hI : SwI w start Q m s st src rest D N)
+    (hI' : SwI w start Q m S st' src' rest' D' (N ++ [st.dst]))
+    (hst' : st' = { (if S.arena.redundant st.dst then
+      { st with firstReducible := if st.firstReducible.isNone then some st.dst else st.firstReducible,
+                firstRedundant := if st.firstRedundant.isNone then some st.dst else st.firstRedundant }
+      else { st with lastIrredundant := some st.dst }) with dst := S.arena.nextClause st.dst })
+    (hlo : EqOn S.arena s.arena 0 (4 * st.dst.toNat)) : SwK w start S st' (N ++ [st.dst]) := by
+  have hb := (hI'.lnew.mem_bounds st.dst (by simp)).2.1
+  have hw := wardsOfClause_pos (S.arena.ext st.dst)
+  have hlt : st.dst.toNat < (S.arena.nextClause st.dst).toNat := by
+    have e : st'.dst = S.arena.nextClause st.dst := by rw [hst']
+    rw [← e]; omega
+  subst hst'
+  exact hKs.large hI.lnew hI.dst1 hlo hlt
+
 /-- One step of the clause loop of the sweep. -/
 theorem sweepClause_spec {w : Solver} {start : Ref} {Q : List Ref} {m : Lit → Lit} {s : Solver} {st : SweepState} {src : Ref}
-    {rest D N : List Ref} (hp : SwPre w start Q) (hm : MapOK w Q m) (hI : SwI w start Q m s st src (src :: rest) D N) :
+    {rest D N : List Ref} (hp : SwPre w start Q) (hm : MapOK w Q m) (hI : SwI w start Q m s st src (src :: rest) D N)
+    (hKs : SwK w start s st N) :
     (s.sweepClause m start st src).1.notPorted = true ∨
     ∃ N', (N' = N ∨ N' = N ++ [st.dst]) ∧
       SwI w start Q m (s.sweepClause m start st src).1 (s.sweepClause m start st src).2 (w.arena.nextClause src)
-      rest (D ++ [src]) N' := by
+      rest (D ++ [src]) N' ∧ SwK w start (s.sweepClause m start st src).1 (s.sweepClause m start st src).2 N' := by
   obtain ⟨hlt, hsh, hnext, hrest, e0, e2, en⟩ := hI.head
   unfold sweepClause
   by_cases hg : s.arena.garbage src = true
-  · rw [ite_eq_left hg]; exact Or.inr ⟨N, Or.inl rfl, sweep_garbage hp hI hg⟩
+  · rw [ite_eq_left hg]
+    exact Or.inr ⟨N, Or.inl rfl, sweep_garbage hp hI hg, hKs.drop hI.lnew hI.dst2 (fun _ _ _ => rfl)⟩
   rw [ite_eq_right hg]
   dsimp only
   have hgA : w.arena.garbage src = false := by
@@ -1027,7 +1146,8 @@ theorem sweepClause_spec {w : Solver} {start : Ref} {Q : List Ref} {m : Lit → 
     have hc : ((!false) = true) = True := by simp
     simp only [hc, ite_true]
     right
-    refine ⟨N, Or.inl rfl, sweep_sat_inv hp hI hgA (p7 rfl) ?_ ?_ ?_ ?_ ?_ ?_⟩
+    refine ⟨N, Or.inl rfl, sweep_sat_inv hp hI hgA (p7 rfl) ?_ ?_ ?_ ?_ ?_ ?_,
+      hKs.drop hI.lnew hI.dst2 (by split <;> exact hlo)⟩
     · split <;> exact hsz
     · split <;> exact hlo
     · split <;> exact hhi
@@ -1067,7 +1187,8 @@ theorem sweepClause_spec {w : Solver} {start : Ref} {Q : List Ref} {m : Lit → 
       · rw [e]; right
         refine ⟨N, Or.inl rfl, sweep_bin_inv hp hI hgA hK hxv hyv (by rw [c2]; exact hsz) (by rw [c2]; exact hlo)
           (by rw [c2]; exact hhi) hwat (by rw [hasc]; exact hI.asg) (by rw [hasc]; exact ⟨rfl, rfl⟩)
-          (fun i b _ => by unfold abit abits; rw [hasc]) (Or.inl ⟨fun l => ?_, hnoR (by rw [← hrbit]; exact hr)⟩) hfr⟩
+          (fun i b _ => by unfold abit abits; rw [hasc]) (Or.inl ⟨fun l => ?_, hnoR (by rw [← hrbit]; exact hr)⟩) hfr,
+          hKs.drop hI.lnew hI.dst2 (by rw [c2]; exact hlo)⟩
         simp [reasonOf, reasonIdx, binOf, isBinaryReason, abit, abits, hasc]
       · rw [e]; right
         have hvars : s.vars = w.vars := by have := congrArg Solver.vars hI.frame; exact this
@@ -1103,7 +1224,8 @@ theorem sweepClause_spec {w : Solver} {start : Ref} {Q : List Ref} {m : Lit → 
           rcases hab with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> simp
         refine ⟨N, Or.inl rfl, sweep_bin_inv hp hI hgA hK hxv hyv (by rw [c2]; exact hsz) (by rw [c2]; exact hlo)
           (by rw [c2]; exact hhi) hwat ?_ ?_ ?_ (Or.inr ⟨L.forced, hft, hfl, by rw [← (hscR _).1]; exact hgr,
-            by rw [← (hscR _).2]; exact hfb, fun l hl hne => ?_, Or.inr ⟨?_, ?_, ?_, ?_⟩⟩) hfr⟩
+            by rw [← (hscR _).2]; exact hfb, fun l hl hne => ?_, Or.inr ⟨?_, ?_, ?_, ?_⟩⟩) hfr,
+          hKs.drop hI.lnew hI.dst2 (by rw [c2]; exact hlo)⟩
         · show moveAsg sc L.forced L.other true = _
           exact asg_frame_trans (moveAsg_frame sc L.forced L.other true) (by rw [hasc]; exact hI.asg)
         · rw [(hmr L.forced).2.2.2.1, (hmr L.forced).2.2.2.2, hasc]; exact ⟨rfl, rfl⟩
@@ -1134,9 +1256,15 @@ theorem sweepClause_spec {w : Solver} {start : Ref} {Q : List Ref} {m : Lit → 
         (filt w src).length L st
       have hfrL := sweepLarge_fr ({ s with arena := { words := L.words } } : Solver) st.dst src
         (filt w src).length L st
+      have hEqS := sweepLarge_eqS ({ s with arena := { words := L.words } } : Solver) st.dst src
+        (filt w src).length L st
       generalize (({ s with arena := { words := L.words } } : Solver).sweepLarge st.dst src (filt w src).length L st)
-        = R at hshape hfrL ⊢
+        = R at hshape hfrL hEqS ⊢
       obtain ⟨R1, st'⟩ := R
+      obtain ⟨S0, hS0⟩ := hEqS
+      simp only [Prod.mk.injEq] at hS0
+      obtain ⟨hS0a, hS0b⟩ := hS0
+      subst hS0a
       dsimp only at hshape ⊢
       rcases hshape with e | ⟨h3, hst, hcases⟩
       · exact Or.inl e
@@ -1171,15 +1299,17 @@ theorem sweepClause_spec {w : Solver} {start : Ref} {Q : List Ref} {m : Lit → 
         have kfr : stripS R1 = stripS s := by rw [e, stripS_arena, stripS_arena]
         have hrr : (largeArena ⟨L.words⟩ st.dst (filt w src).length).reason st.dst = w.arena.reason src := by
           unfold Arena.reason Arena.flag; rw [hw0, f4]
-        refine ⟨N ++ [st.dst], Or.inr rfl, sweep_large_inv hp hI hgA h3 (by rw [ka, l1]; exact hsz) (by rw [ka]; exact hLlo)
-          (by rw [ka]; exact hLhi) ?_ ?_ ?_ (by rw [ka]; exact hsz') (by rw [ka]; exact l5)
-          (by rw [ka]; exact hlitL) hst kw (by rw [kasg]; exact hI.asg) (by rw [kasg]; exact ⟨rfl, rfl⟩)
-          (fun _ _ _ => by unfold abit abits; rw [kasg])
-          (Or.inl ⟨fun _ => by simp [reasonOf, reasonIdx, binOf, isBinaryReason, abit, abits, kasg],
-            hnoR (by rw [← hrr]; exact hr)⟩) kfr (by rw [ka]; simpa using hr) hfrL⟩
-        · rw [ka]; unfold Arena.redundant Arena.flag; rw [hw0, f1]
-        · rw [ka]; unfold Arena.garbage Arena.flag; rw [hw0, f2]; exact hgA
-        · rw [ka]; unfold Arena.shrunken Arena.flag; rw [hw0, f3]
+        have hI' : SwI w start Q m R1 st' (w.arena.nextClause src) rest (D ++ [src]) (N ++ [st.dst]) := by
+          refine sweep_large_inv hp hI hgA h3 (by rw [ka, l1]; exact hsz) (by rw [ka]; exact hLlo)
+            (by rw [ka]; exact hLhi) ?_ ?_ ?_ (by rw [ka]; exact hsz') (by rw [ka]; exact l5)
+            (by rw [ka]; exact hlitL) hst kw (by rw [kasg]; exact hI.asg) (by rw [kasg]; exact ⟨rfl, rfl⟩)
+            (fun _ _ _ => by unfold abit abits; rw [kasg])
+            (Or.inl ⟨fun _ => by simp [reasonOf, reasonIdx, binOf, isBinaryReason, abit, abits, kasg],
+              hnoR (by rw [← hrr]; exact hr)⟩) kfr (by rw [ka]; simpa using hr) hfrL
+          · rw [ka]; unfold Arena.redundant Arena.flag; rw [hw0, f1]
+          · rw [ka]; unfold Arena.garbage Arena.flag; rw [hw0, f2]; exact hgA
+          · rw [ka]; unfold Arena.shrunken Arena.flag; rw [hw0, f3]
+        exact ⟨N ++ [st.dst], Or.inr rfl, hI', swk_of_large hKs hI hI' hS0b (by rw [ka]; exact hLlo)⟩
       · -- a reason clause
         right
         unfold reasonMoves at hgd
@@ -1245,16 +1375,19 @@ theorem sweepClause_spec {w : Solver} {start : Ref} {Q : List Ref} {m : Lit → 
           unfold Arena.searched Arena.base; rw [r2 _ (by omega)]; exact l5
         have hlL : R1.arena.litsL st.dst = (filt w src).map m := by
           rw [ka]; exact litsL_of_lits (by rw [hsz3, List.length_map]) (fun k hk => hlitL3 k (by simpa using hk))
-        refine ⟨N ++ [st.dst], Or.inr rfl, sweep_large_inv hp hI hgA h3 (by rw [ka, r1, l1]; exact hsz) ?_ ?_ ?_ ?_ ?_
-          (by rw [ka]; exact hsz3) (by rw [ka]; exact hsea3) (by rw [ka]; exact hlitL3) hst kw k1 ⟨k2, k3⟩ k4
-          (Or.inr ⟨L.forced, hft, hfl, hgr, hfb, fun l hl hne => k7 l (idx_ne_of_true hp.core hl hft hne),
-            Or.inl ⟨k6, st.dst, by simp, k5, hlL⟩⟩) kfr
-            (by rw [ka]; exact setReason_false_reason _ _ hd4) hfrL⟩
-        · rw [ka]; intro j h1 h2; rw [hA3 j (by omega) (by omega) (by omega)]; exact hlo j h1 h2
-        · rw [ka]; intro j h1 h2; rw [hA3 j (by omega) (by omega) (by omega)]; exact hhi j h1 h2
-        · rw [ka]; unfold Arena.redundant Arena.flag; rw [hw3, f5]
-        · rw [ka]; unfold Arena.garbage Arena.flag; rw [hw3, f6]; exact hgA
-        · rw [ka]; unfold Arena.shrunken Arena.flag; rw [hw3, f7]
+        have hlo3 : EqOn R1.arena s.arena 0 (4 * st.dst.toNat) := by
+          rw [ka]; intro j h1 h2; rw [hA3 j (by omega) (by omega) (by omega)]; exact hlo j h1 h2
+        have hI' : SwI w start Q m R1 st' (w.arena.nextClause src) rest (D ++ [src]) (N ++ [st.dst]) := by
+          refine sweep_large_inv hp hI hgA h3 (by rw [ka, r1, l1]; exact hsz) hlo3 ?_ ?_ ?_ ?_
+            (by rw [ka]; exact hsz3) (by rw [ka]; exact hsea3) (by rw [ka]; exact hlitL3) hst kw k1 ⟨k2, k3⟩ k4
+            (Or.inr ⟨L.forced, hft, hfl, hgr, hfb, fun l hl hne => k7 l (idx_ne_of_true hp.core hl hft hne),
+              Or.inl ⟨k6, st.dst, by simp, k5, hlL⟩⟩) kfr
+              (by rw [ka]; exact setReason_false_reason _ _ hd4) hfrL
+          · rw [ka]; intro j h1 h2; rw [hA3 j (by omega) (by omega) (by omega)]; exact hhi j h1 h2
+          · rw [ka]; unfold Arena.redundant Arena.flag; rw [hw3, f5]
+          · rw [ka]; unfold Arena.garbage Arena.flag; rw [hw3, f6]; exact hgA
+          · rw [ka]; unfold Arena.shrunken Arena.flag; rw [hw3, f7]
+        exact ⟨N ++ [st.dst], Or.inr rfl, hI', swk_of_large hKs hI hI' hS0b hlo3⟩
       · exact Or.inl e
 
 /-! ### The clause loop -/
@@ -1304,24 +1437,26 @@ theorem sweepLoop_np (m : Lit → Lit) (first endRef : Ref) : ∀ (fuel : Nat) (
 theorem sweepLoop_spec {w : Solver} {start : Ref} {Q : List Ref} {m : Lit → Lit} (hp : SwPre w start Q)
     (hm : MapOK w Q m) :
     ∀ (fuel : Nat) (s : Solver) (st : SweepState) (src : Ref) (rest D N : List Ref), rest.length ≤ fuel →
-    SwI w start Q m s st src rest D N →
+    SwI w start Q m s st src rest D N → SwK w start s st N →
     (s.sweepLoop m start (UInt32.ofNat w.arena.sizeWards) st src fuel).1.notPorted = true ∨
     ∃ src' N', SwI w start Q m (s.sweepLoop m start (UInt32.ofNat w.arena.sizeWards) st src fuel).1
-      (s.sweepLoop m start (UInt32.ofNat w.arena.sizeWards) st src fuel).2 src' [] Q N' := by
+      (s.sweepLoop m start (UInt32.ofNat w.arena.sizeWards) st src fuel).2 src' [] Q N' ∧
+      SwK w start (s.sweepLoop m start (UInt32.ofNat w.arena.sizeWards) st src fuel).1
+        (s.sweepLoop m start (UInt32.ofNat w.arena.sizeWards) st src fuel).2 N' := by
   have hb := hp.lay.bound
   have hE : (UInt32.ofNat w.arena.sizeWards).toNat = w.arena.sizeWards := by
     rw [UInt32.toNat_ofNat_of_lt' (by simp [UInt32.size]; omega)]
   intro fuel
   induction fuel with
   | zero =>
-    intro s st src rest D N hf hI
+    intro s st src rest D N hf hI hK
     have : rest = [] := List.eq_nil_of_length_eq_zero (by omega)
     subst this
     have hq : D = Q := by have := hI.qsplit; simp at this; exact this.symm
     subst hq
-    right; exact ⟨src, N, hI⟩
+    right; exact ⟨src, N, hI, hK⟩
   | succ n ih =>
-    intro s st src rest D N hf hI
+    intro s st src rest D N hf hI hK
     unfold sweepLoop
     cases rest with
     | nil =>
@@ -1329,16 +1464,16 @@ theorem sweepLoop_spec {w : Solver} {start : Ref} {Q : List Ref} {m : Lit → Li
       rw [ite_eq_left (by rw [ge_iff_le, UInt32.le_iff_toNat_le, hE]; omega)]
       have hq : D = Q := by have := hI.qsplit; simp at this; exact this.symm
       subst hq
-      right; exact ⟨src, N, hI⟩
+      right; exact ⟨src, N, hI, hK⟩
     | cons x rest' =>
       obtain ⟨rfl, hlt, _⟩ := hI.lrest
       rw [ite_eq_right (by rw [ge_iff_le, UInt32.le_iff_toNat_le, hE]; omega)]
       dsimp only
       obtain ⟨_, _, _, _, _, _, en, _⟩ := hI.head
       rw [en]
-      rcases sweepClause_spec hp hm hI with h | ⟨N', _, h⟩
+      rcases sweepClause_spec hp hm hI hK with h | ⟨N', _, h, hk⟩
       · left; exact sweepLoop_np _ _ _ _ _ _ _ h
-      · exact ih _ _ _ rest' (D ++ [x]) N' (by simp at hf; omega) h
+      · exact ih _ _ _ rest' (D ++ [x]) N' (by simp at hf; omega) h hk
 
 /-! ### The whole sweep -/
 
@@ -1464,17 +1599,86 @@ theorem sweepFinal_fields (r1 : Solver) (dst : Ref) (fr li : Option Ref) :
   obtain ⟨b1, b2, b3, b4, b5⟩ := h2 (r1.updateFirstReducibleEnd dst fr)
   exact ⟨b2.trans a2, b3.trans a3, b4.trans a4, b5.trans a5, (show stripT s3 = _ from rfl).trans (b1.trans a1)⟩
 
+/-- The arena bounds after the sweep: the kept irredundant clauses (and the live irredundant ones before
+  `start`) are at or before `last_irredundant` if valid, the kept redundant ones at or after
+  `first_reducible`. -/
+structure SwOK (w : Solver) (start : Ref) (t : Solver) (N : List Ref) : Prop where
+  liv : ∀ n ∈ N, t.arena.redundant n = false → t.lastIrredundant ≠ INVALID_REF ∧ n ≤ t.lastIrredundant
+  lip : t.lastIrredundant ≠ INVALID_REF →
+    ∀ x, w.LiveRef x → w.arena.redundant x = false → x < start → x ≤ t.lastIrredundant
+  frv : ∀ n ∈ N, t.arena.redundant n = true → t.firstReducible ≠ INVALID_REF ∧ t.firstReducible ≤ n
+  frb : t.firstReducible = INVALID_REF ∨ t.firstReducible ∈ N
+  lilt : t.lastIrredundant ≠ INVALID_REF → t.lastIrredundant.toNat < t.arena.sizeWards
+
+theorem swk_init {w : Solver} {start : Ref} (hli : LIOK w) :
+    SwK w start w { dst := start, lastIrredundant := if start != 0 then
+      (if w.lastIrredundant == INVALID_REF then none else some w.lastIrredundant) else none } [] := by
+  refine ⟨fun y hy x hx hxr _ => ?_, fun n hn => by simp at hn, fun f hf => by simp at hf, fun n hn => by simp at hn,
+    rfl⟩
+  dsimp only at hy
+  split at hy
+  · split at hy
+    · simp at hy
+    · rename_i hne
+      simp only [Option.some.injEq] at hy; subst hy
+      rcases hli x hx hxr with g | ⟨g1, -⟩
+      · exact g.2
+      · exact absurd (by simpa using g1) hne
+  · simp at hy
+
+theorem swk_init0 (w : Solver) :
+    SwK w 0 w { dst := 0, lastIrredundant := if (0 : Ref) != 0 then
+      (if w.lastIrredundant == INVALID_REF then none else some w.lastIrredundant) else none } [] :=
+  ⟨fun y hy => by simp at hy, fun n hn => by simp at hn, fun f hf => by simp at hf, fun n hn => by simp at hn, rfl⟩
+
+/-- `last_irredundant` and `first_reducible` after the sweep (`update_last_irredundant`,
+  `update_first_reducible`). -/
+def liEnd (dst : Ref) : Option Ref → Ref
+  | none => INVALID_REF
+  | some r => if dst ≤ r then INVALID_REF else r
+
+def frEnd (dst : Ref) : Option Ref → Ref
+  | none => INVALID_REF
+  | some r => if r ≥ dst then INVALID_REF else r
+
+theorem sweepFinal_lk (r1 : Solver) (dst : Ref) (fr li : Option Ref) :
+    ((r1.updateFirstReducibleEnd dst fr).updateLastIrredundantEnd dst li).resetLastLearned.lastIrredundant =
+      liEnd dst li ∧
+    ((r1.updateFirstReducibleEnd dst fr).updateLastIrredundantEnd dst li).resetLastLearned.firstReducible =
+      frEnd dst fr := by
+  constructor
+  · cases li with
+    | none => rfl
+    | some r =>
+      show (updateLastIrredundantEnd _ dst (some r)).lastIrredundant = _
+      by_cases h : dst ≤ r <;> simp [updateLastIrredundantEnd, liEnd, h]
+  · have : ((r1.updateFirstReducibleEnd dst fr).updateLastIrredundantEnd dst li).firstReducible =
+        (r1.updateFirstReducibleEnd dst fr).firstReducible := by
+      unfold updateLastIrredundantEnd; split
+      · rfl
+      · split <;> rfl
+    show ((r1.updateFirstReducibleEnd dst fr).updateLastIrredundantEnd dst li).firstReducible = _
+    rw [this]
+    cases fr with
+    | none => rfl
+    | some r => by_cases h : r ≥ dst <;> simp [updateFirstReducibleEnd, frEnd, h]
+
 theorem sweep_specm {w : Solver} {start : Ref} {Q : List Ref} {m : Lit → Lit} (hp : SwPre w start Q)
-    (hm : MapOK w Q m) :
+    (hm : MapOK w Q m) (hli : start = 0 ∨ LIOK w) :
     (w.sparseSweepGarbageClauses start m).2.notPorted = true ∨
-    ∃ N, SwOutm w start Q m (w.sparseSweepGarbageClauses start m).2 N ∧
-      ((w.sparseSweepGarbageClauses start m).1 = INVALID_REF ∨ (w.sparseSweepGarbageClauses start m).1 ∈ N) := by
+    ∃ N, (SwOutm w start Q m (w.sparseSweepGarbageClauses start m).2 N ∧
+      SwOK w start (w.sparseSweepGarbageClauses start m).2 N) ∧
+      ((w.sparseSweepGarbageClauses start m).1 = INVALID_REF ∨ ((w.sparseSweepGarbageClauses start m).1 ∈ N ∧
+        (w.sparseSweepGarbageClauses start m).1 = (w.sparseSweepGarbageClauses start m).2.firstReducible)) := by
   unfold sparseSweepGarbageClauses
   dsimp only
   have hlen := hp.lq.length_le
   have L := sweepLoop_spec hp hm w.arena.sizeWards w _ start Q [] [] (by omega) (sweep_init hp
     { dst := start, lastIrredundant := if start != 0 then
         (if w.lastIrredundant == INVALID_REF then none else some w.lastIrredundant) else none } rfl rfl)
+    (by rcases hli with e | h
+        · subst e; exact swk_init0 w
+        · exact swk_init h)
   generalize w.sweepLoop m start (UInt32.ofNat w.arena.sizeWards)
     { dst := start, lastIrredundant := if start != 0 then
         (if w.lastIrredundant == INVALID_REF then none else some w.lastIrredundant) else none }
@@ -1482,9 +1686,10 @@ theorem sweep_specm {w : Solver} {start : Ref} {Q : List Ref} {m : Lit → Lit} 
   obtain ⟨r1, st⟩ := R
   dsimp only at L ⊢
   obtain ⟨f1, f2, f3, f4, f5⟩ := sweepFinal_fields r1 st.dst st.firstReducible st.lastIrredundant
+  obtain ⟨k1, k2⟩ := sweepFinal_lk r1 st.dst st.firstReducible st.lastIrredundant
   generalize ((r1.updateFirstReducibleEnd st.dst st.firstReducible).updateLastIrredundantEnd st.dst
-    st.lastIrredundant).resetLastLearned = s3 at f1 f2 f3 f4 f5 ⊢
-  rcases L with h | ⟨src', N, hI⟩
+    st.lastIrredundant).resetLastLearned = s3 at f1 f2 f3 f4 f5 k1 k2 ⊢
+  rcases L with h | ⟨src', N, hI, hK⟩
   · left; show s3.notPorted = true; rw [f4]; exact h
   right
   refine ⟨N, ?_, ?_⟩
@@ -1492,7 +1697,14 @@ theorem sweep_specm {w : Solver} {start : Ref} {Q : List Ref} {m : Lit → Lit} 
   · split
     · next fr li h1 _ =>
       split
-      · right; exact hI.fr fr h1
+      · right
+        have hfN := hI.fr fr h1
+        have hfl : fr.toNat < st.dst.toNat := by
+          have := (hI.lnew.mem_bounds fr hfN).2.1; have := wardsOfClause_pos (r1.arena.ext fr); omega
+        refine ⟨hfN, ?_⟩
+        show fr = s3.firstReducible
+        rw [k2, hK.frq, h1]; simp only [frEnd]
+        rw [ite_eq_right (by rw [ge_iff_le, UInt32.le_iff_toNat_le]; omega)]
       · left; rfl
     · left; rfl
   have hsrc : src'.toNat = w.arena.sizeWards := hI.lrest
@@ -1525,6 +1737,51 @@ theorem sweep_specm {w : Solver} {start : Ref} {Q : List Ref} {m : Lit → Lit} 
   have hlit : ∀ n ∈ N, t.arena.litsL n = r1.arena.litsL n := fun n hn => (n2 n hn).2.2.2
   have hbits' : ∀ i b, AnaBit b → t.abit i b = w.abit i b := by
     intro i b hb; rw [← hI.bits i b hb]; unfold abit abits; rw [tasg]
+  -- the arena bounds
+  have tli : t.lastIrredundant = liEnd st.dst st.lastIrredundant := by rw [← ht]; exact k1
+  have tfr' : t.firstReducible = frEnd st.dst st.firstReducible := by rw [← ht]; exact k2
+  have hred : ∀ n ∈ N, t.arena.redundant n = r1.arena.redundant n := fun n hn => by
+    unfold redundant; exact flag_eq_of_word0 (n2 n hn).1 _
+  have hNlt : ∀ n ∈ N, n.toNat < st.dst.toNat := fun n hn => by
+    have := (hI.lnew.mem_bounds n hn).2.1; have := wardsOfClause_pos (r1.arena.ext n); omega
+  have hne : ∀ y : Ref, y.toNat < st.dst.toNat → y ≠ INVALID_REF := fun y hy e => by
+    have : y.toNat = 4294967295 := by rw [e]; rfl
+    omega
+  have hOK : SwOK w start t N := by
+    refine ⟨fun n hn hnr => ?_, fun hv x hx hxr hxs => ?_, fun n hn hnr => ?_, ?_, ?_⟩
+    · obtain ⟨y, hy, h1, h2⟩ := hK.lib n hn (by rw [← hred n hn]; exact hnr)
+      have e : t.lastIrredundant = y := by
+        rw [tli, hy]; simp only [liEnd]; rw [ite_eq_right (by rw [UInt32.le_iff_toNat_le]; omega)]
+      rw [e]; exact ⟨hne y h2, h1⟩
+    · rw [tli] at hv ⊢
+      cases hy : st.lastIrredundant with
+      | none => rw [hy] at hv; exact absurd rfl hv
+      | some y =>
+        rw [hy] at hv; simp only [liEnd] at hv ⊢
+        split
+        · rename_i h; rw [ite_eq_left h] at hv; exact absurd rfl hv
+        · exact hK.lia y hy x hx hxr hxs
+    · obtain ⟨f, hf, h1⟩ := hK.frd n hn (by rw [← hred n hn]; exact hnr)
+      have hfl := hNlt f (hK.frc f hf)
+      have e : t.firstReducible = f := by
+        rw [tfr', hf]; simp only [frEnd]; rw [ite_eq_right (by rw [ge_iff_le, UInt32.le_iff_toNat_le]; omega)]
+      rw [e]; exact ⟨hne f hfl, h1⟩
+    · rw [tfr']
+      cases hf : st.firstReducible with
+      | none => exact Or.inl rfl
+      | some f =>
+        have hfl := hNlt f (hK.frc f hf)
+        right; simp only [frEnd]; rw [ite_eq_right (by rw [ge_iff_le, UInt32.le_iff_toNat_le]; omega)]; exact hK.frc f hf
+    · intro hv
+      rw [tsw, tli] at *
+      cases hy : st.lastIrredundant with
+      | none => simp only [hy, liEnd] at hv; exact absurd rfl hv
+      | some y =>
+        simp only [hy, liEnd] at hv ⊢
+        split
+        · rename_i h; rw [ite_eq_left h] at hv; exact absurd rfl hv
+        · rename_i h; rw [UInt32.le_iff_toNat_le] at h; omega
+  refine ⟨?_, hOK⟩
   refine ⟨⟨by rw [hch]; exact layoutFrom_iff.mpr hall, by rw [tsz, tsw], by rw [tsw]; omega⟩,
     ⟨P, hP, hR, hch, hPt⟩, fun j h1 h2 => by rw [tEq j h1 (by omega)]; exact hI.pre j h1 h2,
     by rw [tsw]; exact n1, ?_, ?_, fun l => by unfold watchesOf; rw [twat]; exact hI.words l,
@@ -1551,14 +1808,17 @@ theorem sweep_specm {w : Solver} {start : Ref} {Q : List Ref} {m : Lit → Lit} 
     · exact Or.inl h'
     · exact Or.inr ⟨(eB b a).mpr hba, o, ho, h'⟩
 
-theorem sweep_spec {w : Solver} {start : Ref} {Q : List Ref} (hp : SwPre w start Q) :
+theorem sweep_spec {w : Solver} {start : Ref} {Q : List Ref} (hp : SwPre w start Q) (hli : start = 0 ∨ LIOK w) :
     (w.sparseSweepGarbageClauses start mapLiteralNoCompact).2.notPorted = true ∨
-    ∃ N, SwOut w start Q (w.sparseSweepGarbageClauses start mapLiteralNoCompact).2 N ∧
+    ∃ N, (SwOut w start Q (w.sparseSweepGarbageClauses start mapLiteralNoCompact).2 N ∧
+      SwOK w start (w.sparseSweepGarbageClauses start mapLiteralNoCompact).2 N) ∧
       ((w.sparseSweepGarbageClauses start mapLiteralNoCompact).1 = INVALID_REF ∨
-        (w.sparseSweepGarbageClauses start mapLiteralNoCompact).1 ∈ N) := by
-  rcases sweep_specm hp (mapOK_noCompact hp) with h | ⟨N, h1, h2⟩
+        ((w.sparseSweepGarbageClauses start mapLiteralNoCompact).1 ∈ N ∧
+          (w.sparseSweepGarbageClauses start mapLiteralNoCompact).1 =
+            (w.sparseSweepGarbageClauses start mapLiteralNoCompact).2.firstReducible)) := by
+  rcases sweep_specm hp (mapOK_noCompact hp) hli with h | ⟨N, ⟨h1, hk⟩, h2⟩
   · exact Or.inl h
-  · exact Or.inr ⟨N, h1.toSwOut, h2⟩
+  · exact Or.inr ⟨N, ⟨h1.toSwOut, hk⟩, h2⟩
 
 end Solver
 end LeanKissat

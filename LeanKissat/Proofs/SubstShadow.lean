@@ -95,9 +95,9 @@ theorem AllBin.entries {s : Solver} {n : Nat} (h : AllBin s n) {l : Lit} (hl : l
 
 /-- The search invariants of a state without live large clauses and with only binary watches,
   from those of a state `Y` that agrees with it except on the watches and the arena. -/
-theorem searchInv_bin {Φ : (Nat → Bool) → Prop} {Y T : Solver} (hY : SearchInv Φ Y) (hl0 : Y.level = 0)
+theorem searchInv_bin' {Φ : (Nat → Bool) → Prop} {Y T : Solver} (hY : SearchInv Φ Y) (hl0 : Y.level = 0)
     (hS : T = { Y with watches := T.watches, arena := T.arena })
-    (hlay : T.arena.Layout) (hnl : ∀ r, ¬ T.LiveRef r) (hrefs : T.refsL = Y.refsL)
+    (hlay : T.arena.Layout) (hnl : ∀ r, ¬ T.LiveRef r) (hll : LLOK T)
     (hw : ∀ l, WordsOK (T.watchesOf l).data.toList)
     (hrefOK : ∀ l b r, WEntry.large b r ∈ T.entries l → r ∈ T.refsL)
     (hbin : ∀ a b, T.BinWatched a b → T.BinWatched b a ∧ T.ValidLit a ∧ T.ValidLit b ∧ a ≠ b)
@@ -105,7 +105,10 @@ theorem searchInv_bin {Φ : (Nat → Bool) → Prop} {Y T : Solver} (hY : Search
     (hcnt : ∀ a b, (T.entries a).count (.bin b) = (T.entries b).count (.bin a))
     (himp : ∀ a b, T.BinWatched a b → Implied Φ [a, b])
     (hact : ∀ a b, T.BinWatched a b → nvF T.flags T.asg (IDX a).toNat = false ∧ nvF T.flags T.asg (IDX b).toNat = false)
-    (hinv : ∀ a b, T.BinWatched a b → T.InvSAt T.propagate [a, b]) : SearchInv Φ T := by
+    (hinv : ∀ a b, T.BinWatched a b → T.InvSAt T.propagate [a, b])
+    (hhigh : ∀ l : Lit, 2 * T.vars.toNat ≤ l.toNat → T.entries l = [])
+    (hfr : T.firstReducible = INVALID_REF ∨ T.firstReducible ∈ T.refsL)
+    (hbt : ∀ a b, T.BinWatched a b → b ≠ NOT a) : SearchInv Φ T := by
   have hA : T.asg = Y.asg := by rw [hS]
   have hV : T.vars = Y.vars := by rw [hS]
   have hdb : ∀ c, T.InDB c → ∃ a b, T.BinWatched a b ∧ c = [a, b] := by
@@ -119,7 +122,7 @@ theorem searchInv_bin {Φ : (Nat → Bool) → Prop} {Y T : Solver} (hY : Search
     intro l ht hp; have := hL.trueLe l ht; rw [hlv] at this; simp at this; omega
   have hWS : T.WatchStruct := by
     refine ⟨hw, fun l b r he => ?_, fun r hr => absurd hr (hnl r), hbin, ?_, hsz, by rw [hV]; exact hY.inv.ws.varsBound,
-      hcnt⟩
+      hcnt, hhigh⟩
     · exact ⟨hrefOK l b r he, fun hg => absurd ⟨hrefOK l b r he, hg⟩ (hnl r)⟩
     · have : T.delayed = Y.delayed := by rw [hS]
       rw [this]; exact hY.inv.ws.delayed
@@ -147,11 +150,28 @@ theorem searchInv_bin {Φ : (Nat → Bool) → Prop} {Y T : Solver} (hY : Search
     by have := hY.clean; unfold abit abits at this ⊢; rw [hA]; exact this, by rw [hS]; exact hY.clauseEmpty, by rw [hS]; exact hY.incons,
     by rw [hS]; exact hY.watching, hY.imp.congr (by rw [hS]) (by rw [hS]) hV (by rw [hS]) (by rw [hS]) (by rw [hS])
       (by rw [hS]) (by rw [hS]) (by rw [hS]),
-    hY.marks.congr (by rw [hS]) hV, hY.ll.congr (by rw [hS]) hrefs, hact'⟩
+    hY.marks.congr (by rw [hS]) hV, hll, hact',
+    ⟨fun r hr => absurd hr (hnl r), ⟨fun c hc => absurd hc (hnl c), hfr⟩, fun r hr => absurd hr (hnl r), hbt⟩⟩
   · have := hY.inv.rsizes; unfold ReasonSizes at *; rw [hA, hV, show T.trailL = Y.trailL by unfold trailL; rw [hA]]
     exact this
   · obtain ⟨a, b, hab', rfl⟩ := hdb c hc; exact himp a b hab'
   · obtain ⟨a, b, hab', rfl⟩ := hdb c hc; exact hinv a b hab'
+
+theorem searchInv_bin {Φ : (Nat → Bool) → Prop} {Y T : Solver} (hY : SearchInv Φ Y) (hl0 : Y.level = 0)
+    (hS : T = { Y with watches := T.watches, arena := T.arena })
+    (hlay : T.arena.Layout) (hnl : ∀ r, ¬ T.LiveRef r) (hrefs : T.refsL = Y.refsL)
+    (hw : ∀ l, WordsOK (T.watchesOf l).data.toList)
+    (hrefOK : ∀ l b r, WEntry.large b r ∈ T.entries l → r ∈ T.refsL)
+    (hbin : ∀ a b, T.BinWatched a b → T.BinWatched b a ∧ T.ValidLit a ∧ T.ValidLit b ∧ a ≠ b)
+    (hsz : 2 * T.vars.toNat ≤ T.watches.size)
+    (hcnt : ∀ a b, (T.entries a).count (.bin b) = (T.entries b).count (.bin a))
+    (himp : ∀ a b, T.BinWatched a b → Implied Φ [a, b])
+    (hact : ∀ a b, T.BinWatched a b → nvF T.flags T.asg (IDX a).toNat = false ∧ nvF T.flags T.asg (IDX b).toNat = false)
+    (hinv : ∀ a b, T.BinWatched a b → T.InvSAt T.propagate [a, b])
+    (hhigh : ∀ l : Lit, 2 * T.vars.toNat ≤ l.toNat → T.entries l = [])
+    (hbt : ∀ a b, T.BinWatched a b → b ≠ NOT a) : SearchInv Φ T :=
+  searchInv_bin' hY hl0 hS hlay hnl (hY.ll.congr (by rw [hS]) hrefs) hw hrefOK hbin hsz hcnt himp hact hinv hhigh
+    (by rw [hrefs, show T.firstReducible = Y.firstReducible by rw [hS]]; exact hY.x.fr.bnd) hbt
 
 end Solver
 end LeanKissat

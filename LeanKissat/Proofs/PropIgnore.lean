@@ -936,7 +936,9 @@ theorem propagateLiteralI_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {i : 
   case ws =>
     have hwsa := hW.wsa
     refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, fun a b => by
-      rw [hent, hent, hW.binc, hW.binc]; exact hctx.ws.binCnt a b⟩
+      rw [hent, hent, hW.binc, hW.binc]; exact hctx.ws.binCnt a b, fun l hl => by
+      rw [hent]; exact hW.high hctx.ws (validLit_lt (validLit_not hctx.valid)) l
+        (by rw [hfrs.vars] at hl; exact hl)⟩
     · intro l; show WordsOK (s1.watches[l.toNat]!).data.toList; rw [ew]; exact (fw.2 l).2
     · intro l b r hm
       rw [hent] at hm

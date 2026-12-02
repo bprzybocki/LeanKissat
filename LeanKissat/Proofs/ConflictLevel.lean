@@ -96,6 +96,7 @@ structure APost (Φ : (Nat → Bool) → Prop) (s : Solver) (c : CRef) (t : Solv
   ll : t.lastLearned = s.lastLearned
   refs : t.refsL = s.refsL
   act : ActInv s → ActInv t
+  x : XInv s → XInv t
 
 /-- Result of `oneLiteralOnConflictLevel`. -/
 def COut (Φ : (Nat → Bool) → Prop) (s : Solver) (c : CRef) (r : Bool × UInt32 × Solver) : Prop :=
@@ -217,6 +218,7 @@ structure CMid (Φ : (Nat → Bool) → Prop) (s : Solver) (c : CRef) (cl : UInt
   ll : t.lastLearned = s.lastLearned
   refs : t.refsL = s.refsL
   act : ActInv s → ActInv t
+  x : XInv s → XInv t
 
 theorem framesL_last {Φ : (Nat → Bool) → Prop} {t : Solver} (ht : SInvA Φ t) {L : Nat} (hL : t.level.toNat = L)
     (hpos : 0 < L) : (t.framesL[L - 1]! = t.framesL[L - 1]'(by rw [ht.levelOK.len, hL]; omega)) ∧
@@ -265,7 +267,8 @@ theorem conflict_mid {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} (h :
     refine ⟨b1.toA, StaleOK.of_sinv b1, StaleC.of_strict b1.core b1.reasons c (fun k hk => by
         rw [hlits]; rw [hsize] at hk; exact hfalse k hk), b2, ?_, fun d hd => ?_, hsize, hlits, fun i b => by unfold Solver.abit Solver.abits; rw [b9], b4, hlvl,
       IrrMono.of_keep b6 b7 b10 (fun l h1 h2 => b11 l h1 (by rw [h2]; exact Nat.zero_le _)),
-      auxSide_marks ax, auxSide_ll ax, by unfold refsL; rw [auxSide_arena ax], b13.1⟩
+      auxSide_marks ax, auxSide_ll ax, by unfold refsL; rw [auxSide_arena ax], b13.1,
+      fun hx => hx.congr b6 b7 (anaSide_li b4)⟩
     · cases c with
       | binConflict =>
         obtain ⟨hb, _, _⟩ := h.conflict
@@ -294,7 +297,7 @@ theorem conflict_mid {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} (h :
       exact UInt32.toNat_inj.mp (by omega)
     have hP := framesL_last hs (by rw [heq]) hclpos
     refine ⟨hs, h.stale, h.stp, heq.symm, h.conflict, fun d hd => ?_, rfl, fun _ => rfl, fun _ _ => rfl, rfl, fun _ => rfl,
-      IrrMono.refl _, rfl, rfl, rfl, id⟩
+      IrrMono.refl _, rfl, rfl, rfl, id, id⟩
     rw [hP.1]
     obtain ⟨P, hPle, hPinv⟩ := h.wi
     exact invSAt_mono (hPinv d hd) (hPle _ (List.getElem_mem _))
@@ -318,6 +321,7 @@ structure CMid2 (Φ : (Nat → Bool) → Prop) (s : Solver) (c : CRef) (cl : UIn
   ll : t.lastLearned = s.lastLearned
   refs : t.refsL = s.refsL
   act : ActInv s → ActInv t
+  x : XInv s → XInv t
 
 theorem MoveRel.conflictOK {s t : Solver} {r : Ref} (h : MoveRel s t r) (hc : ConflictOK s s (.large r)) :
     ConflictOK t t (.large r) := by
@@ -342,7 +346,7 @@ theorem conflict_move {Φ : (Nat → Bool) → Prop} {s t : Solver} {c : CRef} {
     have hn : ¬ s.crefSize .binConflict > 2 := by simp [crefSize]
     simp only [hn, ite_false]
     exact ⟨M.inv, M.stale, M.stp, M.level, M.conflict, M.invP, M.size, ⟨k0, hk0, by rw [M.lits, hfl]⟩, by rw [M.lvl]; exact hflL,
-      M.bits, M.ana, M.lvl, M.mono, M.marks, M.ll, M.refs, M.act⟩
+      M.bits, M.ana, M.lvl, M.mono, M.marks, M.ll, M.refs, M.act, M.x⟩
   | large r =>
     have hlive : t.LiveRef r := M.conflict.1
     have hsz3 : 3 ≤ (t.arena.size r).toNat := (M.inv.ws.live r hlive).1
@@ -438,7 +442,7 @@ theorem conflict_move {Φ : (Nat → Bool) → Prop} {s t : Solver} {c : CRef} {
         fun ha => (M.act ha).of_mem (by rw [(ml2.2.2.trans ml1.2.2).flags]) mr.asg mr.vars
           (ml2.2.2.trans ml1.2.2).queue (ml2.2.2.trans ml1.2.2).scores (ml2.2.2.trans ml1.2.2).stable
           (by rw [(ml2.2.2.trans ml1.2.2).flags]) (ml2.2.2.trans ml1.2.2).ukey
-          (fun d hd y hy => Or.inl (hmemDB d hd y hy))⟩
+          (fun d hd y hy => Or.inl (hmemDB d hd y hy)), fun hx => XInv.of_moveRel mr (M.x hx)⟩
       · rw [eFr]
         rcases (inDB_iff _ _).mp hd with ⟨x, hx, hdx⟩ | ⟨a, b, hab, hdab⟩
         · have hx' := (mr.live x).mp hx
@@ -586,7 +590,7 @@ theorem oneLiteralOnConflictLevel_spec {Φ : (Nat → Bool) → Prop} {s : Solve
   split
   · -- analysis continues on the conflict level
     refine Or.inr (Or.inr (Or.inr ⟨rfl, hclpos, ⟨M2.inv, M2.stale, M2.stp, M2.level, M2.conflict, M2.invP, ?_, M2.bits, M2.ana,
-      M2.mono, M2.marks, M2.ll, M2.refs, M2.act⟩⟩))
+      M2.mono, M2.marks, M2.ll, M2.refs, M2.act, M2.x⟩⟩))
     obtain ⟨k, hk, hkx⟩ := M2.forced
     exact ⟨k, by rw [M2.size]; exact hk, by rw [hkx]; exact M2.flLvl⟩
   -- the forced literal
@@ -645,6 +649,7 @@ theorem oneLiteralOnConflictLevel_spec {Φ : (Nat → Bool) → Prop} {s : Solve
     | binConflict => rfl
     | large r => show (s4.arena.size r).toNat = (t2.arena.size r).toNat; rw [b6, hS3.arena]
   have hdb4 : ∀ d, s4.InDB d ↔ t2.InDB d := fun d => (b5 d).trans (hS3.inDB d)
+  have hx4 : XInv s → XInv s4 := fun hx => ((d1.xinv (M2.x hx))).congr b6 b7 (anaSide_li b4)
   have hbits4 : ∀ i b, s4.abit i b = s.abit i b := by
     intro i b; unfold Solver.abit Solver.abits; rw [b9, hS3.asg]; exact M2.bits i b
   -- the result relation for the final assignment
@@ -654,11 +659,19 @@ theorem oneLiteralOnConflictLevel_spec {Φ : (Nat → Bool) → Prop} {s : Solve
       IrrMono s4 u → u.marks = s4.marks → u.lastLearned = s4.lastLearned → u.arena = s4.arena →
       (ActInv s4 → ActInv u) → LOut Φ s u ∧ u.clause = s.clause := by
     intro u hu hinvP hprop hdb hbit hana hmu hum hul hua hau
+    have hlr : ∀ r, u.LiveRef r → u.arena.redundant r = false → s4.LiveRef r ∧ s4.arena.redundant r = false := by
+      intro r hr hred
+      refine ⟨?_, ?_⟩
+      · unfold LiveRef refsL at hr ⊢; rw [hua] at hr; exact hr
+      · rw [hua] at hred; exact hred
     refine ⟨⟨hu, fun d hd => ?_, fun i b hb hub => by rw [← hbits4]; exact hbit i b hb hub, ?_, hm4.trans hmu,
       hum.trans hmk4, fun hl => hl.congr (hul.trans hll4) (by unfold refsL at *; rw [hua]; exact hrf4),
-      fun r hr => by unfold refsL at *; rw [hua]; rw [hrf4]; exact hr, fun _ ha => hau (hact4 ha)⟩, ?_⟩
+      fun r hr => by unfold refsL at *; rw [hua]; rw [hrf4]; exact hr, fun _ ha => hau (hact4 ha),
+      fun hx => (hx4 hx).of_new (anaSide_li hana) (LiveSub.of_arena hua) (fun x hx => by unfold refsL at *; rw [hua]; exact hx)
+        (fun d hd => Or.inl ((hdb d).mp hd))⟩,
+      ?_⟩
     · unfold InvS; rw [hprop]; exact hinvP _ d b1.levelOK.propLe (b3 d ((hdb d).mp hd))
-    · unfold anaRest; rw [hana, hana4]
+    · rw [anaRest_of_ana hana, anaRest_of_ana hana4]
     · have := hana.trans hana4; simp only [anaSide, Prod.mk.injEq] at this; exact this.1
   cases c with
   | binConflict =>

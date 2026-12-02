@@ -138,6 +138,48 @@ theorem units_B {s : Solver} (hY : SearchInv Φ (sh s)) (hb : AllBin s (2 * s.va
     rw [hr]
     exact ⟨w1, w2, w3, w4, w5, w6, w7, w8, w9, w10⟩
 
+/-- The facts on the live large clauses kept through substitution (`last_irredundant` and
+  `first_reducible` bound them, none is tautological). -/
+def XL (s : Solver) : Prop :=
+  LIOK s ∧ (∀ c, s.LiveRef c → s.arena.redundant c = true → s.firstReducible ≠ INVALID_REF ∧ s.firstReducible ≤ c) ∧
+    ∀ r, s.LiveRef r → NoTaut (s.clauseL r)
+
+theorem XL.of {s t : Solver} (h : XL s) (hk : LKey t = LKey s) (hL : LiveSub s t)
+    (hT : ∀ r, t.LiveRef r → NoTaut (t.clauseL r)) : XL t := by
+  refine ⟨h.1.mono (LKey.li hk) hL, fun c hc hcr => ?_, hT⟩
+  rw [LKey.fr hk]; exact h.2.1 c (hL c hc).1 (by rw [← (hL c hc).2]; exact hcr)
+
+theorem XL.congr {s t : Solver} (h : XL s) (ha : t.arena = s.arena) (hk : LKey t = LKey s) : XL t := by
+  refine h.of hk (LiveSub.of_arena ha) (fun r hr => ?_)
+  have hr' : s.LiveRef r := (LiveSub.of_arena ha r hr).1
+  have e : t.clauseL r = s.clauseL r := by unfold clauseL; rw [ha]
+  rw [e]; exact h.2.2 r hr'
+
+theorem XL.of_xinv {s : Solver} (h : XInv s) : XL s := ⟨h.li, h.fr.le, h.taut⟩
+
+/-- The database facts of a substitution state from those of its shadow. -/
+theorem XL.xinv {s : Solver} (h : XL s) (hl : s.arena.Layout) (hY : SearchInv Φ (sh s)) : XInv s := by
+  refine ⟨h.1, ⟨h.2.1, ?_⟩, h.2.2, fun a b hab => hY.x.btaut a b hab⟩
+  have := hY.x.fr.bnd
+  rw [show (sh s).refsL = s.refsL from sh_refsL hl] at this
+  exact this
+
+theorem substituteUnitsLoop_lkey (units : Array Lit) : ∀ i s, LKey (substituteUnitsLoop units i s) = LKey s := by
+  intro i
+  induction i with
+  | zero => intro s; rfl
+  | succ i ih =>
+    intro s
+    rw [substituteUnitsLoop]
+    split
+    · rfl
+    · dsimp only
+      split
+      · exact ih s
+      · split
+        · rfl
+        · rw [ih, probingPropagate_lkey]; exact assign_lkey _ _ _ _ _ _
+
 /-- The state of a substitution round with binary watches only: the state without its large
   clauses satisfies the search invariants, and the live large clauses are implied, well-formed and
   of variables that are not never-activated. -/
@@ -151,6 +193,7 @@ structure BSt (Φ : (Nat → Bool) → Prop) (s : Solver) : Prop where
   live : ∀ r, s.LiveRef r → 3 ≤ (s.arena.size r).toNat ∧ (s.clauseL r).Nodup ∧ ∀ x ∈ s.clauseL r, s.ValidLit x
   db : ∀ r, s.LiveRef r → Implied Φ (s.clauseL r)
   act : ∀ r, s.LiveRef r → ∀ x ∈ s.clauseL r, nvF s.flags s.asg (IDX x).toNat = false
+  xl : XL s
 
 theorem entries_eq_of {s t : Solver} {l : Lit} (h : t.watches[l.toNat]! = s.watches[l.toNat]!) :
     t.entries l = s.entries l := by
@@ -160,11 +203,11 @@ theorem entries_eq_of {s t : Solver} {l : Lit} (h : t.watches[l.toNat]! = s.watc
 theorem BSt.mono {s t : Solver} (h : BSt Φ s) (hsh : SearchInv Φ (sh t)) (ha : t.arena = s.arena)
     (hv : t.vars = s.vars) (hl : t.level = 0) (hp : t.propagate = t.trailL.length)
     (hb : AllBin t (2 * t.vars.toNat)) (hhi : ∀ j, 2 * s.vars.toNat ≤ j → t.watches[j]! = s.watches[j]!)
-    (hN : NSame s.flags s.asg t.flags t.asg s.vars.toNat) : BSt Φ t := by
+    (hN : NSame s.flags s.asg t.flags t.asg s.vars.toNat) (hk : LKey t = LKey s) : BSt Φ t := by
   have hlive : ∀ r, t.LiveRef r ↔ s.LiveRef r := fun r => by unfold LiveRef refsL; rw [ha]
   have hcl : ∀ r, t.clauseL r = s.clauseL r := fun r => by unfold clauseL; rw [ha]
   refine ⟨hsh, by rw [ha]; exact h.lay, hl, hp, hb, fun l b r hm => ?_, fun r hr => ?_, fun r hr => ?_,
-    fun r hr x hx => ?_⟩
+    fun r hr x hx => ?_, h.xl.congr ha hk⟩
   · by_cases hlt : l.toNat < 2 * t.vars.toNat
     · obtain ⟨o, ho⟩ := AllBin.entries hb hlt _ hm; cases ho
     · rw [entries_eq_of (hhi _ (by rw [← hv]; omega))] at hm
@@ -236,6 +279,7 @@ theorem dr_B {s : Solver} (hB : BSt Φ s) :
       refine Or.inr (Or.inr ⟨hc2, by rw [w6, ← hs1], u3 hdi (by simpa using hex), ?_, by rw [A1, ea],
         (SFr.imono hfr).trans w3, by rw [w5, e1], ?_, fun a b => (w8 a b).trans (by rw [← hs1]; exact Iff.rfl)⟩)
       · refine hB.mono w1 (by rw [A1, ea]) (by rw [w5, e1]) w4 w2 (by rw [w5]; exact A2) (fun j hj => ?_) ?_
+          (by rw [← hs2, substituteUnitsLoop_lkey, ← hs1])
         · rw [t3 j (by rw [e1]; exact hj)]; rw [← hs1]
         · intro v hv; rw [w7 v (by rw [e1]; exact hv)]; rw [← hs1]
       · intro v hv; rw [w7 v (by rw [e1]; exact hv)]; rw [← hs1]

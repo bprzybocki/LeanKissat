@@ -59,6 +59,7 @@ structure VB (Φ : (Nat → Bool) → Prop) (s0 t : Solver) : Prop where
   ll : LLOK t
   act : ActInv t
   cont : Cont Φ s0 Φ t
+  x : XInv t
 
 /-- The fields of the state that backtracking keeps. -/
 structure BR (t u : Solver) (L : UInt32) : Prop where
@@ -117,7 +118,8 @@ theorem VB.backtrack {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (h : VB Φ s
     (P := t.framesL[L.toNat]'hfl) (fun _ _ h => h.elim) (Nat.le_refl _)
   have ba := backtrack_anaSide t L
   have bx := backtrack_auxSide t L
-  generalize hu : t.backtrackWithoutUpdatingPhases L = u at b1 b2 b3 b5 ba bx ⊢
+  have bxs := backtrack_xSide t L
+  generalize hu : t.backtrackWithoutUpdatingPhases L = u at b1 b2 b3 b5 ba bx bxs ⊢
   generalize hN : t.framesL[L.toNat]'hfl = N at b3
   have hNt : N ≤ t.trailL.length := by
     rw [← hN]; exact Nat.le_trans (hLs.framesLe _ (List.getElem_mem _)) hLs.propLe
@@ -156,7 +158,8 @@ theorem VB.backtrack {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (h : VB Φ s
     fun l hl hl0 hb hr => ?_, ?_, by rw [Flg.watching hflg]; exact h.watching,
     by rw [Flg.inconsistent hflg]; exact h.incons, h.imp.flg hflg,
     h.ll.congr (auxSide_ll bx) (by unfold refsL; rw [auxSide_arena bx]), b5.actInv (ukey_of_sides ba bx) h.act,
-    h.cont.trans (IMono.cont (IMono.of b5.irrMono hflg) b1.core)⟩,
+    h.cont.trans (IMono.cont (IMono.of b5.irrMono hflg) b1.core),
+    h.x.congr (auxSide_arena bx) (xSide_watches bxs) (xSide_li bxs)⟩,
     ⟨b2, by rw [b3, hlenU], b5.arena, b5.watches, auxSide_marks bx, ba, b5.aBits, b5.aLevel, b5.aReason,
       b5.trueTo, b5.keep, hfdk, by rw [hlenU]; exact hK⟩⟩
   · -- root watch invariant
@@ -295,7 +298,8 @@ theorem VB.assume {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (h : VB Φ s0 t
   refine ⟨⟨p1, p2, by rw [hunfl]; exact h.unfl, fun q l hq => ?_, fun j hj1 hj2 => ?_, fun l hl hl0 hb hr => ?_,
     fun l hl hl0 hb => ?_, by rw [Flg.watching p7]; exact h.watching, by rw [Flg.inconsistent p7]; exact h.incons,
     h.imp.flg p7, h.ll.congr (by rw [e2]; rfl) (by unfold refsL; rw [e2]; rfl), hact,
-    h.cont.trans (IMono.cont (IMono.of p3 p7) p1.core)⟩,
+    h.cont.trans (IMono.cont (IMono.of p3 p7) p1.core),
+    h.x.congr (s := t) (by rw [e2]; rfl) (by rw [e2]; rfl) (by rw [e2]; rfl)⟩,
     ⟨by rw [p5], by rw [p9, hp], eTr, by rw [e2]; rfl, by rw [e2]; rfl, by rw [e2]; rfl, by rw [p6], by rw [e2]; rfl,
       p4, eT, eL, eLit, eFDo, eFDn, by rw [e2]; rfl, p7⟩⟩
   · -- level-sorted
@@ -383,7 +387,7 @@ theorem VB.propagate {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (h : VB Φ s
     VB Φ s0 (t.probingPropagate (some cand) true).1 ∧
     PR t (t.probingPropagate (some cand) true).1 cand (t.probingPropagate (some cand) true).2 := by
   have P := probingPropI_spec (Φ := Φ) cand h.inv h.r0 h.unfl h.bok hl h.top
-  generalize t.probingPropagate (some cand) true = R at P ⊢
+  generalize hR : t.probingPropagate (some cand) true = R at P ⊢
   obtain ⟨u, c⟩ := R
   simp only at P ⊢
   have hLs := h.inv.levelOK
@@ -394,7 +398,8 @@ theorem VB.propagate {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (h : VB Φ s
     by rw [Flg.watching P.flg]; exact h.watching, by rw [Flg.inconsistent P.flg]; exact h.incons, h.imp.flg P.flg,
     h.ll.congr P.ll (by have := P.db.refs; unfold refsL at this; exact this),
     h.act.of_step P.act (by rw [Flg.vars P.flg]) P.db (Flg.extend P.flg) (Flg.importLit P.flg) (Flg.importBits P.flg),
-    h.cont.trans (IMono.cont (IMono.of P.db.irrMono P.flg) P.inv.core)⟩,
+    h.cont.trans (IMono.cont (IMono.of P.db.irrMono P.flg) P.inv.core),
+    h.x.of_dbrel P.db (by have := probingPropagate_lkey t (some cand) true; rw [hR] at this; exact this)⟩,
     ⟨P.level, P.frameTrail, P.frameDecision, P.analyzed, P.clause, P.marks, P.notPorted, P.flg, P.bits, P.db,
       P.propGe, P.done, P.conf, ⟨ext, hext⟩, P.top, P.newL, P.newNR, P.oldR⟩⟩
   · -- level-sorted

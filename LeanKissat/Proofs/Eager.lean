@@ -104,6 +104,24 @@ theorem markClauseAsGarbage_red_eq (s : Solver) (r : Ref) (hred : s.arena.redund
   rw [hred]
   rfl
 
+/-- Marking clauses garbage keeps the database facts. -/
+theorem XInv.of_gset {s t : Solver} (hl : s.arena.Layout) (G : GSet s.arena t.arena) (hw : t.watches = s.watches)
+    (hli : LKey t = LKey s) (hx : XInv s) : XInv t := by
+  have hch := G.chain hl
+  have hlive : ∀ r, t.LiveRef r → s.LiveRef r := fun r ⟨h1, h2⟩ => by
+    have h1' : r ∈ s.arena.chain 0 s.arena.sizeWards := by unfold refsL at h1; rw [hch] at h1; exact h1
+    refine ⟨h1', ?_⟩
+    cases e : s.arena.garbage r
+    · rfl
+    · have := (G.flags h1').2.2 e; rw [h2] at this; exact absurd this (by simp)
+  have hL : LiveSub s t := fun r hr => ⟨hlive r hr, (G.flags (hlive r hr).1).1⟩
+  have hsz : ∀ x ∈ s.refsL, x ∈ t.refsL := fun x hx => by unfold refsL at *; rw [hch]; exact hx
+  refine ⟨hx.li.mono (LKey.li hli) hL, hx.fr.mono (LKey.fr hli) hL hsz, fun r hr => ?_, fun a b hab => hx.btaut a b ?_⟩
+  · have hr' := hlive r hr
+    have e : t.clauseL r = s.clauseL r := (G.size hl hr'.1).2.2
+    rw [e]; exact hx.taut r hr'
+  · unfold BinWatched entries watchesOf at hab ⊢; rw [← hw]; exact hab
+
 /-- Marking a redundant clause that is no reason as garbage keeps the invariants. -/
 theorem garbage_step {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInv Φ s) (hinv : ∀ c, s.InDB c → s.InvS c)
     {r : Ref} (hr : r ∈ s.refsL) (hred : s.arena.redundant r = true)
@@ -149,7 +167,8 @@ theorem garbage_step {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInv Φ s
     · exact (inDB_iff _ _).mpr (Or.inr ⟨a, b', (eB a b').mp hab, rfl⟩)
   have hW := hs.ws
   have hws : t.WatchStruct := by
-    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, by rw [eE]; exact hW.binCnt⟩
+    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, by rw [eE]; exact hW.binCnt,
+      fun l hl => by rw [eE]; rw [show t.vars = s.vars by rw [← ht]] at hl; exact hW.high l hl⟩
     · intro l; simp only [watchesOf, tW]; exact hW.words l
     · intro l b' x hm
       rw [eE] at hm
@@ -324,6 +343,7 @@ structure EOut (Φ : (Nat → Bool) → Prop) (t0 t : Solver) : Prop where
   ll : LLOK t
   fq : FQ t t0
   db : ∀ c, t.InDB c → t0.InDB c
+  x : XInv t0 → XInv t
 
 /-- The marking loop of `eagerly_subsume_last_learned`. -/
 theorem markLoop_spec (t0 : Solver) :
@@ -541,10 +561,11 @@ structure SubInv (Φ : (Nat → Bool) → Prop) (t1 t : Solver) : Prop where
   ll : ∀ i : Nat, t.lastLearned[i]! = t1.lastLearned[i]! ∨ t.lastLearned[i]! = INVALID_REF
   fq : FQ t t1
   db : ∀ c, t.InDB c → t1.InDB c
+  x : XInv t1 → XInv t
 
 theorem SubInv.refl {Φ : (Nat → Bool) → Prop} {t : Solver} (hs : SInv Φ t) (hinv : ∀ c, t.InDB c → t.InvS c) :
     SubInv Φ t t :=
-  ⟨hs, hinv, IrrMono.refl _, rfl, rfl, rfl, rfl, fun _ _ => rfl, rfl, fun _ => Or.inl rfl, FQ.refl _, fun _ h => h⟩
+  ⟨hs, hinv, IrrMono.refl _, rfl, rfl, rfl, rfl, fun _ _ => rfl, rfl, fun _ => Or.inl rfl, FQ.refl _, fun _ h => h, id⟩
 
 /-- One subsumed clause: mark it as garbage and clear its last-learned entry. -/
 theorem SubInv.step {Φ : (Nat → Bool) → Prop} {t1 t : Solver} (h : SubInv Φ t1 t) {c : Ref} (i : Nat)
@@ -565,7 +586,8 @@ theorem SubInv.step {Φ : (Nat → Bool) → Prop} {t1 t : Solver} (h : SubInv �
   have uRefs : u.refsL = t.refsL := by unfold refsL; exact G.chain hl
   refine ⟨hS.sinv g1, fun d hd => ?_, h.mono.trans (g3.trans (IrrMono.of_eq hS.asg hS.arena hS.watches)), uAsg.trans h.asg, uAna.trans h.ana,
     uMk.trans h.marks, by unfold refsL at *; rw [show u.arena.chain 0 u.arena.sizeWards = _ from uRefs]; exact h.refs,
-    fun x hx => ?_, by simp [uLL, h.llsize], fun j => ?_, FQ.trans (t := u) ⟨rfl, rfl, rfl, rfl, unitsKey_eq rfl rfl rfl rfl⟩ (uFl.trans h.fq), fun d hd => h.db d (g6 d ((hS.inDB d).mp hd))⟩
+    fun x hx => ?_, by simp [uLL, h.llsize], fun j => ?_, FQ.trans (t := u) ⟨rfl, rfl, rfl, rfl, unitsKey_eq rfl rfl rfl rfl⟩ (uFl.trans h.fq), fun d hd => h.db d (g6 d ((hS.inDB d).mp hd)),
+    fun hx => (XInv.of_gset hl G (by rw [eq]) (anaSide_li uAna) (h.x hx)).congr (s := u) rfl rfl rfl⟩
   · unfold InvS; rw [hS.invSAt, hS.propagate]; exact g2 d ((hS.inDB d).mp hd)
   · have hx' : x ∈ t.refsL := by rw [h.refs]; exact hx
     show (u.arena.size x) = _
@@ -752,19 +774,23 @@ theorem eager_spec {Φ : (Nat → Bool) → Prop} {t0 : Solver} {ref : Ref} (hs 
     exact (e1.trans hP.fq).trans e2
   have hdb3 : ∀ c, t3.InDB c → t0.InDB c := fun c hc =>
     (hS1.inDB c).mp (hP.db c ((hS3.inDB c).mp hc))
+  have hx3 : XInv t0 → XInv t3 := fun hx =>
+    (hP.x (hx.congr (s := t0) hS1.arena hS1.watches (anaSide_li x3))).congr (s := t2) hS3.arena hS3.watches
+      (by rw [u1])
   split
   · show EOut Φ t0 t3.flushLastLearned
     have hS4 : Same t3.flushLastLearned t3 := by rw [flushLastLearned_eq]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
     refine ⟨hS4.sinv hsinv3, fun c hc => ?_, hmono3.trans (IrrMono.of_eq hS4.asg hS4.arena hS4.watches),
       hS4.asg.trans hasg3, by rw [flushLastLearned_eq]; exact hana3, by rw [flushLastLearned_eq]; exact hmk3,
       by unfold refsL; rw [hS4.arena]; exact hrefs3, flushLastLearned_llok hll3 ?_, by rw [flushLastLearned_eq]; exact FQ.trans (t := t3) ⟨rfl, rfl, rfl, rfl, unitsKey_eq rfl rfl rfl rfl⟩ hflags3,
-      fun c hc => hdb3 c ((hS4.inDB c).mp hc)⟩
+      fun c hc => hdb3 c ((hS4.inDB c).mp hc), fun hx => (hx3 hx).congr (s := t3) (by rw [flushLastLearned_eq])
+        (by rw [flushLastLearned_eq]) (by rw [flushLastLearned_eq])⟩
     · unfold InvS; rw [hS4.invSAt, hS4.propagate]; exact hinv3 c ((hS4.inDB c).mp hc)
     · rename_i hk0
       have := hk (by simpa using hk0)
       unfold refsL at *; rw [hS3.arena]; exact this
   · show EOut Φ t0 t3
-    exact ⟨hsinv3, hinv3, hmono3, hasg3, hana3, hmk3, hrefs3, hll3, hflags3, hdb3⟩
+    exact ⟨hsinv3, hinv3, hmono3, hasg3, hana3, hmk3, hrefs3, hll3, hflags3, hdb3, hx3⟩
 
 end Solver
 end LeanKissat
@@ -856,11 +882,12 @@ theorem eager_flags (t0 : Solver) :
 theorem LOut.trans_eout {Φ : (Nat → Bool) → Prop} {s t u : Solver} (h : LOut Φ s t) (e : EOut Φ t u) :
     LOut Φ s u :=
   ⟨e.inv, e.invS, fun i c hc hb => h.bits i c hc (by unfold abit abits at *; rw [← e.asg]; exact hb),
-   by unfold anaRest; rw [e.ana]; exact h.rest, h.mono.trans e.mono, e.marks.trans h.marks,
+   by rw [anaRest_of_ana e.ana]; exact h.rest, h.mono.trans e.mono, e.marks.trans h.marks,
    fun _ => e.ll, fun r hr => by rw [e.refs]; exact h.refs r hr,
    fun hc ha => (h.act hc ha).of_db (by rw [e.fq.flags]) e.asg (by
      have := e.ana; simp only [anaSide, Prod.mk.injEq] at this; exact this.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1)
-     e.fq.queue e.fq.scores e.fq.stable (by rw [e.fq.flags]) e.fq.ukey (fun c hc => Or.inl (e.db c hc))⟩
+     e.fq.queue e.fq.scores e.fq.stable (by rw [e.fq.flags]) e.fq.ukey (fun c hc => Or.inl (e.db c hc)),
+   fun hx => e.x (h.x hx)⟩
 
 theorem LOut.insertLL {Φ : (Nat → Bool) → Prop} {s t : Solver} {r : Ref} (h : LOut Φ s t)
     (hr : r ∈ t.refsL) (hl : LLOK t) : LOut Φ s (t.insertLastLearned r) := by
@@ -868,7 +895,8 @@ theorem LOut.insertLL {Φ : (Nat → Bool) → Prop} {s t : Solver} {r : Ref} (h
     rw [insertLastLearned_eq]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   refine h.trans_eout ⟨hS.sinv h.inv, fun c hc => ?_, IrrMono.of_eq hS.asg hS.arena hS.watches, hS.asg,
     by rw [insertLastLearned_eq]; rfl, by rw [insertLastLearned_eq], by unfold refsL; rw [hS.arena],
-    insertLastLearned_llok hr hl, by rw [insertLastLearned_eq]; exact ⟨rfl, rfl, rfl, rfl, unitsKey_eq rfl rfl rfl rfl⟩, fun c hc => (hS.inDB c).mp hc⟩
+    insertLastLearned_llok hr hl, by rw [insertLastLearned_eq]; exact ⟨rfl, rfl, rfl, rfl, unitsKey_eq rfl rfl rfl rfl⟩, fun c hc => (hS.inDB c).mp hc,
+    fun hx => hx.congr (s := t) hS.arena hS.watches (by rw [insertLastLearned_eq])⟩
   unfold InvS; rw [hS.invSAt, hS.propagate]; exact h.invS c ((hS.inDB c).mp hc)
 
 /-- Learning the clause in `s.clause` (with eager subsumption when `eagersubsume ≠ 0`). -/

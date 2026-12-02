@@ -278,7 +278,7 @@ theorem OKeep.keepA {t u : Solver} (hK : KeepA t u) : OKeep t u := by
   have hana := hK.ana
   simp only [anaSide, Prod.mk.injEq] at hana
   exact ⟨by rw [hK.asg]; exact BitsShrink.refl _, hana.2.1, hK.marks, hana.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
-    hK.refs, Flg.vars (flg_of_anaSide hK.ana)⟩
+    hK.refs, by have := flg_of_anaSide hK.ana; exact Flg.vars this⟩
 
 /-- A vivification state with the analysis of `u` and a complete propagation is an outcome. -/
 theorem OIn.out {Φ : (Nat → Bool) → Prop} {s0 : Solver} {cand : Ref} {sorted : Array Lit} {implied : Lit}
@@ -662,6 +662,7 @@ theorem instBinary_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {cand : Ref
   have hliveP' : ({ p with clause := C } : Solver).LiveRef cand := hliveP
   obtain ⟨hVN, hBN, hq⟩ := hVp'.addBin (a := a) (b := b) (hval a ha1) (hval b hb1) hne himp
     (fun h => ha3 h.2) (fun h => hb3 h.2) ⟨_, Or.inl ⟨cand, hliveP', rfl⟩, ha1⟩ ⟨_, Or.inl ⟨cand, hliveP', rfl⟩, hb1⟩
+    (fun e => hVp.x.taut cand hliveP a ha1 (by rw [← e]; exact hb1))
   generalize hN : ({ p with clause := C } : Solver).newBinaryClauseAux false true a b = N at hVN hBN hq
   have eNw : N.arena = p.arena ∧ N.asg = p.asg ∧ anaSide N = anaSide { p with clause := C } ∧ N.marks = p.marks ∧
       N.level = p.level := by

@@ -169,7 +169,16 @@ theorem newLargeClause_invalid {s : Solver} (_hl : s.arena.Layout) (glue : UInt3
       rw [hr, UInt32.toNat_ofNat_of_lt' (by have : UInt32.size = 4294967296 := rfl; omega)]; exact hN
     rw [h] at this; simp [INVALID_REF] at this
 
-def anaRest (s : Solver) := (anaSide s).2
+/-- The analysis-side fields without the clause buffer and `first_reducible` (learning a redundant
+  clause may set it). -/
+def anaRest (s : Solver) := (s.analyzed, s.removable, s.poisoned, s.shrinkable, s.minimize,
+  s.levels, s.options, s.inconsistent, s.overflowed, s.watching, s.probing, s.outOfResources,
+  s.conflictLit0, s.conflictLit1, s.importLit, s.importBits, s.vars, s.notPorted, s.exportMap, s.extend, s.extended,
+  s.eliminated, s.etrail, s.lastIrredundant)
+
+theorem anaRest_of_ana {s t : Solver} (h : anaSide t = anaSide s) : anaRest t = anaRest s := by
+  simp only [anaSide, Prod.mk.injEq] at h
+  simp only [anaRest, h]
 
 /-- Flags that analysis preserves. -/
 def Flg (s : Solver) := (s.options, s.inconsistent, s.watching, s.probing, s.importLit, s.importBits, s.vars,
@@ -180,7 +189,7 @@ theorem flg_of_anaSide {s t : Solver} (h : anaSide t = anaSide s) : Flg t = Flg 
   simp only [Flg, h]
 
 theorem flg_of_anaRest {s t : Solver} (h : anaRest t = anaRest s) : Flg t = Flg s := by
-  simp only [anaRest, anaSide, Prod.mk.injEq] at h
+  simp only [anaRest, Prod.mk.injEq] at h
   simp only [Flg, h]
 
 theorem AF.flg {s t : Solver} (h : AF t s) : Flg t = Flg s := by
@@ -243,6 +252,7 @@ structure LOut (Φ : (Nat → Bool) → Prop) (s t : Solver) : Prop where
   ll : LLOK s → LLOK t
   refs : ∀ r ∈ s.refsL, r ∈ t.refsL
   act : (∀ y ∈ s.clause.view, actF s.flags (IDX y).toNat = true) → ActInv s → ActInv t
+  x : XInv s → XInv t
 
 /-- Preconditions of learning the clause in `s.clause`. -/
 structure LPre (Φ : (Nat → Bool) → Prop) (s : Solver) (P : Nat) : Prop where
@@ -291,6 +301,25 @@ theorem ClauseOK.firstUn {Φ : (Nat → Bool) → Prop} {s : Solver} (h : Clause
     ¬ s.IsTrue (s.clause.get! 0) ∧ ¬ s.IsFalse (s.clause.get! 0) := by
   unfold IsTrue IsFalse; rw [h.first]; simp [VAL_TRUE, VAL_FALSE]
 
+theorem ClauseOK.noTaut {Φ : (Nat → Bool) → Prop} {s : Solver} (h : ClauseOK Φ s) : NoTaut s.clause.view := by
+  have hc := h.inv.core
+  have hTF : ∀ y, s.IsFalse y → s.IsTrue (NOT y) := fun y hy =>
+    (hc.valCons (NOT y)).1.mpr (by rw [NOT_NOT]; exact hy)
+  have hOF : ∀ y ∈ s.clause.view, y ≠ s.clause.get! 0 → s.IsFalse y := by
+    intro y hy hne
+    obtain ⟨j, hj, rfl⟩ := U32Vec.mem_view_pos _ _ hy
+    have : j ≠ 0 := by intro e; subst e; exact hne rfl
+    exact h.others j (by omega) hj
+  intro x hx hn
+  by_cases e0 : x = s.clause.get! 0
+  · have hf := hOF (NOT x) hn (by rw [← e0]; exact NOT_ne x)
+    have ht : s.IsTrue x := by have := hTF _ hf; rwa [NOT_NOT] at this
+    exact h.firstUn.1 (by rw [← e0]; exact ht)
+  · have hf := hOF x hx e0
+    by_cases e1 : NOT x = s.clause.get! 0
+    · exact h.firstUn.1 (by rw [← e1]; exact hTF _ hf)
+    · exact (hc.valCons (NOT x)).2 ⟨hTF _ hf, hOF (NOT x) hn e1⟩
+
 theorem ClauseOK.otherFalse {Φ : (Nat → Bool) → Prop} {s : Solver} (h : ClauseOK Φ s) :
     ∀ y ∈ s.clause.view, y ≠ s.clause.get! 0 → s.IsFalse y := by
   intro y hy hne
@@ -324,15 +353,13 @@ def largeTail (s : Solver) (notUip : Lit) (glue : UInt32) : Ref × Solver :=
   let (ref, t) := s.newRedundantClause glue
   if ref == INVALID_REF then (ref, t) else (ref, (withUsed t ref).assignReference notUip ref)
 
-theorem largeTail_anaRest (s t : Solver) (ref : Ref) (n6 : anaSide t = anaSide s) :
+theorem largeTail_anaRest (s t : Solver) (ref : Ref) (n6 : anaSide t = anaSide { s with firstReducible := nlcFr s ref }) :
     anaRest ((withUsed t ref).assignReference (s.clause.get! 0) ref) = anaRest s := by
   have := assign_anaSide (withUsed t ref) (withUsed t ref).probing ((withUsed t ref).assignmentLevel (s.clause.get! 0) ref)
     false (s.clause.get! 0) ref
-  unfold anaRest
   rw [show (withUsed t ref).assignReference (s.clause.get! 0) ref = (withUsed t ref).assign (withUsed t ref).probing
-    ((withUsed t ref).assignmentLevel (s.clause.get! 0) ref) false (s.clause.get! 0) ref from rfl, this]
-  show (anaSide t).2 = (anaSide s).2
-  rw [n6]
+    ((withUsed t ref).assignmentLevel (s.clause.get! 0) ref) false (s.clause.get! 0) ref from rfl, anaRest_of_ana this]
+  have := anaRest_of_ana n6; exact this
 
 theorem largeTail_act {s t : Solver} (ref : Ref) {x : Lit} (nF : actF t.flags = actF s.flags)
     (nX : fxS t.flags = fxS s.flags) (nK : unitsKey t = unitsKey s) (n5 : t.asg = s.asg)
@@ -352,7 +379,7 @@ theorem largeTail_act {s t : Solver} (ref : Ref) {x : Lit} (nF : actF t.flags = 
 
 theorem AF.of_arena (t : Solver) (a : Arena) (h : Arena.Same t.arena a) : AF ({ t with arena := a } : Solver) t :=
   ⟨rfl, rfl, rfl, rfl, rfl, fun _ => rfl, rfl, h, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-    rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 theorem withUsed_af {Φ : (Nat → Bool) → Prop} {t : Solver} {ref : Ref} (n1 : SInv Φ t) (n2 : t.LiveRef ref) :
     AF (withUsed t ref) t :=
@@ -368,12 +395,13 @@ attribute [local irreducible] withUsed
 
 theorem largeTail_out {Φ : (Nat → Bool) → Prop} {s : Solver} (h : ClauseOK Φ s) (hn : 3 ≤ s.clause.size)
     {ref : Ref} {t : Solver} (n1 : SInv Φ t) (n2 : t.LiveRef ref) (n3 : t.clauseL ref = s.clause.view)
-    (n4 : ∀ c, t.InDB c ↔ s.InDB c ∨ c = s.clause.view) (n5 : t.asg = s.asg) (n6 : anaSide t = anaSide s)
-    (_n7 : t.level = s.level) (n8 : t.propagate = s.propagate) (n9 : t.frameTrail = s.frameTrail)
+    (n4 : ∀ c, t.InDB c ↔ s.InDB c ∨ c = s.clause.view) (n5 : t.asg = s.asg)
+    (n6 : anaSide t = anaSide { s with firstReducible := nlcFr s ref }) (_n7 : t.level = s.level) (n8 : t.propagate = s.propagate) (n9 : t.frameTrail = s.frameTrail)
     (n10 : t.vars = s.vars) (_n11 : t.options = s.options) (n12 : IrrMono s t)
     (nA : t.marks = s.marks ∧ t.lastLearned = s.lastLearned ∧ t.refsL = s.refsL ++ [ref])
     (nF : actF t.flags = actF s.flags) (nX : fxS t.flags = fxS s.flags) (nK : unitsKey t = unitsKey s)
-    (nQ : t.queue = s.queue ∧ t.scores = s.scores ∧ t.stable = s.stable) :
+    (nQ : t.queue = s.queue ∧ t.scores = s.scores ∧ t.stable = s.stable)
+    (nXI : XInv s → XInv t) :
     LOut Φ s ((withUsed t ref).assignReference (s.clause.get! 0) ref) := by
   -- the clause buffer is unchanged
   have hcl : t.clause = s.clause := by have := n6; simp only [anaSide, Prod.mk.injEq] at this; exact this.1
@@ -400,8 +428,15 @@ theorem largeTail_out {Φ : (Nat → Bool) → Prop} {s : Solver} (h : ClauseOK 
     rw [U32Vec.get!_eq_view, he]; simp
   obtain ⟨a1, a2, a3, a4, _⟩ := assignReference_spec hu1 huL (by rw [huC]; exact hmem02) hval0 hun0
     (fun y hy hne => (eF y).mpr (h.otherFalse y (by rw [huC] at hy; exact hy) hne))
-  refine ⟨a1, ?_, ?_, ?_, (n12.trans hu.irrMono).trans (assign_irrMono hu1.core hval0 hun0), ?mk, ?ll, ?refs, ?act⟩
+  refine ⟨a1, ?_, ?_, ?_, (n12.trans hu.irrMono).trans (assign_irrMono hu1.core hval0 hun0), ?mk, ?ll, ?refs, ?act,
+    ?xx⟩
   case act => exact largeTail_act ref nF nX nK n5 n10 nQ n4 hu hu1.core hval0 hun0 hmem0
+  case xx =>
+    intro hx
+    have xt : XInv t := nXI hx
+    show XInv ((withUsed t ref).assign _ _ _ _ _)
+    exact (XInv.of_af hu xt).congr (s := withUsed t ref) (by rw [assign_arena]) (by rw [assign_watches])
+      (assign_lkey _ _ _ _ _ _)
   case mk =>
     show ((withUsed t ref).assign _ _ _ _ _).marks = _; rw [assign_marks, hu.marks]; exact nA.1
   case ll =>
@@ -482,11 +517,13 @@ theorem learnLargeTail_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (h : Cla
   have nX := fxS_newLargeClause s false true glue s.clause h.watching
   have nQ := hq_newLargeClause s false true glue s.clause h.watching
   have nK := ukey_newLargeClause s false true glue s.clause h.watching
-  generalize s.newLargeClause false true glue s.clause = R at hinv n1 n2 n3 n4 n5 n6 n7 n8 n9 n10 n11 n12 nA nF nX nQ nK ⊢
+  have nR : XInv s → XInv (s.newLargeClause false true glue s.clause).2 := fun hx =>
+    newLargeClause_red_xinv h.inv h.watching glue s.clause hn h.nodup h.valid hinv hx h.noTaut
+  generalize s.newLargeClause false true glue s.clause = R at hinv n1 n2 n3 n4 n5 n6 n7 n8 n9 n10 n11 n12 nA nF nX nQ nK nR ⊢
   obtain ⟨ref, t⟩ := R
-  simp only at hinv n1 n2 n3 n4 n5 n6 n7 n8 n9 n10 n11 n12 ⊢
+  simp only at hinv n1 n2 n3 n4 n5 n6 n7 n8 n9 n10 n11 n12 nR ⊢
   rw [ite_eq_right (by simpa using hinv)]
-  exact largeTail_out h hn n1 n2 n3 n4 n5 n6 n7 n8 n9 n10 n11 n12 nA nF nX nK nQ
+  exact largeTail_out h hn n1 n2 n3 n4 n5 n6 n7 n8 n9 n10 n11 n12 nA nF nX nK nQ nR
 
 theorem Quiet.lpre {Φ : (Nat → Bool) → Prop} {s t : Solver} {P : Nat} (h : LPre Φ s P) (hq : Quiet t s) :
     LPre Φ t P := by
@@ -504,11 +541,12 @@ theorem abit_clause (s : Solver) (c : U32Vec) (i : UInt32) (b : UInt8) :
 theorem LOut.trans_quiet {Φ : (Nat → Bool) → Prop} {s t u : Solver} (h : LOut Φ t u) (hq : Quiet t s) :
     LOut Φ s u :=
   ⟨h.inv, h.invS, fun i c hc hb => by rw [← hq.abit]; exact h.bits i c hc hb,
-   by rw [h.rest]; unfold anaRest; rw [hq.ana], (IrrMono.of_eq hq.same.asg hq.same.arena
+   by rw [h.rest, anaRest_of_ana hq.ana], (IrrMono.of_eq hq.same.asg hq.same.arena
      hq.same.watches).trans h.mono, h.marks.trans hq.marks,
    fun hl => h.ll (hl.congr hq.ll (by unfold refsL; rw [hq.same.arena])),
    fun r hr => h.refs r (by unfold refsL at *; rw [hq.same.arena]; exact hr),
-   fun hcl ha => h.act (fun y hy => by rw [hq.act]; rw [hq.clause] at hy; exact hcl y hy) (ActInv.of_key hq.actKey ha)⟩
+   fun hcl ha => h.act (fun y hy => by rw [hq.act]; rw [hq.clause] at hy; exact hcl y hy) (ActInv.of_key hq.actKey ha),
+   fun hx => h.x (hq.xinv hx)⟩
 
 /-- After learning: the first literal of the learned clause is true, assigned at the root, by a
   binary reason, or by the new large clause `ref` (whose size is the clause size); the clause has no
@@ -580,7 +618,7 @@ theorem learnLargeTail_uf {Φ : (Nat → Bool) → Prop} {s : Solver} (h : Claus
     ((withUsed t ref).assignmentLevel (s.clause.get! 0) ref) false ref
   have hcl : ((withUsed t ref).assign (withUsed t ref).probing ((withUsed t ref).assignmentLevel (s.clause.get! 0) ref)
       false (s.clause.get! 0) ref).clause = s.clause := by
-    rw [assign_clause', withUsed_clause]; exact anaSide_clause n6
+    rw [assign_clause', withUsed_clause]; have := anaSide_clause n6; exact this
   show UF ((withUsed t ref).assign (withUsed t ref).probing ((withUsed t ref).assignmentLevel (s.clause.get! 0) ref)
       false (s.clause.get! 0) ref) ref
   unfold UF; rw [hcl]
@@ -718,12 +756,14 @@ theorem learnReference_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {P : Nat
         h'.marks.trans (q1.marks.trans ((auxSide_marks ax3).trans (d1.marks.trans hmk1))),
         fun hl => h'.ll (hl.congr (q1.ll.trans ((auxSide_ll ax3).trans (d1.ll.trans hll1)))
           (by unfold refsL; rw [hS4.arena, auxSide_arena ax3, d1.same.arena, hS1.arena])),
-        fun r hr => h'.refs r ?_, learnRef_act q1 bact bfl d1 hk1 hf1 hperm4 h'.act⟩, hU⟩)
+        fun r hr => h'.refs r ?_, learnRef_act q1 bact bfl d1 hk1 hf1 hperm4 h'.act,
+        fun hx => h'.x (q1.xinv (((hx.congr hS1.arena hS1.watches (by rw [← hs1])).congr d1.same.arena
+          d1.same.watches (anaSide_li d1.ana)).congr b6 b7 (anaSide_li b4)))⟩, hU⟩)
       · have := h'.bits i c hc hb
         rw [q1.abit] at this
         have e3 : s3.abit i c = s2.abit i c := by unfold Solver.abit Solver.abits; rw [b9]
         rw [e3, d1.abit, hbits1] at this; exact this
-      · rw [h'.rest]; unfold anaRest; rw [q1.ana, b4, d1.ana]; exact hrest1
+      · rw [h'.rest, anaRest_of_ana q1.ana, anaRest_of_ana b4, anaRest_of_ana d1.ana]; exact hrest1
       · unfold refsL at hr ⊢; rw [hS4.arena, auxSide_arena ax3, d1.same.arena, hS1.arena]; exact hr
   exact heq _ rfl
 
@@ -765,7 +805,7 @@ theorem learnPrefix_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {P : Nat} (
   have hm3 : IrrMono s (s2.backtrackAfterConflict nl) :=
     (IrrMono.of_eq d1.same.asg d1.same.arena d1.same.watches).trans
       (IrrMono.of_keep b6 b7 b10 (fun l h1 h2 => b11 l h1 (by rw [h2]; exact Nat.zero_le _)))
-  generalize s2.backtrackAfterConflict nl = s3 at b1 b3 b4 b8 b9 ok2 hm3 ax3 bact bfl ⊢
+  generalize s2.backtrackAfterConflict nl = s3 at b1 b3 b4 b6 b7 b8 b9 ok2 hm3 ax3 bact bfl ⊢
   obtain ⟨q1, q2⟩ := ok2
   generalize s3.learnedClauseOK = Q at q1 q2 ⊢
   obtain ⟨ok, s4⟩ := Q
@@ -806,8 +846,9 @@ theorem learnPrefix_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {P : Nat} (
         (by unfold refsL; rw [hS4.arena, auxSide_arena ax3, d1.same.arena])),
       fun r hr => h'.refs r ?_, fun hcl ha => h'.act (fun y hy => by
         rw [q1.act, bfl, d1.act]; rw [hcl4] at hy; exact hcl y hy)
-        (ActInv.of_key q1.actKey (bact (ActInv.of_key d1.actKey ha)))⟩, hT2⟩)
-    · rw [h'.rest]; unfold anaRest; rw [hana4]
+        (ActInv.of_key q1.actKey (bact (ActInv.of_key d1.actKey ha))),
+      fun hx => h'.x (q1.xinv ((d1.xinv hx).congr b6 b7 (anaSide_li b4)))⟩, hT2⟩)
+    · rw [h'.rest, anaRest_of_ana hana4]
     · unfold refsL at hr ⊢; rw [hS4.arena, auxSide_arena ax3, d1.same.arena]; exact hr
 
 end Solver
@@ -872,7 +913,9 @@ theorem learnUnitTail_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (h : Clau
       (fun r hr => by unfold refsL at hr ⊢; rw [hS.arena, assign_arena]; exact hr),
     fun r hr => by unfold refsL at hr ⊢; rw [hS.arena, assign_arena]; exact hr,
     fun hcl ha => ActInv.of_key hq.actKey (ha.assign h.inv.core (h.valid _ hmem0) hfirst
-      (by unfold nvF; rw [hcl _ hmem0]; rfl) _ _ _ _)⟩
+      (by unfold nvF; rw [hcl _ hmem0]; rfl) _ _ _ _),
+    fun hx => hq.xinv (hx.congr (s := s) (assign_arena _ _ _ _ _ _) (assign_watches _ _ _ _ _ _)
+      (assign_lkey _ _ _ _ _ _))⟩
   · have hc' := (hS.inDB c).mp hc
     have hc'' : s.InDB c := by
       have e := inDB_congr (t := s.assign s.probing 0 false (s.clause.get! 0) UNIT_REASON) (s := s)
@@ -881,7 +924,7 @@ theorem learnUnitTail_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (h : Clau
     unfold InvS; rw [invSAt_congr hS.asg hS.frameTrail, hS.propagate, a4]
     exact a2 _ c h.inv.levelOK.propLe (h.invS c hc'')
   · rw [hq.abit] at hb; exact assign_abit_le _ _ _ _ _ _ i c hc hb
-  · unfold anaRest; rw [hq.ana, assign_anaSide]
+  · rw [anaRest_of_ana hq.ana, anaRest_of_ana (assign_anaSide _ _ _ _ _ _)]
 
 theorem learnBinaryTail_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (h : ClauseOK Φ s) (hn : s.clause.size = 2) :
     LRes Φ s (learnBinaryTail (s.clause.get! 0) (s.clause.get! 1) s) := by
@@ -943,7 +986,18 @@ theorem learnBinaryTail_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (h : Cl
       · right; subst h'; intro x hx; simp at hx; rcases hx with rfl | rfl
         · exact hcl _ (by rw [hv]; simp)
         · exact hcl _ (by rw [hv]; simp))).assign n1.core hvaT hunT
-      (by unfold nvF; rw [nF, hcl a (by rw [hv]; simp)]; rfl) _ _ _ _⟩
+      (by unfold nvF; rw [nF, hcl a (by rw [hv]; simp)]; rfl) _ _ _ _,
+    fun hx => by
+      have hnt : NoTaut [a, b] := by rw [← hv]; exact h.noTaut
+      have xt : XInv t := hx.of_new (anaSide_li n5) (LiveSub.of_arena nB.2.2)
+        (fun x hx => by unfold refsL at *; rw [nB.2.2]; exact hx)
+        (fun c hc => by
+          rcases (n2 c).mp hc with h' | rfl | rfl
+          · exact Or.inl h'
+          · exact Or.inr hnt
+          · exact Or.inr (hnt.perm (List.Perm.swap a b [])))
+      exact xt.congr (s := t) (assign_arena _ _ _ _ _ _) (assign_watches _ _ _ _ _ _)
+        (assign_lkey _ _ _ _ _ _)⟩
   · have hc' : t.InDB c := (inDB_congr (by rw [a3.watches]; rfl) (by rw [a3.arena]; rfl) c).mp hc
     unfold InvS; rw [a4]
     rcases (n2 c).mp hc' with hold | rfl | rfl
@@ -968,7 +1022,7 @@ theorem learnBinaryTail_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (h : Cl
   · have := assign_abit_le _ _ _ _ _ _ i c hc hbit
     have e : t.abit i c = s.abit i c := by unfold Solver.abit Solver.abits; rw [n4]
     rw [e] at this; exact this
-  · unfold anaRest; rw [assign_anaSide, n5]
+  · rw [anaRest_of_ana (assign_anaSide _ _ _ _ _ _), anaRest_of_ana n5]
 
 end Solver
 end LeanKissat

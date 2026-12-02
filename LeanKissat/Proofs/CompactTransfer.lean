@@ -301,7 +301,8 @@ theorem Ren.ws {R : RenMap} {a b : Solver} (hR : Ren R a b) (hw : a.WatchStruct)
   have hmem1 : ∀ r, a.LiveRef r → a.lit1 r ∈ a.clauseL r := fun r hr => by
     unfold Solver.clauseL Solver.lit1; exact List.mem_map.mpr ⟨1, by simp; have := (hw.live r hr).1; omega, rfl⟩
   refine ⟨hR.words, fun l bl r h => ?_, fun r hr => ?_, fun x y hxy => ?_, by rw [hR.delayed]; exact hw.delayed,
-    by rw [hn']; exact hR.wsz, by rw [hn']; omega, hR.binCnt hw⟩
+    by rw [hn']; exact hR.wsz, by rw [hn']; omega, hR.binCnt hw, fun l hl => by
+      rw [hR.ent, ite_eq_right (by rw [IDX_toNat]; omega)]⟩
   · rw [hR.ent] at h
     split at h
     · rename_i hl
@@ -542,6 +543,53 @@ theorem phiR_unsat {R : RenMap} {Φ : (Nat → Bool) → Prop} (h : ¬ ∃ β', 
 theorem phiR_sat {R : RenMap} {Φ : (Nat → Bool) → Prop} (h : ¬ ∃ β, Φ β) : ¬ ∃ β', PhiR R Φ β' :=
   fun ⟨_, β, hβ, _⟩ => h ⟨β, hβ⟩
 
+/-- The database facts carry over to a renamed state. -/
+theorem XInv.of_ren {R : RenMap} {a b : Solver} (hR : Ren R a b) (hx : XInv a) : XInv b := by
+  have hli : LKey b = LKey a := by
+    have := congrArg LKey hR.strip; exact this
+  have hch := hR.arena.chain
+  have hlive : ∀ r, b.LiveRef r → a.LiveRef r ∧ b.arena.redundant r = a.arena.redundant r := fun r ⟨h1, h2⟩ => by
+    have h1' : r ∈ a.arena.chain 0 a.arena.sizeWards := by unfold refsL at h1; rw [hch] at h1; exact h1
+    have w0 := (hR.arena.cl r h1').1
+    have hg : b.arena.garbage r = a.arena.garbage r := by unfold Arena.garbage Arena.flag; rw [w0]
+    exact ⟨⟨h1', by rw [← hg]; exact h2⟩, redundant_of_word0 w0⟩
+  have hcl : ∀ r, a.LiveRef r → b.clauseL r = (a.clauseL r).map R.rL := fun r hr => by
+    obtain ⟨-, -, hsz, hlit⟩ := hR.arena.cl r hr.1
+    unfold clauseL; rw [hsz, List.map_map]; apply List.map_congr_left; intro i hi; simp at hi; exact hlit i hi
+  have hk : ∀ r, a.LiveRef r → ∀ u ∈ a.clauseL r, R.KL u := fun r hr u hu => by
+    unfold clauseL at hu
+    obtain ⟨i, hi, rfl⟩ := List.mem_map.mp hu
+    exact (hR.arena.kept r hr.1 i (List.mem_range.mp hi)).kl
+  refine ⟨hx.li.mono (LKey.li hli) hlive, hx.fr.mono (LKey.fr hli) hlive
+    (fun x hx' => by unfold refsL at *; rw [hch]; exact hx'), fun r hr => ?_, fun x y hxy => ?_⟩
+  · obtain ⟨h1, -⟩ := hlive r hr
+    rw [hcl r h1]
+    intro z hz hn
+    obtain ⟨u, hu, rfl⟩ := List.mem_map.mp hz
+    obtain ⟨v, hv, hve⟩ := List.mem_map.mp hn
+    have hku := hk r h1 u hu
+    have hkv := hk r h1 v hv
+    rw [← RenMap.rL_not R hku] at hve
+    have e := RenMap.rL_inj R hkv ((RenMap.KL_not R).mpr hku) hve
+    exact hx.taut r h1 u hu (e ▸ hv)
+  · unfold BinWatched at hxy
+    rw [hR.ent x] at hxy
+    split at hxy
+    · rename_i hxn
+      obtain ⟨e, he, hee⟩ := List.mem_map.mp hxy
+      cases e with
+      | bin o =>
+        simp only [renE, WEntry.bin.injEq] at hee
+        subst hee
+        have hko : R.KL o := by
+          have := hR.entK x hxn _ he; exact this.kl
+        have hsx : R.KL (R.sL x) := RenMap.sL_K R hxn
+        intro hy
+        rw [← RenMap.rL_sL R hxn, ← RenMap.rL_not R hsx] at hy
+        exact hx.btaut _ _ he (RenMap.rL_inj R hko ((RenMap.KL_not R).mpr hsx) hy)
+      | large _ _ => simp [renE] at hee
+    · simp at hxy
+
 /-- The search invariant of a renamed state, given the parts that do not follow from the renaming
   (the import maps, the marks and the activity structures). -/
 theorem Ren.searchInv {R : RenMap} {Φ : (Nat → Bool) → Prop} {a b : Solver} (hR : Ren R a b) (h : SearchInv Φ a)
@@ -556,7 +604,7 @@ theorem Ren.searchInv {R : RenMap} {Φ : (Nat → Bool) → Prop} {a b : Solver}
   have e5 : b.lastLearned = a.lastLearned := by have := congrArg Solver.lastLearned hR.strip; exact this
   refine ⟨hR.sinv h.inv hshr hKA hMK, hR.invS h.invS, fun i bb hb => ?_, by rw [e1]; exact h.clauseEmpty,
     fun hi => phiR_sat (h.incons (by rw [← e2]; exact hi)), by rw [e3]; exact h.watching,
-    himp, hmk, h.ll.congr e5 hR.refsL, hact⟩
+    himp, hmk, h.ll.congr e5 hR.refsL, hact, h.x.of_ren hR⟩
   unfold abit abits
   rcases hR.bitsF i with e | ⟨j, e⟩
   · rw [e]; simp

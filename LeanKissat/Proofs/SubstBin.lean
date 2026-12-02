@@ -638,6 +638,14 @@ theorem sb_bin (h : SBW repr n s0 X) (hn : n < 2 ^ 31) (hW : ∀ l, WordsOK (s0.
   refine ⟨(sb_binWatched h hn hW hB' hlt b a).mpr ⟨hb, o, l, hol, k2, by rw [k1, e]⟩, ha, hb, ?_⟩
   intro e'; apply k3; rw [e, e']
 
+theorem sb_btaut (h : SBW repr n s0 X) (hn : n < 2 ^ 31) (hW : ∀ l, WordsOK (s0.watchesOf l).data.toList)
+    (hB : ∀ a b, s0.BinWatched a b → s0.BinWatched b a ∧ a.toNat < n ∧ b.toNat < n)
+    (hlt : ∀ l : Lit, l.toNat < n → (rpA repr l).toNat < n) (a b : Lit) (hab : X.BinWatched a b) : b ≠ NOT a := by
+  have hB' : ∀ a b, s0.BinWatched a b → a.toNat < n ∧ b.toNat < n := fun a b h => (hB a b h).2
+  obtain ⟨-, l, o, -, e, hk⟩ := (sb_binWatched h hn hW hB' hlt a b).mp hab
+  obtain ⟨-, -, -, k4⟩ := keepO_rev hk
+  rw [← e]; exact k4
+
 theorem sb_cnt (h : SBW repr n s0 X) (hn : n < 2 ^ 31) (hW : ∀ l, WordsOK (s0.watchesOf l).data.toList)
     (hB : ∀ a b, s0.BinWatched a b → a.toNat < n ∧ b.toNat < n)
     (hC : ∀ a b, (s0.entries a).count (.bin b) = (s0.entries b).count (.bin a))
@@ -859,6 +867,10 @@ theorem sb_searchInv {A : Arena} (hY : SearchInv Φ { s1 with arena := A }) (hl0
   exact searchInv_bin hY hl0 hsh ((gAll_spec _ hlay).2.1) (sh_noLive hlay) (by rw [hrefs]; exact hrefY.symm)
     F1 (fun l b r hm => by rw [hrefs]; exact F2 l b r hm) F3
     (by show 2 * s1.vars.toNat ≤ W.size; rw [hsz]; exact hws.watchesSize) F4 F5 F6 F7
+    (fun l hl => by
+      show ({ s1 with watches := W } : Solver).entries l = []
+      rw [sb_entries_ge h (by simp only [sh] at hl; omega)]; exact hws.high l hl)
+    (fun a b hab => sb_btaut h hn31 hW hBY hR.lt a b hab)
 
 end Sem
 

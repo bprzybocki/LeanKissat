@@ -49,6 +49,8 @@ structure NW (Φ : (Nat → Bool) → Prop) (S t : Solver) : Prop where
   ll : LLOK t
   act : ActInv t
   cont : Cont Φ S Φ t
+  high : ∀ l : Lit, 2 * t.vars.toNat ≤ l.toNat → t.entries l = []
+  x : XInv t
 
 theorem NW.cref0 {Φ : (Nat → Bool) → Prop} {S t : Solver} (h : NW Φ S t) {r : Ref} (hr : t.LiveRef r) (l : Lit) :
     countRef r (t.entries l) = 0 :=
@@ -119,7 +121,20 @@ theorem NW.rewatch {Φ : (Nat → Bool) → Prop} {S t : Solver} (h : NW Φ S t)
     refine ⟨fun l => hI.words l, fun l b r hm => ?_, fun r hr => ?_, fun a b hab => ?_, h.delayed,
       by show 2 * t.vars.toNat ≤ ({ t with watches := W, arena := A } : Solver).watches.size
          rw [hI.wsz]; exact h.watchesSize, h.varsBound,
-      fun a b => by rw [hcntB, hcntB]; exact h.binCnt a b⟩
+      fun a b => by rw [hcntB, hcntB]; exact h.binCnt a b, fun l hl => ?_⟩
+    rotate_left 3
+    · obtain ⟨E, hE, hEm, _⟩ := hent l
+      rw [hE, h.high l hl, List.nil_append]
+      apply List.eq_nil_iff_forall_not_mem.mpr
+      intro e he
+      obtain ⟨n, hn, hg, e1⟩ := hEm _ he
+      have hlv := (h.live n ⟨hn, hg⟩)
+      have hmem : l ∈ t.clauseL n := by
+        have hs3 : 3 ≤ (A.size n).toNat := by rw [hsz n ⟨hn, hg⟩]; exact hlv.1
+        rcases e1 with ⟨_, e2⟩ | ⟨_, e2⟩ <;> rw [e2]
+        · exact (hdone n ⟨hn, hg⟩).2.1.subset (lit_mem_litsL' A n 0 (by omega))
+        · exact (hdone n ⟨hn, hg⟩).2.1.subset (lit_mem_litsL' A n 1 (by omega))
+      have := validLit_lt (hlv.2.2 l hmem); simp only at hl; omega
     · obtain ⟨E, hE, hEm, _⟩ := hent l
       rw [hE] at hm
       rcases List.mem_append.mp hm with hm | hm
@@ -176,8 +191,17 @@ theorem NW.rewatch {Φ : (Nat → Bool) → Prop} {S t : Solver} (h : NW Φ S t)
     · exact (h.db _ (Or.inl ⟨r, hr, rfl⟩)).perm (fun x hx => (hdone r hr).2.1.symm.subset hx)
     · exact h.db _ (Or.inr ⟨a, b, hab, rfl⟩)
   have hTF : ∀ x, t.IsTrue x → ¬ t.IsFalse x := fun x ht hf => (hc.valCons x).2 ⟨ht, hf⟩
+  have hxu : XInv ({ t with watches := W, arena := A } : Solver) := by
+    have hLS : LiveSub t ({ t with watches := W, arena := A } : Solver) :=
+      fun r hr => ⟨(hlive r).mp hr, (A3 r ((hlive r).mp hr).1).2.1⟩
+    refine ⟨h.x.li.mono (s := t) rfl hLS, h.x.fr.mono (s := t) rfl hLS (fun x hx => by rw [hrefs]; exact hx),
+      fun r hr => ?_, fun a b hab => h.x.btaut a b ((hbin a b).mp hab)⟩
+    have hr' := (hlive r).mp hr
+    rw [clauseL_eq_litsL]
+    have := h.x.taut r hr'; rw [clauseL_eq_litsL] at this
+    exact this.perm (hdone r hr').2.1
   refine ⟨⟨hsu, fun c hc' => ?_, h.unfl, fun q l hq => ?_, fun j hj1 hj2 => ?_, fun l hl hl0 _ _ => ?_,
-    fun l hl hl0 _ => ?_, h.watching, h.incons, h.imp.flg rfl, LLOK.congr (t := ({ t with watches := W, arena := A } : Solver)) (s := t) rfl hrefs h.ll, ?_, h.cont.trans ?_⟩,
+    fun l hl hl0 _ => ?_, h.watching, h.incons, h.imp.flg rfl, LLOK.congr (t := ({ t with watches := W, arena := A } : Solver)) (s := t) rfl hrefs h.ll, ?_, h.cont.trans ?_, hxu⟩,
     by show t.propagate = t.trailL.length; rw [h.prop, h.trail]; rfl, h.clean, h.clauseEmpty, h.marks⟩
   · rw [invSAt_congr (t := ({ t with watches := W, arena := A } : Solver)) (s := t) rfl rfl]
     rcases hInDB c hc' with ⟨r, hr, rfl⟩ | ⟨a, b, hab, rfl⟩
@@ -472,7 +496,12 @@ theorem NW.arenaPerm {Φ : (Nat → Bool) → Prop} {S t : Solver} (h : NW Φ S 
     h.rsizes, fun c hc' => ?_, h.level, h.trail, h.prop, h.unfl,
     h.words, fun l b r hm => ?_, h.bin, h.delayed, h.watchesSize, h.varsBound, h.binCnt, fun r hr => ?_,
     fun r hr => ?_, h.binRoot, h.clean, h.clauseEmpty, h.incons, h.watching, h.imp, h.marks,
-    LLOK.congr (t := ({ t with arena := A } : Solver)) (s := t) rfl hrefs h.ll, ?_, h.cont.trans ?_⟩
+    LLOK.congr (t := ({ t with arena := A } : Solver)) (s := t) rfl hrefs h.ll, ?_, h.cont.trans ?_, h.high, ?_⟩
+  rotate_right
+  · have hLS : LiveSub t ({ t with arena := A } : Solver) :=
+      fun r hr => ⟨(hlive r).mp hr, hred r ((hlive r).mp hr).1⟩
+    exact ⟨h.x.li.mono (s := t) rfl hLS, h.x.fr.mono (s := t) rfl hLS (fun x hx => by rw [hrefs]; exact hx),
+      fun r hr => (h.x.taut r ((hlive r).mp hr)).perm (hperm r ((hlive r).mp hr)), fun a b hab => h.x.btaut a b hab⟩
   · rcases hInDB c hc' with ⟨r, hr, rfl⟩ | ⟨a, b, hab, rfl⟩
     · exact (h.db _ (Or.inl ⟨r, hr, rfl⟩)).perm (fun x hx => (hperm r hr).symm.subset hx)
     · exact h.db _ (Or.inr ⟨a, b, hab, rfl⟩)

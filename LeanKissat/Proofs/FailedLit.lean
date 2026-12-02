@@ -889,6 +889,17 @@ structure FOut (Φ : (Nat → Bool) → Prop) (s t : Solver) : Prop where
   ll : t.lastLearned = s.lastLearned
   refs : t.refsL = s.refsL
   act : ActInv s → ActInv t
+  x : XInv s → XInv t
+
+theorem learnUnits_wl (n : Nat) : ∀ (s : Solver) (i : Nat),
+    (s.learnUnits i n).watches = s.watches ∧ LKey (s.learnUnits i n) = LKey s := by
+  intro s i
+  fun_induction learnUnits s i n with
+  | case1 s i hi lit hv => exact ⟨rfl, rfl⟩
+  | case2 s i hi lit hv ih =>
+    obtain ⟨a, b⟩ := ih
+    exact ⟨a.trans (assign_watches _ _ _ _ _ _), b.trans (assign_lkey _ _ _ _ _ _)⟩
+  | case3 => exact ⟨rfl, rfl⟩
 
 theorem learnUnits_aux (n : Nat) : ∀ (s : Solver) (i : Nat),
     (s.learnUnits i n).marks = s.marks ∧ (s.learnUnits i n).lastLearned = s.lastLearned ∧
@@ -954,7 +965,7 @@ theorem Listed.of_le {s t : Solver} (h : Listed s) (hb : ∀ i b, AnaBit b → t
     (hl : anaRest t = anaRest s) : Listed t := by
   intro b hbit i hi
   have := h b hbit i (hb i b hbit hi)
-  have hl' := hl; unfold anaRest anaSide at hl'; simp only [Prod.mk.injEq] at hl'
+  have hl' := hl; unfold anaRest at hl'; simp only [Prod.mk.injEq] at hl'
   obtain ⟨e1, e2, e3, e4, _⟩ := hl'
   unfold anaList at this ⊢
   rw [e1, e2, e3, e4]; exact this
@@ -1014,7 +1025,8 @@ theorem failedFinish_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {c : CRef
   obtain ⟨b1, b2, _, b4, b5⟩ := backtrack_spec hs3 hlt3 hP3 (Nat.le_refl _)
   have ba := backtrack_anaSide s3 0
   have bx := backtrack_auxSide s3 0
-  generalize s3.backtrackWithoutUpdatingPhases 0 = s4 at b1 b2 b4 b5 ba bx
+  have bxx := backtrack_xSide s3 0
+  generalize s3.backtrackWithoutUpdatingPhases 0 = s4 at b1 b2 b4 b5 ba bx bxx
   have hmk4 : s4.marks = s0.marks :=
     (auxSide_marks bx).trans (hq3.marks.trans ((show s2.marks = s.marks by rw [← hs2]).trans hp.af.marks))
   have hll4 : s4.lastLearned = s0.lastLearned :=
@@ -1040,7 +1052,8 @@ theorem failedFinish_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {c : CRef
     split <;> exact hov5
   · right
     have lx := learnUnits_aux s4.clause.size s4 0
-    generalize s4.learnUnits 0 s4.clause.size = s5 at hU hUa lx ⊢
+    have lw := learnUnits_wl s4.clause.size s4 0
+    generalize s4.learnUnits 0 s4.clause.size = s5 at hU hUa lx lw ⊢
     have hact5 : ActInv s0 → ActInv s5 := fun ha => by
       have ha4 : ActInv s4 := b5.actInv (ukey_of_sides ba bx) (ActInv.of_key hq3.actKey (ActInv.of_key (t := s2) (by rw [← hs2]; rfl)
         (ActInv.of_key hp.af.actKey ha)))
@@ -1066,8 +1079,8 @@ theorem failedFinish_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {c : CRef
       · unfold nvF; rw [hf4, act_of_false ha.core h.inv.core hx.2 hx.1 (by omega)]; rfl
     have key : ∀ t : Solver, Same t s5 → anaRest t = anaRest s5 → (∀ i b, t.abit i b = s5.abit i b) →
         t.clause.size = 0 → t.marks = s5.marks → t.lastLearned = s5.lastLearned → FQ t s5 →
-        FOut Φ s0 t := by
-      intro t hS7 hr7 hb7 hc7 hm7 hl7 hf7
+        LKey t = LKey s5 → FOut Φ s0 t := by
+      intro t hS7 hr7 hb7 hc7 hm7 hl7 hf7 hli7
       have hbits7 : ∀ i b, AnaBit b → t.abit i b = true → s.abit i b = true := by
         intro i b hb' h7
         rw [hb7] at h7
@@ -1075,13 +1088,18 @@ theorem failedFinish_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {c : CRef
         have e2 : s4.abit i b = s3.abit i b := by unfold Solver.abit Solver.abits; rw [b5.aBits]
         rw [e2, hq3.abit, hab2] at h4; exact h4
       have hrest7 : anaRest t = anaRest s := by
-        rw [hr7]; unfold anaRest at *; rw [hU.ana, ba, hq3.ana]; exact hrest2
+        rw [hr7, anaRest_of_ana hU.ana, anaRest_of_ana ba, anaRest_of_ana hq3.ana]; exact hrest2
       have hinc : Flg t = Flg s0 := (flg_of_anaRest hrest7).trans hp.af.flg
+      have hxt : XInv s0 → XInv t := fun hx => by
+        have x3 : XInv s3 := hq3.xinv ((XInv.of_af hp.af hx).congr (s := s) (by rw [← hs2]) (by rw [← hs2])
+          (by rw [← hs2]))
+        have x4 : XInv s4 := x3.congr (auxSide_arena bx) (xSide_watches bxx) (anaSide_li ba)
+        exact (x4.congr lx.2.2 lw.1 lw.2).congr (s := s5) hS7.arena hS7.watches hli7
       refine ⟨hS7.sinv hU.inv, fun d hd => ?_, hp.listed.of_le hbits7 hrest7, fun i b hb' => ?_, hc7, hinc,
         (((hp.af.irrMono.trans (IrrMono.of_eq hS3.asg hS3.arena hS3.watches)).trans b5.irrMono).trans
           hU.mono).trans (IrrMono.of_eq hS7.asg hS7.arena hS7.watches), hm7.trans (lx.1.trans hmk4),
         hl7.trans (lx.2.1.trans hll4), by unfold refsL at *; rw [hS7.arena, lx.2.2]; exact hrf4,
-        fun ha => ActInv.of_key (hf7.actKey hS7.asg hS7.vars hS7.inDB) (hact5 ha)⟩
+        fun ha => ActInv.of_key (hf7.actKey hS7.asg hS7.vars hS7.inDB) (hact5 ha), hxt⟩
       · unfold InvS; rw [invSAt_congr hS7.asg hS7.frameTrail, hS7.propagate]
         exact hU.invS d ((hS7.inDB d).mp hd)
       · cases e : t.abit i b
@@ -1091,9 +1109,9 @@ theorem failedFinish_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {c : CRef
           rw [hp.others i b hb'] at this; simp at this
     split
     · exact key _ ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ rfl (fun _ _ => rfl)
-        (by simp [U32Vec.clear, U32Vec.size_shrink]) rfl rfl ⟨rfl, rfl, rfl, rfl, unitsKey_eq rfl rfl rfl rfl⟩
+        (by simp [U32Vec.clear, U32Vec.size_shrink]) rfl rfl ⟨rfl, rfl, rfl, rfl, unitsKey_eq rfl rfl rfl rfl⟩ rfl
     · exact key _ ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ rfl (fun _ _ => rfl)
-        (by simp [U32Vec.clear, U32Vec.size_shrink]) rfl rfl ⟨rfl, rfl, rfl, rfl, unitsKey_eq rfl rfl rfl rfl⟩
+        (by simp [U32Vec.clear, U32Vec.size_shrink]) rfl rfl ⟨rfl, rfl, rfl, rfl, unitsKey_eq rfl rfl rfl rfl⟩ rfl
 
 end Solver
 end LeanKissat

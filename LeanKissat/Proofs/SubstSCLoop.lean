@@ -69,7 +69,8 @@ def InRep (repr : Array UInt32) (L : List Lit) (y : Lit) : Prop := ∃ x ∈ L, 
 /-- A binary clause of the loop. -/
 def BinF (Φ : (Nat → Bool) → Prop) (u0 : Solver) (n : Nat) (a b : Lit) : Prop :=
   a.toNat < n ∧ b.toNat < n ∧ a ≠ b ∧ Implied Φ [a, b] ∧ nvF u0.flags u0.asg (IDX a).toNat = false ∧
-  nvF u0.flags u0.asg (IDX b).toNat = false ∧ (u0.IsFalse b → u0.IsTrue a) ∧ (u0.IsFalse a → u0.IsTrue b)
+  nvF u0.flags u0.asg (IDX b).toNat = false ∧ (u0.IsFalse b → u0.IsTrue a) ∧ (u0.IsFalse a → u0.IsTrue b) ∧
+  b ≠ NOT a
 
 /-- A unit of the loop. -/
 def UnitF (Φ : (Nat → Bool) → Prop) (u0 : Solver) (repr : Array UInt32) (n : Nat) (u : Lit) : Prop :=
@@ -86,7 +87,7 @@ def Fate (u0 t : Solver) (repr : Array UInt32) (n : Nat) (units : List Lit) (gl 
   (t.arena.garbage r = false ∧ t.arena.redundant r = u0.arena.redundant r ∧
      (∀ y ∈ t.clauseL r, InRep repr (u0.clauseL r) y ∧ ¬ u0.IsTrue y ∧ ¬ u0.IsFalse y ∧ rpA repr y = y ∧
        y.toNat < n) ∧
-     (t.clauseL r).Nodup ∧ 3 ≤ (t.arena.size r).toNat ∧
+     (t.clauseL r).Nodup ∧ NoTaut (t.clauseL r) ∧ 3 ≤ (t.arena.size r).toNat ∧
      (∀ x ∈ u0.clauseL r, u0.IsFalse x ∨ u0.IsFalse (rpA repr x) ∨ rpA repr x ∈ t.clauseL r))
 
 theorem Fate.mono {u0 t t' : Solver} {repr : Array UInt32} {n : Nat} {units units' : List Lit}
@@ -97,7 +98,7 @@ theorem Fate.mono {u0 t t' : Solver} {repr : Array UInt32} {n : Nat} {units unit
   have eg : t'.arena.garbage r = t.arena.garbage r := garbage_of_word0 hw
   have er : t'.arena.redundant r = t.arena.redundant r := redundant_of_word0 hw
   have ec : t'.clauseL r = t.clauseL r := by rw [clauseL_eq_litsL, clauseL_eq_litsL, hl]
-  rcases h with ⟨h1, h2⟩ | ⟨h1, h2, h3, h4, u, hu', h5⟩ | ⟨h1, h2, h3, h4, h5, h6⟩
+  rcases h with ⟨h1, h2⟩ | ⟨h1, h2, h3, h4, u, hu', h5⟩ | ⟨h1, h2, h3, h4, h4', h5, h6⟩
   · refine Or.inl ⟨by rw [eg]; exact h1, ?_⟩
     rcases h2 with h2 | h2 | ⟨a, b, hab, ha, hb'⟩
     · exact Or.inl h2
@@ -105,6 +106,7 @@ theorem Fate.mono {u0 t t' : Solver} {repr : Array UInt32} {n : Nat} {units unit
     · exact Or.inr (Or.inr ⟨a, b, hb a b hab, ha, hb'⟩)
   · exact Or.inr (Or.inl ⟨by rw [eg]; exact h1, by rw [er]; exact h2, by rw [ec]; exact h3, hg _ h4, u, hu u hu', h5⟩)
   · refine Or.inr (Or.inr ⟨by rw [eg]; exact h1, by rw [er]; exact h2, by rw [ec]; exact h3, by rw [ec]; exact h4,
+      by rw [ec]; exact h4',
       by rw [hs]; exact h5, by rw [ec]; exact h6⟩)
 
 /-- The invariant of the loop of `substitute_clauses` from `u0` after the clauses `P`, before
@@ -148,7 +150,8 @@ theorem sci_init {u0 : Solver} {repr : Array UInt32} {n : Nat} (hB : BSt Φ u0) 
   have hd := hY.act.db [a, b] (Or.inr ⟨a, b, hab, rfl⟩)
   refine ⟨⟨by rw [hn]; exact validLit_lt h2, by rw [hn]; exact validLit_lt h3, h4,
     hY.inv.db [a, b] (Or.inr ⟨a, b, hab, rfl⟩), hd a (by simp) h2, hd b (by simp) h3,
-    fun hf => binComp_of (Y := sh u0) hY hl0 hp hab hf, fun hf => binComp_of (Y := sh u0) hY hl0 hp h1 hf⟩, h1⟩
+    fun hf => binComp_of (Y := sh u0) hY hl0 hp hab hf, fun hf => binComp_of (Y := sh u0) hY hl0 hp h1 hf,
+    hY.x.btaut a b hab⟩, h1⟩
 
 /-- One clause of the loop: the bookkeeping. -/
 theorem sci_next {u0 t t' : Solver} {repr : Array UInt32} {n : Nat} {P cs : List Ref} {c : Ref}
@@ -199,8 +202,9 @@ theorem sci_next {u0 t t' : Solver} {repr : Array UInt32} {n : Nat} {P cs : List
     · exact ⟨by simp, fglc hx⟩
 
 theorem BinF.symm {u0 : Solver} {n : Nat} {a b : Lit} (h : BinF Φ u0 n a b) : BinF Φ u0 n b a := by
-  obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8⟩ := h
-  exact ⟨h2, h1, Ne.symm h3, h4.perm (fun x hx => by simp at hx ⊢; rcases hx with rfl | rfl <;> simp), h6, h5, h8, h7⟩
+  obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9⟩ := h
+  exact ⟨h2, h1, Ne.symm h3, h4.perm (fun x hx => by simp at hx ⊢; rcases hx with rfl | rfl <;> simp), h6, h5, h8, h7,
+    fun e => h9 (by rw [e, NOT_NOT])⟩
 
 theorem arr_modify_ne (arr : Array WVec) (k j : Nat) (f : WVec → WVec) (h : k ≠ j) :
     (arr.modify k f)[j]! = arr[j]! := by
@@ -318,7 +322,8 @@ theorem sc_scan {u0 t : Solver} {repr : Array UInt32} {n : Nat} {P cs : List Ref
   have hnM : n ≤ t.marks.size := by rw [hI.marksSz, hn]; exact hB.shd.marks.2
   refine ⟨scScan_spec t repr c n t.marks.size hc (fun k hk => ?_) hnM 0 _ (Nat.zero_le _)
     ⟨rfl, rfl, fun y hy => by simp at hy, fun x hx => by simp [preL] at hx, by simp,
-      ⟨rfl, fun j => by rw [hI.marks0 j]; simp⟩, fun _ _ => by simp [preL], by simp⟩, hcl, g2, g1, ha, hv, hnM, hc⟩
+      ⟨rfl, fun j => by rw [hI.marks0 j]; simp⟩, fun _ _ => by simp [preL], by simp, fun x hx => by simp at hx⟩,
+    hcl, g2, g1, ha, hv, hnM, hc⟩
   have hm : t.arena.lit c k ∈ u0.clauseL c := by rw [← hcl, clauseL_eq_litsL]; exact lit_mem_litsL _ _ _ hk
   have hlt : (t.arena.lit c k).toNat < n := by rw [hn]; exact validLit_lt ((hB.live c hlive).2.2 _ hm)
   exact ⟨hRB.lt _ hlt, hRB.idem _ hlt⟩
@@ -349,9 +354,9 @@ theorem ScanOut.transfer {t u : Solver} {repr : Array UInt32} {c : Ref} {n M : N
     (hsz : t.arena.size c = u.arena.size c) : ScanOut u repr c n M r := by
   have hT : ∀ x, t.IsTrue x = u.IsTrue x := fun x => by unfold IsTrue; rw [ha]
   have hF : ∀ x, t.IsFalse x = u.IsFalse x := fun x => by unfold IsFalse; rw [ha]
-  obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8⟩ := h
+  obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9⟩ := h
   simp only [hcl, hT, hF] at h1 h4 h5 h6 h7
-  exact ⟨h1, h2, h3, h4, h5, h6, h7, by rw [← hsz]; exact h8⟩
+  exact ⟨h1, h2, h3, h4, h5, h6, h7, by rw [← hsz]; exact h8, h9⟩
 
 /-- The common context of a live clause of the loop. -/
 structure SCtx (Φ : (Nat → Bool) → Prop) (u0 : Solver) (repr : Array UInt32) (n : Nat) (P cs : List Ref) (c : Ref)
@@ -426,7 +431,8 @@ theorem sc_case_same (h : SCtx Φ u0 repr n P cs c t units gl r) (hst : r.satisf
     (fun _ _ _ => ⟨rfl, rfl, rfl⟩) (fun e => by rw [h.g0] at e; simp at e) (fun _ => ?_) hI.words hI.allBin hI.hi
     hI.wsz hI.bin hI.cnt (fun _ _ x => x) (fun _ x => x) hI.uok (fun _ x => x) (fun _ x => Or.inl x)
     (fun x => absurd (hI.garb c x).1 h.cP) hI.newb
-  refine Or.inr (Or.inr ⟨cg, cr, fun y hy => ?_, by rw [hcl']; exact h.scan.nodup, by
+  refine Or.inr (Or.inr ⟨cg, cr, fun y hy => ?_, by rw [hcl']; exact h.scan.nodup,
+    by rw [hcl']; exact h.scan.nt hst.1 hst.2, by
     show 3 ≤ (t.arena.size c).toNat; rw [h.sz]; exact c3, fun x hx => by rw [hcl']; exact h.scan.cover hst.1 hst.2 x hx⟩)
   rw [hcl'] at hy
   exact h.scan.cl y hy
@@ -527,7 +533,8 @@ theorem sc_case_bin (h : SCtx Φ u0 repr n P cs c t units gl r) (hst : r.satisfi
   have hne : r.clause[0]! ≠ r.clause[1]! := by
     have := h.scan.nodup; rw [hcl2] at this; simpa using this
   have hF : BinF Φ u0 n r.clause[0]! r.clause[1]! :=
-    ⟨a5, b5, hne, by rw [← hcl2]; exact ri, ra _ ha, ra _ hb, fun hf => absurd hf b3, fun hf => absurd hf a3⟩
+    ⟨a5, b5, hne, by rw [← hcl2]; exact ri, ra _ ha, ra _ hb, fun hf => absurd hf b3, fun hf => absurd hf a3,
+      fun e => (h.scan.nt hst.1 hst.2) _ ha (by rw [← e]; exact hb)⟩
   have hn31 : n < 2 ^ 31 := by have := h.bst.shd.inv.ws.varsBound; rw [h.hn]; simp only [sh] at this; omega
   have hnw : n ≤ t.watches.size := by rw [hI.wsz, h.hn]; exact h.bst.shd.inv.ws.watchesSize
   obtain ⟨A1, A2, A3, A4, A5, A6, A7, A8, A9⟩ := sc_addBin hn31 hnw hI.words hI.allBin hI.bin hI.cnt hF
@@ -591,7 +598,8 @@ theorem sc_case_rw (h : SCtx Φ u0 repr n P cs c t units gl r) (hst : r.satisfie
     (fun _ => ?_) w1 w2 w3 w4 w5 w6 w7 (fun _ x => x) hI.uok (fun _ x => x) (fun _ x => Or.inl x)
     (fun x => absurd (hI.garb c x).1 h.cP) (fun a b hab => hI.newb a b (w8 a b hab))
   refine Or.inr (Or.inr ⟨by show X.arena.garbage c = false; rw [R5]; exact cg,
-    by show X.arena.redundant c = _; rw [R6]; exact cr, fun y hy => ?_, by rw [hcl']; exact h.scan.nodup, ?_,
+    by show X.arena.redundant c = _; rw [R6]; exact cr, fun y hy => ?_, by rw [hcl']; exact h.scan.nodup,
+    by rw [hcl']; exact h.scan.nt hst.1 hst.2, ?_,
     fun x hx => by rw [hcl']; exact h.scan.cover hst.1 hst.2 x hx⟩)
   · rw [hcl'] at hy; exact h.scan.cl y hy
   · show 3 ≤ (X.arena.size c).toNat
@@ -672,7 +680,8 @@ theorem SearchInv.withMarks {s : Solver} (hs : SearchInv Φ s) (m : ByteArray) (
   have hsame : Same { s with marks := m } s := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   refine ⟨hsame.sinv hs.inv, fun c hc => hs.invS c hc, fun i b hb => hs.clean i b hb, hs.clauseEmpty,
     hs.incons, hs.watching, hs.imp.congr rfl rfl rfl rfl, ⟨h0, hsz⟩, hs.ll,
-    hs.act.of_dec rfl rfl rfl (fun _ => Iff.rfl) (DecStep.of_eq rfl rfl rfl) rfl rfl⟩
+    hs.act.of_dec rfl rfl rfl (fun _ => Iff.rfl) (DecStep.of_eq rfl rfl rfl) rfl rfl,
+    hs.x.congr (s := s) rfl rfl rfl⟩
 
 /-- The search invariants of a state without live large clauses carry over to the same state with
   another such arena. -/
@@ -691,6 +700,8 @@ theorem searchInv_sh_congr {Y T : Solver} (hY : SearchInv Φ Y) (hl0 : Y.level =
     (fun l b r hm => by rw [hE] at hm; rw [hrefs]; exact (hws.refOK l b r hm).1)
     (fun a b hab => ?_) (by rw [hw, hv]; exact hws.watchesSize) (fun a b => by rw [hE, hE]; exact hws.binCnt a b)
     (fun a b hab => hY.inv.db [a, b] (Or.inr ⟨a, b, (hB a b).mp hab, rfl⟩)) (fun a b hab => ?_) (fun a b hab => ?_)
+    (fun l hl => by rw [hE]; rw [hv] at hl; exact hws.high l hl)
+    (fun a b hab => hY.x.btaut a b ((hB a b).mp hab))
   · obtain ⟨h1, h2, h3, h4⟩ := hws.bin a b ((hB a b).mp hab)
     exact ⟨(hB b a).mpr h1, by unfold ValidLit; rw [hv]; exact h2, by unfold ValidLit; rw [hv]; exact h3, h4⟩
   · have hd := hY.act.db [a, b] (Or.inr ⟨a, b, (hB a b).mp hab, rfl⟩)
@@ -723,7 +734,7 @@ theorem sci_live {u0 t : Solver} {repr : Array UInt32} {n : Nat} {units : Array 
   have hl0 : u0.LiveRef r := ⟨hrr, hg0⟩
   obtain ⟨l1, l2, l3⟩ := hB.live r hl0
   have hlt0 : ∀ x ∈ u0.clauseL r, x.toNat < n := fun x hx => by rw [hn]; exact validLit_lt (l3 x hx)
-  rcases hI.fate r hrr hg0 with ⟨hg, -⟩ | ⟨-, -, hcl, hgl, -⟩ | ⟨-, -, hy, hnd, h3, hcov⟩
+  rcases hI.fate r hrr hg0 with ⟨hg, -⟩ | ⟨-, -, hcl, hgl, -⟩ | ⟨-, -, hy, hnd, -, h3, hcov⟩
   · rw [hr.2] at hg; simp at hg
   · have hsz : t.arena.size r = u0.arena.size r := by
       have := congrArg List.length hcl; rw [clauseL_eq_litsL, clauseL_eq_litsL, length_litsL, length_litsL] at this
@@ -770,6 +781,12 @@ theorem sci_bst {u0 t : Solver} {repr : Array UInt32} {n : Nat} {units : Array L
       (by rw [sh_refsL hI.lay, hrefs]; exact (sh_refsL hB.lay).symm) hI.words (fun l b r hm => ?_) (fun a b hab => ?_)
       (by show 2 * t.vars.toNat ≤ t.watches.size; rw [hv, hI.wsz]; exact hY0.inv.ws.watchesSize) hI.cnt
       (fun a b hab => (hI.bin a b hab).1.2.2.2.1) (fun a b hab => ?_) (fun a b hab => ?_)
+      (fun l hl => by
+        have hl' : ¬ l.toNat < n := by simp only [sh] at hl; rw [hn, ← hv]; omega
+        have : t.entries l = u0.entries l := entries_eq_of (hI.hi _ (by omega))
+        show t.entries l = []
+        rw [this]; exact hY0.inv.ws.high l (by simp only [sh]; rw [hn] at hl'; omega))
+      (fun a b hab => (hI.bin a b hab).1.2.2.2.2.2.2.2.2)
     · rw [sh_refsL hI.lay, hrefs]
       by_cases hl : l.toNat < n
       · obtain ⟨o, ho⟩ := AllBin.entries hI.allBin hl _ hm; cases ho
@@ -790,8 +807,16 @@ theorem sci_bst {u0 t : Solver} {repr : Array UInt32} {n : Nat} {units : Array L
       rw [invSAt_congr (t := sh t) (s := { sh u0 with flags := t.flags, stats := t.stats, marks := t.marks })
         (show t.asg = u0.asg from ha) hft]
       exact this
+  have hxl : ∀ r, t.LiveRef r → u0.LiveRef r ∧ t.arena.redundant r = u0.arena.redundant r ∧ NoTaut (t.clauseL r) := by
+    intro r hr
+    have hl0 := (sci_live hB hRB hn hI hr).2.2.2.2.2.1
+    rcases hI.fate r hl0.1 hl0.2 with ⟨hg, -⟩ | ⟨-, h2, hcl, -⟩ | ⟨-, h2, -, -, hnt, -⟩
+    · rw [hr.2] at hg; simp at hg
+    · exact ⟨hl0, h2, by rw [hcl]; exact hB.xl.2.2 r hl0⟩
+    · exact ⟨hl0, h2, hnt⟩
   refine ⟨hshY, hI.lay, by rw [hlv]; exact hB.level, by rw [hpp, hB.prop]; unfold trailL; rw [ha], by rw [hv, ← hn]; exact hI.allBin,
-    fun l b r hm => ?_, fun r hr => ?_, fun r hr => (sci_live hB hRB hn hI hr).2.2.2.1, fun r hr x hx => ?_⟩
+    fun l b r hm => ?_, fun r hr => ?_, fun r hr => (sci_live hB hRB hn hI hr).2.2.2.1, fun r hr x hx => ?_,
+    hB.xl.of (by have := congrArg LKey hI.frame; exact this) (fun r hr => ⟨(hxl r hr).1, (hxl r hr).2.1⟩) (fun r hr => (hxl r hr).2.2)⟩
   · rw [hrefs]
     by_cases hl : l.toNat < n
     · obtain ⟨o, ho⟩ := AllBin.entries hI.allBin hl _ hm; cases ho

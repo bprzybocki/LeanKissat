@@ -141,12 +141,13 @@ open Arena
 /-- `ONext` along a flags-only change at the start. -/
 theorem ONext.pre {Φ : (Nat → Bool) → Prop} {s s' t : Solver} {c : CRef} {L : Nat} (h : ONext Φ s' t c L)
     (hF : OFr s' s) (ha : s'.arena = s.arena) (hw : s'.watches = s.watches) (hf : actF s'.flags = actF s.flags)
-    (hx : fxS s'.flags = fxS s.flags) : ONext Φ s t c L := by
+    (hx : fxS s'.flags = fxS s.flags) (hli : LKey s' = LKey s) : ONext Φ s t c L := by
   have hm : IrrMono s s' := IrrMono.of_eq hF.asg ha hw
   have hrefs : s'.refsL = s.refsL := by unfold refsL; rw [ha]
   exact ⟨h.inv, h.stale, h.stp, h.conflict, h.invP, h.fr.trans hF, h.refs.trans hrefs, hm.trans h.mono,
     fun hA => h.act (ActInv.of_eq hf hF.asg hF.vars hF.queue hF.scores hF.stable (inDB_of_eq hw ha) hx
-      (unitsKey_eq hF.units hF.importLit hF.importBits hF.exportMap hF.extend) hA)⟩
+      (unitsKey_eq hF.units hF.importLit hF.importBits hF.exportMap hF.extend) hA),
+    fun hX => h.x (hX.congr ha hw hli)⟩
 
 /-- The strengthening branch of a deduction round. -/
 theorem otfs_tail_next {Φ : (Nat → Bool) → Prop} {s0 s3 : Solver} {L P p u rr cs : Nat} {uip : Lit} {c : CRef}
@@ -218,7 +219,13 @@ theorem otfs_tail_next {Φ : (Nat → Bool) → Prop} {s0 s3 : Solver} {L P p u 
     else (CRef.large (s'.reasonOf uip), s'.largeOnTheFlyStrengthen (s'.reasonOf uip) uip)) = r at N1 N2 N3 N4
   obtain ⟨c', t⟩ := r
   simp only at N1 N2 N3 N4 ⊢
-  have N1' := N1.pre SF S.arena S.watches Sf Sx
+  have Sli : LKey s' = LKey s3 := by
+    rw [← hs']; split
+    · unfold markRemovedLiteral; dsimp only; split
+      · rfl
+      · split <;> rfl
+    · rfl
+  have N1' := N1.pre SF S.arena S.watches Sf Sx Sli
   refine ⟨c', rfl, ?_⟩
   split
   · rename_i hsubc

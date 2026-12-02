@@ -40,6 +40,7 @@ structure ScanInv (s : Solver) (repr : Array UInt32) (c : Ref) (n M : Nat) (i : 
   marks : MarksOf r.clause.toList r.marks M
   same : r.substitute = false → r.shrink = false → r.clause.toList = preL s c i
   len : r.clause.size ≤ i
+  nt : NoTaut r.clause.toList
 
 /-- The result of the scan. -/
 structure ScanOut (s : Solver) (repr : Array UInt32) (c : Ref) (n M : Nat) (r : SCScan) : Prop where
@@ -54,6 +55,7 @@ structure ScanOut (s : Solver) (repr : Array UInt32) (c : Ref) (n M : Nat) (r : 
   same : r.satisfied = false → r.tautological = false → r.substitute = false → r.shrink = false →
     r.clause.toList = s.clauseL c
   len : r.clause.size ≤ (s.arena.size c).toNat
+  nt : r.satisfied = false → r.tautological = false → NoTaut r.clause.toList
 
 theorem preL_mono {s : Solver} {c : Ref} {i j : Nat} (h : i ≤ j) {x : Lit} (hx : x ∈ preL s c i) : x ∈ preL s c j := by
   unfold preL at *
@@ -76,7 +78,7 @@ theorem scScan_spec (s : Solver) (repr : Array UInt32) (c : Ref) (n M : Nat) (hc
     apply ih (by omega)
     have hf : s.IsFalse lit := (vneg_val hc _).mp hneg
     refine ⟨hI.sat, hI.taut, fun y hy => ?_, fun x hx => ?_, hI.nodup, hI.marks, fun _ h => by simp at h,
-      by show r.clause.size ≤ _; have := hI.len; omega⟩
+      by show r.clause.size ≤ _; have := hI.len; omega, hI.nt⟩
     · obtain ⟨⟨x, hx, e⟩, h2⟩ := hI.cl y hy
       exact ⟨⟨x, preL_mono (by omega) hx, e⟩, h2⟩
     · rw [preL_succ] at hx
@@ -88,7 +90,8 @@ theorem scScan_spec (s : Solver) (repr : Array UInt32) (c : Ref) (n M : Nat) (hc
     rw [scScan, ite_eq_left hi]; dsimp only; rw [ite_eq_right hneg, ite_eq_left hpos]
     have ht : s.IsTrue lit := (vpos_val hc _).mp hpos
     refine ⟨fun y hy => ?_, hI.nodup, hI.marks, fun _ => ⟨lit, ?_, Or.inl ht⟩, fun h => by simp at h,
-      fun h => by simp at h, fun h => by simp at h, by show r.clause.size ≤ _; have := hI.len; omega⟩
+      fun h => by simp at h, fun h => by simp at h, by show r.clause.size ≤ _; have := hI.len; omega,
+      fun h => by simp at h⟩
     · obtain ⟨⟨x, hx, e⟩, h2⟩ := hI.cl y hy
       exact ⟨⟨x, by rw [← preL_size]; exact preL_mono (by omega) hx, e⟩, h2⟩
     · rw [← preL_size]; exact preL_mono (by omega) preL_lit_mem
@@ -98,7 +101,7 @@ theorem scScan_spec (s : Solver) (repr : Array UInt32) (c : Ref) (n M : Nat) (hc
     apply ih (by omega)
     have hf : s.IsFalse reprLit := (vneg_val hc _).mp hrneg
     refine ⟨hI.sat, hI.taut, fun y hy => ?_, fun x hx => ?_, hI.nodup, hI.marks, fun _ h => by simp at h,
-      by show r.clause.size ≤ _; have := hI.len; omega⟩
+      by show r.clause.size ≤ _; have := hI.len; omega, hI.nt⟩
     · obtain ⟨⟨x, hx, e⟩, h2⟩ := hI.cl y hy
       exact ⟨⟨x, preL_mono (by omega) hx, e⟩, h2⟩
     · rw [preL_succ] at hx
@@ -110,7 +113,8 @@ theorem scScan_spec (s : Solver) (repr : Array UInt32) (c : Ref) (n M : Nat) (hc
     rw [scScan, ite_eq_left hi]; dsimp only; rw [ite_eq_right hneg, ite_eq_right hpos, ite_eq_right hrneg, ite_eq_left hrpos]
     have ht : s.IsTrue reprLit := (vpos_val hc _).mp hrpos
     refine ⟨fun y hy => ?_, hI.nodup, hI.marks, fun _ => ⟨lit, ?_, Or.inr ht⟩, fun h => by simp at h,
-      fun h => by simp at h, fun h => by simp at h, by show r.clause.size ≤ _; have := hI.len; omega⟩
+      fun h => by simp at h, fun h => by simp at h, by show r.clause.size ≤ _; have := hI.len; omega,
+      fun h => by simp at h⟩
     · obtain ⟨⟨x, hx, e⟩, h2⟩ := hI.cl y hy
       exact ⟨⟨x, by rw [← preL_size]; exact preL_mono (by omega) hx, e⟩, h2⟩
     · rw [← preL_size]; exact preL_mono (by omega) preL_lit_mem
@@ -132,7 +136,7 @@ theorem scScan_spec (s : Solver) (repr : Array UInt32) (c : Ref) (n M : Nat) (hc
       simp [this] at hm
     refine ⟨by simp only [r']; split <;> exact hI.sat, by simp only [r']; split <;> exact hI.taut,
       fun y hy => ?_, fun x hx => ?_, by rw [hr'c]; exact hI.nodup, by rw [hr'c, hr'm]; exact hI.marks,
-      fun _ h => by simp at h, by rw [hr'c]; have := hI.len; omega⟩
+      fun _ h => by simp at h, by rw [hr'c]; have := hI.len; omega, by rw [hr'c]; exact hI.nt⟩
     · rw [hr'c] at hy
       obtain ⟨⟨x, hx, e⟩, h2⟩ := hI.cl y hy
       exact ⟨⟨x, preL_mono (by omega) hx, e⟩, h2⟩
@@ -159,7 +163,7 @@ theorem scScan_spec (s : Solver) (repr : Array UInt32) (c : Ref) (n M : Nat) (hc
       simp [this] at hnm
     refine ⟨fun y hy => ?_, by rw [hr'c]; exact hI.nodup, by rw [hr'c, hr'm]; exact hI.marks,
       fun h => by rw [hr's, hI.sat] at h; simp at h, fun _ _ => ?_, fun _ h => by simp at h,
-      fun _ h => by simp at h, by rw [hr'c]; have := hI.len; omega⟩
+      fun _ h => by simp at h, by rw [hr'c]; have := hI.len; omega, fun _ h => by simp at h⟩
     · rw [hr'c] at hy
       obtain ⟨⟨x, hx, e⟩, h2⟩ := hI.cl y hy
       exact ⟨⟨x, by rw [← preL_size]; exact preL_mono (by omega) hx, e⟩, h2⟩
@@ -186,9 +190,24 @@ theorem scScan_spec (s : Solver) (repr : Array UInt32) (c : Ref) (n M : Nat) (hc
       simp [this] at hm
     have hM : reprLit.toNat < r.marks.size := by
       rw [hI.marks.1]; have : reprLit.toNat < n := hlt; omega
+    have hnotin : NOT reprLit ∉ r.clause.toList := by
+      intro hn
+      have := (hI.marks.2 (NOT reprLit).toNat); rw [← hr'm, ite_eq_left ⟨_, hn, rfl⟩] at this
+      simp [this] at hnm
     refine ⟨by simp only [r']; split <;> exact hI.sat, by simp only [r']; split <;> exact hI.taut,
       fun y hy => ?_, fun x hx => ?_, ?_, ⟨by rw [ByteArray.size_set!', hr'm]; exact hI.marks.1, fun j => ?_⟩, ?_,
-      by simp only [Array.size_push, hr'c]; have := hI.len; omega⟩
+      by simp only [Array.size_push, hr'c]; have := hI.len; omega, ?_⟩
+    rotate_right
+    · simp only [Array.toList_push, hr'c]
+      intro x hx hn
+      simp only [List.mem_append, List.mem_singleton] at hx hn
+      rcases hx with hx | rfl
+      · rcases hn with hn | hn
+        · exact hI.nt x hx hn
+        · apply hnotin; rw [← hn, NOT_NOT]; exact hx
+      · rcases hn with hn | hn
+        · exact hnotin hn
+        · exact NOT_ne' _ hn
     · simp only [Array.toList_push, List.mem_append, List.mem_singleton] at hy
       rw [hr'c] at hy
       rcases hy with hy | rfl
@@ -231,7 +250,7 @@ theorem scScan_spec (s : Solver) (repr : Array UInt32) (c : Ref) (n M : Nat) (hc
     subst hi'
     rw [scScan, ite_eq_right hi]
     refine ⟨fun y hy => ?_, hI.nodup, hI.marks, fun h => by rw [hI.sat] at h; simp at h,
-      fun _ h => by rw [hI.taut] at h; simp at h, fun _ _ => ?_, fun _ _ => ?_, hI.len⟩
+      fun _ h => by rw [hI.taut] at h; simp at h, fun _ _ => ?_, fun _ _ => ?_, hI.len, fun _ _ => hI.nt⟩
     · rw [← preL_size]; exact hI.cl y hy
     · rw [← preL_size]; exact hI.cover
     · intro hs hk; rw [← preL_size]; exact hI.same hs hk

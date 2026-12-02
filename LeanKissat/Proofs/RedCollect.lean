@@ -203,6 +203,11 @@ structure CollOut (u : Solver) (start : Ref) (P Q N : List Ref) (f : Solver) : P
   units : f.units = u.units
   shr : ∀ n ∈ N, f.arena.shrunken n = false
   bcnt : ∀ a b, (f.entries a).count (.bin b) = (f.entries b).count (.bin a)
+  liv : ∀ n ∈ N, f.arena.redundant n = false → f.lastIrredundant ≠ INVALID_REF ∧ n ≤ f.lastIrredundant
+  lip : f.lastIrredundant ≠ INVALID_REF →
+    ∀ x, u.LiveRef x → u.arena.redundant x = false → x < start → x ≤ f.lastIrredundant
+  frv : ∀ n ∈ N, f.arena.redundant n = true → f.firstReducible ≠ INVALID_REF ∧ f.firstReducible ≤ n
+  frb : f.firstReducible = INVALID_REF ∨ f.firstReducible ∈ N
 
 theorem _root_.LeanKissat.Arena.LayoutTo.congr_hdr {a b : Arena} : ∀ {r : Ref} {e : Nat} {refs : List Ref}, LayoutTo a r e refs →
     (∀ x ∈ refs, a.word0 x = b.word0 x ∧ a.size x = b.size x ∧ a.shrunken x = false) → LayoutTo b r e refs := by
@@ -350,6 +355,7 @@ theorem ante_view {t u : Solver} (h : t.asg = { u.asg with aReason := t.asg.aRea
 
 theorem collOut_of {Φ : (Nat → Bool) → Prop} {u : Solver} {start : Ref} {P Q N : List Ref} {t f : Solver}
     (h : ColPre Φ u start P Q) (hO : SwOut (u.flushAllWatchedClauses start) start Q t N)
+    (hK : SwOK (u.flushAllWatchedClauses start) start t N)
     (hR : RWI t start f N []) (hll : t.lastLearned = #[INVALID_REF, INVALID_REF, INVALID_REF, INVALID_REF]) :
     CollOut u start P Q N f := by
   have hW := h.sinv.ws
@@ -357,7 +363,7 @@ theorem collOut_of {Φ : (Nat → Bool) → Prop} {u : Solver} {start : Ref} {P 
   have hp := swPre_of h
   have hfA : actF (u.flushAllWatchedClauses start).flags = actF u.flags := actF_flushAllLoop _ _ _ _
   have hfX : fxS (u.flushAllWatchedClauses start).flags = fxS u.flags := fxS_flushAllLoop _ _ _ _
-  generalize u.flushAllWatchedClauses start = w at f1 f2 f3 f4 hO hp hfA hfX
+  generalize u.flushAllWatchedClauses start = w at f1 f2 f3 f4 hO hp hfA hfX hK
   obtain ⟨e1, e2, e3, _, _⟩ := stripW_fields f1
   have hFt : f.asg = t.asg := by have := congrArg Solver.asg hR.frame; exact this
   have hSF : SFields f u := (sfields_RW hR.frame).trans ((sfields_T hO.frame).trans (sfields_W f1))
@@ -367,6 +373,10 @@ theorem collOut_of {Φ : (Nat → Bool) → Prop} {u : Solver} {start : Ref} {P 
     rw [h1] at hRw; exact (List.append_cancel_right hRw).symm
   subst hPP
   -- the arena
+  have hfli : f.lastIrredundant = t.lastIrredundant := by have := congrArg Solver.lastIrredundant hR.frame; exact this
+  have hffr : f.firstReducible = t.firstReducible := by have := congrArg Solver.firstReducible hR.frame; exact this
+  have hfred : ∀ n ∈ N, f.arena.redundant n = t.arena.redundant n := fun n hn => by
+    unfold Arena.redundant; exact flag_eq_of_word0 (hR.done n (by simp [hn])).1 _
   have hfsz : f.arena.words.size = t.arena.words.size := hR.wsize
   have hfsw : f.arena.sizeWards = t.arena.sizeWards := by unfold sizeWards; rw [hfsz]
   have hPf : LayoutTo f.arena 0 start.toNat P' := hPt.congr (hR.pre.symm.mono (Nat.le_refl _) (Nat.le_refl _))
@@ -433,7 +443,14 @@ theorem collOut_of {Φ : (Nat → Bool) → Prop} {u : Solver} {start : Ref} {P 
     hSF.level, hSF.frameTrail, hSF.frameDecision, hSF.propagate, hSF.clause, hSF.flg, hSF.marks,
     by rw [← hll]; have := congrArg Solver.lastLearned hR.frame; exact this, hactF, hfxF,
     ⟨hSF.queue, hSF.scores, hSF.stable⟩, hSF.units,
-    fun n hn => by unfold Arena.shrunken; rw [flag_eq_of_word0 (hR.done n hn).1]; exact hO.shr n hn, hbcnt⟩
+    fun n hn => by unfold Arena.shrunken; rw [flag_eq_of_word0 (hR.done n hn).1]; exact hO.shr n hn, hbcnt,
+    fun n hn hnr => ?_, fun hv x hx hxr hxs => ?_, fun n hn hnr => ?_, ?_⟩
+  rotate_right 4
+  · rw [hfli]; rw [hfred n hn] at hnr; exact hK.liv n hn hnr
+  · rw [hfli] at hv ⊢
+    exact hK.lip hv x (by unfold LiveRef refsL at hx ⊢; rw [e1]; exact hx) (by rw [e1]; exact hxr) hxs
+  · rw [hffr]; rw [hfred n hn] at hnr; exact hK.frv n hn hnr
+  · rw [hffr]; exact hK.frb
   · -- new clauses
     intro n hn
     obtain ⟨o, ho, g, hlit, hred, hgar, hsea, hsz⟩ := hO.newCl n hn
@@ -704,8 +721,30 @@ theorem CollOut.watchStruct (hC : CollOut u start P Q N f) (h : ColPre Φ u star
           · exact hP hr
           · have := (h.lq.mem_bounds r hr).1; rw [UInt32.lt_iff_toNat_lt] at hlt; omega
         · rfl
+  have hhigh : ∀ l : Lit, 2 * f.vars.toNat ≤ l.toNat → f.entries l = [] := by
+    intro l hl
+    have hlv : ¬ (IDX l).toNat < u.vars.toNat := by rw [IDX_toNat, ← hC.vars]; omega
+    have hnv : ¬ u.ValidLit l := fun h' => hlv h'
+    apply List.eq_nil_iff_forall_not_mem.mpr
+    intro e he
+    cases e with
+    | bin b =>
+      rcases hC.binNew l b he with ⟨_, h2, _⟩ | ⟨_, o, ho, hg, hf⟩
+      · exact hlv h2
+      · have hlo : u.LiveRef o := ⟨by rw [h.refs]; simp [ho], hg⟩
+        have hmem : l ∈ filt u o := by rcases hf with e | e <;> rw [e] <;> simp
+        exact hnv ((h.sinv.ws.live o hlo).2.2.2.2.2.2 l (filt_sub hmem))
+    | large b r =>
+      rcases hlarge l b r he with ⟨_, hm'⟩ | ⟨hN, hb⟩
+      · rw [h.empty l hlv] at hm'; simp at hm'
+      · obtain ⟨_, _, _, _, _, _, hvN, h3, _⟩ := hC.liveN h hN
+        have hm : l ∈ f.clauseL r := by
+          rcases hb with ⟨_, e⟩ | ⟨_, e⟩ <;> rw [e]
+          · exact lit_mem_clauseL (by omega)
+          · exact lit_mem_clauseL (by omega)
+        exact hnv ((hvl l).mp (hvN l hm))
   refine ⟨hC.words, fun l b r hm => ?_, fun r hr => ?_, fun a b hab => ?_, by rw [hC.delayed]; exact hW.delayed,
-    by rw [hC.wsz, hC.vars]; exact hW.watchesSize, by rw [hC.vars]; exact hW.varsBound, hC.bcnt⟩
+    by rw [hC.wsz, hC.vars]; exact hW.watchesSize, by rw [hC.vars]; exact hW.varsBound, hC.bcnt, hhigh⟩
   · -- refOK
     rcases hlarge l b r hm with ⟨hP, hm'⟩ | ⟨hN, hb⟩
     · obtain ⟨hlv, hcl, h01, _, _, _⟩ := hC.liveP h hP
@@ -1010,6 +1049,46 @@ theorem CollOut.final (hC : CollOut u start P Q N f) (h : ColPre Φ u start P Q)
     · rw [h2]; exact hs.binImp l ht hl h1
     · exact hdb _ ((inDB_iff _ _).mpr (Or.inr ⟨_, _, h1, rfl⟩))
 
+/-- The database facts after the collection, if no live redundant clause precedes `start`. -/
+theorem CollOut.xinv (hC : CollOut u start P Q N f) (h : ColPre Φ u start P Q) (hx : XInv u)
+    (hst : ∀ c, u.LiveRef c → u.arena.redundant c = true → start ≤ c) : XInv f := by
+  have hPN : ∀ r, f.LiveRef r → r ∈ P ∨ r ∈ N := fun r hr => by
+    have := hr.1; rw [hC.refs] at this; exact List.mem_append.mp this
+  have hPred : ∀ c ∈ P, f.LiveRef c → f.arena.redundant c = false := fun c hc hl => by
+    obtain ⟨l1, -, -, -, -, l6⟩ := hC.liveP h hc
+    cases e : f.arena.redundant c
+    · rfl
+    · have h1 := UInt32.le_iff_toNat_le.mp (hst c (l1.mp hl) (by rw [← l6]; exact e))
+      have := CollOut.P_lt h hc; omega
+  refine ⟨fun r hr hrr => ?_, ⟨fun c hc hcr => ?_, ?_⟩, fun r hr => ?_, fun a b hab => ?_⟩
+  · rcases hPN r hr with hrP | hrN
+    · obtain ⟨l1, -, -, -, -, l6⟩ := hC.liveP h hrP
+      by_cases hv : f.lastIrredundant = INVALID_REF
+      · refine Or.inr ⟨hv, fun c hc hcr => ?_⟩
+        rcases hPN c hc with hcP | hcN
+        · rw [hPred c hcP hc] at hcr; simp at hcr
+        · have := CollOut.P_lt h hrP; have := hC.N_ge hcN; exact UInt32.lt_iff_toNat_lt.mpr (by omega)
+      · exact Or.inl ⟨hv, hC.lip hv r (l1.mp hr) (by rw [← l6]; exact hrr)
+          (UInt32.lt_iff_toNat_lt.mpr (CollOut.P_lt h hrP))⟩
+    · exact Or.inl (hC.liv r hrN hrr)
+  · rcases hPN c hc with hcP | hcN
+    · rw [hPred c hcP hc] at hcr; simp at hcr
+    · exact hC.frv c hcN hcr
+  · rcases hC.frb with g | g
+    · exact Or.inl g
+    · right; rw [hC.refs]; exact List.mem_append_right _ g
+  · rcases hPN r hr with hrP | hrN
+    · obtain ⟨l1, l2, -⟩ := hC.liveP h hrP
+      rw [l2]; exact hx.taut r (l1.mp hr)
+    · obtain ⟨o, -, hlo, -, hp, -⟩ := hC.liveN h hrN
+      exact ((hx.taut o hlo).sub (fun y hy => filt_sub hy)).perm hp
+  · rcases hC.binNew a b hab with ⟨h1, -, -⟩ | ⟨-, o, ho, g, h2⟩
+    · exact hx.btaut a b h1
+    · have hlo : u.LiveRef o := ⟨by rw [h.refs]; simp [ho], g⟩
+      have hnt := (hx.taut o hlo).sub (fun y hy => filt_sub hy)
+      intro e2
+      rcases h2 with e | e <;> (rw [e] at hnt; exact hnt a (by simp) (by rw [← e2]; simp))
+
 end Final
 
 theorem watchBlocking_np (t : Solver) (a b : Lit) (r : Ref) : (t.watchBlocking a b r).notPorted = t.notPorted := rfl
@@ -1110,12 +1189,14 @@ theorem move_incons (s : Solver) (ref : Ref) :
 
 /-- The non-compacting garbage collection. -/
 theorem sparseCollect_spec {Φ : (Nat → Bool) → Prop} {u : Solver} {start : Ref} {P Q : List Ref}
-    (h : ColPre Φ u start P Q) :
+    (h : ColPre Φ u start P Q) (hli : LIOK u) :
     (u.sparseCollect false start).notPorted = true ∨ ∃ N, CollOut u start P Q N (u.sparseCollect false start) := by
   have hp := swPre_of h
-  have hsw := sweep_spec hp
   have hW := h.sinv.ws
   obtain ⟨f1, f2, f3, f4⟩ := flush_entries u start hW.varsBound hW.words
+  have hsw := sweep_spec hp (Or.inr (by
+    obtain ⟨e1, -, -, -, -⟩ := stripW_fields f1
+    exact hli.congr e1 (by have := congrArg Solver.lastIrredundant f1; exact this)))
   unfold sparseCollect
   simp only [Bool.false_eq_true, ite_false]
   have hll := sparseSweep_lastLearned (u.flushAllWatchedClauses start) start mapLiteralNoCompact
@@ -1124,30 +1205,32 @@ theorem sparseCollect_spec {Φ : (Nat → Bool) → Prop} {u : Solver} {start : 
   dsimp only at hsw hll ⊢
   -- the move (if any)
   have hmv : (if (res != INVALID_REF) = true then t0.moveRedundantClausesToTheEnd res else t0).notPorted = true ∨
-      ∃ N, SwOut (u.flushAllWatchedClauses start) start Q
+      ∃ N, (SwOut (u.flushAllWatchedClauses start) start Q
         (if (res != INVALID_REF) = true then t0.moveRedundantClausesToTheEnd res else t0) N ∧
+        SwOK (u.flushAllWatchedClauses start) start
+          (if (res != INVALID_REF) = true then t0.moveRedundantClausesToTheEnd res else t0) N) ∧
         (if (res != INVALID_REF) = true then t0.moveRedundantClausesToTheEnd res else t0).lastLearned =
           #[INVALID_REF, INVALID_REF, INVALID_REF, INVALID_REF] := by
     by_cases hres : (res != INVALID_REF) = true
     · rw [ite_eq_left hres]
-      rcases hsw with hf | ⟨N, hO, hr⟩
+      rcases hsw with hf | ⟨N, ⟨hO, hK⟩, hr⟩
       · exact Or.inl (move_np _ _ hf)
-      · have hrN : res ∈ N := by
+      · obtain ⟨hrN, hrf⟩ : res ∈ N ∧ res = t0.firstReducible := by
           rcases hr with e | e
           · rw [e] at hres; simp at hres
           · exact e
-        rcases move_spec hp hO hrN with h' | ⟨N', h'⟩
+        rcases move_spec hp hO hrN hK hrf with h' | ⟨N', h', hK'⟩
         · exact Or.inl h'
-        · exact Or.inr ⟨N', h', move_lastLearned _ _⟩
+        · exact Or.inr ⟨N', ⟨h', hK'⟩, move_lastLearned _ _⟩
     · rw [ite_eq_right hres]
       rcases hsw with hf | ⟨N, hO, _⟩
       · exact Or.inl hf
       · exact Or.inr ⟨N, hO, hll⟩
   generalize (if (res != INVALID_REF) = true then t0.moveRedundantClausesToTheEnd res else t0) = t at hmv ⊢
-  rcases hmv with hf | ⟨N, hO, hll'⟩
+  rcases hmv with hf | ⟨N, ⟨hO, hK⟩, hll'⟩
   · left; rw [rewatchClauses_np]; exact hf
   right
-  refine ⟨N, collOut_of h hO (rewatch_spec hO.lnew ?_ ?_ hO.lay hO.words) hll'⟩
+  refine ⟨N, collOut_of h hO hK (rewatch_spec hO.lnew ?_ ?_ hO.lay hO.words) hll'⟩
   · intro n hn x hx
     obtain ⟨o, ho, g, hlit, _⟩ := hO.newCl n hn
     rw [hlit] at hx

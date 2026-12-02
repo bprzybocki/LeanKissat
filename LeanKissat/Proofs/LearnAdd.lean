@@ -111,12 +111,22 @@ theorem incClause_quiet (s : Solver) (o r b : Bool) : Quiet (s.incClause o r b) 
 def nlcTail (t : Solver) (res : Ref) : Solver :=
   (if t.firstReducible == INVALID_REF then { t with firstReducible := res } else t).incClause false true false
 
-theorem nlcTail_quiet (t : Solver) (res : Ref) : Quiet (nlcTail t res) t := by
-  unfold nlcTail
+/-- `first_reducible` after adding the redundant clause `res`. -/
+def nlcFr (t : Solver) (res : Ref) : Ref := if t.firstReducible == INVALID_REF then res else t.firstReducible
+
+theorem nlcTail_quiet (t : Solver) (res : Ref) : Quiet (nlcTail t res) { t with firstReducible := nlcFr t res } := by
+  unfold nlcTail nlcFr
   apply (incClause_quiet _ _ _ _).trans
   split
   · exact ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, ⟨rfl, rfl, rfl, rfl⟩⟩
   · exact Quiet.refl _
+
+theorem nlcTail_lkey (t : Solver) (res : Ref) :
+    (nlcTail t res).lastIrredundant = t.lastIrredundant ∧ (nlcTail t res).firstReducible = nlcFr t res := by
+  have := anaSide_li (nlcTail_quiet t res).ana
+  have h1 := LKey.li this
+  have h2 := LKey.fr this
+  exact ⟨h1, h2⟩
 
 theorem nlcTail_aux (t : Solver) (res : Ref) :
     (nlcTail t res).marks = t.marks ∧ (nlcTail t res).lastLearned = t.lastLearned ∧
@@ -180,7 +190,8 @@ theorem newLargeClause_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SI
     (s.newLargeClause false true glue lits).2.clauseL (s.newLargeClause false true glue lits).1 = lits.view ∧
     (∀ c, (s.newLargeClause false true glue lits).2.InDB c ↔ s.InDB c ∨ c = lits.view) ∧
     (s.newLargeClause false true glue lits).2.asg = s.asg ∧
-    anaSide (s.newLargeClause false true glue lits).2 = anaSide s ∧
+    anaSide (s.newLargeClause false true glue lits).2 =
+      anaSide { s with firstReducible := nlcFr s (s.newLargeClause false true glue lits).1 } ∧
     (s.newLargeClause false true glue lits).2.level = s.level ∧
     (s.newLargeClause false true glue lits).2.propagate = s.propagate ∧
     (s.newLargeClause false true glue lits).2.frameTrail = s.frameTrail ∧
@@ -225,7 +236,8 @@ theorem newLargeClause_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SI
     (fun x hx => (w3 x).mpr (Or.inl hx)) (fun x hx => w4 x hx) (fun a b' h => (w2 a b').mpr h)
     (fun c hc => by rcases (hdb c).mp hc with h | rfl; exact Or.inl h; exact Or.inr himp)
   have hq := nlcTail_quiet t0 res
-  have hS := hq.same
+  have hS : Same (nlcTail t0 res) t0 := let h := hq.same
+    ⟨h.asg, h.arena, h.watches, h.delayed, h.vars, h.level, h.frameTrail, h.propagate, h.options, h.frameDecision⟩
   have hmono : IrrMono s t0 := by
     apply IrrMono.of_large
     · intro r hr hred
@@ -233,12 +245,106 @@ theorem newLargeClause_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SI
       rw [f2, redundant_of_word0 (hA.oldReads hs.layout hr.1).1]; exact hred
     · intro a b' h; exact (w2 a b').mpr h
     · intro l hl; simpa [RootTrue, IsTrue, lvl, f1] using hl
-  refine ⟨hS.sinv hs0, ?_, ?_, fun c => (hS.inDB c).trans (hdb c), by rw [hS.asg, f1], by rw [hq.ana, f3],
+  have f3' : anaSide { t0 with firstReducible := nlcFr t0 res } = anaSide { s with firstReducible := nlcFr s res } := by
+    rw [← hT]; rfl
+  refine ⟨hS.sinv hs0, ?_, ?_, fun c => (hS.inDB c).trans (hdb c), by rw [hS.asg, f1], by rw [hq.ana, f3'],
     by rw [hS.level, f4], by rw [hS.propagate, f5], by rw [hS.frameTrail, f6], by rw [hS.vars, f7],
     by rw [hS.options, f8], hmono.trans (IrrMono.of_eq hS.asg hS.arena hS.watches)⟩
   · have := (w3 res).mpr (Or.inr rfl)
     unfold LiveRef refsL at *; rw [hS.arena]; exact this
   · unfold Solver.clauseL at *; rw [hS.arena]; exact w5
+
+/-- The live irredundant clauses after adding a redundant clause are old ones. -/
+theorem newLargeClause_irr {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInv Φ s) (hw : s.watching = true)
+    (glue : UInt32) (lits : U32Vec) (hn : 3 ≤ lits.size) (hnd : lits.view.Nodup)
+    (hv : ∀ x ∈ lits.view, s.ValidLit x)
+    (hok : (s.newLargeClause false true glue lits).1 ≠ INVALID_REF) :
+    ∀ r, (s.newLargeClause false true glue lits).2.LiveRef r →
+      (s.newLargeClause false true glue lits).2.arena.redundant r = false →
+      s.LiveRef r ∧ s.arena.redundant r = false := by
+  have hn32 : lits.size < 2 ^ 32 := by
+    have := nodup_valid_length hs.ws _ hnd hv; simpa using this
+  generalize hal : s.arena.allocate true glue lits = R
+  obtain ⟨o, b⟩ := R
+  cases o with
+  | none => exact absurd (newLargeClause_none s glue lits b hal) hok
+  | some res =>
+  rw [newLargeClause_eq s glue lits b res hal hw]
+  simp only
+  obtain ⟨hA, hLb, hch⟩ := allocate_layout hs.layout hal hn32
+  obtain ⟨w1, w2, w3, w4, w5⟩ := allocWatch_ws hs.ws hs.layout hA hch hn hn32 hnd hv rfl rfl rfl rfl
+  generalize hT : ((({ s with arena := b } : Solver).watchBlocking (lits.get! 0) (lits.get! 1) res).watchBlocking (lits.get! 1) (lits.get! 0) res) = t0 at w1 w2 w3 w4 w5 ⊢
+  have f2 : t0.arena = b := by rw [← hT]; rfl
+  have hS := (nlcTail_quiet t0 res).same
+  intro r hr hred
+  have hr0 : t0.LiveRef r := by unfold LiveRef refsL at hr ⊢; rw [hS.arena] at hr; exact hr
+  rw [hS.arena, f2] at hred
+  rcases (w3 r).mp hr0 with hr' | rfl
+  · refine ⟨hr', ?_⟩
+    rw [← redundant_of_word0 (hA.oldReads hs.layout hr'.1).1]; exact hred
+  · exfalso
+    have hrr : b.redundant r = true := by
+      unfold Arena.redundant Arena.flag; rw [hA.word0]
+      simp only [ite_true]
+      have : ∀ g : UInt32, ((min MAX_GLUE g ||| ClauseHeader.redundantBit) &&& ClauseHeader.redundantBit != 0) = true := by
+        intro g; simp only [bne_iff_ne, ne_eq]; unfold ClauseHeader.redundantBit; bv_k
+      exact this glue
+    rw [hrr] at hred; exact absurd hred (by simp)
+
+theorem alloc_redundant {a b : Arena} {r : Ref} {red : Bool} {glue : UInt32} {lits : U32Vec}
+    (h : Arena.Alloc a b r red glue lits) : b.redundant r = red := by
+  unfold Arena.redundant Arena.flag; rw [h.word0]
+  cases red
+  · simp [ClauseHeader.redundantBit]
+  · simp only [ite_true]
+    have : ∀ g : UInt32, ((min MAX_GLUE g ||| ClauseHeader.redundantBit) &&& ClauseHeader.redundantBit != 0) = true := by
+      intro g; simp only [bne_iff_ne, ne_eq]; unfold ClauseHeader.redundantBit; bv_k
+    exact this glue
+
+/-- Adding a non-tautological learned clause keeps the database facts. -/
+theorem newLargeClause_red_xinv {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInv Φ s) (hw : s.watching = true)
+    (glue : UInt32) (lits : U32Vec) (hn : 3 ≤ lits.size) (hnd : lits.view.Nodup)
+    (hv : ∀ x ∈ lits.view, s.ValidLit x) (hok : (s.newLargeClause false true glue lits).1 ≠ INVALID_REF)
+    (hx : XInv s) (hnt : NoTaut lits.view) : XInv (s.newLargeClause false true glue lits).2 := by
+  have hn32 : lits.size < 2 ^ 32 := by
+    have := nodup_valid_length hs.ws _ hnd hv; simpa using this
+  generalize hal : s.arena.allocate true glue lits = R
+  obtain ⟨o, b⟩ := R
+  cases o with
+  | none => exact absurd (newLargeClause_none s glue lits b hal) hok
+  | some res =>
+  have hok' := hok
+  rw [newLargeClause_eq s glue lits b res hal hw] at hok' ⊢
+  simp only at hok' ⊢
+  obtain ⟨hA, hLb, hch⟩ := allocate_layout hs.layout hal hn32
+  obtain ⟨w1, w2, w3, w4, w5⟩ := allocWatch_ws hs.ws hs.layout hA hch hn hn32 hnd hv rfl rfl rfl rfl
+  generalize hT : ((({ s with arena := b } : Solver).watchBlocking (lits.get! 0) (lits.get! 1) res).watchBlocking (lits.get! 1) (lits.get! 0) res) = t0 at w1 w2 w3 w4 w5 ⊢
+  have f2 : t0.arena = b := by rw [← hT]; rfl
+  have fl : t0.lastIrredundant = s.lastIrredundant ∧ t0.firstReducible = s.firstReducible := by
+    rw [← hT]; exact ⟨rfl, rfl⟩
+  obtain ⟨k1, k2⟩ := nlcTail_lkey t0 res
+  have hSa : (nlcTail t0 res).arena = t0.arena := (nlcTail_aux t0 res).2.2
+  have hSw : (nlcTail t0 res).watches = t0.watches := (nlcTail_quiet t0 res).same.watches
+  generalize nlcTail t0 res = R at k1 k2 hSa hSw
+  have hlive : ∀ x, R.LiveRef x ↔ s.LiveRef x ∨ x = res := fun x => by
+    rw [← w3 x]; unfold LiveRef refsL; rw [hSa]
+  have hred : ∀ x, s.LiveRef x → R.arena.redundant x = s.arena.redundant x := fun x hx => by
+    rw [hSa, f2]; exact redundant_of_word0 (hA.oldReads hs.layout hx.1).1
+  have hlt : ∀ x ∈ s.refsL, x < res := fun x hx => by
+    have h1 := hs.layout.mem_bounds hx
+    have h2 := Arena.wardsOfClause_pos (s.arena.ext x)
+    have h3 := hA.ref
+    exact UInt32.lt_iff_toNat_lt.mpr (by omega)
+  have hRr : R.refsL = s.refsL ++ [res] := by unfold refsL; rw [hSa, f2, hch]
+  refine hx.append (red := true) hlive hred (by rw [hSa, f2]; exact alloc_redundant hA) hlt hok'
+    (fun x hx => by rw [hRr]; exact List.mem_append_left _ hx) (by rw [hRr]; simp)
+    (by rw [k1, fl.1]; rfl) ?_ (fun x hx' => by unfold clauseL at *; rw [hSa]; exact w4 x hx')
+    (by unfold clauseL at *; rw [hSa]; rw [w5]; exact hnt) (fun a c hac => (w2 a c).mp ?_)
+  · rw [k2]; unfold nlcFr; rw [fl.2]
+    by_cases h : s.firstReducible = INVALID_REF
+    · simp only [h, beq_self_eq_true, and_self, ite_true]
+    · simp [h]
+  · unfold BinWatched entries watchesOf at hac ⊢; rw [← hSw]; exact hac
 
 end Solver
 end LeanKissat
@@ -313,6 +419,11 @@ theorem markAddedLiteral_eliminated (s : Solver) (lit : Lit) : (s.markAddedLiter
   rfl
 theorem markAddedLiteral_etrail (s : Solver) (lit : Lit) : (s.markAddedLiteral lit).etrail = s.etrail := by
   rfl
+theorem markAddedLiteral_lastIrredundant (s : Solver) (lit : Lit) :
+    (s.markAddedLiteral lit).lastIrredundant = s.lastIrredundant := by
+  rfl
+theorem markAddedLiteral_lkey (s : Solver) (lit : Lit) : LKey (s.markAddedLiteral lit) = LKey s := by
+  rfl
 theorem markAddedLiteral_ana (s : Solver) (lit : Lit) : anaSide (s.markAddedLiteral lit) = anaSide s := by
   simp only [anaSide, markAddedLiteral_exportMap, markAddedLiteral_importLit, markAddedLiteral_importBits, markAddedLiteral_vars,
     markAddedLiteral_notPorted, markAddedLiteral_clause, markAddedLiteral_analyzed, markAddedLiteral_removable,
@@ -320,7 +431,7 @@ theorem markAddedLiteral_ana (s : Solver) (lit : Lit) : anaSide (s.markAddedLite
     markAddedLiteral_options, markAddedLiteral_inconsistent, markAddedLiteral_overflowed,
     markAddedLiteral_watching, markAddedLiteral_probing, markAddedLiteral_outOfResources,
     markAddedLiteral_conflictLit0, markAddedLiteral_conflictLit1, markAddedLiteral_extend,
-    markAddedLiteral_extended, markAddedLiteral_eliminated, markAddedLiteral_etrail]
+    markAddedLiteral_extended, markAddedLiteral_eliminated, markAddedLiteral_etrail, markAddedLiteral_lkey]
 
 theorem markAddedLiteral_quiet (s : Solver) (lit : Lit) : Quiet (s.markAddedLiteral lit) s :=
   ⟨⟨markAddedLiteral_asg s lit, markAddedLiteral_arena s lit, markAddedLiteral_watches s lit,

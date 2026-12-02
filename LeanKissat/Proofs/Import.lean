@@ -81,7 +81,8 @@ theorem Fresh.sinv {Φ : (Nat → Bool) → Prop} {s : Solver} (h : s.Fresh) :
       fun l b r hm => by rw [h.entries] at hm; simp at hm,
       fun r hr => by rw [LiveRef, h.refsL] at hr; simp at hr,
       fun a b hab => by unfold BinWatched at hab; rw [h.entries] at hab; simp at hab,
-      h.delayed, h.watchesSize, h.small, fun a b => by rw [h.entries, h.entries]; rfl⟩,
+      h.delayed, h.watchesSize, h.small, fun a b => by rw [h.entries, h.entries]; rfl,
+      fun l _ => h.entries l⟩,
     ⟨by
       have e : s.arena.sizeWards = 0 := by unfold Arena.sizeWards; rw [h.arena]
       rw [e]; show Arena.LayoutFrom s.arena 0 []; unfold Arena.LayoutFrom; rw [e]; rfl, by
@@ -187,6 +188,7 @@ structure IFr (t s : Solver) : Prop where
   extended : t.extended = s.extended
   eliminated : t.eliminated = s.eliminated
   etrail : t.etrail = s.etrail
+  fr : t.firstReducible = s.firstReducible
 
 theorem IFr.refl (s : Solver) : IFr s s := by constructor <;> rfl
 theorem IFr.trans {a b c : Solver} (h1 : IFr a b) (h2 : IFr b c) : IFr a c :=
@@ -199,7 +201,7 @@ theorem IFr.trans {a b c : Solver} (h1 : IFr a b) (h2 : IFr b c) : IFr a c :=
    h1.ct.trans h2.ct, h1.csh.trans h2.csh, h1.overflowed.trans h2.overflowed,
    h1.outOfResources.trans h2.outOfResources, h1.notPorted.trans h2.notPorted, h1.ll.trans h2.ll,
    h1.queue.trans h2.queue, h1.scores.trans h2.scores, h1.extend.trans h2.extend, h1.extended.trans h2.extended,
-   h1.eliminated.trans h2.eliminated, h1.etrail.trans h2.etrail⟩
+ h1.eliminated.trans h2.eliminated, h1.etrail.trans h2.etrail, h1.fr.trans h2.fr⟩
 
 macro "ifr_rfl" : tactic => `(tactic| (constructor <;> rfl))
 
@@ -396,8 +398,9 @@ structure AFr (t s : Solver) : Prop where
   extended : t.extended = s.extended
   eliminated : t.eliminated = s.eliminated
   etrail : t.etrail = s.etrail
+  li : LKey t = LKey s
 
-theorem AFr.refl (s : Solver) : AFr s s := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+theorem AFr.refl (s : Solver) : AFr s s := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 theorem AFr.trans {a b c : Solver} (h1 : AFr a b) (h2 : AFr b c) : AFr a c :=
   ⟨h1.values.trans h2.values, h1.trail.trans h2.trail, h1.aLevel.trans h2.aLevel, h1.aReason.trans h2.aReason,
    h1.aBits.trans h2.aBits, h1.arena.trans h2.arena, h1.watches.trans h2.watches, h1.delayed.trans h2.delayed,
@@ -409,7 +412,7 @@ theorem AFr.trans {a b c : Solver} (h1 : AFr a b) (h2 : AFr b c) : AFr a c :=
    h1.cs.trans h2.cs, h1.ct.trans h2.ct, h1.csh.trans h2.csh, h1.overflowed.trans h2.overflowed,
    h1.outOfResources.trans h2.outOfResources, h1.notPorted.trans h2.notPorted, h1.probing.trans h2.probing,
    h1.ll.trans h2.ll, h1.unflushed.trans h2.unflushed, h1.exportMap.trans h2.exportMap, h1.extend.trans h2.extend,
-   h1.extended.trans h2.extended, h1.eliminated.trans h2.eliminated, h1.etrail.trans h2.etrail⟩
+   h1.extended.trans h2.extended, h1.eliminated.trans h2.eliminated, h1.etrail.trans h2.etrail, h1.li.trans h2.li⟩
 
 macro "afr_rfl" : tactic => `(tactic| (constructor <;> rfl))
 
@@ -831,6 +834,7 @@ structure Reserved (s : Solver) (opts : Options) (n : Nat) : Prop where
   csh : s.clauseShrink = false
   notFlagged : s.overflowed = false ∧ s.outOfResources = false ∧ s.notPorted = false
   ll : ∀ i, i < s.lastLearned.size → s.lastLearned[i]! = INVALID_REF
+  fr : s.firstReducible = INVALID_REF
   dec : DecF s.flags s.asg s.vars.toNat s.queue s.scores s.stable
   bound : ∀ v, actF s.flags v = true → v < s.vars.toNat
   fxz : ∀ v, fixF s.flags v = false ∧ elimF s.flags v = false
@@ -1029,7 +1033,8 @@ theorem init_reserve_spec (opts : Options) (n : Nat) (hn : n < 2 ^ 30) (ht : opt
     by rw [a1.ct, m3.ct, f10.2.1]; exact i19.2.1, by rw [a1.csh, m3.csh, f10.2.2]; exact i19.2.2,
     ⟨by rw [a1.overflowed, m3.overflowed, f11.1]; exact i20.1,
       by rw [a1.outOfResources, m3.outOfResources, f11.2.1]; exact i20.2.1,
-      by rw [a1.notPorted, m3.notPorted, f11.2.2]; exact i20.2.2⟩, hllI, by rw [hv3]; exact d1,
+      by rw [a1.notPorted, m3.notPorted, f11.2.2]; exact i20.2.2⟩, hllI,
+    by rw [LKey.fr a1.li, m3.fr, G.ifr.fr, ← hs0]; rfl, by rw [hv3]; exact d1,
     fun v hv => by rw [hv3]; exact d2 v hv,
     fun v => by
       rw [fxK_fix (fxS_fxK hx3), fxK_elim (fxS_fxK hx3), hfl2]; unfold fixF elimF; rw [G.flags]; decide,
@@ -1106,7 +1111,7 @@ theorem init_reserve_lazy (opts : Options) (n : Nat) (hn : n < 2 ^ 30) (ht : opt
     by rw [G.ifr.watching]; exact i17, hst1, by rw [G.ifr.cs]; exact i19.1, by rw [G.ifr.ct]; exact i19.2.1,
     by rw [G.ifr.csh]; exact i19.2.2,
     ⟨by rw [G.ifr.overflowed]; exact i20.1, by rw [G.ifr.outOfResources]; exact i20.2.1,
-      by rw [G.ifr.notPorted]; exact i20.2.2⟩, by rw [G.ifr.ll]; exact i23, hD,
+      by rw [G.ifr.notPorted]; exact i20.2.2⟩, by rw [G.ifr.ll]; exact i23, by rw [G.ifr.fr, ← hs0]; rfl, hD,
     fun v hv => by unfold actF at hv; rw [G.flags] at hv; simp at hv,
     fun v => by unfold fixF elimF; rw [G.flags]; decide, by rw [hv1]; omega,
     by rw [G.importBits, G.importLit, i3, i4], fun e he => absurd he (hnI e), fun e _ => hIB e,
@@ -1129,18 +1134,23 @@ theorem markAddedLiterals_marks (lits : List Lit) : ∀ (t : Solver), (lits.fold
   | nil => intro t; rfl
   | cons x xs ih => intro t; exact (ih _).trans rfl
 
+/-- The arena bounds after adding the large clause `res` (`new_large_clause`). -/
+def nlcK (t : Solver) (red : Bool) (res : Ref) : Solver :=
+  if red then { t with firstReducible := nlcFr t res } else { t with lastIrredundant := res }
+
 theorem nlcTailG_quiet (t : Solver) (orig red : Bool) (res : Ref) (lits : U32Vec) :
-    Quiet (nlcTailG t orig red res lits) t ∧ (nlcTailG t orig red res lits).marks = t.marks := by
-  unfold nlcTailG
+    Quiet (nlcTailG t orig red res lits) (nlcK t red res) ∧
+      (nlcTailG t orig red res lits).marks = t.marks := by
+  unfold nlcTailG nlcK
   refine ⟨(incClause_quiet _ _ _ _).trans ?_, ?_⟩
   · split
-    · split
+    · unfold nlcFr
+      split
       · exact ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, ⟨rfl, rfl, rfl, rfl⟩⟩
       · exact Quiet.refl _
     · have := markAddedLiterals_quiet lits.toArray.toList t
       unfold markAddedLiterals; rw [Array.foldl_toList] at this
-      exact (show Quiet { t.markAddedLiterals lits.toArray with lastIrredundant := res } (t.markAddedLiterals lits.toArray)
-        from ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, ⟨rfl, rfl, rfl, rfl⟩⟩).trans this
+      exact this.setLi res
   · show (if red then (if t.firstReducible == INVALID_REF then { t with firstReducible := res } else t)
       else { t.markAddedLiterals lits.toArray with lastIrredundant := res }).marks = t.marks
     split
@@ -1164,16 +1174,6 @@ theorem newLargeClause_noneG (s : Solver) (orig red : Bool) (glue : UInt32) (lit
     (s.newLargeClause orig red glue lits).1 = INVALID_REF ∧ (s.newLargeClause orig red glue lits).2.outOfResources = true := by
   unfold newLargeClause; simp only [h]; simp
 
-theorem alloc_redundant {a b : Arena} {r : Ref} {red : Bool} {glue : UInt32} {lits : U32Vec}
-    (h : Arena.Alloc a b r red glue lits) : b.redundant r = red := by
-  unfold Arena.redundant Arena.flag; rw [h.word0]
-  cases red
-  · simp [ClauseHeader.redundantBit]
-  · simp only [ite_true]
-    have : ∀ g : UInt32, ((min MAX_GLUE g ||| ClauseHeader.redundantBit) &&& ClauseHeader.redundantBit != 0) = true := by
-      intro g; simp only [bne_iff_ne, ne_eq]; unfold ClauseHeader.redundantBit; bv_k
-    exact this glue
-
 /-- Adding a large clause (original or learned, redundant or irredundant). -/
 theorem newLargeClause_specG {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInv Φ s) (hw : s.watching = true)
     (orig red : Bool) (glue : UInt32) (lits : U32Vec) (hn : 3 ≤ lits.size) (hnd : lits.view.Nodup)
@@ -1184,7 +1184,8 @@ theorem newLargeClause_specG {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : S
     (s.newLargeClause orig red glue lits).2.clauseL (s.newLargeClause orig red glue lits).1 = lits.view ∧
     (s.newLargeClause orig red glue lits).2.arena.redundant (s.newLargeClause orig red glue lits).1 = red ∧
     (∀ c, (s.newLargeClause orig red glue lits).2.InDB c ↔ s.InDB c ∨ c = lits.view) ∧
-    (s.newLargeClause orig red glue lits).2.asg = s.asg ∧ anaSide (s.newLargeClause orig red glue lits).2 = anaSide s ∧
+    (s.newLargeClause orig red glue lits).2.asg = s.asg ∧
+    anaSide (s.newLargeClause orig red glue lits).2 = anaSide (nlcK s red (s.newLargeClause orig red glue lits).1) ∧
     (s.newLargeClause orig red glue lits).2.level = s.level ∧
     (s.newLargeClause orig red glue lits).2.propagate = s.propagate ∧
     (s.newLargeClause orig red glue lits).2.frameTrail = s.frameTrail ∧
@@ -1238,14 +1239,81 @@ theorem newLargeClause_specG {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : S
     · intro a b' h; exact (w2 a b').mpr h
     · intro l hl; simpa [RootTrue, IsTrue, lvl, f1] using hl
   obtain ⟨hq, hqm⟩ := nlcTailG_quiet t0 orig red res lits
-  have hS := hq.same
-  refine ⟨hS.sinv hs0, ?_, ?_, ?_, fun c => (hS.inDB c).trans (hdb c), by rw [hS.asg, f1], by rw [hq.ana, f3],
+  have hS0 : Same (nlcK t0 red res) t0 := by
+    unfold nlcK; split <;> exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  have hS : Same (nlcTailG t0 orig red res lits) t0 := ⟨hq.same.asg.trans hS0.asg, hq.same.arena.trans hS0.arena,
+    hq.same.watches.trans hS0.watches, hq.same.delayed.trans hS0.delayed, hq.same.vars.trans hS0.vars,
+    hq.same.level.trans hS0.level, hq.same.frameTrail.trans hS0.frameTrail, hq.same.propagate.trans hS0.propagate,
+    hq.same.options.trans hS0.options, hq.same.frameDecision.trans hS0.frameDecision⟩
+  have f3' : anaSide (nlcK t0 red res) = anaSide (nlcK s red res) := by
+    rw [← hT]; unfold nlcK; split <;> rfl
+  refine ⟨hS.sinv hs0, ?_, ?_, ?_, fun c => (hS.inDB c).trans (hdb c), by rw [hS.asg, f1], by rw [hq.ana, f3'],
     by rw [hS.level, f4], by rw [hS.propagate, f5], by rw [hS.frameTrail, f6], by rw [hS.delayed, f10],
     by rw [hqm, f9], hmono.trans (IrrMono.of_eq hS.asg hS.arena hS.watches)⟩
   · have := (w3 res).mpr (Or.inr rfl)
     unfold LiveRef refsL at *; rw [hS.arena]; exact this
   · unfold Solver.clauseL at *; rw [hS.arena]; exact w5
   · rw [hS.arena, f2]; exact alloc_redundant hA
+
+/-- Adding a non-tautological large clause keeps the database facts (an irredundant clause becomes the last
+  irredundant one). -/
+theorem newLargeClause_xinv {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInv Φ s) (hw : s.watching = true)
+    (orig red : Bool) (glue : UInt32) (lits : U32Vec) (hn : 3 ≤ lits.size) (hnd : lits.view.Nodup)
+    (hv : ∀ x ∈ lits.view, s.ValidLit x) (hok : (s.newLargeClause orig red glue lits).1 ≠ INVALID_REF)
+    (hx : XInv s) (hnt : NoTaut lits.view) : XInv (s.newLargeClause orig red glue lits).2 := by
+  have hn32 : lits.size < 2 ^ 32 := by
+    have := nodup_valid_length hs.ws _ hnd hv; simpa using this
+  generalize hal : s.arena.allocate red glue lits = R
+  obtain ⟨o, b⟩ := R
+  cases o with
+  | none => exact absurd (newLargeClause_noneG s orig red glue lits b hal).1 hok
+  | some res =>
+  have hok' := hok
+  rw [newLargeClause_eqG s orig red glue lits b res hal hw] at hok' ⊢
+  simp only at hok' ⊢
+  obtain ⟨hA, hLb, hch⟩ := Arena.allocate_layout hs.layout hal hn32
+  obtain ⟨w1, w2, w3, w4, w5⟩ := allocWatch_ws hs.ws hs.layout hA hch hn hn32 hnd hv rfl rfl rfl rfl
+  generalize hT : ((({ s with arena := b } : Solver).watchBlocking (lits.get! 0) (lits.get! 1) res).watchBlocking (lits.get! 1) (lits.get! 0) res) = t0 at w1 w2 w3 w4 w5 ⊢
+  have f2 : t0.arena = b := by rw [← hT]; rfl
+  have fl : t0.lastIrredundant = s.lastIrredundant ∧ t0.firstReducible = s.firstReducible := by
+    rw [← hT]; exact ⟨rfl, rfl⟩
+  obtain ⟨hq, -⟩ := nlcTailG_quiet t0 orig red res lits
+  have hS0 : Same (nlcK t0 red res) t0 := by
+    unfold nlcK; split <;> exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  have hSa : (nlcTailG t0 orig red res lits).arena = t0.arena := hq.same.arena.trans hS0.arena
+  have hSw : (nlcTailG t0 orig red res lits).watches = t0.watches := hq.same.watches.trans hS0.watches
+  have hk := anaSide_li hq.ana
+  have hli : (nlcTailG t0 orig red res lits).lastIrredundant = if red then s.lastIrredundant else res := by
+    rw [LKey.li hk]; unfold nlcK; split
+    · exact fl.1
+    · rfl
+  have hfr : (nlcTailG t0 orig red res lits).firstReducible =
+      if red = true ∧ s.firstReducible = INVALID_REF then res else s.firstReducible := by
+    rw [LKey.fr hk]; unfold nlcK; split
+    · rename_i hr
+      show nlcFr t0 res = _
+      unfold nlcFr; rw [fl.2]
+      by_cases h : s.firstReducible = INVALID_REF
+      · simp only [h, beq_self_eq_true, ite_true, hr, and_self]
+      · simp [h]
+    · rename_i hr
+      rw [ite_eq_right (fun e => hr e.1)]; exact fl.2
+  generalize nlcTailG t0 orig red res lits = R at hq hSa hSw hli hfr
+  have hlive : ∀ x, R.LiveRef x ↔ s.LiveRef x ∨ x = res := fun x => by
+    rw [← w3 x]; unfold LiveRef refsL; rw [hSa]
+  have hred : ∀ x, s.LiveRef x → R.arena.redundant x = s.arena.redundant x := fun x hx => by
+    rw [hSa, f2]; exact redundant_of_word0 (hA.oldReads hs.layout hx.1).1
+  have hlt : ∀ x ∈ s.refsL, x < res := fun x hx => by
+    have h1 := hs.layout.mem_bounds hx
+    have h2 := Arena.wardsOfClause_pos (s.arena.ext x)
+    have h3 := hA.ref
+    exact UInt32.lt_iff_toNat_lt.mpr (by omega)
+  have hRr : R.refsL = s.refsL ++ [res] := by unfold refsL; rw [hSa, f2, hch]
+  refine hx.append (red := red) hlive hred (by rw [hSa, f2]; exact alloc_redundant hA) hlt hok'
+    (fun x hx => by rw [hRr]; exact List.mem_append_left _ hx) (by rw [hRr]; simp) hli hfr
+    (fun x hx' => by unfold clauseL at *; rw [hSa]; exact w4 x hx')
+    (by unfold clauseL at *; rw [hSa]; rw [w5]; exact hnt) (fun a c hac => (w2 a c).mp ?_)
+  unfold BinWatched entries watchesOf at hac ⊢; rw [← hSw]; exact hac
 
 end Solver
 end LeanKissat

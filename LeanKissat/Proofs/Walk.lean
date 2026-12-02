@@ -1836,7 +1836,7 @@ theorem RebuildPre.watchStruct (h : RebuildPre u A W P) (hs : SInv Φ u) : (rebu
       rw [h1, h2, h3]
   refine ⟨fun l => h.words l, fun l b r hm => ?_, fun r hr => ?_, fun a b hab => ?_, hW.delayed,
     by show 2 * u.vars.toNat ≤ W.size; rw [h.wsize]; exact hW.watchesSize, hW.varsBound,
-    fun a b => by rw [hcnt, hcnt]; omega⟩
+    fun a b => by rw [hcnt, hcnt]; omega, fun l hl => by rw [h.entries_high l hl]; exact hW.high l hl⟩
   · obtain ⟨hr, hc⟩ := h.large_mem hs hm
     refine ⟨by rw [hrefs]; exact hr, fun hg => ?_⟩
     have hg : A.garbage r = false := hg
@@ -1990,13 +1990,46 @@ theorem RebuildPre.searchInv (h : RebuildPre u A W P) (hS : SearchInv Φ u) (h0 
   have hlv0 : ∀ l, u.IsTrue l → ¬ 0 < u.lvl l := fun l hl => by
     have := hS.inv.levelOK.trueLe l hl; rw [h0] at this; simp at this; omega
   have hL := hS.inv.levelOK
+  have hxr : XInv (rebuilt u q A W) := by
+    have hm : ∀ x, x ∈ (rebuilt u q A W).refsL ↔ x ∈ u.refsL := fun x => by
+      show x ∈ A.chain 0 A.sizeWards ↔ x ∈ u.arena.chain 0 u.arena.sizeWards; rw [h.chain]
+    have hLS : LiveSub u (rebuilt u q A W) := fun x hx => by
+      have hx1 : x ∈ u.refsL := (hm x).mp hx.1
+      have hg : u.arena.garbage x = false := by
+        cases e : u.arena.garbage x
+        · rfl
+        · have h1 := h.gmono x hx1 e
+          have h2 : A.garbage x = false := hx.2
+          rw [h2] at h1; exact absurd h1 (by simp)
+      exact ⟨⟨hx1, hg⟩, (h.live x hx1 hx.2).1⟩
+    refine ⟨hS.x.li.mono (s := u) rfl hLS, hS.x.fr.mono (s := u) rfl hLS (fun x hx => (hm x).mpr hx), fun x hx => ?_,
+      fun a b hab => ?_⟩
+    · have hx1 : x ∈ u.refsL := (hm x).mp hx.1
+      rw [clauseL_eq_litsL]
+      have hp := (h.live x hx1 hx.2).2.2.2.1
+      have := hS.x.taut x (hLS x hx).1
+      rw [clauseL_eq_litsL] at this
+      exact this.perm hp
+    · unfold BinWatched entries watchesOf at hab
+      change WEntry.bin b ∈ parseWatches (W[a.toNat]!).data.toList at hab
+      by_cases ha : a.toNat < 2 * u.vars.toNat
+      · obtain ⟨B, E, hBE, hB, -, hE, -⟩ := h.low a ha
+        rw [hBE] at hab
+        rcases List.mem_append.mp hab with h1 | h1
+        · obtain ⟨b', e, hp⟩ := hB _ h1
+          cases e
+          rcases hp with hp | hp
+          · exact hS.x.btaut a b (h.psound _ hp).1
+          · intro e; apply hS.x.btaut b a (h.psound _ hp).1; rw [e, NOT_NOT]
+        · obtain ⟨x, -, -, h2 | h2⟩ := hE _ h1 <;> exact absurd h2.1 (by simp)
+      · rw [h.high a (by omega)] at hab; exact hS.x.btaut a b hab
   refine ⟨⟨core_congr (v := { u with asg := { u.asg with phaseSaved := q } }) rfl rfl hup.core,
     ⟨hL.1, hL.2, hL.3, hL.4, hL.5, hL.6, hL.7, hL.8, hL.9, hL.10⟩,
     h.watchStruct hS.inv, h.lay, fun l hl hlv => absurd hlv (hlv0 l hl), hS.inv.roots, hS.inv.rsizes,
     fun c hc => ?_, fun l hl hlv => absurd hlv (hlv0 l hl)⟩,
     fun c hc => h.invS hS ht hp hc, hS.clean, hS.clauseEmpty, hS.incons, hS.watching, hS.imp, hS.marks,
     LLOK.congr (s := u) rfl h.chain hS.ll, ActInv.of_memA (s := u) hS.act rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
-      (fun d hd x hx => ?_)⟩
+      (fun d hd x hx => ?_), hxr⟩
   · rcases h.inDB hS.inv hc with ⟨r, hlu, _, rfl, hperm⟩ | ⟨a, b, rfl, hab, _, _⟩
     · exact (hS.inv.db _ (Or.inl ⟨r, hlu, rfl⟩)).perm (fun x hx => hperm.symm.subset hx)
     · exact hS.inv.db _ (Or.inr ⟨a, b, hab, rfl⟩)
@@ -2046,7 +2079,7 @@ theorem sfr_of_stripX {t s : Solver} (h : stripX t = stripX s) (ha : t.arena = s
     e (·.options) (fun _ => rfl), e (·.frameDecision) (fun _ => rfl)⟩, e (·.clause) (fun _ => rfl), e Flg (fun _ => rfl), e (·.asg.aBits) (fun _ => rfl),
     e (·.marks) (fun _ => rfl), e (·.lastLearned) (fun _ => rfl), hf, hx,
     DecStep.of_eq (e (·.queue) (fun _ => rfl)) (e (·.scores) (fun _ => rfl)) (e (·.stable) (fun _ => rfl)),
-    e (·.units) (fun _ => rfl)⟩
+    e (·.units) (fun _ => rfl), e LKey (fun _ => rfl)⟩
 
 /-- The dense mode state after the walker, relative to the root-level state `u`. -/
 structure DenseOut (u v : Solver) (irr : U32Vec) : Prop where

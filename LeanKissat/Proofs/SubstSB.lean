@@ -123,20 +123,21 @@ structure LargeOK (Φ : (Nat → Bool) → Prop) (s : Solver) : Prop where
   live : ∀ r, s.LiveRef r → 3 ≤ (s.arena.size r).toNat ∧ (s.clauseL r).Nodup ∧ ∀ x ∈ s.clauseL r, s.ValidLit x
   db : ∀ r, s.LiveRef r → Implied Φ (s.clauseL r)
   act : ∀ r, s.LiveRef r → ∀ x ∈ s.clauseL r, nvF s.flags s.asg (IDX x).toNat = false
+  xl : XL s
 
 theorem LargeOK.of_searchInv {s : Solver} (h : SearchInv Φ s) : LargeOK Φ s := by
   refine ⟨fun r hr => ?_, fun r hr => h.inv.db _ (Or.inl ⟨r, hr, rfl⟩),
-    fun r hr x hx => h.act.db _ (Or.inl ⟨r, hr, rfl⟩) x hx ((h.inv.ws.live r hr).2.2.2.2.2.2 x hx)⟩
+    fun r hr x hx => h.act.db _ (Or.inl ⟨r, hr, rfl⟩) x hx ((h.inv.ws.live r hr).2.2.2.2.2.2 x hx), XL.of_xinv h.x⟩
   obtain ⟨a1, a2, -, -, -, -, a7⟩ := h.inv.ws.live r hr
   exact ⟨a1, a2, a7⟩
 
-theorem LargeOK.of_bst {s : Solver} (h : BSt Φ s) : LargeOK Φ s := ⟨h.live, h.db, h.act⟩
+theorem LargeOK.of_bst {s : Solver} (h : BSt Φ s) : LargeOK Φ s := ⟨h.live, h.db, h.act, h.xl⟩
 
 theorem LargeOK.mono {s t : Solver} (h : LargeOK Φ s) (ha : t.arena = s.arena) (hv : t.vars = s.vars)
-    (hN : NSame s.flags s.asg t.flags t.asg s.vars.toNat) : LargeOK Φ t := by
+    (hN : NSame s.flags s.asg t.flags t.asg s.vars.toNat) (hk : LKey t = LKey s) : LargeOK Φ t := by
   have hlive : ∀ r, t.LiveRef r ↔ s.LiveRef r := fun r => by unfold LiveRef refsL; rw [ha]
   have hcl : ∀ r, t.clauseL r = s.clauseL r := fun r => by unfold clauseL; rw [ha]
-  refine ⟨fun r hr => ?_, fun r hr => ?_, fun r hr x hx => ?_⟩
+  refine ⟨fun r hr => ?_, fun r hr => ?_, fun r hr x hx => ?_, h.xl.congr ha hk⟩
   · obtain ⟨a1, a2, a3⟩ := h.live r ((hlive r).mp hr)
     refine ⟨by rw [ha]; exact a1, by rw [hcl]; exact a2, fun x hx => ?_⟩
     rw [hcl] at hx; have := a3 x hx; unfold ValidLit at this ⊢; rw [hv]; exact this
@@ -255,6 +256,7 @@ theorem sb_spec {s1 : Solver} {A : Arena} {repr : Array UInt32}
   have ev : X3.vars = s1.vars := by rw [hF.same.vars, w5]
   have eas : X3.asg = X2.asg := hF.same.asg
   have eW : X3.watches = X2.watches := hF.same.watches
+  have hk3 : LKey X3 = LKey s1 := by rw [hF.li, ← hX2, substituteUnitsLoop_lkey]
   have hN3 : NSame s1.flags s1.asg X3.flags X3.asg s1.vars.toNat := by
     intro v hv; unfold nvF; rw [hF.act, eas]; exact w7 v hv
   have hbins : ∀ a b, X3.BinWatched a b ↔ ({ s1 with watches := W } : Solver).BinWatched a b := by
@@ -264,7 +266,7 @@ theorem sb_spec {s1 : Solver} {A : Arena} {repr : Array UInt32}
   have hroot : ∀ x, X2.RootTrue x → X3.RootTrue x := fun x h => by
     unfold RootTrue IsTrue lvl at h ⊢; rw [eas]; exact h
   refine ⟨⟨hFs.searchInv w1, by rw [ea]; exact hlay, by rw [hF.same.level]; exact w4,
-    by rw [hF.same.propagate, w2]; unfold trailL; rw [eas], ?_, fun l b r hm => ?_, ?_, ?_, ?_⟩,
+    by rw [hF.same.propagate, w2]; unfold trailL; rw [eas], ?_, fun l b r hm => ?_, ?_, ?_, ?_, ?_⟩,
     ea, ev, by rw [hnp3, w6], fun a b => (hbins a b).trans (sb_binWatched hSBW hn31 hW hB hR.lt a b),
     fun l o hlo he => ?_, fun x hx => hroot x (w3.mono.roots x hx), by rw [eas]; exact t2, hN3,
     ⟨by rw [Flg.importLit hF.flg]; exact w3.imap.1, by rw [Flg.importBits hF.flg]; exact w3.imap.2.1,
@@ -279,9 +281,10 @@ theorem sb_spec {s1 : Solver} {A : Arena} {repr : Array UInt32}
       rw [e1, sb_entries_ge hSBW hlt] at hm
       obtain ⟨g1, g2⟩ := hG l b r hm hlt
       exact ⟨by unfold refsL; rw [ea]; exact g1, by rw [ea]; exact g2⟩
-  · exact (hL.mono ea ev hN3).live
-  · exact (hL.mono ea ev hN3).db
-  · exact (hL.mono ea ev hN3).act
+  · exact (hL.mono ea ev hN3 hk3).live
+  · exact (hL.mono ea ev hN3 hk3).db
+  · exact (hL.mono ea ev hN3 hk3).act
+  · exact (hL.mono ea ev hN3 hk3).xl
   · -- the unit of a binary clause with equal representatives
     have hmem : rpA repr l ∈ units.toList := by
       rw [L4]

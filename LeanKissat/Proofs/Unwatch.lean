@@ -569,7 +569,11 @@ theorem moveWatch_ws {s : Solver} (hW : s.WatchStruct) (hl : s.arena.Layout) {r 
     by_cases e1 : l = hl' <;> by_cases e2 : l = lit <;>
       simp [e1, e2, hne1, Ne.symm hne1, List.count_append, count_bin_filter_keepRef]
   refine ⟨⟨fun l => (adE l).2, ?_, ?_, ?_, by rw [eD]; exact hW.delayed, ?_,
-    by rw [eV]; exact hW.varsBound, binCnt_of_count hbc hW.binCnt⟩, by rw [eA]; exact sw1.layout, by rw [eA]; exact sw1, hperm, hBin, hti, eAsg, eV, eAna,
+    by rw [eV]; exact hW.varsBound, binCnt_of_count hbc hW.binCnt, fun l hl => by
+      rw [eV] at hl
+      have h1 : l ≠ hl' := by intro e; subst e; have := validLit_lt hvhl; omega
+      have h2 : l ≠ lit := by intro e; subst e; have := validLit_lt hvlit; omega
+      rw [hent, ite_eq_right h1, ite_eq_right h2]; exact hW.high l hl⟩, by rw [eA]; exact sw1.layout, by rw [eA]; exact sw1, hperm, hBin, hti, eAsg, eV, eAna,
     eLev, eProp, eFr, eFd, eD⟩
   · -- refOK
     intro l b x hm
@@ -702,6 +706,18 @@ theorem MoveRel.clauseL {s t : Solver} {r : Ref} (h : MoveRel s t r) :
     ∀ x ∈ s.arena.chain 0 s.arena.sizeWards, x ≠ r → t.clauseL x = s.clauseL x := by
   intro x hx hxr; rw [clauseL_eq_litsL, clauseL_eq_litsL]; exact (h.write.others x hx hxr).1
 
+theorem XInv.of_moveRel {s t : Solver} {r : Ref} (h : MoveRel s t r) (hx : XInv s) : XInv t := by
+  have hL : LiveSub s t := fun x hx' => ⟨(h.live x).mp hx', redundant_of_word0 (h.write.word0 x ((h.live x).mp hx').1)⟩
+  refine ⟨hx.li.mono (LKey.li (anaSide_li h.ana)) hL,
+    hx.fr.mono (LKey.fr (anaSide_li h.ana)) hL (fun x hx => by unfold refsL at *; rw [h.write.chain]; exact hx),
+    fun x hx' => ?_,
+    fun a b hab => hx.btaut a b ((h.bin a b).mp hab)⟩
+  · have h1 := (h.live x).mp hx'
+    by_cases hxr : x = r
+    · subst hxr
+      exact fun y hy hn => hx.taut x h1 y (h.perm.subset hy) (h.perm.subset hn)
+    · rw [h.clauseL x h1.1 hxr]; exact hx.taut x h1
+
 theorem MoveRel.irrMono {s t : Solver} {r : Ref} (h : MoveRel s t r) : IrrMono s t := by
   apply IrrMono.of_large
   · intro x h1 h2
@@ -747,7 +763,8 @@ theorem swap01_rel {s : Solver} (hW : s.WatchStruct) (hl : s.arena.Layout) {r : 
     · rintro ⟨h1, h2⟩; exact ⟨h1, by rw [← hgar x h1]; exact h2⟩
     · rintro ⟨h1, h2⟩; exact ⟨h1, by rw [hgar x h1]; exact h2⟩
   refine ⟨⟨fun l => by simp only [watchesOf, eW]; exact hW.words l, ?_, ?_, ?_, by rw [← ht]; exact hW.delayed,
-    by rw [eW, eV]; exact hW.watchesSize, by rw [eV]; exact hW.varsBound, by rw [eE]; exact hW.binCnt⟩,
+    by rw [eW, eV]; exact hW.watchesSize, by rw [eV]; exact hW.varsBound, by rw [eE]; exact hW.binCnt,
+    fun l hl => by rw [eE]; rw [eV] at hl; exact hW.high l hl⟩,
     by rw [eA]; exact sw1.layout,
     by rw [eA]; exact sw1, hperm, fun a b => by unfold BinWatched; rw [eE], by rw [← ht], eV, by rw [← ht]; exact anaSide_arena _ _,
     by rw [← ht], by rw [← ht], by rw [← ht], by rw [← ht], by rw [← ht]⟩

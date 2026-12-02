@@ -27,13 +27,22 @@ structure WS (Φ : (Nat → Bool) → Prop) (u s : Solver) : Prop where
   ll : s.lastLearned = u.lastLearned
   refs : s.refsL = u.refsL
   act : ActInv s
+  x : XInv s
 
 theorem WS.sfr {Φ : (Nat → Bool) → Prop} {u s t : Solver} (h : WS Φ u s) (hf : SFr t s) : WS Φ u t :=
   ⟨hf.same.sinv h.inv, fun c hc => by
       rw [hf.same.invSAt]; exact h.inv0 c ((hf.same.inDB c).mp hc),
     by rw [hf.same.asg]; exact h.unfl, h.mono.trans hf.irrMono, fun j => by rw [hf.bits]; exact h.bits j,
     hf.clause.trans h.clause, hf.flg.trans h.flg, hf.marks.trans h.marks, hf.ll.trans h.ll,
-    by unfold refsL; rw [hf.same.arena]; exact h.refs, h.act.of_dec hf.act hf.same.asg hf.same.vars hf.same.inDB hf.dec hf.fx hf.ukey⟩
+    by unfold refsL; rw [hf.same.arena]; exact h.refs, h.act.of_dec hf.act hf.same.asg hf.same.vars hf.same.inDB hf.dec hf.fx hf.ukey,
+    h.x.congr hf.same.arena hf.same.watches hf.li⟩
+
+theorem propagateBeyondLoop_lkey (bound : Nat) : ∀ (s : Solver) (i : Nat),
+    LKey (propagateBeyondLoop bound s i).1 = LKey s := by
+  intro s i
+  fun_induction propagateBeyondLoop bound s i with
+  | case1 s i hi lit s' res hpl ih => rw [ih, ← propagateLiteral_li s none true lit, hpl]
+  | case2 => rfl
 
 theorem solver_assign_unflushed (s : Solver) (probing : Bool) (k : UInt32) (bb : Bool) (x : Lit) (rr : UInt32)
     (hk : k ≠ 0) : (s.assign probing k bb x rr).asg.unflushed = s.asg.unflushed := by
@@ -75,7 +84,7 @@ theorem decideOnW_spec {Φ : (Nat → Bool) → Prop} {u s W : Solver} (h : WS �
     simp at this; omega
   refine ⟨p1, p2, ?_, h.mono.trans p3, h.bits.trans p4, by rw [p6, hS.clause]; exact h.clause,
     by rw [p7, hS.flg]; exact h.flg, by rw [assign_marks]; exact hS.marks.trans h.marks,
-    by rw [assign_lastLearned]; exact hS.ll.trans h.ll, ?_, ?_⟩
+    by rw [assign_lastLearned]; exact hS.ll.trans h.ll, ?_, ?_, ?_⟩
   rotate_left 2
   · have hWf : actF W.flags = actF s.flags := hS.act
     have hs1 : ActInv ({ s with level := s.level + 1 } : Solver) :=
@@ -99,6 +108,9 @@ theorem decideOnW_spec {Φ : (Nat → Bool) → Prop} {u s W : Solver} (h : WS �
     exact hP.assign (core_congr hPa hPv h.inv.core) (by unfold ValidLit; rw [hPv]; exact hvL)
       ⟨fun e => hun.1 (by unfold IsTrue at e ⊢; rw [hPa] at e; exact e),
        fun e => hun.2 (by unfold IsFalse at e ⊢; rw [hPa] at e; exact e)⟩ hN _ _ _ _
+  · have h1 : XInv ({ s with level := s.level + 1 } : Solver) := h.x.congr (s := s) rfl rfl rfl
+    have h2 : XInv W := h1.congr hS.same.arena hS.same.watches hS.li
+    exact h2.congr (s := W) (by rw [assign_arena]; rfl) (by rw [assign_watches]; rfl) (by rw [assign_lkey]; rfl)
   · rw [solver_assign_unflushed _ _ _ _ _ _ hk0]
     show W.asg.unflushed = 0
     rw [ha]; exact h.unfl
@@ -127,7 +139,7 @@ theorem pbc_spec {Φ : (Nat → Bool) → Prop} {u s : Solver} (h : WS Φ u s) :
   have hw0 := h.sfr h0
   obtain ⟨l1, l2, l3, l4, l5, l6, l7, l8, l9⟩ := propagateBeyondLoop_spec (Φ := Φ) s.vars.toNat
     { s with ticks := 0 } s.propagate hw0.inv rfl hw0.inv0 hw0.unfl hw0.inv.levelOK.propLe
-  generalize propagateBeyondLoop s.vars.toNat { s with ticks := 0 } s.propagate = R at l1 l2 l3 l4 l5 l6 l7 l8 l9 ⊢
+  generalize hR : propagateBeyondLoop s.vars.toNat { s with ticks := 0 } s.propagate = R at l1 l2 l3 l4 l5 l6 l7 l8 l9 ⊢
   obtain ⟨r, i⟩ := R
   dsimp only at l1 l2 l3 l4 l5 l6 l7 l8 l9 ⊢
   have hs1 : SInv Φ { r with propagate := i } :=
@@ -135,7 +147,10 @@ theorem pbc_spec {Φ : (Nat → Bool) → Prop} {u s : Solver} (h : WS Φ u s) :
   have hW : WS Φ u { r with propagate := i } :=
     ⟨hs1, l5, l6, (hw0.mono.trans l4.irrMono).trans (IrrMono.of_eq rfl rfl rfl), hw0.bits.trans l3, l2.clause.trans hw0.clause,
       (frame_flg l2).trans hw0.flg, l2.marks.trans hw0.marks, l2.lastLearned.trans hw0.ll, l4.refs.trans hw0.refs,
-      ActInv.of_key (s := r) (actKey_eq rfl rfl rfl rfl rfl rfl rfl rfl (fun _ => Iff.rfl) rfl rfl) (hw0.act.of_step l9 l2.vars l4 l2.extend l2.importLit l2.importBits)⟩
+      ActInv.of_key (s := r) (actKey_eq rfl rfl rfl rfl rfl rfl rfl rfl (fun _ => Iff.rfl) rfl rfl) (hw0.act.of_step l9 l2.vars l4 l2.extend l2.importLit l2.importBits),
+      (hw0.x.of_dbrel l4 (by
+        have := propagateBeyondLoop_lkey s.vars.toNat { s with ticks := 0 } s.propagate
+        rw [hR] at this; exact this)).congr (s := r) rfl rfl rfl⟩
   exact ⟨hW.sfr (by sf_rfl), l8⟩
 
 theorem warmupLoop_spec {Φ : (Nat → Bool) → Prop} {u : Solver} : ∀ (fuel : Nat) (s : Solver), WS Φ u s →
@@ -161,7 +176,7 @@ theorem WS.searchInv {Φ : (Nat → Bool) → Prop} {u t : Solver} (h : WS Φ u 
   ⟨h.inv, hinv, clean_of_bits h.bits hS.clean, by rw [h.clause]; exact hS.clauseEmpty,
     fun e => hS.incons (by rw [← Flg.inconsistent h.flg]; exact e), by rw [Flg.watching h.flg]; exact hS.watching,
     hS.imp.flg h.flg, hS.marks.congr h.marks (Flg.vars h.flg), hS.ll.congr h.ll h.refs,
-    h.act⟩
+    h.act, h.x⟩
 
 /-- Without unflushed units the first decision level starts at trail position `0`. -/
 theorem frames0_zero {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInv Φ s) (hu : s.asg.unflushed = 0)
@@ -204,7 +219,7 @@ theorem warmup_spec {Φ : (Nat → Bool) → Prop} {u : Solver} (hS : SearchInv 
     exact UInt32.toNat_inj.mp (by rw [← hcnt]; rfl)
   have hWu : WS Φ u u :=
     ⟨hS.inv, fun c hc => by have := hS.invS c hc; unfold InvS at this; rw [hp] at this; exact this, hu0,
-      IrrMono.refl _, BitsShrink.refl _, rfl, rfl, rfl, rfl, rfl, hS.act⟩
+      IrrMono.refl _, BitsShrink.refl _, rfl, rfl, rfl, rfl, rfl, hS.act, hS.x⟩
   unfold warmup
   dsimp only
   have hs1 : SFr (INC! ({ u with warming := true } : Solver) warmups) u := by sf_rfl
@@ -245,7 +260,8 @@ theorem warmup_spec {Φ : (Nat → Bool) → Prop} {u : Solver} (hS : SearchInv 
     obtain ⟨b1, b2, b3, b4, b5⟩ := backtrack_spec hw.inv hlt (P := 0) hw.inv0 (Nat.le_of_eq (e0 _))
     have ba := backtrack_anaSide w 0
     have bx := backtrack_auxSide w 0
-    generalize w.backtrackWithoutUpdatingPhases 0 = t at b1 b2 b3 b4 b5 ba bx ⊢
+    have by' := backtrack_xSide w 0
+    generalize w.backtrackWithoutUpdatingPhases 0 = t at b1 b2 b3 b4 b5 ba bx by' ⊢
     have htt := trail_nil_of_unflushed b1 b2 (b5.unflushed.trans hw.unfl)
     have hp0 : t.propagate = 0 := by rw [b3, e0]
     have hinv0 : ∀ c, t.InDB c → t.InvSAt 0 c := by
@@ -255,7 +271,8 @@ theorem warmup_spec {Φ : (Nat → Bool) → Prop} {u : Solver} (hS : SearchInv 
         fun j => by rw [b5.aBits]; exact hw.bits j,
         (anaSide_clause ba).trans hw.clause, (flg_of_anaSide ba).trans hw.flg,
         (auxSide_marks bx).trans hw.marks, (auxSide_ll bx).trans hw.ll,
-        by unfold refsL; rw [auxSide_arena bx]; exact hw.refs, b5.actInv (ukey_of_sides ba bx) hw.act⟩
+        by unfold refsL; rw [auxSide_arena bx]; exact hw.refs, b5.actInv (ukey_of_sides ba bx) hw.act,
+        hw.x.congr (auxSide_arena bx) (xSide_watches by') (xSide_li by')⟩
     exact hfin t (hWt.searchInv hS b4) (IMono.of hWt.mono hWt.flg) (by rw [Flg.inconsistent hWt.flg]; exact hc) b2 htt hp0
 
 /-- `kissat_walk` (with or without warming up). -/

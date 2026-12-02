@@ -366,6 +366,13 @@ theorem ppNF_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (h : SearchInv Φ 
       unfold actKey unitsKey
       rw [hXf, hXa, hXq, hXh, hXst, hXu, hXF.vars, hXF.importLit, hXF.importBits, hXF.exportMap, hXF.extend]
       congr 1; simp only [Prod.mk.injEq, true_and]; exact ⟨funext fun c => propext (hdbX c), trivial⟩)
+    have hxX : XInv X := by
+      have e1 := probingPropagate_lkey s none false
+      rw [hXe] at e1
+      have e2 := searchPropagateLoop_li s.vars.toNat { s with ticks := 0 } s.propagate
+      rw [hR] at e2
+      have x1 : XInv s2 := (h.x.congr (s := s) (t := { s with ticks := 0 }) rfl rfl rfl).of_dbrel hdb e2
+      exact (x1.congr (s := s2) (t := { s2 with propagate := i }) rfl rfl rfl).congr hXS.arena hXS.watches (e1.trans e2.symm)
     refine ⟨⟨hXi, fun c hc => ?_, clean_of_bits (by rw [hXa]; exact hbits) h.clean,
       by rw [hXF.clause, hfr.clause]; exact h.clauseEmpty,
       fun e => h.incons (by rw [hXF.inconsistent, hfr.inconsistent] at e; exact e),
@@ -376,7 +383,7 @@ theorem ppNF_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (h : SearchInv Φ 
         (by rw [hXF.etrail, hfr.etrail]) (by rw [hXF.options, hfr.options]),
       h.marks.congr (by rw [hXF.marks, hfr.marks]) (by rw [hXF.vars, hfr.vars]),
       h.ll.congr (by rw [hXF.lastLearned, hfr.lastLearned])
-        (by unfold refsL; rw [hXS.arena]; exact hdb.refs), hactX⟩, by rw [hXp, hXtr, hi'], ?_,
+        (by unfold refsL; rw [hXS.arena]; exact hdb.refs), hactX, hxX⟩, by rw [hXp, hXtr, hi'], ?_,
       by rw [hXF.level, hfr.level]; exact hl, by rw [hXF.vars, hfr.vars], by rw [hXF.notPorted, hfr.notPorted],
       by rw [hXF.inconsistent, hfr.inconsistent], ?_, fun a b => ?_, by rw [hXF.exportMap, hfr.exportMap]⟩
     · unfold InvS; rw [hXp, invSAt_congr hXa (by rw [hXF.frameTrail])]

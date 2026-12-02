@@ -11,7 +11,10 @@ namespace Solver
 def anaSide (s : Solver) := (s.clause, s.analyzed, s.removable, s.poisoned, s.shrinkable, s.minimize,
   s.levels, s.options, s.inconsistent, s.overflowed, s.watching, s.probing, s.outOfResources,
   s.conflictLit0, s.conflictLit1, s.importLit, s.importBits, s.vars, s.notPorted, s.exportMap, s.extend, s.extended,
-  s.eliminated, s.etrail)
+  s.eliminated, s.etrail, LKey s)
+
+theorem anaSide_li {s t : Solver} (h : anaSide t = anaSide s) : LKey t = LKey s :=
+  congrArg (fun x => x.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2) h
 
 theorem backtrackLoop_anaSide (a : Asg) (newLevel : UInt32) (stop : Nat) :
     ∀ (s : Solver) (p q : Nat), anaSide (backtrackLoop a s newLevel p q stop).2.1 = anaSide s := by
@@ -73,6 +76,43 @@ theorem backtrack_auxSide (s : Solver) (newLevel : UInt32) :
     rw [hr] at this
     obtain ⟨a, t, q⟩ := r
     exact this
+
+/-- The watches and the arena bounds. -/
+def xSide (s : Solver) := (s.watches, LKey s)
+
+theorem backtrackLoop_xSide (a : Asg) (newLevel : UInt32) (stop : Nat) :
+    ∀ (s : Solver) (p q : Nat), xSide (backtrackLoop a s newLevel p q stop).2.1 = xSide s := by
+  intro s p q
+  fun_induction backtrackLoop a s newLevel p q stop with
+  | case1 a s p q h lit idx level hl a' ih => exact ih
+  | case2 a s p q h lit idx level hl notLit a' s' ih =>
+    rw [ih]
+    simp only [s']
+    split
+    · split <;> rfl
+    · rfl
+  | case3 => rfl
+
+theorem backtrack_xSide (s : Solver) (newLevel : UInt32) :
+    xSide (s.backtrackWithoutUpdatingPhases newLevel) = xSide s := by
+  by_cases h : s.level = newLevel
+  · unfold backtrackWithoutUpdatingPhases; rw [ite_eq_left (by simp [h])]
+  · rw [backtrack_eq s newLevel h]
+    unfold btFinish
+    generalize hr : backtrackLoop s.asg ({ s.shrinkFrames (newLevel.toNat + 1) with asg := {} }) newLevel
+      (s.frameTrailAt (UInt32.ofNat (newLevel.toNat + 1))).toNat
+      (s.frameTrailAt (UInt32.ofNat (newLevel.toNat + 1))).toNat s.asg.trail.size = r
+    have := backtrackLoop_xSide s.asg newLevel s.asg.trail.size
+      ({ s.shrinkFrames (newLevel.toNat + 1) with asg := {} }) (s.frameTrailAt (UInt32.ofNat (newLevel.toNat + 1))).toNat
+      (s.frameTrailAt (UInt32.ofNat (newLevel.toNat + 1))).toNat
+    rw [hr] at this
+    obtain ⟨a, t, q⟩ := r
+    exact this
+
+theorem xSide_watches {s t : Solver} (h : xSide t = xSide s) : t.watches = s.watches := by
+  simp only [xSide, Prod.mk.injEq] at h; exact h.1
+theorem xSide_li {s t : Solver} (h : xSide t = xSide s) : LKey t = LKey s :=
+  congrArg (fun x => x.2) h
 
 theorem auxSide_marks {s t : Solver} (h : auxSide t = auxSide s) : t.marks = s.marks := by
   simp only [auxSide, Prod.mk.injEq] at h; exact h.1

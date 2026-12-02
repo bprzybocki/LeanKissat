@@ -66,7 +66,7 @@ theorem compact_out {Φ : (Nat → Bool) → Prop} {u : Solver} {Q : List Ref} (
   refine ⟨hinc, ?_⟩
   rcases collect_ren hP hC with hnp | ⟨M, hM, hR⟩
   · exact Or.inl (Or.inr (Or.inr hnp))
-  obtain ⟨_, a2⟩ := collect_false_out hS hC
+  obtain ⟨_, a2⟩ := collect_false_out hS hC (fun c _ _ => UInt32.le_iff_toNat_le.mpr (Nat.zero_le _))
   rcases a2 with hfa | ⟨hSa, hma, hfa, hfx, hvA, haV, haQ, haH, haS, Na, hNa, hNs⟩
   · exact Or.inl (hR.flagged hfa)
   right
@@ -189,13 +189,14 @@ theorem reduceFrom_compact_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (hS 
       unused_entries hx.inv hunused⟩
   have hQc : x.arena.chain 0 x.arena.sizeWards = Q := hQ.chain_eq _ (by have := hQ.length_le; omega)
   have hQsub : ∀ y ∈ x.arena.chain 0 x.arena.sizeWards, y ∈ x.arena.chain 0 x.arena.sizeWards := fun y hy => hy
+  have hfrx := cfr_frok hlx hP hPQ hQ (fun c _ _ => UInt32.le_iff_toNat_le.mpr (Nat.zero_le _))
   obtain ⟨c1, c2, c3⟩ := collectReducibles_spec x 0 hlx hQsub
   generalize x.collectReducibles 0 = C at c1 c2 c3 ⊢
   obtain ⟨ro, c⟩ := C
   dsimp only at c1 c2 c3 ⊢
-  have hpc : ColPre Φ c 0 [] Q := colPre_rf hpre c1 c2
-  have hSc : SearchInv Φ c := c1.searchInv hx
-  have hmc : IMono s c := hmx.trans c1.imono
+  have hpc : ColPre Φ c 0 [] Q := colPre_rf (hpre.setFr _) c1 c2
+  have hSc : SearchInv Φ c := c1.searchInv (hx.setFr _ hfrx)
+  have hmc : IMono s c := (hmx.trans (IMono.setFr x _)).trans c1.imono
   have hufc : c.asg.unflushed = 0 := by rw [c1.fields.1]; exact hufx
   cases ro with
   | none =>
@@ -229,7 +230,7 @@ theorem reduceFrom_compact_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (hS 
     obtain ⟨g1, g2⟩ := markGarbageLoop_spec 0 _ n c hlc hsorted c 0 rfl (GSame.refl _ _)
     generalize markGarbageLoop 0 (Radix.radixSortArray64 (·.rank) reds) n c 0 = v at g1 g2 ⊢
     obtain ⟨hpv, hmv, hbv, hclv, hflv, hdbv⟩ := gsame_colPre hpc g1 g2
-    have hSv := markGarbage_searchInv hSc g1 hpv hmv hbv hclv hflv hdbv (by unfold refsL; rw [g2.chain hlc])
+    have hSv := markGarbage_searchInv hSc g1 hpv hmv hbv hclv hflv hdbv (by unfold refsL; rw [g2.chain hlc]) g2.gset
     have hufv : v.asg.unflushed = 0 := by
       have : v.asg.unflushed = c.asg.unflushed := by
         have := congrArg (fun t : Solver => t.asg.unflushed) g1; exact this
@@ -261,7 +262,7 @@ theorem reduce_ok (Φ : (Nat → Bool) → Prop) : ReduceOK Φ Solver.reduce := 
     cases hc : s1.compacting
     · simp only [Bool.false_eq_true, ite_false]
       split
-      · have := reduceFrom_spec hS1 hp1 s1.firstReducible
+      · have := reduceFrom_spec hS1 hp1 s1.firstReducible rfl
         exact ⟨this.1, this.2.elim Or.inl (fun ⟨a, b⟩ => Or.inr ⟨Φ, a, (hm1.trans b).cont a.inv.core⟩)⟩
       · exact ⟨hS1.incons, Or.inr ⟨Φ, hS1, hm1.cont hS1.inv.core⟩⟩
     · simp only [ite_true]

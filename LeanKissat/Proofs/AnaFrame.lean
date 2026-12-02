@@ -49,10 +49,11 @@ structure AF (t s : Solver) : Prop where
   extended : t.extended = s.extended
   eliminated : t.eliminated = s.eliminated
   etrail : t.etrail = s.etrail
+  li : LKey t = LKey s
 
 theorem AF.refl (s : Solver) : AF s s :=
   ⟨rfl, rfl, rfl, rfl, rfl, fun _ => rfl, rfl, Arena.Same.refl _, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-   rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+   rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 theorem AF.trans {a b c : Solver} (h1 : AF a b) (h2 : AF b c) : AF a c :=
   ⟨h1.values.trans h2.values, h1.trail.trans h2.trail, h1.aLevel.trans h2.aLevel,
@@ -67,7 +68,7 @@ theorem AF.trans {a b c : Solver} (h1 : AF a b) (h2 : AF b c) : AF a c :=
    h1.queue.trans h2.queue, h1.scores.trans h2.scores, h1.stable.trans h2.stable,
    h1.exportMap.trans h2.exportMap, h1.fx.trans h2.fx, h1.units.trans h2.units,
    h1.frameDecision.trans h2.frameDecision, h1.extend.trans h2.extend,
-   h1.extended.trans h2.extended, h1.eliminated.trans h2.eliminated, h1.etrail.trans h2.etrail⟩
+   h1.extended.trans h2.extended, h1.eliminated.trans h2.eliminated, h1.etrail.trans h2.etrail, h1.li.trans h2.li⟩
 
 section
 variable {t s : Solver} (h : AF t s)
@@ -140,7 +141,8 @@ theorem AF.sinv {Φ : (Nat → Bool) → Prop} (hs : SInv Φ s) : SInv Φ t := b
     · rw [h.frameTrail]; exact hL.frames0
     · rw [h.frameDecision, h.frameTrail]; exact hL.fsz
   have hws : t.WatchStruct := by
-    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, by rw [h.entries]; exact hW.binCnt⟩
+    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, by rw [h.entries]; exact hW.binCnt,
+      fun l hl => by rw [h.entries]; rw [h.vars] at hl; exact hW.high l hl⟩
     · intro l; simp only [watchesOf, h.watches]; exact hW.words l
     · intro l b r hm
       rw [h.entries] at hm
@@ -221,7 +223,8 @@ theorem AF.sinvA {Φ : (Nat → Bool) → Prop} (hs : SInvA Φ s) : SInvA Φ t :
     · rw [h.frameTrail]; exact hL.frames0
     · rw [h.frameDecision, h.frameTrail]; exact hL.fsz
   have hws : t.WatchStruct := by
-    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, by rw [h.entries]; exact hW.binCnt⟩
+    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, by rw [h.entries]; exact hW.binCnt,
+      fun l hl => by rw [h.entries]; rw [h.vars] at hl; exact hW.high l hl⟩
     · intro l; simp only [watchesOf, h.watches]; exact hW.words l
     · intro l b r hm
       rw [h.entries] at hm
@@ -332,6 +335,15 @@ theorem AF.irrMono {t s : Solver} (h : AF t s) : IrrMono s t := by
     rw [(h.arena.flags h1.1).2.1]; exact h2
   · intro a b hab; rw [h.binWatched]; exact hab
   · intro l ⟨h1, h2⟩; exact ⟨by rw [h.isTrue]; exact h1, by rw [h.lvl]; exact h2⟩
+
+theorem AF.liveSub {t s : Solver} (h : AF t s) : LiveSub s t := fun r hr =>
+  ⟨(h.liveRef r).mp hr, (h.arena.flags ((h.liveRef r).mp hr).1).2.1⟩
+
+theorem XInv.of_af {t s : Solver} (h : AF t s) (hx : XInv s) : XInv t := by
+  refine ⟨hx.li.mono (LKey.li h.li) h.liveSub, hx.fr.mono (LKey.fr h.li) h.liveSub (fun x hx => by rw [h.refsL]; exact hx),
+    fun r hr => ?_, fun a b hab => hx.btaut a b (by rw [← h.binWatched]; exact hab)⟩
+  · have hr' := (h.liveRef r).mp hr
+    rw [h.clauseL r hr'.1]; exact hx.taut r hr'
 
 end Solver
 end LeanKissat

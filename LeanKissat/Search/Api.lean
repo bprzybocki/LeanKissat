@@ -2,6 +2,7 @@ import LeanKissat.Search.Reduce
 import LeanKissat.Search.Rephase
 import LeanKissat.Search.Reorder
 import LeanKissat.Search.Probe
+import LeanKissat.Search.Eliminate
 import LeanKissat.Frontend.SolverInterface
 
 /-
@@ -43,7 +44,8 @@ def solve (P : Procedures) (s : Solver) : UInt32 × Solver :=
 
 /-- Procedures available so far. -/
 def procedures : Procedures :=
-  { reduce := Solver.reduce, reorder := Solver.reorder, rephase := Solver.rephase, probe := Solver.probe }
+  { reduce := Solver.reduce, reorder := Solver.reorder, rephase := Solver.rephase, probe := Solver.probe,
+    eliminate := Solver.eliminate }
 
 end Solver
 

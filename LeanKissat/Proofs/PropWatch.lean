@@ -123,6 +123,19 @@ structure WSInv (s0 : Solver) (notLit : Lit) (st : PS) (rest : List WEntry) : Pr
   delayedValid : ∀ d ∈ st.delayed, (IDX d.1).toNat < s0.vars.toNat
   binc : ∀ x y, (WL s0 notLit st rest x).count (.bin y) = (s0.entries x).count (.bin y)
 
+/-- The watch lists beyond the literals stay empty during a round. -/
+theorem WSInv.high {s0 : Solver} {notLit : Lit} {st : PS} {rest : List WEntry} (h : WSInv s0 notLit st rest)
+    (hW : s0.WatchStruct) (hn : notLit.toNat < 2 * s0.vars.toNat) :
+    ∀ l : Lit, 2 * s0.vars.toNat ≤ l.toNat → WL s0 notLit st rest l = [] := by
+  intro l hl
+  unfold WL
+  rw [ite_eq_right (by intro e; subst e; omega), hW.high l hl, List.nil_append]
+  apply List.eq_nil_iff_forall_not_mem.mpr
+  intro e he
+  obtain ⟨x, hx, hx1, rfl⟩ := mem_delayedFor.mp he
+  have := h.delayedValid x hx
+  rw [hx1, IDX_toNat] at this; omega
+
 theorem WSInv.init (s0 : Solver) (h : s0.WatchStruct) (notLit : Lit) (cold : Solver) :
     WSInv s0 notLit (PS.init s0 cold) (s0.entries notLit) := by
   have hWL : WL s0 notLit (PS.init s0 cold) (s0.entries notLit) = s0.entries := by

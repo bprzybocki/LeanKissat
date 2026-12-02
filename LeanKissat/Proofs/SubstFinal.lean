@@ -88,7 +88,20 @@ theorem bst_final {t : Solver} (hB : BSt Φ t) (hN : NoFF t) :
     refine ⟨fun l => hI.words l, fun l b r hm => ?_, fun r hr => ?_, fun a b hab => ?_, hws.delayed,
       by show 2 * t.vars.toNat ≤ ({ t with watches := W, arena := A } : Solver).watches.size
          rw [hI.wsz]; exact hws.watchesSize, hws.varsBound,
-      fun a b => by rw [hcntB, hcntB]; exact hws.binCnt a b⟩
+      fun a b => by rw [hcntB, hcntB]; exact hws.binCnt a b, fun l hl => ?_⟩
+    rotate_left 3
+    · obtain ⟨E, hE, hEm, _⟩ := hent l
+      rw [hE, show t.entries l = [] from hws.high l hl, List.nil_append]
+      apply List.eq_nil_iff_forall_not_mem.mpr
+      intro e he
+      obtain ⟨n, hn, hg, e1⟩ := hEm _ he
+      have hlv := hB.live n ⟨hn, hg⟩
+      have hs3 : 3 ≤ (A.size n).toNat := by rw [hsz n ⟨hn, hg⟩]; exact hlv.1
+      have hmem : l ∈ t.clauseL n := by
+        rcases e1 with ⟨_, e2⟩ | ⟨_, e2⟩ <;> rw [e2]
+        · exact (hdone n ⟨hn, hg⟩).2.subset (lit_mem_litsL' A n 0 (by omega))
+        · exact (hdone n ⟨hn, hg⟩).2.subset (lit_mem_litsL' A n 1 (by omega))
+      have := validLit_lt (hlv.2.2 l hmem); simp only at hl; omega
     · obtain ⟨E, hE, hEm, _⟩ := hent l
       rw [hE] at hm
       rcases List.mem_append.mp hm with hm | hm
@@ -158,12 +171,21 @@ theorem bst_final {t : Solver} (hB : BSt Φ t) (hN : NoFF t) :
     rcases hInDB c hc' with ⟨r, hr, rfl⟩ | ⟨a, b, hab, rfl⟩
     · exact (hB.db r hr).perm (fun x hx => (hdone r hr).2.symm.subset hx)
     · exact hY.inv.db _ (Or.inr ⟨a, b, hab, rfl⟩)
+  have hXt : XInv t := hB.xl.xinv hlay hY
+  have hx : XInv ({ ({ t with watches := W, arena := A } : Solver) with
+      largeClausesWatchedAfterBinaryClauses := true, propagate := 0 } : Solver) := by
+    refine hXt.of_new rfl (fun r hr => ⟨(hlive r).mp hr, (A3 r ((hlive r).mp hr).1).2.1⟩)
+      (fun x hx => by show x ∈ ({ t with watches := W, arena := A } : Solver).refsL; rw [hrefs]; exact hx)
+      (fun c hc' => ?_)
+    rcases hInDB c hc' with ⟨r, hr, rfl⟩ | ⟨a, b, hab, rfl⟩
+    · exact Or.inr (fun x hx hn => hXt.taut r hr x ((hdone r hr).2.subset hx) ((hdone r hr).2.subset hn))
+    · exact Or.inl (Or.inr ⟨a, b, hab, rfl⟩)
   refine ⟨hsu, fun c hc' => ?_, hY.clean, hY.clauseEmpty, hY.incons, hY.watching,
     hY.imp.congr rfl rfl rfl rfl, hY.marks,
     LLOK.congr (t := ({ ({ t with watches := W, arena := A } : Solver) with
       largeClausesWatchedAfterBinaryClauses := true, propagate := 0 } : Solver)) (s := sh t) rfl
       (by rw [show (sh t).refsL = t.refsL from sh_refsL hlay]; exact hrefs) hY.ll,
-    ⟨hY.act.core, fun c hc' x hx hlt => ?_, hY.act.dec, hY.act.units, hY.act.ext⟩⟩
+    ⟨hY.act.core, fun c hc' x hx hlt => ?_, hY.act.dec, hY.act.units, hY.act.ext⟩, hx⟩
   · show InvSAt _ 0 c
     rw [invSAt_congr (t := ({ ({ t with watches := W, arena := A } : Solver) with
       largeClausesWatchedAfterBinaryClauses := true, propagate := 0 } : Solver)) (s := t) rfl rfl]

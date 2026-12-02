@@ -156,6 +156,24 @@ theorem rbp_level0 {Φ : (Nat → Bool) → Prop} {t : Solver} (h : SInv Φ t) (
 
 /-- `kissat_backtrack_propagate_and_flush_trail`: on success the state is at the root level and
   propagated; a conflict (asserted impossible in C) flags `notPorted`. -/
+theorem bpft_lkey (s : Solver) : LKey s.backtrackPropagateAndFlushTrail = LKey s := by
+  unfold backtrackPropagateAndFlushTrail
+  split
+  · unfold backtrackInConsistentState
+    have h1 := (updateTargetAndBestPhases_sf s).li
+    have h2 := xSide_li (backtrack_xSide s.updateTargetAndBestPhases 0)
+    dsimp only
+    generalize s.updateTargetAndBestPhases.backtrackWithoutUpdatingPhases 0 = b at h2
+    have h3 : LKey (if b.probing then b.probingPropagate none true else b.searchPropagate).1 = LKey b := by
+      split
+      · exact probingPropagate_li b
+      · exact searchPropagate_li b
+    generalize (if b.probing then b.probingPropagate none true else b.searchPropagate) = R at h3
+    obtain ⟨t, res⟩ := R
+    have h4 : LKey (if res.isSome then { t with notPorted := true } else t) = LKey t := by split <;> rfl
+    exact h4.trans (h3.trans (h2.trans h1))
+  · rfl
+
 theorem bpft_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (hS : SearchInv Φ s)
     (hp : s.propagate = s.trailL.length) :
     (s.backtrackPropagateAndFlushTrail.inconsistent = true → ¬ ∃ β, Φ β) ∧
@@ -321,7 +339,7 @@ theorem colPre_rf {Φ : (Nat → Bool) → Prop} {x c : Solver} {start : Ref} {P
 theorem markGarbage_searchInv {Φ : (Nat → Bool) → Prop} {c v : Solver} {start : Ref} {P Q : List Ref}
     (hSc : SearchInv Φ c) (g1 : stripRFN v = stripRFN c) (hpv : ColPre Φ v start P Q) (_hmv : IrrMono c v)
     (hbv : ∀ i b, AnaBit b → v.abit i b = c.abit i b) (hclv : v.clause = c.clause) (hflv : Flg v = Flg c)
-    (hdbv : ∀ d, v.InDB d → c.InDB d) (hrf : v.refsL = c.refsL) : SearchInv Φ v := by
+    (hdbv : ∀ d, v.InDB d → c.InDB d) (hrf : v.refsL = c.refsL) (hG : GSet c.arena v.arena) : SearchInv Φ v := by
   have ef : v.flags = c.flags := by have := congrArg Solver.flags g1; exact this
   have ea : v.asg = c.asg := by have := congrArg Solver.asg g1; exact this
   have ev : v.vars = c.vars := by have := congrArg Solver.vars g1; exact this
@@ -335,11 +353,14 @@ theorem markGarbage_searchInv {Φ : (Nat → Bool) → Prop} {c v : Solver} {sta
     by rw [hclv]; exact hSc.clauseEmpty, fun e => hSc.incons (by rw [← Flg.inconsistent hflv]; exact e),
     by rw [Flg.watching hflv]; exact hSc.watching, hSc.imp.flg hflv,
     hSc.marks.congr hvm ev, hSc.ll.congr hvl hrf,
-    hSc.act.of_db (by rw [ef]) ea ev eq eh es (by rw [ef]) eu (fun d hd => Or.inl (hdbv d hd))⟩
+    hSc.act.of_db (by rw [ef]) ea ev eq eh es (by rw [ef]) eu (fun d hd => Or.inl (hdbv d hd)),
+    XInv.of_gset hSc.inv.layout hG (by have := congrArg Solver.watches g1; exact this)
+      (by have := congrArg LKey g1; exact this) hSc.x⟩
 
 /-- The non-compacting sparse collection keeps the search invariants. -/
 theorem collect_false_out {Φ : (Nat → Bool) → Prop} {v : Solver} {start : Ref} {P Q : List Ref}
-    (hSv : SearchInv Φ v) (hpv : ColPre Φ v start P Q) :
+    (hSv : SearchInv Φ v) (hpv : ColPre Φ v start P Q)
+    (hst : ∀ c, v.LiveRef c → v.arena.redundant c = true → start ≤ c) :
     ((v.sparseCollect false start).inconsistent = true → ¬ ∃ β, Φ β) ∧
     (Flagged (v.sparseCollect false start) ∨
       (SearchInv Φ (v.sparseCollect false start) ∧ IMono v (v.sparseCollect false start) ∧
@@ -351,7 +372,7 @@ theorem collect_false_out {Φ : (Nat → Bool) → Prop} {v : Solver} {start : R
           ∀ n ∈ N, (v.sparseCollect false start).arena.shrunken n = false)) := by
   have hinc : (v.sparseCollect false start).inconsistent = true → ¬ ∃ β, Φ β := by
     rw [sparseCollect_incons]; exact hSv.incons
-  rcases sparseCollect_spec hpv with hf | ⟨N, hC⟩
+  rcases sparseCollect_spec hpv hSv.x.li with hf | ⟨N, hC⟩
   · exact ⟨hinc, Or.inl (Or.inr (Or.inr hf))⟩
   · obtain ⟨f1, f2, f3⟩ := hC.final hpv
     have hll : LLOK (v.sparseCollect false start) := by
@@ -365,7 +386,7 @@ theorem collect_false_out {Φ : (Nat → Bool) → Prop} {v : Solver} {start : R
         hC.fq.2.2 hC.fx (unitsKey_eq hC.units (Flg.importLit hC.flg) (Flg.importBits hC.flg) (Flg.exportMap hC.flg) (Flg.extend hC.flg))
         (fun d hd x hx => hC.dbMem hpv hd hx)
     refine ⟨hinc, Or.inr ⟨⟨f1, f2, fun i b hb => ?_, ?_, hinc, ?_, ?_,
-      hSv.marks.congr hC.marks hC.vars, hll, hactF⟩, IMono.of f3 hC.flg, hC.act, hC.fx, hC.vars, by rw [hC.asg], hC.fq.1, hC.fq.2.1, hC.fq.2.2,
+      hSv.marks.congr hC.marks hC.vars, hll, hactF, hC.xinv hpv hSv.x hst⟩, IMono.of f3 hC.flg, hC.act, hC.fx, hC.vars, by rw [hC.asg], hC.fq.1, hC.fq.2.1, hC.fq.2.2,
       N, hC.refs, hC.shr⟩⟩
     · rw [hC.bits i b hb]; exact hSv.clean i b hb
     · rw [hC.clause]; exact hSv.clauseEmpty
@@ -376,14 +397,31 @@ theorem collect_false_out {Φ : (Nat → Bool) → Prop} {v : Solver} {start : R
 def ROut (Φ : (Nat → Bool) → Prop) (s t : Solver) : Prop :=
   (t.inconsistent = true → ¬ ∃ β, Φ β) ∧ (Flagged t ∨ (SearchInv Φ t ∧ IMono s t))
 
+theorem flushAndMark_fr {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInv Φ s) (start : Ref) :
+    (s.flushAndMarkReasonClauses start).2.firstReducible = s.firstReducible := by
+  unfold flushAndMarkReasonClauses
+  split
+  · exact LKey.fr (bpft_lkey s)
+  · have := congrArg Solver.firstReducible (markReasonClauses_spec s start true hs).1.strip; exact this
+
+theorem ColPre.setFr {Φ : (Nat → Bool) → Prop} {u : Solver} {start : Ref} {P Q : List Ref} (h : ColPre Φ u start P Q)
+    (v : Ref) : ColPre Φ { u with firstReducible := v } start P Q :=
+  ⟨(show Same { u with firstReducible := v } u from ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩).sinv h.sinv,
+    h.invS, h.prop, h.lp, h.refs, h.lq, h.rb, h.empty⟩
+
+theorem IMono.setFr (s : Solver) (v : Ref) : IMono s { s with firstReducible := v } :=
+  IMono.of (IrrMono.of_eq rfl rfl rfl) rfl
+
 theorem reduceFrom_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (hS : SearchInv Φ s)
-    (hp : s.propagate = s.trailL.length) (start : Ref) : ROut Φ s (s.reduceFrom false start) := by
+    (hp : s.propagate = s.trailL.length) (start : Ref) (hst : start = s.firstReducible) :
+    ROut Φ s (s.reduceFrom false start) := by
   obtain ⟨a1, a2, a3⟩ := flushAndMark_spec hS hp start
+  have afr := flushAndMark_fr hS.inv start
   unfold reduceFrom
   dsimp only
-  generalize s.flushAndMarkReasonClauses start = R at a1 a2 a3 ⊢
+  generalize s.flushAndMarkReasonClauses start = R at a1 a2 a3 afr ⊢
   obtain ⟨ok, x⟩ := R
-  dsimp only at a1 a2 a3 ⊢
+  dsimp only at a1 a2 a3 afr ⊢
   subst a1
   rw [ite_eq_right (by simp)]
   by_cases hnp : x.notPorted = true
@@ -405,13 +443,16 @@ theorem reduceFrom_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (hS : Search
   have hQc : x.arena.chain start x.arena.sizeWards = Q := hQ.chain_eq _ (by have := hQ.length_le; omega)
   have hQsub : ∀ y ∈ x.arena.chain start x.arena.sizeWards, y ∈ x.arena.chain 0 x.arena.sizeWards := by
     intro y hy; rw [hQc] at hy; rw [hPQ]; simp [hy]
+  have hstx : ∀ c, x.LiveRef c → x.arena.redundant c = true → start ≤ c := fun c hc hcr => by
+    rw [hst, ← afr]; exact (hx.x.fr.le c hc hcr).2
+  have hfrx := cfr_frok hlx hP hPQ hQ hstx
   obtain ⟨c1, c2, c3⟩ := collectReducibles_spec x start hlx hQsub
   generalize x.collectReducibles start = C at c1 c2 c3 ⊢
   obtain ⟨ro, c⟩ := C
   dsimp only at c1 c2 c3 ⊢
-  have hpc : ColPre Φ c start P Q := colPre_rf hpre c1 c2
-  have hSc : SearchInv Φ c := c1.searchInv hx
-  have hmc : IMono s c := hmx.trans c1.imono
+  have hpc : ColPre Φ c start P Q := colPre_rf (hpre.setFr _) c1 c2
+  have hSc : SearchInv Φ c := c1.searchInv (hx.setFr _ hfrx)
+  have hmc : IMono s c := (hmx.trans (IMono.setFr x _)).trans c1.imono
   cases ro with
   | none =>
     dsimp only
@@ -447,8 +488,22 @@ theorem reduceFrom_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (hS : Search
     obtain ⟨g1, g2⟩ := markGarbageLoop_spec start _ n c hlc hsorted c 0 rfl (GSame.refl _ _)
     generalize markGarbageLoop start (Radix.radixSortArray64 (·.rank) reds) n c 0 = v at g1 g2 ⊢
     obtain ⟨hpv, hmv, hbv, hclv, hflv, hdbv⟩ := gsame_colPre hpc g1 g2
-    have hSv := markGarbage_searchInv hSc g1 hpv hmv hbv hclv hflv hdbv (by unfold refsL; rw [g2.chain hlc])
-    obtain ⟨o1, o2⟩ := collect_false_out hSv hpv
+    have hSv := markGarbage_searchInv hSc g1 hpv hmv hbv hclv hflv hdbv (by unfold refsL; rw [g2.chain hlc]) g2.gset
+    have hstv : ∀ y, v.LiveRef y → v.arena.redundant y = true → start ≤ y := by
+      intro y hy hyr
+      have G := g2.gset
+      have hch := G.chain hlc
+      have hy1 : y ∈ c.arena.chain 0 c.arena.sizeWards := by
+        have := hy.1; unfold refsL at this; rw [hch] at this; exact this
+      have hyc : c.LiveRef y := ⟨hy1, by
+        cases e : c.arena.garbage y
+        · rfl
+        · have := (G.flags hy1).2.2 e; rw [hy.2] at this; exact absurd this (by simp)⟩
+      have hyr' : c.arena.redundant y = true := by rw [← (G.flags hy1).1]; exact hyr
+      have hA := c1.af
+      have hyx := (hA.liveRef y).mp hyc
+      exact hstx y hyx (by rw [← (hA.arena.flags hyx.1).2.1]; exact hyr')
+    obtain ⟨o1, o2⟩ := collect_false_out hSv hpv hstv
     exact ⟨o1, o2.imp id (fun ⟨a, b, _⟩ => ⟨a, hmc.trans ((IMono.of hmv hflv).trans b)⟩)⟩
 
 /-! ### `kissat_reduce` -/

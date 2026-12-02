@@ -50,9 +50,9 @@ theorem OIn.keep {Φ : (Nat → Bool) → Prop} {s0 : Solver} {cand : Ref} {sort
     {conflict : Option CRef} {subsuming : Option CRef} {red : Bool} {u : Solver}
     (hI : OIn Φ s0 cand sorted implied conflict subsuming red u) {w : Solver} (hV : VB Φ s0 w) (hK : KeepA u w)
     (res : Bool) : OOut Φ s0 u.level u (w, res, conflict) := by
-  have hana : anaSide w = anaSide u := hK.ana
+  have hana := hK.ana
   simp only [anaSide, Prod.mk.injEq] at hana
-  refine ⟨fun hc => ?_, Or.inr (Or.inr ⟨hV, fun v hv => ?_, fun v b hb hb' => ?_, hI.marks.congr hK.marks (Flg.vars (flg_of_anaSide hK.ana)),
+  refine ⟨fun hc => ?_, Or.inr (Or.inr ⟨hV, fun v hv => ?_, fun v b hb hb' => ?_, hI.marks.congr hK.marks (Flg.vars (by have := flg_of_anaSide hK.ana; exact this)),
     by rw [hana.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1]; exact hI.np, hK.refs, ?_⟩)⟩
   · exact (hI.confL hc).1
   · have hv' : u.isAnalyzed v = true := by unfold isAnalyzed abit abits at hv ⊢; rw [← hK.asg]; exact hv

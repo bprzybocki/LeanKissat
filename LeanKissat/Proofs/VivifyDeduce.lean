@@ -20,7 +20,7 @@ theorem VB.of_af {Φ : (Nat → Bool) → Prop} {s0 t u : Solver} (h : VB Φ s0 
   refine ⟨hs, fun c hc => ?_, by rw [hA.unflushed]; exact h.unfl, fun p l hp => ?_, fun j hj1 hj2 => ?_,
     fun l hl hl0 hb hr => ?_, fun l hl hl0 hb => ?_, by rw [hA.watching]; exact h.watching,
     by rw [hA.inconsistent]; exact h.incons, h.imp.flg hA.flg, h.ll.congr hA.ll hA.refsL,
-    ActInv.of_key hA.actKey h.act, h.cont.trans (IMono.cont (IMono.of hA.irrMono hA.flg) hs.core)⟩
+    ActInv.of_key hA.actKey h.act, h.cont.trans (IMono.cont (IMono.of hA.irrMono hA.flg) hs.core), XInv.of_af hA h.x⟩
   · rw [(hA.invSAt 0 c)]; exact h.r0 c ((hA.inDB c).mp hc)
   · rw [hA.trailL] at hp; rw [hA.lvl, hA.pushLevel]; exact h.ord p l hp
   · rw [hA.level] at hj2; rw [hA.frameDecision, hA.isTrue, hA.lvl]; exact h.fd j hj1 hj2
@@ -43,7 +43,7 @@ theorem VB.of_sfr {Φ : (Nat → Bool) → Prop} {s0 t u : Solver} (h : VB Φ s0
     by rw [Flg.inconsistent hS.flg]; exact h.incons, h.imp.flg hS.flg,
     h.ll.congr hS.ll (by unfold refsL; rw [hS.same.arena]),
     h.act.of_dec hS.act hS.same.asg hS.same.vars hS.same.inDB hS.dec hS.fx hS.ukey,
-    h.cont.trans (IMono.cont hS.imono hs.core)⟩
+    h.cont.trans (IMono.cont hS.imono hs.core), h.x.congr hS.same.arena hS.same.watches hS.li⟩
   · rw [hS.same.invSAt]; exact h.r0 c ((hS.same.inDB c).mp hc)
   · rw [eTr] at hp; rw [eL, eP]; exact h.ord p l hp
   · rw [hS.same.level] at hj2; rw [hS.same.frameDecision, eT, eL]; exact h.fd j hj1 hj2
@@ -61,6 +61,7 @@ structure SFrM (t s : Solver) : Prop where
   fx : fxS t.flags = fxS s.flags
   dec : DecStep t s
   units : t.units = s.units
+  li : LKey t = LKey s
 
 /-- The invariant only depends on the fields kept by a search frame up to marks, clause and analysis bits. -/
 theorem VB.of_same {Φ : (Nat → Bool) → Prop} {s0 t u : Solver} (h : VB Φ s0 t) (hS : SFrM u t) : VB Φ s0 u := by
@@ -77,7 +78,8 @@ theorem VB.of_same {Φ : (Nat → Bool) → Prop} {s0 t u : Solver} (h : VB Φ s
     by rw [Flg.inconsistent hS.flg]; exact h.incons, h.imp.flg hS.flg,
     h.ll.congr hS.ll (by unfold refsL; rw [hS.same.arena]),
     h.act.of_dec hS.act hS.same.asg hS.same.vars hS.same.inDB hS.dec hS.fx (unitsKey_eq hS.units (Flg.importLit hS.flg) (Flg.importBits hS.flg) (Flg.exportMap hS.flg) (Flg.extend hS.flg)),
-    h.cont.trans (IMono.cont ⟨IrrMono.of_eq hS.same.asg hS.same.arena hS.same.watches, IMap.of_flg hS.flg⟩ hs.core)⟩
+    h.cont.trans (IMono.cont ⟨IrrMono.of_eq hS.same.asg hS.same.arena hS.same.watches, IMap.of_flg hS.flg⟩ hs.core),
+    h.x.congr hS.same.arena hS.same.watches hS.li⟩
   · rw [hS.same.invSAt]; exact h.r0 c ((hS.same.inDB c).mp hc)
   · rw [eTr] at hp; rw [eL, eP]; exact h.ord p l hp
   · rw [hS.same.level] at hj2; rw [hS.same.frameDecision, eT, eL]; exact h.fd j hj1 hj2
@@ -89,7 +91,7 @@ theorem VB.of_same {Φ : (Nat → Bool) → Prop} {s0 t u : Solver} (h : VB Φ s
 
 theorem VB.of_marks {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (h : VB Φ s0 t) (m : ByteArray) :
     VB Φ s0 { t with marks := m } :=
-  h.of_same ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, fun _ h => h, rfl⟩
+  h.of_same ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, fun _ h => h, rfl, rfl⟩
 
 theorem vivifyAnalyze_af (s : Solver) (lit : Lit) : AF (s.vivifyAnalyze lit) s :=
   AF.trans_left (setABit_af s (IDX lit) ABits.analyzed true (by decide)) af_rfl
@@ -373,7 +375,7 @@ theorem promoteClause_af (t : Solver) (r : Ref) (g : UInt32) (hl : t.arena.Layou
   split
   · exact AF.refl t
   · exact ⟨rfl, rfl, rfl, rfl, rfl, fun _ => rfl, rfl, setGlue_same hl hr g, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-      rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+      rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 theorem recomputeAndPromote_spec (s : Solver) (r : Ref) (hl : s.arena.Layout)
     (hr : r ∈ s.arena.chain 0 s.arena.sizeWards) :
@@ -445,7 +447,7 @@ def DLR (s : Solver) (V : Nat) (cand : Ref) (K B : List Lit) (red0 : Bool) (R : 
 
 theorem af_with_clause (u : Solver) (c : U32Vec) : AF { u with clause := c } u :=
   ⟨rfl, rfl, rfl, rfl, rfl, fun _ => rfl, rfl, Arena.Same.refl _, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-   rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+   rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 theorem view_take_succ (A : U32Vec) {i : Nat} (hi : i < A.size) :
     A.view.take (i + 1) = A.view.take i ++ [A.get! i] := by

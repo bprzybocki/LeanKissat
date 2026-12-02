@@ -473,7 +473,11 @@ theorem flush_nw {Φ : (Nat → Bool) → Prop} {S t : Solver} (hP : PGood Φ S 
       · rw [ite_eq_left h, ite_eq_left (show WEntry.bin a ∈ t.entries b from (hW.bin a b h).1)]
       · rw [ite_eq_right h, ite_eq_right (show ¬ WEntry.bin a ∈ t.entries b from fun h' => h (hW.bin b a h').1)],
     fun r hr => ?_, fun r hr => ?_, fun a b hab hfb => ?_, hS.clean, hS.clauseEmpty, hc, hS.watching, hS.imp,
-    hS.marks, hS.ll, ?_, hcont.trans ?_⟩, rfl, rfl⟩
+    hS.marks, hS.ll, ?_, hcont.trans ?_, fun l hl => by
+      rw [hent, ite_eq_right (show ¬ l.toNat < 2 * t.vars.toNat by simp only at hl; omega)]
+      exact hW.high l hl,
+    hS.x.of_new (t := ({ t with watches := W, flags := F, stats := u.stats } : Solver)) rfl (LiveSub.of_arena rfl)
+      (fun x hx => hx) (fun c hc => Or.inl (hInDB c hc))⟩, rfl, rfl⟩
   · show WordsOK (W[l.toNat]!).data.toList
     by_cases hl : l.toNat < 2 * t.vars.toNat
     · exact (e2 _ hl).2

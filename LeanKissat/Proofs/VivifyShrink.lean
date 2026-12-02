@@ -282,7 +282,11 @@ theorem VB.rewatch {Φ : (Nat → Bool) → Prop} {s0 b : Solver} (h : VB Φ s0 
   have hWS : u2.WatchStruct := by
     refine ⟨fun l => (E2 l).2, fun l b' r he => ?_, fun r hr => ?_, fun x y hxy => ?_, by rw [g9]; exact hW0.delayed,
       by rw [hu2s, g10]; exact hW0.watchesSize, by rw [g10]; exact hW0.varsBound,
-      fun x y => by rw [M5, M5]; exact hW0.binCnt x y⟩
+      fun x y => by rw [M5, M5]; exact hW0.binCnt x y, fun l hl => by
+        rw [g10] at hl
+        have e0 : l ≠ l0 := by intro e; subst e; have := validLit_lt (hval _ hm0); omega
+        have e1 : l ≠ l1 := by intro e; subst e; have := validLit_lt (hval _ hm1); omega
+        rw [hent l, ite_eq_right e1, ite_eq_right e0, hW0.high l hl]; rfl⟩
     · rcases M1 l b' r he with ⟨hb, hne⟩ | ⟨hrc, hc'⟩
       · obtain ⟨k1, k2⟩ := hW0.refOK l b' r hb
         refine ⟨by rw [hrefs]; exact k1, fun hg => ?_⟩
@@ -367,10 +371,16 @@ theorem VB.rewatch {Φ : (Nat → Bool) → Prop} {s0 b : Solver} (h : VB Φ s0 
     · rcases hInDB c hc' with h1 | rfl
       · exact hs.db c h1
       · exact hNimp.perm hcN
+  have hxu : XInv u2 := h.x.of_new (anaSide_li g3)
+    (fun x hx => ⟨(hlive x).mp hx, by rw [g1]; exact hredx x ((hlive x).mp hx).1⟩) (fun x hx => by rw [hrefs]; exact hx)
+    (fun c hc' => by
+      rcases hInDB c hc' with h1 | rfl
+      · exact Or.inl h1
+      · exact Or.inr ((h.x.taut cand hc).sub (fun y hy => hNsub y (hNc y hy))))
   refine ⟨⟨hsu, fun c hc' => ?_, by rw [g2]; exact h.unfl, fun q l hq => ?_, fun j hj1 hj2 => ?_,
     fun l hl hl0 hb' hr => ?_, fun l hl hl0 hb' => ?_, by rw [Flg.watching hfl]; exact h.watching,
-    by rw [Flg.inconsistent hfl]; exact h.incons, h.imp.flg hfl, h.ll.congr g11 hrefs, ?_, h.cont.trans ?_⟩,
-    ⟨g2, g3, g4, g5, g6, g7, hrefs⟩, by rw [hclc]; exact hperm2, hlive⟩
+    by rw [Flg.inconsistent hfl]; exact h.incons, h.imp.flg hfl, h.ll.congr g11 hrefs, ?_, h.cont.trans ?_, hxu⟩,
+    ⟨g2, anaSide_keepLi g3, g4, g5, g6, g7, hrefs⟩, by rw [hclc]; exact hperm2, hlive⟩
   · rcases hInDB c hc' with h1 | rfl
     · rw [invSAt_congr g2 g7]; exact h.r0 c h1
     · have hnf : ∀ y ∈ u2.clauseL cand, ∀ k, ¬ u2.PropFalseAt 0 y k := by

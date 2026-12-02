@@ -165,7 +165,8 @@ theorem re_step {s3 t : Solver} {repr : Array UInt32} {e : Array Bool} {idx : Na
       by rw [Gp, hI.bst.prop]; unfold trailL; rw [Gtr],
       by show ∀ i, i < 2 * (reBody repr idx t).vars.toNat → WAllBin (reBody repr idx t).watches[i]! _
          rw [Gw, Gv]; exact hI.bst.allBin,
-      fun l b r hm => ?_, fun r hr => ?_, fun r hr => ?_, fun r hr y hy => ?_⟩,
+      fun l b r hm => ?_, fun r hr => ?_, fun r hr => ?_, fun r hr y hy => ?_,
+      hI.bst.xl.congr Ga (by have := congrArg LKey hfr2; exact this)⟩,
     hfr2.trans hI.fr, fun v hv => ?_, fun e' => ?_, fun e' => ?_, fun e' he' => ?_⟩
   · have hm' : WEntry.large b r ∈ t.entries l := by unfold entries watchesOf at hm ⊢; rw [← Gw]; exact hm
     obtain ⟨g1, g2⟩ := hI.bst.large l b r hm'

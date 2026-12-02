@@ -101,7 +101,8 @@ theorem WatchStruct.congr (hw : t.watches = s.watches) (ha : t.arena = s.arena)
   have eE : t.entries = s.entries := by funext l; simp [entries, watchesOf, hw]
   have eLive : ∀ r, t.LiveRef r ↔ s.LiveRef r := by intro r; simp [LiveRef, refsL, ha]
   have eB : ∀ a b, t.BinWatched a b ↔ s.BinWatched a b := by intro a b; simp [BinWatched, eE]
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, by rw [eE]; exact hW.binCnt⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, by rw [eE]; exact hW.binCnt,
+    fun l hl => by rw [eE]; rw [hv] at hl; exact hW.high l hl⟩
   · intro l; simp only [watchesOf, hw]; exact hW.words l
   · simp only [eE, refsL, lit0, lit1, clauseL, ha]; exact hW.refOK
   · intro r hr
@@ -161,7 +162,8 @@ theorem Same'.sinv {Φ : (Nat → Bool) → Prop} (h : Same' t s) (hs : SInv Φ 
   refine ⟨hcore, hl, ?_, by rw [h.arena]; exact hs.layout,
     reasonOK_transfer h.asg eLive eCl eB hs.reasons, rootImplied_transfer h.asg hs.roots, ?_, ?_,
     hs.binImp.congr h.asg⟩
-  · refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, by rw [eE]; exact hW.binCnt⟩
+  · refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, by rw [eE]; exact hW.binCnt,
+    fun l hl => by rw [eE]; rw [h.vars] at hl; exact hW.high l hl⟩
     · intro l; simp only [watchesOf, h.watches]; exact hW.words l
     · simp only [eE, refsL, lit0, lit1, clauseL, h.arena]; exact hW.refOK
     · intro r hr
@@ -251,7 +253,8 @@ theorem Same'.sinvA {Φ : (Nat → Bool) → Prop} (h : Same' t s) (hs : SInvA �
   have eB : ∀ a b, t.BinWatched a b ↔ s.BinWatched a b := by intro a b; simp [BinWatched, eE]
   refine ⟨core_congr h.asg h.vars hs.core, hl, ?_, by rw [h.arena]; exact hs.layout, fun l ht hlv => ?_,
     rootImplied_transfer h.asg hs.roots, ?_, fun c hc => hs.db c ((hdb c).mp hc), hs.binImp.congr h.asg⟩
-  · refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, by rw [eE]; exact hW.binCnt⟩
+  · refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, by rw [eE]; exact hW.binCnt,
+    fun l hl => by rw [eE]; rw [h.vars] at hl; exact hW.high l hl⟩
     · intro l; simp only [watchesOf, h.watches]; exact hW.words l
     · simp only [eE, refsL, lit0, lit1, clauseL, h.arena]; exact hW.refOK
     · intro r hr

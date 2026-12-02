@@ -447,7 +447,75 @@ Code changes for provability (behavior-preserving, difftested `--plain`, `--basi
     of C Kissat reports substituted variables, on random equivalence-chain instances and on SAT
     Anniversary Track instances.
 
+  * `eliminate` (`eliminate.c`, `dense.c`, `propdense.c`, `forward.c`, `resolve.c`, `gates.c`,
+    `ands.c`, `equivalences.c`, `ifthenelse.c`, `classify.c`; `ElimDI` to `ElimSpec`):
+    `eliminate_ok`: bounded variable elimination meets `ProbeOK`. After
+    `backtrack_propagate_and_flush_trail` the solver enters dense mode (`di_entry`). `DI` states
+    the search invariants of the state with binary watches only and every large clause garbage
+    (`dsh`), the occurrence lists of the irredundant large clauses (`occ`; `conn` once they are
+    connected), the facts on the live large clauses (well formed, implied, of active variables, not
+    tautological, bounded by `last_irredundant` and `first_reducible`) and the coverage of the binary
+    view `bv` (`cov : CovP S (bv t)`, fewer models than a state of `S`). Every step keeps `DI`:
+    dense propagation (`ElimProp`, `ElimFlush`); forward subsumption and strengthening (`ElimFwd*`:
+    in-place strengthening by resolution `DI.replaceC`, duplicated binary clauses and hyper unary
+    resolution `ElimFwdDup`); gate extraction (`ElimGateEq`, `ElimGateAnd`, `ElimGateIte`,
+    `findGates_spec`, `GateOK`); the resolvents (`ElimGen*`, `generateResolvents_spec`: every
+    resolvent is implied, and with a gate the omitted resolvents of two non-gate clauses are
+    covered by the gate) and connecting them (`ElimConnRes`); weakening the clauses of the
+    eliminated variable onto the extension stack (`ElimWeaken`, `ElimVar`, `ElimVarSpec`; coverage
+    by `cov_elim`, an instance of `rec_elim`: an assignment of the remaining clauses extends to the
+    removed ones by the value of the eliminated variable); the elimination loop and rounds
+    (`ElimLoop`, `elimRounds_spec`, `eliminateVariables_spec`); dense garbage collection
+    (`ElimCollect`: the compacted arena holds the same clauses, `last_irredundant` and
+    `first_reducible` are recomputed); and resuming sparse mode (`ElimResume`, `ElimResumeInv`:
+    after watching the large clauses again with nothing propagated, `resumeSparseModeElim_spec`
+    gives the search invariants).
+    New global invariants (`XInv`, a field of `SearchInv`, in `Defs.lean`): `LIOK`
+    (`last_irredundant` bounds the live irredundant large clauses; if it is `INVALID_REF`, every
+    live irredundant large clause precedes every live redundant one), `FROK` (`first_reducible` is
+    `INVALID_REF` or a clause reference and bounds the live redundant large clauses from below), no
+    live large clause is tautological and no binary clause is `a ∨ ¬a`. They are kept by learning
+    (`XInv.append`), reduction (the sweep recomputes both references, `SwOK`), compaction,
+    vivification (promotion updates `last_irredundant`), substitution (`XL`, a field of `BSt`; the
+    rewritten clauses are not tautological, `ScanOut.nt`) and elimination.
+    `WatchStruct.high` (the watch lists of the literals beyond `2 * vars` are empty) is global as
+    well: the dense collection moves the clauses, so a stale watch there would dangle.
+    Port checks and port changes (unreachable in C, or C stops): a watch list with `2 ^ 32` or more
+    entries (C aborts in `enlarge_vectors`) stops `occurrencesLiteral` with `notPorted`; the
+    elimination loop and the rounds have a fuel bound (running out is a failed check); a full arena
+    (C aborts) leaves the resolvent out and sets `outOfResources`; a conflict of the propagation at
+    the start of `eliminate` (C asserts there is none) stops with `notPorted`; general definitions
+    (`definition.c`) need the `kitten` sub-solver, which is not ported, so `kissat_eliminate` stops
+    with `notPorted` when `extract` and `definitions` are both enabled. The gates are kept in a
+    local structure instead of `solver->gates`, and the AND-gate loop is split into named steps
+    (behavior-preserving). Options are clamped to their ranges (`OptsOK`), so
+    `eliminateocclim < UINT_MAX` and occurrence counts saturated at `UINT_MAX` never pass the limit.
+    Difftested against C Kissat with `--plain --simplify=1 --probe=0 --definitions=0
+    --eliminateinit=10 --eliminateint=10` and with `--eliminateinit=0`, alone and with
+    `--forward=0`, `--extract=0`, `--ands=0 --ifthenelse=0`, `--incremental=1`, compaction,
+    `--stable=1`, `--eliminatebound=0`, `--eliminaterounds=1 --eliminatebound=8192`, together with
+    probing, and with all Part 1 options on top (about 30,000 runs on random instances).
+
 ### Findings (not bugs, implicit invariants made explicit)
+* `last_irredundant` does not always bound the live irredundant clauses. `reduce` collects from
+  `first_reducible`; if every clause from there on is dropped, `sparse_sweep_garbage_clauses` sets
+  `last_irredundant` to `INVALID_REF` although irredundant clauses precede `first_reducible`.
+  Kissat stays sound: no live redundant clause precedes `first_reducible`, so the irredundant
+  clauses precede every redundant one, `kissat_update_last_irredundant` (promotion from
+  `INVALID_REF`) only moves the reference to a later clause, and
+  `kissat_connect_irredundant_large_clauses` only stops early when the reference is valid. The
+  proof uses this weaker invariant (`LIOK` with its `INVALID_REF` case, together with `FROK`).
+* Elimination relies on the absence of tautological clauses (a resolvent of a tautology would keep
+  the eliminated variable); the proof makes it a global invariant (`XInv.taut`, `XInv.btaut`).
+* Forward subsumption does not check that the subsuming clause differs from the candidate. This
+  holds because the candidates are distinct (the radix sort permutes them, `radixSortArray32_nodup`)
+  and a candidate stays live until it is processed (flushing only removes connected clauses).
+* The AND-gate extraction assumes that the watch lists contain no garbage (asserted in C); the
+  occurrence flush before it ensures it. Duplicated binary clauses yield extra copies of a gate
+  clause, so a gate clause may also be an antecedent (`GateOK.taut`).
+* `eliminate_variables` computes `complete = !remain && !last_round_eliminated` with the
+  function's own `last_round_eliminated`, which is always zero, and `remain` is read after the
+  schedule is released. This only affects heuristics (the port follows C).
 * C allocates one mark per literal; `flush_large_watches` removes duplicate binary watches with
   marks indexed by the other literal. The proof makes the size explicit (`MarksClean`:
   `2 * vars ≤ marks.size`), which also gives the symmetric watch counts (`WatchStruct.binCnt`)

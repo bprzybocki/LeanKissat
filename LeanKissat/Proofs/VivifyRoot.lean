@@ -22,6 +22,7 @@ structure SearchInvX (Φ : (Nat → Bool) → Prop) (s : Solver) : Prop where
   marks : MarksClean s
   ll : LLOK s
   act : ActInv s
+  x : XInv s
 
 theorem trail_empty_root {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInv Φ s) (hu : s.asg.unflushed = 0)
     (hl : s.level = 0) : s.trailL = [] := by
@@ -35,7 +36,7 @@ theorem trail_empty_root {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInv 
 theorem VB.toX {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (h : VB Φ s0 t) (hl : t.level = 0)
     (hp : t.propagate = t.trailL.length) (hm : MarksClean t) : SearchInvX Φ t := by
   have ht := trail_empty_root h.inv h.unfl hl
-  refine ⟨h.inv, fun c hc => ?_, fun e => by rw [h.incons] at e; simp at e, h.watching, h.imp, hm, h.ll, h.act⟩
+  refine ⟨h.inv, fun c hc => ?_, fun e => by rw [h.incons] at e; simp at e, h.watching, h.imp, hm, h.ll, h.act, h.x⟩
   unfold InvS; rw [hp, ht]; exact h.r0 c hc
 
 /-- A propagated and flushed root-level search state continuing `s0` is a vivification state. -/
@@ -47,7 +48,7 @@ theorem VB.ofX {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (h : SearchInvX Φ
   have hlv : ∀ l, t.IsTrue l → t.lvl l = 0 := by
     intro l hl'; have := hs.levelOK.trueLe l hl'; rw [hl] at this; simp at this; omega
   refine ⟨hs, fun c hc' => ?_, hu, fun p l hp' => ?_, fun j hj1 hj2 => ?_, fun l hl1 hl0 _ _ => ?_,
-    fun l hl1 hl0 _ => ?_, h.watching, hi, h.imp, h.ll, h.act, hc⟩
+    fun l hl1 hl0 _ => ?_, h.watching, hi, h.imp, h.ll, h.act, hc, h.x⟩
   · have := h.invS c hc'; unfold InvS at this; rw [hp, ht] at this; exact this
   · rw [ht] at hp'; simp at hp'
   · rw [hl] at hj2; simp at hj2; omega
@@ -113,11 +114,13 @@ theorem probingPropRootX {Φ : (Nat → Bool) → Prop} {s : Solver} (hS : Searc
   · rw [e1] at hn
     obtain ⟨n1, n2⟩ := sp.none hn
     have hX : SearchInvX Φ t := ⟨sp.inv, n2, fun e => hS.incons (by rw [← q5 hn]; exact e),
-      by rw [q2]; exact hS.watching, himp, hmk, hll, hact⟩
+      by rw [q2]; exact hS.watching, himp, hmk, hll, hact,
+      hS.x.of_dbrel sp.db (by have := searchPropagate_li s; rw [hR] at this; exact this)⟩
     refine ⟨⟨hsf.same.sinv hX.inv, fun c hc => ?_, fun e => hX.incons (by rw [← Flg.inconsistent hsf.flg]; exact e),
       by rw [Flg.watching hsf.flg]; exact hX.watching, hX.imp.flg hsf.flg, hX.marks.congr hsf.marks hsf.same.vars,
       hX.ll.congr hsf.ll (by unfold refsL; rw [hsf.same.arena]),
-      hX.act.of_dec hsf.act hsf.same.asg hsf.same.vars hsf.same.inDB hsf.dec hsf.fx hsf.ukey⟩,
+      hX.act.of_dec hsf.act hsf.same.asg hsf.same.vars hsf.same.inDB hsf.dec hsf.fx hsf.ukey,
+      hX.x.congr hsf.same.arena hsf.same.watches hsf.li⟩,
       by rw [hsf.same.propagate, n1]; simp [trailL, hsf.same.asg],
       hunf (by rw [e1]; exact hn) hlev, by rw [Flg.inconsistent hsf.flg, q5 hn]⟩
     · unfold InvS; rw [hsf.same.invSAt, hsf.same.propagate]; exact n2 c ((hsf.same.inDB c).mp hc)
@@ -160,7 +163,9 @@ theorem learnedUnitX {Φ : (Nat → Bool) → Prop} {s : Solver} (hS : SearchInv
     by rw [Flg.watching hflg]; exact hS.watching,
     hS.imp.flg hflg, hS.marks.congr (assign_marks _ _ _ _ _ _) (Flg.vars hflg),
     hS.ll.congr (assign_lastLearned _ _ _ _ _ _) (by unfold refsL; rw [assign_arena]),
-    hS.act.assign hc hx hun hnv _ _ _ _⟩, ⟨assign_irrMono hc hx hun, IMap.of_flg hflg⟩, hana,
+    hS.act.assign hc hx hun hnv _ _ _ _,
+    hS.x.congr (assign_arena _ _ _ _ _ _) (assign_watches _ _ _ _ _ _) (assign_lkey _ _ _ _ _ _)⟩,
+    ⟨assign_irrMono hc hx hun, IMap.of_flg hflg⟩, hana,
     by rw [hasg]; exact assign_bitsShrink _ _ _ _ _ _, a3.level, by unfold refsL; rw [assign_arena],
     by unfold IsTrue; rw [a3.asg]; exact hwa.1, by unfold lvl; rw [a3.asg]; exact hwa.2⟩
   have hc'' : s.InDB c := (inDB_congr (assign_watches _ _ _ _ _ _) (assign_arena _ _ _ _ _ _) c).mp hc'
@@ -180,20 +185,22 @@ theorem SearchInvX.garbage {Φ : (Nat → Bool) → Prop} {t : Solver} (h : Sear
       have := hs.levelOK.trueLe l hl; rw [hl0] at this; simp at this; omega)
   refine ⟨hsu, fun c hc' => ?_, fun e => h.incons (by rw [← Flg.inconsistent G.flg]; exact e),
     by rw [Flg.watching G.flg]; exact h.watching, h.imp.flg G.flg, h.marks.congr f7 f12, h.ll.congr f8 G.refs,
-    h.act.of_db G.act f1 f12 f9 f10 f11 G.fx (lfTuple_ukey G.lf) (fun c hc' => Or.inl (hInDB c hc'))⟩
+    h.act.of_db G.act f1 f12 f9 f10 f11 G.fx (lfTuple_ukey G.lf) (fun c hc' => Or.inl (hInDB c hc')),
+    h.x.of_new (lfTuple_li G.lf) (fun r hr => ⟨((G.live r).mp hr).1, G.red r ((G.live r).mp hr).1.1⟩)
+      (fun x hx => by rw [G.refs]; exact hx) (fun c hc => Or.inl (hInDB c hc))⟩
   unfold InvS; rw [invSAt_congr f1 f4, f5]; exact h.invS c (hInDB c hc')
 
 /-! ### Adding a binary clause -/
 
 theorem VB.of_quiet {Φ : (Nat → Bool) → Prop} {s0 t u : Solver} (h : VB Φ s0 t) (hq : Quiet u t) : VB Φ s0 u :=
   h.of_same ⟨hq.same, flg_of_anaSide hq.ana, hq.ll, hq.act, hq.hq.2.2.2,
-    DecStep.of_eq hq.hq.1 hq.hq.2.1 hq.hq.2.2.1, hq.units⟩
+    DecStep.of_eq hq.hq.1 hq.hq.2.1 hq.hq.2.2.1, hq.units, anaSide_li hq.ana⟩
 
 /-- Adding a binary clause implied by the formula whose literals are not false at the root. -/
 theorem VB.addBin {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (h : VB Φ s0 t) {a b : Lit}
     (ha : t.ValidLit a) (hb : t.ValidLit b) (hab : a ≠ b) (himp : Implied Φ [a, b])
     (hna : ¬ (t.IsFalse a ∧ t.lvl a = 0)) (hnb : ¬ (t.IsFalse b ∧ t.lvl b = 0))
-    (hda : ∃ c, t.InDB c ∧ a ∈ c) (hdb : ∃ c, t.InDB c ∧ b ∈ c) :
+    (hda : ∃ c, t.InDB c ∧ a ∈ c) (hdb : ∃ c, t.InDB c ∧ b ∈ c) (hnt : b ≠ NOT a) :
     VB Φ s0 (t.newBinaryClauseAux false true a b) ∧
     (∀ x y, (t.newBinaryClauseAux false true a b).BinWatched x y ↔ t.BinWatched x y ∨ (x = a ∧ y = b) ∨ (x = b ∧ y = a)) ∧
     Quiet (t.newBinaryClauseAux false true a b) (t.watchBinary a b) := by
@@ -242,11 +249,17 @@ theorem VB.addBin {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (h : VB Φ s0 t
       · exact hs.db c h1
       · exact himp
       · exact himp.perm (fun x hx => by simp at hx ⊢; rcases hx with rfl | rfl <;> simp)
+  have hxu : XInv u := h.x.of_new (anaSide_li e3) (LiveSub.of_arena e2)
+    (fun x hx => by unfold refsL at *; rw [e2]; exact hx) (fun c hc => by
+      rcases hInDB c hc with h1 | rfl | rfl
+      · exact Or.inl h1
+      · exact Or.inr (NoTaut.pair hnt)
+      · exact Or.inr (NoTaut.pair (fun e => hnt (by rw [e, NOT_NOT]))))
   have hVu : VB Φ s0 u := by
     refine ⟨hsu, fun c hc => ?_, by rw [e1]; exact h.unfl, fun q l hq' => ?_, fun j hj1 hj2 => ?_,
       fun l hl hl0 hb' hr => ?_, fun l hl hl0 hb' => ?_, by rw [Flg.watching (flg_of_anaSide e3)]; exact h.watching,
       by rw [Flg.inconsistent (flg_of_anaSide e3)]; exact h.incons, h.imp.flg (flg_of_anaSide e3),
-      h.ll.congr e10 (by unfold refsL; rw [e2]), ?_, h.cont.trans ⟨id, ?_⟩⟩
+      h.ll.congr e10 (by unfold refsL; rw [e2]), ?_, h.cont.trans ⟨id, ?_⟩, hxu⟩
     · rcases hInDB c hc with h1 | rfl | rfl
       · rw [invSAt_congr e1 e5]; exact h.r0 c h1
       · refine ⟨fun w0 w1 rest he k0 k1 h0 h1 => ?_, fun x y he k hy hyl => ?_⟩

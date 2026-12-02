@@ -143,7 +143,13 @@ theorem watchBinary_ws {s : Solver} (hW : s.WatchStruct) {a b : Lit} (ha : s.Val
     have e2 : (if x = b ∧ y = a then 1 else 0) = (if y = a ∧ x = b then (1 : Nat) else 0) := by
       by_cases h1 : x = b <;> by_cases h2 : y = a <;> simp [h1, h2]
     rw [e1, e2]; omega
-  refine ⟨⟨fun l => ?_, ?_, ?_, ?_, hW.delayed, ?_, hW.varsBound, hbS⟩, hbin, hlarge, hcount⟩
+  have hhigh : ∀ l : Lit, 2 * (s.watchBinary a b).vars.toNat ≤ l.toNat → (s.watchBinary a b).entries l = [] := by
+    intro l hl
+    have hla : l ≠ a := by intro e; subst e; have := validLit_lt ha; exact absurd hl (by simp only [watchBinary, watchOther, modifyWatches] at *; omega)
+    have hlb : l ≠ b := by intro e; subst e; have := validLit_lt hb; exact absurd hl (by simp only [watchBinary, watchOther, modifyWatches] at *; omega)
+    rw [hent, ite_eq_right hla, ite_eq_right hlb, hW.high l (by simpa [watchBinary, watchOther, modifyWatches] using hl)]
+    rfl
+  refine ⟨⟨fun l => ?_, ?_, ?_, ?_, hW.delayed, ?_, hW.varsBound, hbS, hhigh⟩, hbin, hlarge, hcount⟩
   · exact (e2 l).2
   · intro l b' r hm
     exact hW.refOK l b' r ((hlarge l b' r).mp hm)
@@ -293,8 +299,14 @@ theorem allocWatch_ws {s : Solver} (hW : s.WatchStruct) (hl : s.arena.Layout) {b
   have hbc : ∀ l y, (t.entries l).count (.bin y) = (s.entries l).count (.bin y) := by
     intro l y; rw [hent]
     by_cases ea : l = k0 <;> by_cases eb : l = k1 <;> simp [ea, eb, hne01, Ne.symm hne01, List.count_append]
+  have hhigh : ∀ l : Lit, 2 * t.vars.toNat ≤ l.toNat → t.entries l = [] := by
+    intro l hl
+    rw [eVars] at hl
+    have hl0 : l ≠ k0 := by intro e; subst e; have := validLit_lt (hv _ hmem0); omega
+    have hl1 : l ≠ k1 := by intro e; subst e; have := validLit_lt (hv _ hmem1); omega
+    rw [hent, ite_eq_right hl0, ite_eq_right hl1, hW.high l hl]; rfl
   refine ⟨⟨fun l => ?_, ?_, ?_, ?_, by rw [eDel]; exact hW.delayed, ?_, by rw [eVars]; exact hW.varsBound,
-    binCnt_of_count hbc hW.binCnt⟩, hBin, hLive, hclOld, hclNew⟩
+    binCnt_of_count hbc hW.binCnt, hhigh⟩, hBin, hLive, hclOld, hclNew⟩
   · rw [ht]; exact (e2 l).2
   · intro l b' x hm
     rw [hent] at hm

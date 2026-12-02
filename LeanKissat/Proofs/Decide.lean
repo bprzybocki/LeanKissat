@@ -123,6 +123,7 @@ structure SearchInv (Φ : (Nat → Bool) → Prop) (s : Solver) : Prop where
   marks : MarksClean s
   ll : LLOK s
   act : ActInv s
+  x : XInv s
 
 theorem UnitsOK.of_flg {s t : Solver} (h : UnitsOK s) (hf : Flg t = Flg s) (hu : t.units = s.units)
     (hfl : t.flags = s.flags) (hr : ∀ l, s.RootTrue l → t.RootTrue l) : UnitsOK t :=
@@ -140,9 +141,10 @@ structure SFr (t s : Solver) : Prop where
   fx : fxS t.flags = fxS s.flags
   dec : DecStep t s
   units : t.units = s.units
+  li : LKey t = LKey s
 
 theorem SFr.refl (s : Solver) : SFr s s :=
-  ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun _ h => h, rfl⟩
+  ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun _ h => h, rfl, rfl⟩
 
 theorem SFr.trans {a b c : Solver} (h1 : SFr a b) (h2 : SFr b c) : SFr a c :=
   ⟨⟨h1.same.asg.trans h2.same.asg, h1.same.arena.trans h2.same.arena, h1.same.watches.trans h2.same.watches,
@@ -150,7 +152,7 @@ theorem SFr.trans {a b c : Solver} (h1 : SFr a b) (h2 : SFr b c) : SFr a c :=
     h1.same.frameTrail.trans h2.same.frameTrail, h1.same.propagate.trans h2.same.propagate,
     h1.same.options.trans h2.same.options, h1.same.frameDecision.trans h2.same.frameDecision⟩, h1.clause.trans h2.clause, h1.flg.trans h2.flg,
     h1.bits.trans h2.bits, h1.marks.trans h2.marks, h1.ll.trans h2.ll, h1.act.trans h2.act, h1.fx.trans h2.fx,
-    h1.dec.trans h2.dec h2.act h2.same.asg h2.same.vars h2.fx, h1.units.trans h2.units⟩
+    h1.dec.trans h2.dec h2.act h2.same.asg h2.same.vars h2.fx, h1.units.trans h2.units, h1.li.trans h2.li⟩
 
 /-- The fields of a search frame, without the decision structures (for steps through states
   that only satisfy the decision invariant again at the end, such as mode switching). -/
@@ -164,9 +166,10 @@ structure SFrF (t s : Solver) : Prop where
   act : actF t.flags = actF s.flags
   fx : fxS t.flags = fxS s.flags
   units : t.units = s.units
+  li : LKey t = LKey s
 
 theorem SFr.fields {s t : Solver} (h : SFr t s) : SFrF t s :=
-  ⟨h.same, h.clause, h.flg, h.bits, h.marks, h.ll, h.act, h.fx, h.units⟩
+  ⟨h.same, h.clause, h.flg, h.bits, h.marks, h.ll, h.act, h.fx, h.units, h.li⟩
 
 theorem SFrF.trans {a b c : Solver} (h1 : SFrF a b) (h2 : SFrF b c) : SFrF a c :=
   ⟨⟨h1.same.asg.trans h2.same.asg, h1.same.arena.trans h2.same.arena, h1.same.watches.trans h2.same.watches,
@@ -174,10 +177,10 @@ theorem SFrF.trans {a b c : Solver} (h1 : SFrF a b) (h2 : SFrF b c) : SFrF a c :
     h1.same.frameTrail.trans h2.same.frameTrail, h1.same.propagate.trans h2.same.propagate,
     h1.same.options.trans h2.same.options, h1.same.frameDecision.trans h2.same.frameDecision⟩, h1.clause.trans h2.clause, h1.flg.trans h2.flg,
     h1.bits.trans h2.bits, h1.marks.trans h2.marks, h1.ll.trans h2.ll, h1.act.trans h2.act, h1.fx.trans h2.fx,
-    h1.units.trans h2.units⟩
+    h1.units.trans h2.units, h1.li.trans h2.li⟩
 
 theorem SFrF.sfr {s t : Solver} (h : SFrF t s) (hd : DecStep t s) : SFr t s :=
-  ⟨h.same, h.clause, h.flg, h.bits, h.marks, h.ll, h.act, h.fx, hd, h.units⟩
+  ⟨h.same, h.clause, h.flg, h.bits, h.marks, h.ll, h.act, h.fx, hd, h.units, h.li⟩
 
 theorem SFr.ukey {s t : Solver} (h : SFr t s) : unitsKey t = unitsKey s :=
   unitsKey_eq h.units (Flg.importLit h.flg) (Flg.importBits h.flg) (Flg.exportMap h.flg) (Flg.extend h.flg)
@@ -187,9 +190,24 @@ theorem SFr.searchInv {Φ : (Nat → Bool) → Prop} {s t : Solver} (h : SFr t s
   refine ⟨h.same.sinv hs.inv, fun c hc => ?_, fun i b hb => ?_, by rw [h.clause]; exact hs.clauseEmpty,
     fun e => hs.incons (by rw [← (Flg.inconsistent h.flg)]; exact e), by rw [(Flg.watching h.flg)]; exact hs.watching,
     hs.imp.flg h.flg, hs.marks.congr h.marks h.same.vars,
-    hs.ll.congr h.ll (by unfold refsL; rw [h.same.arena]), hs.act.of_dec h.act h.same.asg h.same.vars h.same.inDB h.dec h.fx h.ukey⟩
+    hs.ll.congr h.ll (by unfold refsL; rw [h.same.arena]), hs.act.of_dec h.act h.same.asg h.same.vars h.same.inDB h.dec h.fx h.ukey,
+    hs.x.congr h.same.arena h.same.watches h.li⟩
   · unfold InvS; rw [h.same.invSAt, h.same.propagate]; exact hs.invS c ((h.same.inDB c).mp hc)
   · unfold abit abits; rw [h.bits]; exact hs.clean i b hb
+
+/-- Setting `first_reducible` keeps the search invariants if the new value bounds the redundant
+  clauses. -/
+theorem SearchInv.setFr {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SearchInv Φ s) (v : Ref)
+    (hfr : FROK { s with firstReducible := v }) : SearchInv Φ { s with firstReducible := v } := by
+  have h : Same { s with firstReducible := v } s := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  have hflg : Flg { s with firstReducible := v } = Flg s := rfl
+  refine ⟨h.sinv hs.inv, fun c hc => ?_, fun i b hb => hs.clean i b hb, hs.clauseEmpty,
+    fun e => hs.incons e, hs.watching, hs.imp.flg hflg, hs.marks.congr rfl h.vars,
+    hs.ll.congr rfl (by unfold refsL; rw [h.arena]),
+    hs.act.of_dec rfl h.asg h.vars h.inDB (fun _ h => h) rfl
+      (unitsKey_eq rfl (Flg.importLit hflg) (Flg.importBits hflg) (Flg.exportMap hflg) (Flg.extend hflg)),
+    ⟨hs.x.li, hfr, hs.x.taut, hs.x.btaut⟩⟩
+  unfold InvS; rw [h.invSAt, h.propagate]; exact hs.invS c ((h.inDB c).mp hc)
 
 theorem SFr.irrMono {s t : Solver} (h : SFr t s) : IrrMono s t :=
   IrrMono.of_eq h.same.asg h.same.arena h.same.watches
@@ -441,7 +459,7 @@ namespace LeanKissat
 namespace Solver
 
 macro "sf_rfl" : tactic => `(tactic| exact ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, rfl,
-  rfl, fun _ h => h, rfl⟩)
+  rfl, fun _ h => h, rfl, rfl⟩)
 
 theorem sfr_of_fields {t s : Solver} (h1 : t.asg = s.asg) (h2 : t.arena = s.arena) (h3 : t.watches = s.watches)
     (h4 : t.delayed = s.delayed) (h5 : t.vars = s.vars) (h6 : t.level = s.level)
@@ -454,10 +472,11 @@ theorem sfr_of_fields {t s : Solver} (h1 : t.asg = s.asg) (h2 : t.arena = s.aren
     (h24 : t.extend = s.extend := by first | rfl | assumption)
     (h25 : t.extended = s.extended := by first | rfl | assumption)
     (h26 : t.eliminated = s.eliminated := by first | rfl | assumption)
-    (h27 : t.etrail = s.etrail := by first | rfl | assumption) : SFr t s :=
+    (h27 : t.etrail = s.etrail := by first | rfl | assumption)
+    (h28 : LKey t = LKey s := by first | rfl | assumption) : SFr t s :=
   ⟨⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h23⟩, h10, by simp only [Flg, h5, h9, h11, h12, h13, h14, h15, h20, h24, h25,
     h26, h27], by rw [h1],
-    h16, h17, h18, by rw [h21], h19, h22⟩
+    h16, h17, h18, by rw [h21], h19, h22, h28⟩
 
 @[simp] theorem conflictsPlus_exportMap (s : Solver) (d : UInt64) : (s.conflictsPlus d).2.exportMap = s.exportMap := by
   unfold conflictsPlus; dsimp only; split <;> rfl
@@ -496,6 +515,14 @@ theorem sfr_of_fields {t s : Solver} (h1 : t.asg = s.asg) (h2 : t.arena = s.aren
   unfold conflictsPlus; dsimp only; split <;> rfl
 @[simp] theorem conflictsPlus_flags (s : Solver) (d : UInt64) : (s.conflictsPlus d).2.flags = s.flags := by
   unfold conflictsPlus; dsimp only; split <;> rfl
+@[simp] theorem conflictsPlus_lastIrredundant (s : Solver) (d : UInt64) :
+    (s.conflictsPlus d).2.lastIrredundant = s.lastIrredundant := by
+  unfold conflictsPlus; dsimp only; split <;> rfl
+@[simp] theorem conflictsPlus_firstReducible (s : Solver) (d : UInt64) :
+    (s.conflictsPlus d).2.firstReducible = s.firstReducible := by
+  unfold conflictsPlus; dsimp only; split <;> rfl
+@[simp] theorem conflictsPlus_lkey (s : Solver) (d : UInt64) : LKey (s.conflictsPlus d).2 = LKey s := by
+  unfold conflictsPlus; dsimp only; split <;> rfl
 @[simp] theorem conflictsPlus_units (s : Solver) (d : UInt64) : (s.conflictsPlus d).2.units = s.units := by
   unfold conflictsPlus; dsimp only; split <;> rfl
 @[simp] theorem conflictsPlus_lastLearned (s : Solver) (d : UInt64) :
@@ -526,6 +553,7 @@ macro "sf_fields" : tactic => `(tactic| (apply sfr_of_fields <;> ((try dsimp onl
   conflictsPlus_inconsistent, conflictsPlus_watching, conflictsPlus_probing, conflictsPlus_importLit,
   conflictsPlus_importBits, conflictsPlus_marks, conflictsPlus_lastLearned, conflictsPlus_flags,
   conflictsPlus_exportMap, conflictsPlus_units, conflictsPlus_frameDecision, conflictsPlus_extend,
+  conflictsPlus_lastIrredundant, conflictsPlus_firstReducible, conflictsPlus_lkey,
   conflictsPlus_extended, conflictsPlus_eliminated, conflictsPlus_etrail]) <;>
   (try exact fun _ h => h) <;>
   (try (apply DecStep.of_eq <;> simp only [conflictsPlus_queue, conflictsPlus_scores, conflictsPlus_stable])))))
@@ -634,7 +662,7 @@ theorem largestScore_sf (s : Solver) (hu : s.asg.unassigned ≠ 0) (hst : s.stab
     (hsm : s.vars.toNat < 2 ^ 31) : SFr s.largestScoreUnassignedVariable.2 s := by
   unfold largestScoreUnassignedVariable
   rw [largestScoreLoop_eq]
-  refine ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun hA hD => ?_, rfl⟩
+  refine ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun hA hD => ?_, rfl, rfl⟩
   exact (largestScoreLoop_spec hsm _ s hD (heap_exists hA hD hu hst)).1
 
 theorem randomStart_sf (s : Solver) : ∀ x, s.randomStart = some x → SFr x s := by
@@ -656,7 +684,7 @@ theorem nextRandomDecision_sf (s : Solver) : SFr s.nextRandomDecision.2 s := by
 /-- The focused-mode decision walk keeps the queue invariant. -/
 theorem queueDecision_sf (s : Solver) (hv : s.asg.values.get! (LIT DISCONNECT).toNat = 0) :
     SFr { s with queue := (s.queue.lastEnqueuedUnassigned s.asg.values).2 } s := by
-  refine ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun _ hD => ?_, rfl⟩
+  refine ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun _ hD => ?_, rfl, rfl⟩
   obtain ⟨e1, e2⟩ := Queue.lastEnqueued_links s.queue s.asg.values
   exact ⟨(Queue.lastEnqueued_ok hD.queue s.asg.values hv).2, by rw [e1, e2]; exact hD.qsize, hD.wf, hD.hsize,
     hD.hvars, hD.sound, hD.complete, hD.ql.lastEnqueued s.asg.values hv⟩
@@ -819,7 +847,9 @@ theorem decideOn_spec {Φ : (Nat → Bool) → Prop} {s W : Solver} (h : SearchI
     by rw [Flg.watching (p7.trans hflg)]; exact h.watching,
     h.imp.flg (p7.trans hflg), h.marks.congr (by rw [assign_marks]; exact hS.marks) (Flg.vars (p7.trans hflg)),
     h.ll.congr (by rw [assign_lastLearned]; exact hS.ll)
-      (by unfold refsL; rw [assign_arena]; show W.arena.chain 0 W.arena.sizeWards = _; rw [hS.same.arena]), ?_⟩,
+      (by unfold refsL; rw [assign_arena]; show W.arena.chain 0 W.arena.sizeWards = _; rw [hS.same.arena]), ?_,
+      h.x.congr (by rw [assign_arena]; exact hS.same.arena) (by rw [assign_watches]; exact hS.same.watches)
+        (by rw [assign_lkey]; exact hS.li)⟩,
     IMono.of p3 (p7.trans hflg), Flg.inconsistent (p7.trans hflg)⟩
   -- the activity invariant: the decision variable is not never-activated
   have hWf : actF W.flags = actF s.flags := hS.act

@@ -178,7 +178,16 @@ theorem WatchStruct.of_watches {s : Solver} {W : Array WVec} (hS : s.WatchStruct
   have hcnt : ∀ l r, countRef r (({ s with watches := W } : Solver).entries l) = countRef r (s.entries l) := by
     intro l r; rw [eE, ← countRef_filter_nb, hL l, countRef_filter_nb]
   refine ⟨hw, fun l b r hm => ?_, fun r hr => ?_, fun a b hab => ?_, hS.delayed, by rw [hsz]; exact hS.watchesSize,
-    hS.varsBound, fun a b => by rw [eE, eE]; exact hC a b⟩
+    hS.varsBound, fun a b => by rw [eE, eE]; exact hC a b, fun l hl => ?_⟩
+  rotate_left 3
+  · rw [eE]
+    apply entries_nil_of
+    · intro b hm
+      have := validLit_lt (hS.bin l b (hB l b hm)).2.1
+      exact absurd hl (by simp only at this ⊢; omega)
+    · intro b r hm
+      have := mem_large_of_nb (hL l) hm
+      rw [hS.high l hl] at this; simp at this
   · exact hS.refOK l b r (mem_large_of_nb (hL l) hm)
   · obtain ⟨g1, g2, g3, g4, g5, g6, g7⟩ := hS.live r hr
     exact ⟨g1, g2, g3, g4, by rw [hcnt]; exact g5, by rw [hcnt]; exact g6, g7⟩
@@ -197,7 +206,8 @@ theorem SearchInv.of_watches {Φ : (Nat → Bool) → Prop} {s : Solver} (W : Ar
   ⟨⟨core_congr (v := s) rfl rfl hS.inv.core, levelOK_congr (s := s) rfl rfl rfl rfl hS.inv.levelOK, hW, hS.inv.layout, hS.inv.reasons, hS.inv.roots, hS.inv.rsizes,
     fun c hc => hS.inv.db c (hdb c hc), hS.inv.binImp⟩, fun c hc => hS.invS c (hdb c hc), hS.clean, hS.clauseEmpty,
     hS.incons, hS.watching, hS.imp, hS.marks, hS.ll,
-    ActInv.of_memA hS.act rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl (fun c hc _ hx => ⟨c, hdb c hc, hx⟩)⟩
+    ActInv.of_memA hS.act rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl (fun c hc _ hx => ⟨c, hdb c hc, hx⟩),
+    hS.x.of_new (t := { s with watches := W }) rfl (LiveSub.of_arena rfl) (fun x hx => hx) (fun c hc => Or.inl (hdb c hc))⟩
 
 /-! ### `prioritize_binaries` keeps the invariants -/
 
@@ -1714,7 +1724,7 @@ theorem tFinal_spec {Φ : (Nat → Bool) → Prop} {S f : Solver} {src : Lit} {D
   have e := eq_of_stripTR hs hV (by rw [hl, hl0]) (by rw [hp, hSp])
   -- the counters and flags
   have hF : SFr (scratchTR S f) S :=
-    ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, hact, hfx, DecStep.of_eq rfl rfl rfl, rfl⟩
+    ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, hact, hfx, DecStep.of_eq rfl rfl rfl, rfl, rfl⟩
   have hS1 := hF.searchInv hS
   -- the trail representation
   have hT' : f.asg.trail.view = (scratchTR S f).asg.trail.view := by show f.trailL = S.trailL; rw [ht, hST]
@@ -1922,7 +1932,7 @@ theorem sfr_setTr (s : Solver) (idx : UInt32) : SFr (s.setVarFlag idx VarFlags.t
     split
     · rename_i h; rw [h.1, trMask _ (Or.inr (Or.inl rfl)), trMask _ (Or.inr (Or.inr rfl))]
     · rfl
-  exact ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, hact, hfx, DecStep.of_eq rfl rfl rfl, rfl⟩
+  exact ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, hact, hfx, DecStep.of_eq rfl rfl rfl, rfl, rfl⟩
 
 /-- Both signs of an active variable. -/
 theorem transitiveSign_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} (limit : UInt64) (idx : UInt32) :

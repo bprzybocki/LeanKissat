@@ -8,10 +8,10 @@ namespace LeanKissat
 namespace Solver
 open Arena
 
-/-- The solver without arena, statistics and `first_reducible`. -/
-def stripRF (s : Solver) : Solver := { s with arena := default, stats := default, firstReducible := 0 }
+/-- The solver without arena and statistics. -/
+def stripRF (s : Solver) : Solver := { s with arena := default, stats := default }
 
-/-- Only header bits other than garbage/redundant/shrunken, statistics and `first_reducible` changed. -/
+/-- Only header bits other than garbage/redundant/shrunken and statistics changed. -/
 structure RF (t s : Solver) : Prop where
   strip : stripRF t = stripRF s
   arena : Arena.Same s.arena t.arena
@@ -40,7 +40,7 @@ theorem RF.af {t s : Solver} (h : RF t s) : AF t s := by
     e (fun x => x.exportMap) (fun _ => rfl), e (fun x => fxS x.flags) (fun _ => rfl), e (fun x => x.units) (fun _ => rfl),
     e (fun x => x.frameDecision) (fun _ => rfl), e (fun x => x.extend) (fun _ => rfl),
     e (fun x => x.extended) (fun _ => rfl), e (fun x => x.eliminated) (fun _ => rfl),
-    e (fun x => x.etrail) (fun _ => rfl)⟩
+    e (fun x => x.etrail) (fun _ => rfl), e (fun x => LKey x) (fun _ => rfl)⟩
 
 theorem RF.fields {t s : Solver} (h : RF t s) : t.asg = s.asg ∧ t.clause = s.clause ∧ t.notPorted = s.notPorted ∧
     t.overflowed = s.overflowed ∧ t.outOfResources = s.outOfResources ∧ t.watches = s.watches ∧
@@ -60,7 +60,7 @@ theorem RF.searchInv {Φ : (Nat → Bool) → Prop} {t s : Solver} (h : RF t s) 
   refine ⟨hA.sinv hs.inv, fun c hc => ?_, fun i b hb => ?_, by rw [f2]; exact hs.clauseEmpty,
     fun e => hs.incons (by rw [← Flg.inconsistent hflg]; exact e), by rw [Flg.watching hflg]; exact hs.watching,
     hs.imp.flg hflg, hs.marks.congr hA.marks hA.vars,
-    hs.ll.congr hA.ll hA.refsL, ActInv.of_key hA.actKey hs.act⟩
+    hs.ll.congr hA.ll hA.refsL, ActInv.of_key hA.actKey hs.act, XInv.of_af hA hs.x⟩
   · unfold InvS; rw [hA.invSAt, f8]; exact hs.invS c ((hA.inDB c).mp hc)
   · unfold abit abits; rw [f1]; exact hs.clean i b hb
 
@@ -69,7 +69,7 @@ theorem RF.flagged {t s : Solver} (h : RF t s) (hf : Flagged s) : Flagged t := b
   unfold Flagged at *; rw [f3, f4, f5]; exact hf
 
 /-- `RF` up to `notPorted`. -/
-def stripRFN (s : Solver) : Solver := { s with arena := default, stats := default, firstReducible := 0, notPorted := false }
+def stripRFN (s : Solver) : Solver := { s with arena := default, stats := default, notPorted := false }
 
 structure RFN (t s : Solver) : Prop where
   strip : stripRFN t = stripRFN s
@@ -305,8 +305,6 @@ theorem collectLoop_spec (refs : Array Ref) (tier1 tier2 : UInt32) (s0 : Solver)
       · rw [← k2 c (hrefs c hcm)]; simpa using hr'
   | case5 s reds i hi => intro h1 h2 h3; rw [collectLoop, dite_eq_right hi]; exact ⟨h1, h2, h3⟩
 
-theorem rf_firstReducible (s : Solver) (r : Ref) : RF { s with firstReducible := r } s := ⟨rfl, Arena.Same.refl _⟩
-
 theorem collectFrom_spec (refs : Array Ref) (k : Nat) (s0 s : Solver) (hlay : s0.arena.Layout)
     (hrefs : ∀ x ∈ refs.toList, x ∈ s0.arena.chain 0 s0.arena.sizeWards) (hs : RF s s0) (ha : s.arena = s0.arena) :
     RF (collectFrom refs k s).2 s0 ∧
@@ -331,9 +329,94 @@ theorem collectFrom_spec (refs : Array Ref) (k : Nat) (s0 s : Solver) (hlay : s0
     subst h
     exact ⟨by simpa using hne, c3⟩
 
+/-- `first_reducible` as set by `collect_reducibles`: the first redundant clause from `start`. -/
+def cfr (s : Solver) (start : Ref) : Ref :=
+  if skipIrredundant s.arena (s.arena.clauseRefsFrom start) 0 ≥ (s.arena.clauseRefsFrom start).size then INVALID_REF
+  else (s.arena.clauseRefsFrom start)[skipIrredundant s.arena (s.arena.clauseRefsFrom start) 0]!
+
+theorem skipIrredundant_spec (a : Arena) (refs : Array Ref) : ∀ k, k ≤ refs.size →
+    k ≤ skipIrredundant a refs k ∧ skipIrredundant a refs k ≤ refs.size ∧
+    (∀ j (hj : j < refs.size), k ≤ j → j < skipIrredundant a refs k → a.redundant refs[j] = false) ∧
+    (∀ (hk : skipIrredundant a refs k < refs.size), a.redundant refs[skipIrredundant a refs k] = true) := by
+  intro k
+  fun_induction skipIrredundant a refs k with
+  | case1 k hk hr => intro _; exact ⟨Nat.le_refl _, by omega, fun j _ h1 h2 => by omega, fun _ => hr⟩
+  | case2 k hk hr ih =>
+    intro _
+    obtain ⟨i1, i2, i3, i4⟩ := ih (by omega)
+    refine ⟨by omega, i2, fun j hj h1 h2 => ?_, i4⟩
+    by_cases e : j = k
+    · subst e; simpa using hr
+    · exact i3 j hj (by omega) h2
+  | case3 k hk => intro _; exact ⟨Nat.le_refl _, by omega, fun j hj h1 h2 => by omega, fun h => by omega⟩
+
+theorem _root_.LeanKissat.Arena.LayoutTo.pairwise {a : Arena} : ∀ {r : Ref} {e : Nat} {refs : List Ref},
+    LayoutTo a r e refs → refs.Pairwise (fun x y => x.toNat < y.toNat) := by
+  intro r e refs
+  induction refs generalizing r with
+  | nil => intro _; exact List.Pairwise.nil
+  | cons r' rs ih =>
+    intro h
+    obtain ⟨rfl, _, _, hnext, hrest⟩ := h
+    refine List.Pairwise.cons (fun y hy => ?_) (ih hrest)
+    have := (LayoutTo.mem_bounds hrest y hy).1
+    have := wardsOfClause_pos (a.ext r')
+    omega
+
+/-- The value set by `collect_reducibles` bounds the live redundant clauses if they all are at or after
+  `start`. -/
+theorem cfr_frok {s : Solver} {start : Ref} {P Q : List Ref} (hlay : s.arena.Layout)
+    (hP : LayoutTo s.arena 0 start.toNat P) (hPQ : s.refsL = P ++ Q)
+    (hQ : LayoutTo s.arena start s.arena.sizeWards Q)
+    (hst : ∀ c, s.LiveRef c → s.arena.redundant c = true → start ≤ c) :
+    FROK { s with firstReducible := cfr s start } := by
+  have hQc : (s.arena.clauseRefsFrom start).toList = Q := by
+    rw [clauseRefsFrom_eq]; simp only
+    exact hQ.chain_eq _ (by have := hQ.length_le; omega)
+  have hsz : (s.arena.clauseRefsFrom start).size = Q.length := by rw [← hQc]; simp
+  obtain ⟨k0, k1, k2, k3⟩ := skipIrredundant_spec s.arena (s.arena.clauseRefsFrom start) 0 (Nat.zero_le _)
+  generalize hk : skipIrredundant s.arena (s.arena.clauseRefsFrom start) 0 = k at k0 k1 k2 k3
+  have hcfr : cfr s start = if k ≥ (s.arena.clauseRefsFrom start).size then INVALID_REF
+      else (s.arena.clauseRefsFrom start)[k]! := by unfold cfr; rw [hk]
+  have hget : ∀ j (hj : j < Q.length), (s.arena.clauseRefsFrom start)[j]'(by omega) = Q[j] := by
+    intro j hj; simp only [← hQc, Array.getElem_toList]
+  have hpw := hQ.pairwise
+  have hb : s.arena.sizeWards ≤ 2 ^ 31 := hlay.bound
+  refine ⟨fun c hc hcr => ?_, ?_⟩
+  · have hcQ : c ∈ Q := by
+      have h1 : c ∈ P ++ Q := by rw [← hPQ]; exact hc.1
+      rcases List.mem_append.mp h1 with h1 | h1
+      · have := (hP.mem_bounds c h1).2.1
+        have := wardsOfClause_pos (s.arena.ext c)
+        have := UInt32.le_iff_toNat_le.mp (hst c hc hcr); omega
+      · exact h1
+    obtain ⟨j, hj, rfl⟩ := List.getElem_of_mem hcQ
+    have hjk : k ≤ j := by
+      apply Classical.byContradiction; intro hlt
+      have := k2 j (by omega) (Nat.zero_le _) (by omega)
+      rw [hget j hj] at this; rw [this] at hcr; exact absurd hcr (by simp)
+    have hkq : k < Q.length := by omega
+    show cfr s start ≠ INVALID_REF ∧ cfr s start ≤ Q[j]
+    rw [hcfr, ite_eq_right (by omega), getElem!_pos _ _ (by omega), hget k hkq]
+    have hlt : Q[k].toNat < 2 ^ 31 := by
+      have := (hQ.mem_bounds _ (List.getElem_mem hkq)).2.1; have := wardsOfClause_pos (s.arena.ext Q[k]); omega
+    refine ⟨fun e => ?_, ?_⟩
+    · have : Q[k].toNat = 4294967295 := by rw [e]; rfl
+      omega
+    · rcases Nat.lt_or_eq_of_le hjk with h | h
+      · exact UInt32.le_iff_toNat_le.mpr (Nat.le_of_lt (List.pairwise_iff_getElem.mp hpw k j hkq hj h))
+      · subst h; exact UInt32.le_refl _
+  · show cfr s start = INVALID_REF ∨ cfr s start ∈ s.refsL
+    rw [hcfr]
+    split
+    · exact Or.inl rfl
+    · right
+      rw [getElem!_pos _ _ (by omega), hget k (by omega), hPQ]
+      exact List.mem_append_right _ (List.getElem_mem _)
+
 theorem collectReducibles_spec (s : Solver) (start : Ref) (hlay : s.arena.Layout)
     (hQ : ∀ x ∈ s.arena.chain start s.arena.sizeWards, x ∈ s.arena.chain 0 s.arena.sizeWards) :
-    RF (s.collectReducibles start).2 s ∧
+    RF (s.collectReducibles start).2 { s with firstReducible := cfr s start } ∧
     (∀ x ∈ s.arena.chain 0 s.arena.sizeWards, (s.collectReducibles start).2.arena.reason x = s.arena.reason x) ∧
     ∀ reds, (s.collectReducibles start).1 = some reds → reds.size ≠ 0 ∧
       ∀ x ∈ reds, x.ref ∈ s.arena.chain start s.arena.sizeWards ∧ s.arena.redundant x.ref = true ∧
@@ -343,10 +426,16 @@ theorem collectReducibles_spec (s : Solver) (start : Ref) (hlay : s.arena.Layout
   have hrefs : ∀ x ∈ (s.arena.clauseRefsFrom start).toList, x ∈ s.arena.chain 0 s.arena.sizeWards := by
     intro x hx; apply hQ; simpa [clauseRefsFrom_eq] using hx
   split
-  · exact ⟨⟨rfl, Arena.Same.refl _⟩, fun _ _ => rfl, fun reds h => by simp at h⟩
-  · generalize skipIrredundant s.arena (s.arena.clauseRefsFrom start) 0 = k
-    obtain ⟨c1, c2, c3⟩ := collectFrom_spec (s.arena.clauseRefsFrom start) k s
-      ({ s with firstReducible := (s.arena.clauseRefsFrom start)[k]! } : Solver) hlay hrefs (rf_firstReducible _ _) rfl
+  · rename_i hge
+    rw [show cfr s start = INVALID_REF from by unfold cfr; exact ite_eq_left hge]
+    exact ⟨⟨rfl, Arena.Same.refl _⟩, fun _ _ => rfl, fun reds h => by simp at h⟩
+  · rename_i hlt
+    rw [show cfr s start = (s.arena.clauseRefsFrom start)[skipIrredundant s.arena (s.arena.clauseRefsFrom start) 0]!
+      from by unfold cfr; exact ite_eq_right hlt]
+    generalize skipIrredundant s.arena (s.arena.clauseRefsFrom start) 0 = k
+    obtain ⟨c1, c2, c3⟩ := collectFrom_spec (s.arena.clauseRefsFrom start) k
+      ({ s with firstReducible := (s.arena.clauseRefsFrom start)[k]! } : Solver)
+      ({ s with firstReducible := (s.arena.clauseRefsFrom start)[k]! } : Solver) hlay hrefs (RF.refl _) rfl
     refine ⟨c1, c2, fun reds h => ?_⟩
     obtain ⟨k1, k2⟩ := c3 reds h
     exact ⟨k1, fun x hx => by obtain ⟨a, b, c⟩ := k2 x hx; exact ⟨by simpa [clauseRefsFrom_eq] using a, b, c⟩⟩
@@ -401,6 +490,9 @@ theorem GSame.size (h : GSame a b start) (hl : a.Layout) {x : Ref} (hx : x ∈ a
 
 theorem GSame.chain (h : GSame a b start) (hl : a.Layout) : b.chain 0 b.sizeWards = a.chain 0 a.sizeWards :=
   (chain_of_hdr hl h.wsize h.other (fun _ hx => (h.flags hx).2.1)).1
+
+theorem GSame.gset (h : GSame a b start) : GSet a b :=
+  ⟨h.wsize, h.other, fun x hx => (h.hdr x hx).imp id (fun h => h.1)⟩
 
 theorem GSame.layout (h : GSame a b start) (hl : a.Layout) : b.Layout :=
   (chain_of_hdr hl h.wsize h.other (fun _ hx => (h.flags hx).2.1)).2
@@ -554,7 +646,8 @@ theorem gsame_colPre {Φ : (Nat → Bool) → Prop} {u v : Solver} {start : Ref}
   have hws : v.WatchStruct := by
     refine ⟨fun l => by unfold watchesOf; rw [ew]; exact hW.words l, fun l b r hm => ?_, fun r hr => ?_,
       fun a b hab => ?_, by rw [eD]; exact hW.delayed, by rw [ew, ev]; exact hW.watchesSize,
-      by rw [ev]; exact hW.varsBound, by rw [eE]; exact hW.binCnt⟩
+      by rw [ev]; exact hW.varsBound, by rw [eE]; exact hW.binCnt,
+      fun l hl => by rw [eE]; rw [ev] at hl; exact hW.high l hl⟩
     · rw [eE] at hm
       obtain ⟨k1, k2⟩ := hW.refOK l b r hm
       refine ⟨by rw [eRefs]; exact k1, fun hg => ?_⟩

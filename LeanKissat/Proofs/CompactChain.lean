@@ -806,7 +806,7 @@ theorem collect_ren {Φ : (Nat → Bool) → Prop} {u : Solver} {Q : List Ref} (
   rw [hm]
   have hQ : ∀ r ∈ Q, r ∈ u.refsL := fun r hr => by rw [hC.refs]; simpa using hr
   have hcp := sparseSweep_couple hp (mapOK_noCompact hp) (h.swMapH hI id hQ) (h.swR0 hI id)
-  have hsw := sweep_spec hp
+  have hsw := sweep_spec hp (Or.inl rfl)
   have hiK := sweep_impK ((cu1 u st).flushAllWatchedClausesMap 0) 0 (cu1 u st).mapLiteral
   obtain ⟨F1, _, _, _, F5, F6⟩ := flushAllMap_spec (h.faHyp hI id)
   have u2L : ((cu1 u st).flushAllWatchedClausesMap 0).importLit = st.1 := by
@@ -834,7 +834,7 @@ theorem collect_ren {Φ : (Nat → Bool) → Prop} {u : Solver} {Q : List Ref} (
     · rw [finalize_np]; exact hX
   rcases hcp with ⟨_, hnpb⟩ | ⟨hres, hPost⟩
   · left; exact hnpLb u3 hnpb
-  rcases hsw with hnpa | ⟨N, hO, hrN⟩
+  rcases hsw with hnpa | ⟨N, ⟨hO, hK⟩, hrN⟩
   · left; exact hnpLb u3 (by rw [stripC_np hPost.strip]; exact hnpa)
   simp only at hres hPost hO hrN hiK ⊢
   subst hres
@@ -866,13 +866,13 @@ theorem collect_ren {Φ : (Nat → Bool) → Prop} {u : Solver} {Q : List Ref} (
     fun x hx => mapLiteral_clear hI h.em h.el h.fna hik1 hik2 hik3 ((stripC_vars hPost.strip).trans sV) hfa hfx x hx
   by_cases hmv : (res != INVALID_REF) = true
   · rw [ite_eq_left hmv, ite_eq_left hmv]
-    have hrN' : res ∈ N := by
+    have hrN' : res ∈ N ∧ res = a2.firstReducible := by
       rcases hrN with e | e
       · rw [e] at hmv; simp at hmv
       · exact e
-    rcases move_ren hp hO hrN' hRen4 with hnp | hRen5
+    rcases move_ren hp hO hrN'.1 hRen4 with hnp | hRen5
     · left; rw [rewatchClauses_np]; exact hnp.2
-    rcases move_spec hp hO hrN' with hnp | ⟨N', hO'⟩
+    rcases move_spec hp hO hrN'.1 hK hrN'.2 with hnp | ⟨N', hO', -⟩
     · left; rw [rewatchClauses_np, hRen5.toX.np_eq]; exact hnp
     obtain ⟨r1, r2, r3⟩ := h.swout_rw hO'
     exact Or.inr ⟨_, hMc, rewatch_ren hRen5 hO'.lay r1 r2 hO'.words r3⟩

@@ -84,6 +84,11 @@ theorem wsum_append (a : Arena) (L M : List Ref) : wsum a (L ++ M) = wsum a L + 
 
 theorem wsum_nil (a : Arena) : wsum a [] = 0 := rfl
 
+theorem wsum_pos_of_mem (a : Arena) {L : List Ref} {x : Ref} (h : x ∈ L) : 0 < wsum a L := by
+  cases L with
+  | nil => simp at h
+  | cons y L => rw [wsum_cons]; have := wardsOfClause_pos (a.ext y); omega
+
 theorem wsum_perm {a : Arena} {L M : List Ref} (h : L.Perm M) : wsum a L = wsum a M := by
   unfold wsum; exact List.Perm.sum_nat (h.map _)
 
@@ -668,14 +673,16 @@ theorem moveRed_spec {w : Solver} {start : Ref} {Q : List Ref} {t : Solver} {N :
     (moveRedLoop A.words s first q (R.map UInt32.toNat)).1.notPorted = true ∨
     ∃ pairs', MvI w t ref N2 (moveRedLoop A.words s first q (R.map UInt32.toNat)).1 t.arena.sizeWards pairs' ∧
       pairs'.map Prod.snd = pairs.map Prod.snd ++ R ∧
-      (moveRedLoop A.words s first q (R.map UInt32.toNat)).2.2 = t.arena.sizeWards := by
+      (moveRedLoop A.words s first q (R.map UInt32.toNat)).2.2 = t.arena.sizeWards ∧
+      ∃ ext, pairs' = pairs ++ ext ∧ (∀ x ∈ ext.map Prod.fst, q ≤ x.toNat) ∧
+        (R = [] ∨ UInt32.ofNat q ∈ ext.map Prod.fst) := by
   intro R
   induction R with
   | nil =>
     intro s first q pairs _ hI hq _
     simp only [wsum_nil, Nat.add_zero] at hq
     subst hq
-    right; exact ⟨pairs, hI, by simp, rfl⟩
+    right; exact ⟨pairs, hI, by simp, rfl, [], by simp, by simp, Or.inl rfl⟩
   | cons x R ih =>
     intro s first q pairs hR hI hq hrq
     have hx := hR x (by simp)
@@ -686,18 +693,42 @@ theorem moveRed_spec {w : Solver} {start : Ref} {Q : List Ref} {t : Solver} {N :
     rw [e1]
     rcases move_step hC hI hx (by omega) hrq with h | h
     · left; exact moveRedLoop_np _ _ _ _ _ h
-    · rcases ih _ _ _ _ (fun y hy => hR y (by simp [hy])) h (by omega) (by omega) with h' | ⟨pairs', h1, h2, h3⟩
+    · rcases ih _ _ _ _ (fun y hy => hR y (by simp [hy])) h (by omega) (by omega) with h' | ⟨pairs', h1, h2, h3, ext, h4, h5, -⟩
       · exact Or.inl h'
-      · right; exact ⟨pairs', h1, by rw [h2]; simp, h3⟩
+      · have hbd := hC.out.lay.bound
+        refine Or.inr ⟨pairs', h1, by rw [h2]; simp, h3, (UInt32.ofNat q, x) :: ext, by rw [h4]; simp, ?_,
+          Or.inr (by simp)⟩
+        intro y hy
+        simp only [List.map_cons, List.mem_cons] at hy
+        rcases hy with rfl | hy
+        · rw [UInt32.toNat_ofNat_of_lt' (by show q < 4294967296; omega)]; exact Nat.le_refl _
+        · have := h5 y hy; omega
+
+theorem moveRedLoop_first (old : U32Vec) : ∀ (L : List Nat) (s : Solver) (first : Option Ref) (q : Nat),
+    (moveRedLoop old s first q L).2.1 = match first with
+      | some f => some f
+      | none => if L = [] then none else some (UInt32.ofNat q) := by
+  intro L
+  induction L with
+  | nil => intro s first q; cases first <;> rfl
+  | cons r rs ih =>
+    intro s first q
+    rw [moveRedLoop, ih]
+    cases first <;> simp
+
+/-- `last_irredundant` in the first loop of the move: unchanged if no clause was moved, otherwise at the
+  last moved clause. -/
+def LiP (li0 : Option Ref) (ref : Ref) (li : Option Ref) (q : Nat) (pairs : List (Ref × Ref)) : Prop :=
+  (li = li0 ∧ pairs = []) ∨ (∃ y, li = some y ∧ ref.toNat ≤ y.toNat ∧ y.toNat < q ∧ ∀ x ∈ pairs.map Prod.fst, x ≤ y)
 
 theorem moveIrr_spec {w : Solver} {start : Ref} {Q : List Ref} {t : Solver} {N : List Ref} {ref : Ref} {A : Arena}
-    {N2 : List Ref} (hC : MvCtx w start Q t N ref A N2) :
+    {N2 : List Ref} (hC : MvCtx w start Q t N ref A N2) (li0 : Option Ref) :
     ∀ (fuel : Nat) (s : Solver) (li : Option Ref) (reds : Array Nat) (r : Ref) (q : Nat) (D rest : List Ref)
       (pairs : List (Ref × Ref)),
     N2 = D ++ rest → LayoutTo t.arena r t.arena.sizeWards rest → rest.length ≤ fuel →
     MvI w t ref N2 s q pairs → pairs.map Prod.snd = D.filter (fun x => !t.arena.redundant x) →
     reds.toList = (D.filter (fun x => t.arena.redundant x)).map UInt32.toNat →
-    q + wsum t.arena (D.filter (fun x => t.arena.redundant x)) = r.toNat → ref.toNat ≤ q →
+    q + wsum t.arena (D.filter (fun x => t.arena.redundant x)) = r.toNat → ref.toNat ≤ q → LiP li0 ref li q pairs →
     (moveIrrLoop A.words A.sizeWards s li reds r.toNat q fuel).1.notPorted = true ∨
     ∃ pairs', MvI w t ref N2 (moveIrrLoop A.words A.sizeWards s li reds r.toNat q fuel).1
         (moveIrrLoop A.words A.sizeWards s li reds r.toNat q fuel).2.2.2 pairs' ∧
@@ -706,21 +737,24 @@ theorem moveIrr_spec {w : Solver} {start : Ref} {Q : List Ref} {t : Solver} {N :
         (N2.filter (fun x => t.arena.redundant x)).map UInt32.toNat ∧
       (moveIrrLoop A.words A.sizeWards s li reds r.toNat q fuel).2.2.2 +
         wsum t.arena (N2.filter (fun x => t.arena.redundant x)) = t.arena.sizeWards ∧
-      ref.toNat ≤ (moveIrrLoop A.words A.sizeWards s li reds r.toNat q fuel).2.2.2 := by
+      ref.toNat ≤ (moveIrrLoop A.words A.sizeWards s li reds r.toNat q fuel).2.2.2 ∧
+      LiP li0 ref (moveIrrLoop A.words A.sizeWards s li reds r.toNat q fuel).2.1
+        (moveIrrLoop A.words A.sizeWards s li reds r.toNat q fuel).2.2.2 pairs' := by
   have hAsw : A.sizeWards = t.arena.sizeWards := by unfold sizeWards; rw [hC.same.wsize]
+  have hbd := hC.out.lay.bound
   intro fuel
   induction fuel with
   | zero =>
-    intro s li reds r q D rest pairs hN hL hf hI hpr hreds hq hrq
+    intro s li reds r q D rest pairs hN hL hf hI hpr hreds hq hrq hL0
     rw [moveIrrLoop]
     have : rest = [] := List.eq_nil_of_length_eq_zero (by omega)
     subst this
     simp only [List.append_nil] at hN
     subst hN
     have hr : r.toNat = t.arena.sizeWards := hL
-    right; exact ⟨pairs, hI, hpr, hreds, by rw [hq, hr], hrq⟩
+    right; exact ⟨pairs, hI, hpr, hreds, by rw [hq, hr], hrq, hL0⟩
   | succ n ih =>
-    intro s li reds r q D rest pairs hN hL hf hI hpr hreds hq hrq
+    intro s li reds r q D rest pairs hN hL hf hI hpr hreds hq hrq hL0
     rw [moveIrrLoop]
     cases rest with
     | nil =>
@@ -728,7 +762,7 @@ theorem moveIrr_spec {w : Solver} {start : Ref} {Q : List Ref} {t : Solver} {N :
       rw [ite_eq_left (by rw [hAsw]; omega)]
       simp only [List.append_nil] at hN
       subst hN
-      right; exact ⟨pairs, hI, hpr, hreds, by rw [hq, hr], hrq⟩
+      right; exact ⟨pairs, hI, hpr, hreds, by rw [hq, hr], hrq, hL0⟩
     | cons o rest' =>
       obtain ⟨rfl, hlt, _, hnext, hrest⟩ := hL
       rw [ite_eq_right (by rw [hAsw]; omega)]
@@ -751,7 +785,7 @@ theorem moveIrr_spec {w : Solver} {start : Ref} {Q : List Ref} {t : Solver} {N :
           (by rw [hpr, List.filter_append, List.filter_cons, ite_eq_right (by simp [hred]), List.filter_nil,
             List.append_nil])
           (by rw [Array.toList_push, hreds, List.filter_append, List.filter_cons, ite_eq_left hred, List.filter_nil]; simp)
-          hq' hrq
+          hq' hrq hL0
       · -- an irredundant clause is moved down
         rename_i hred
         have hred' : t.arena.redundant o = false := by simpa using hred
@@ -760,13 +794,25 @@ theorem moveIrr_spec {w : Solver} {start : Ref} {Q : List Ref} {t : Solver} {N :
         rcases move_step hC hI ho (by omega) hrq with h | h
         · left; exact moveIrrLoop_np _ _ _ _ _ _ _ _ h
         · rw [show o.toNat + wardsOfClause (t.arena.size o).toNat = (t.arena.nextClause o).toNat by rw [hnext]]
-          exact ih _ _ _ _ _ _ _ _ hN' hrest (by simp at hf; omega) h
+          refine ih _ _ _ _ _ _ _ _ hN' hrest (by simp at hf; omega) h
             (by rw [List.map_append, hpr, List.filter_append, List.filter_cons, ite_eq_left (by simp [hred']),
               List.filter_nil]; rfl)
             (by rw [hreds, List.filter_append, List.filter_cons, ite_eq_right (by simp [hred']), List.filter_nil,
               List.append_nil])
             (by rw [List.filter_append, List.filter_cons, ite_eq_right (by simp [hred']), List.filter_nil,
-              List.append_nil, hnext]; omega) (by omega)
+              List.append_nil, hnext]; omega) (by omega) ?_
+          have hq32 : q < 4294967296 := by omega
+          refine Or.inr ⟨UInt32.ofNat q, rfl, by rw [UInt32.toNat_ofNat_of_lt' hq32]; exact hrq,
+            by rw [UInt32.toNat_ofNat_of_lt' hq32]; have := wardsOfClause_pos (t.arena.size o).toNat; omega, ?_⟩
+          intro x hx
+          simp only [List.map_append, List.map_cons, List.map_nil, List.mem_append, List.mem_cons,
+            List.not_mem_nil, or_false] at hx
+          rcases hx with hx | rfl
+          · rcases hL0 with ⟨_, rfl⟩ | ⟨y, _, _, hyq, hxy⟩
+            · simp at hx
+            · exact UInt32.le_trans (hxy x hx) (UInt32.le_iff_toNat_le.mpr (by
+                rw [UInt32.toNat_ofNat_of_lt' hq32]; omega))
+          · exact UInt32.le_refl _
 
 /-! ### The sweep output after the move -/
 
@@ -993,9 +1039,11 @@ theorem move_setup {w : Solver} {start : Ref} {Q : List Ref} {t : Solver} {N : L
 /-- `move_redundant_clauses_to_the_end` keeps the sweep output, with the clauses from `ref` on
   permuted. -/
 theorem move_spec {w : Solver} {start : Ref} {Q : List Ref} {t : Solver} {N : List Ref} {ref : Ref}
-    (hp : SwPre w start Q) (hO : SwOut w start Q t N) (href : ref ∈ N) :
+    (hp : SwPre w start Q) (hO : SwOut w start Q t N) (href : ref ∈ N) (hK : SwOK w start t N)
+    (hres : ref = t.firstReducible) :
     (t.moveRedundantClausesToTheEnd ref).notPorted = true ∨
-    ∃ N', SwOut w start Q (t.moveRedundantClausesToTheEnd ref) N' := by
+    ∃ N', SwOut w start Q (t.moveRedundantClausesToTheEnd ref) N' ∧
+      SwOK w start (t.moveRedundantClausesToTheEnd ref) N' := by
   obtain ⟨N1, L2, hN, h1, h2, hC, hI0, _⟩ := move_setup hp hO href
   unfold moveRedundantClausesToTheEnd
   dsimp only
@@ -1003,16 +1051,19 @@ theorem move_spec {w : Solver} {start : Ref} {Q : List Ref} {t : Solver} {N : Li
   generalize markReasonLoop ref true t.asg.trail.size t 0 = m at hC hI0 ⊢
   have m2 := hC.same
   have hsw : m.arena.sizeWards = t.arena.sizeWards := by unfold sizeWards; rw [m2.wsize]
+  have hmli : m.lastIrredundant = t.lastIrredundant := by
+    have := congrArg Solver.lastIrredundant hI0.frame; exact this
   have hlen := h2.length_le
-  have L1 := moveIrr_spec hC m.arena.sizeWards m
+  have L1 := moveIrr_spec hC (if m.lastIrredundant == INVALID_REF then none else some m.lastIrredundant)
+    m.arena.sizeWards m
     (if m.lastIrredundant == INVALID_REF then none else some m.lastIrredundant) #[] ref ref.toNat [] (ref :: L2) []
-    (by simp) h2 (by rw [hsw]; omega) hI0 (by simp) (by simp) (by simp [wsum]) (Nat.le_refl _)
+    (by simp) h2 (by rw [hsw]; omega) hI0 (by simp) (by simp) (by simp [wsum]) (Nat.le_refl _) (Or.inl ⟨rfl, rfl⟩)
   generalize moveIrrLoop m.arena.words m.arena.sizeWards m
     (if m.lastIrredundant == INVALID_REF then none else some m.lastIrredundant) #[] ref.toNat ref.toNat
     m.arena.sizeWards = R1 at L1 ⊢
   obtain ⟨s1, li1, reds1, q1⟩ := R1
   dsimp only at L1 ⊢
-  rcases L1 with hnp | ⟨pairs1, hI1, hp1, hr1, hq1, hrq1⟩
+  rcases L1 with hnp | ⟨pairs1, hI1, hp1, hr1, hq1, hrq1, hLi⟩
   · left
     obtain ⟨_, _, _, f4, _⟩ := sweepFinal_fields
       (moveRedLoop m.arena.words s1 none q1 reds1.toList).1
@@ -1022,17 +1073,160 @@ theorem move_spec {w : Solver} {start : Ref} {Q : List Ref} {t : Solver} {N : Li
   rw [hr1]
   have L2' := moveRed_spec hC ((ref :: L2).filter (fun x => t.arena.redundant x)) s1 none q1 pairs1
     (fun x hx => (List.mem_filter.mp hx).1) hI1 hq1 hrq1
+  have hfirst := moveRedLoop_first m.arena.words
+    (((ref :: L2).filter (fun x => t.arena.redundant x)).map UInt32.toNat) s1 none q1
   generalize moveRedLoop m.arena.words s1 none q1
-    (((ref :: L2).filter (fun x => t.arena.redundant x)).map UInt32.toNat) = R2 at L2' ⊢
+    (((ref :: L2).filter (fun x => t.arena.redundant x)).map UInt32.toNat) = R2 at L2' hfirst ⊢
   obtain ⟨s2, fr2, q2⟩ := R2
-  dsimp only at L2' ⊢
+  dsimp only at L2' hfirst ⊢
   obtain ⟨f1, f2, f3, f4, f5⟩ := sweepFinal_fields s2 (UInt32.ofNat q2) fr2 li1
-  rcases L2' with hnp | ⟨pairs2, hI2, hp2, _⟩
+  obtain ⟨k1, k2⟩ := sweepFinal_lk s2 (UInt32.ofNat q2) fr2 li1
+  rcases L2' with hnp | ⟨pairs2, hI2, hp2, hq2, ext, hext, hextq, hexth⟩
   · left; rw [f4]; exact hnp
   right
-  refine ⟨N1 ++ pairs2.map Prod.fst, mvI_swOut hC hN h1 hI2 ?_ f1 f2 f3 f5⟩
-  rw [hp2, hp1]
-  exact List.perm_append_comm.trans (List.filter_append_perm _ _)
+  have hOf := mvI_swOut hC hN h1 hI2 (by rw [hp2, hp1]; exact List.perm_append_comm.trans (List.filter_append_perm _ _))
+    f1 f2 f3 f5
+  refine ⟨N1 ++ pairs2.map Prod.fst, hOf, ?_⟩
+  generalize ((s2.updateFirstReducibleEnd (UInt32.ofNat q2) fr2).updateLastIrredundantEnd (UInt32.ofNat q2)
+    li1).resetLastLearned = f at f1 f2 f3 f4 f5 k1 k2 hOf ⊢
+  -- basic facts
+  have hbd := hO.lay.bound
+  have hq2' : q2 = t.arena.sizeWards := hq2
+  have hq2n : (UInt32.ofNat q2).toNat = q2 := UInt32.toNat_ofNat_of_lt' (by show q2 < 4294967296; omega)
+  have hfsw : f.arena.sizeWards = t.arena.sizeWards := by unfold sizeWards; rw [f1, hI2.wsize]
+  have hsr := hC.sref
+  rw [UInt32.le_iff_toNat_le] at hsr
+  have hne : ∀ y : Ref, y.toNat < q2 → y ≠ INVALID_REF := fun y hy e => by
+    have : y.toNat = 4294967295 := by rw [e]; rfl
+    omega
+  have hpairs1 : pairs1.map Prod.snd = (ref :: L2).filter (fun x => !t.arena.redundant x) := hp1
+  have hextS : ext.map Prod.snd = (ref :: L2).filter (fun x => t.arena.redundant x) := by
+    rw [hext, List.map_append] at hp2; exact List.append_cancel_left hp2
+  -- redundancy in `f`
+  have hredN1 : ∀ n ∈ N1, f.arena.redundant n = t.arena.redundant n := by
+    rw [f1]; exact red_lo h1 hI2.lo
+  have hredP : ∀ pr ∈ pairs2, f.arena.redundant pr.1 = t.arena.redundant pr.2 := fun pr hpr => by
+    rw [f1]; unfold redundant flag; exact key_bit _ _ (hI2.cl pr hpr).2.1 (Or.inr (Or.inl rfl))
+  -- the clauses before `ref` are irredundant
+  have hN1irr : ∀ n ∈ N1, t.arena.redundant n = false := fun n hn => by
+    cases e : t.arena.redundant n
+    · rfl
+    · exfalso
+      have hnN : n ∈ N := by rw [hN]; exact List.mem_append_left _ hn
+      have := (hK.frv n hnN e).2
+      rw [← hres] at this
+      have hb := (h1.mem_bounds n hn).2.1
+      have := wardsOfClause_pos (t.arena.ext n)
+      rw [UInt32.le_iff_toNat_le] at *; omega
+  -- the moved pairs
+  have hP1irr : ∀ pr ∈ pairs1, t.arena.redundant pr.2 = false := fun pr hpr => by
+    have : pr.2 ∈ pairs1.map Prod.snd := List.mem_map_of_mem hpr
+    rw [hpairs1] at this; simpa using (List.mem_filter.mp this).2
+  have hEred : ∀ pr ∈ ext, t.arena.redundant pr.2 = true := fun pr hpr => by
+    have : pr.2 ∈ ext.map Prod.snd := List.mem_map_of_mem hpr
+    rw [hextS] at this; exact (List.mem_filter.mp this).2
+  have hRne : ext ≠ [] → ((ref :: L2).filter (fun x => t.arena.redundant x)).map UInt32.toNat ≠ [] := by
+    intro h e
+    have : ext.map Prod.snd = [] := by rw [hextS]; simpa using e
+    exact h (List.map_eq_nil_iff.mp this)
+  have hq1lt : ext ≠ [] → q1 < q2 := by
+    intro h
+    obtain ⟨pr, hpr⟩ := List.exists_mem_of_ne_nil ext h
+    have hx : pr.2 ∈ (ref :: L2).filter (fun x => t.arena.redundant x) := by
+      rw [← hextS]; exact List.mem_map_of_mem hpr
+    have := wsum_pos_of_mem t.arena hx
+    omega
+  -- `last_irredundant`
+  have hli0 : (if m.lastIrredundant == INVALID_REF then none else some m.lastIrredundant) =
+      (if t.lastIrredundant == INVALID_REF then none else some t.lastIrredundant) := by rw [hmli]
+  rw [hli0] at hLi
+  have hqle : q1 ≤ q2 := by omega
+  refine ⟨fun n hn hnr => ?_, fun hv x hx hxr hxs => ?_, fun n hn hnr => ?_, ?_, fun hv => ?_⟩
+  · -- the irredundant clauses are at or before `last_irredundant`
+    rcases List.mem_append.mp hn with hn | hn
+    · have hnr' : t.arena.redundant n = false := by rw [← hredN1 n hn]; exact hnr
+      obtain ⟨g1, g2⟩ := hK.liv n (by rw [hN]; exact List.mem_append_left _ hn) hnr'
+      rcases hLi with ⟨e, -⟩ | ⟨y, hy, hy1, hy2, -⟩
+      · rw [ite_eq_right (by simpa using g1)] at e
+        have hlt := hK.lilt g1
+        rw [k1, e]; simp only [liEnd]
+        rw [ite_eq_right (by rw [UInt32.le_iff_toNat_le, hq2n]; omega)]; exact ⟨g1, g2⟩
+      · rw [k1, hy]; simp only [liEnd]
+        rw [ite_eq_right (by rw [UInt32.le_iff_toNat_le, hq2n]; omega)]
+        have hb := (h1.mem_bounds n hn).2.1
+        have := wardsOfClause_pos (t.arena.ext n)
+        exact ⟨hne y (by omega), UInt32.le_iff_toNat_le.mpr (by omega)⟩
+    · obtain ⟨pr, hpr, rfl⟩ := List.mem_map.mp hn
+      have hpr1 : pr ∈ pairs1 := by
+        rw [hext] at hpr
+        rcases List.mem_append.mp hpr with h | h
+        · exact h
+        · rw [hredP pr (by rw [hext]; exact List.mem_append_right _ h), hEred pr h] at hnr; simp at hnr
+      rcases hLi with ⟨-, e⟩ | ⟨y, hy, hy1, hy2, hy3⟩
+      · rw [e] at hpr1; simp at hpr1
+      · rw [k1, hy]; simp only [liEnd]
+        rw [ite_eq_right (by rw [UInt32.le_iff_toNat_le, hq2n]; omega)]
+        exact ⟨hne y (by omega), hy3 pr.1 (List.mem_map_of_mem hpr1)⟩
+  · -- the live irredundant clauses before `start`
+    rw [k1] at hv ⊢
+    cases hz : li1 with
+    | none => simp only [hz, liEnd] at hv; exact absurd rfl hv
+    | some z =>
+      simp only [hz, liEnd] at hv ⊢
+      split
+      · rename_i h; rw [ite_eq_left h] at hv; exact absurd rfl hv
+      · rcases hLi with ⟨e, -⟩ | ⟨y, hy, hy1, -, -⟩
+        · rw [hz] at e
+          by_cases hti : t.lastIrredundant = INVALID_REF
+          · rw [ite_eq_left (by simp [hti])] at e; simp at e
+          · rw [ite_eq_right (by simpa using hti)] at e
+            simp only [Option.some.injEq] at e
+            have := hK.lip hti x hx hxr hxs
+            rw [e]; exact this
+        · rw [hz] at hy; simp only [Option.some.injEq] at hy
+          rw [hy]
+          exact UInt32.le_of_lt (UInt32.lt_iff_toNat_lt.mpr (by have := UInt32.lt_iff_toNat_lt.mp hxs; omega))
+  · -- the redundant clauses are at or after `first_reducible`
+    rcases List.mem_append.mp hn with hn | hn
+    · rw [hredN1 n hn, hN1irr n hn] at hnr; simp at hnr
+    · obtain ⟨pr, hpr, rfl⟩ := List.mem_map.mp hn
+      have hprE : pr ∈ ext := by
+        rw [hext] at hpr
+        rcases List.mem_append.mp hpr with h | h
+        · rw [hredP pr (by rw [hext]; exact List.mem_append_left _ h), hP1irr pr h] at hnr; simp at hnr
+        · exact h
+      have hE : ext ≠ [] := List.ne_nil_of_mem hprE
+      rw [hfirst, ite_eq_right (hRne hE)] at k2
+      have hq1n : (UInt32.ofNat q1).toNat = q1 := UInt32.toNat_ofNat_of_lt' (by show q1 < 4294967296; omega)
+      have hlt := hq1lt hE
+      rw [k2]; simp only [frEnd]
+      rw [ite_eq_right (by rw [ge_iff_le, UInt32.le_iff_toNat_le, hq1n, hq2n]; omega)]
+      exact ⟨hne _ (by rw [hq1n]; omega),
+        UInt32.le_iff_toNat_le.mpr (by rw [hq1n]; exact hextq pr.1 (List.mem_map_of_mem hprE))⟩
+  · -- `first_reducible` is a moved clause
+    rw [k2, hfirst]
+    by_cases hE : ext = []
+    · have hR : ((ref :: L2).filter (fun x => t.arena.redundant x)).map UInt32.toNat = [] := by
+        rw [← hextS, hE]; rfl
+      rw [ite_eq_left hR]; exact Or.inl rfl
+    · rw [ite_eq_right (hRne hE)]
+      have hq1n : (UInt32.ofNat q1).toNat = q1 := UInt32.toNat_ofNat_of_lt' (by show q1 < 4294967296; omega)
+      have hlt := hq1lt hE
+      simp only [frEnd]
+      rw [ite_eq_right (by rw [ge_iff_le, UInt32.le_iff_toNat_le, hq1n, hq2n]; omega)]
+      right
+      rcases hexth with h | h
+      · exact absurd (hRne hE) (by rw [h]; simp)
+      · rw [hext, List.map_append]; exact List.mem_append_right _ (List.mem_append_right _ h)
+  · -- `last_irredundant` is before the end
+    rw [k1] at hv ⊢; rw [hfsw]
+    cases hz : li1 with
+    | none => simp only [hz, liEnd] at hv; exact absurd rfl hv
+    | some z =>
+      simp only [hz, liEnd] at hv ⊢
+      split
+      · rename_i h; rw [ite_eq_left h] at hv; exact absurd rfl hv
+      · rename_i h; rw [UInt32.le_iff_toNat_le, hq2n] at h; omega
 
 end Solver
 end LeanKissat

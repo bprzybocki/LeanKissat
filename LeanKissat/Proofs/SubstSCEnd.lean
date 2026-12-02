@@ -86,7 +86,8 @@ theorem BSt.gc {s : Solver} (h : BSt Φ s) (L : List Ref) (hL : ∀ c ∈ L, c �
       (by rw [sh_refsL hlay, hrefs]; exact (sh_refsL h.lay).symm),
     hlay, by rw [hlv]; exact h.level, by rw [hpp, h.prop]; unfold trailL; rw [ha],
     by intro i hi; rw [G5]; rw [hv] at hi ⊢; exact h.allBin i hi, fun l b r hm => ?_, fun r hr => ?_, fun r hr => ?_,
-    fun r hr x hx => ?_⟩
+    fun r hr x hx => ?_, h.xl.of (by have := congrArg LKey G1; exact this) (fun r hr => ⟨(hlive r hr).1, (G6.flags (hlive r hr).1.1).1⟩)
+      (fun r hr => by rw [(hlive r hr).2.1]; exact h.xl.2.2 r (hlive r hr).1)⟩
   · rw [hE] at hm
     obtain ⟨g1, g2⟩ := h.large l b r hm
     exact ⟨by rw [hrefs]; exact g1, (G6.flags g1).2.2 g2⟩
@@ -182,7 +183,8 @@ theorem sC_spec {u0 : Solver} {repr : Array UInt32} (hB : BSt Φ u0) (hRB : RepB
       (trailV_of (Y := sh t) hBt.shd.inv) hBt.shd.inv.ws.delayed (fun j hj => by
         have hm : units[j]! ∈ units.toList := by rw [getElem!_pos units j hj]; exact Array.getElem_mem_toList hj
         exact ⟨(hI.uok _ hm).2.1, (hI.uok _ hm).2.2.2.1⟩) hBt.level
-    generalize substituteUnitsLoop units units.size t = t2 at A1 A2 A3 A4 A5 A6 hT
+    have hk2 := substituteUnitsLoop_lkey units units.size t
+    generalize substituteUnitsLoop units units.size t = t2 at A1 A2 A3 A4 A5 A6 hT hk2
     have hgl : ∀ c ∈ gl.toList, c ∈ t2.arena.chain 0 t2.arena.sizeWards := fun c hc => by
       rw [A1, hI.chain]; exact (hI.garb c hc).1
     have hlay2 : t2.arena.Layout := by rw [A1]; exact hBt.lay
@@ -197,7 +199,7 @@ theorem sC_spec {u0 : Solver} {repr : Array UInt32} (hB : BSt Φ u0) (hRB : RepB
       refine ⟨fun h => by rw [ei, hi2] at h; simp at h, fun _ => ?_⟩
       obtain ⟨w1, w2, w3, w4, w5, w6, w7, w8, w9, w10⟩ := A6 hi2
       obtain ⟨t1, t2', t3⟩ := hT hi2
-      have hB2 : BSt Φ t2 := hBt.mono w1 A1 w5 w4 w2 (by rw [w5]; exact A2) t3 w7
+      have hB2 : BSt Φ t2 := hBt.mono w1 A1 w5 w4 w2 (by rw [w5]; exact A2) t3 w7 hk2
       have hB3 := hB2.gc gl.toList hgl
       have e3a : (gcFold gl.toList t2).asg = t2.asg := by have := congrArg Solver.asg G1; exact this
       have e3v : (gcFold gl.toList t2).vars = t2.vars := by have := congrArg Solver.vars G1; exact this
@@ -251,7 +253,7 @@ theorem sC_spec {u0 : Solver} {repr : Array UInt32} (hB : BSt Φ u0) (hRB : RepB
         obtain ⟨-, -, -, -, -, k6, k7⟩ := sci_live hB hRB rfl hI k1
         rw [k3]; exact ⟨k6, k7 k2⟩
       · rcases hI.fate r hr hg with ⟨-, f1 | f2 | ⟨a, b, hab, ha', hb'⟩⟩ | ⟨-, -, -, hgl', u, hu, hin⟩ |
-          ⟨f1, f2, f3, -, -, -⟩
+          ⟨f1, f2, f3, -, -, -, -⟩
         · exact Or.inl f1
         · exact Or.inr (Or.inl f2)
         · exact Or.inr (Or.inr (Or.inl ⟨a, b, (hB32 a b).mpr ((w8 a b).mpr hab), ha', hb'⟩))

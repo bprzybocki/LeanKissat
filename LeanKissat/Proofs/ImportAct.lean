@@ -71,7 +71,7 @@ theorem sinv_unas {Φ : (Nat → Bool) → Prop} (s : Solver) (u : UInt32) (hs :
   ⟨⟨hs.core.1, hs.core.2, hs.core.3, hs.core.4, hs.core.5, hs.core.6⟩,
    ⟨hs.levelOK.1, hs.levelOK.2, hs.levelOK.3, hs.levelOK.4, hs.levelOK.5, hs.levelOK.6, hs.levelOK.7,
     hs.levelOK.8, hs.levelOK.9, hs.levelOK.10⟩,
-   ⟨hs.ws.1, hs.ws.2, hs.ws.3, hs.ws.4, hs.ws.5, hs.ws.6, hs.ws.7, hs.ws.8⟩, hs.layout, hs.reasons, hs.roots, hs.rsizes,
+   ⟨hs.ws.1, hs.ws.2, hs.ws.3, hs.ws.4, hs.ws.5, hs.ws.6, hs.ws.7, hs.ws.8, hs.ws.9⟩, hs.layout, hs.reasons, hs.roots, hs.rsizes,
    hs.db, hs.binImp⟩
 
 /-- Activation changes only flags, counters, queue, scores and the `unassigned` counter. -/
@@ -86,7 +86,7 @@ theorem ImpBase.of_afr {Φ : (Nat → Bool) → Prop} {s t : Solver} (hb : ImpBa
     hb.search.imp.congr hA.importLit hA.importBits hA.vars hA.exportMap hA.extend hA.extended hA.eliminated hA.etrail
       hA.options,
     hb.search.marks.congr hA.marks hA.vars,
-    hb.search.ll.congr hA.ll (by unfold refsL; rw [hA.arena]), hact⟩,
+    hb.search.ll.congr hA.ll (by unfold refsL; rw [hA.arena]), hact, hb.search.x.congr hA.arena hA.watches hA.li⟩,
     by rw [hA.level]; exact hb.level, by rw [hA.propagate, htr]; exact hb.prop,
     fun j => by rw [hA.marks]; exact hb.marks j, by rw [hA.cs]; exact hb.cs, by rw [hA.ct]; exact hb.ct,
     by rw [hA.csh]; exact hb.csh, by rw [hA.inconsistent]; exact hb.incons, fun hf => hb.flags ?_,

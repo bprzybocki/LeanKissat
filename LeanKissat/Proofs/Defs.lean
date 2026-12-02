@@ -187,5 +187,111 @@ theorem LLOK.mono {s t : Solver} (h1 : t.lastLearned = s.lastLearned) (h2 : ∀ 
   rw [h1] at hi hne ⊢
   exact h2 _ (h i hi hne)
 
+/-! ### Clause database facts (relied on by variable elimination) -/
+
+/-- The arena bounds kept by the solver (`last_irredundant`, `first_reducible`). -/
+abbrev LKey (s : Solver) : Ref × Ref := (s.lastIrredundant, s.firstReducible)
+
+theorem LKey.li {s t : Solver} (h : LKey t = LKey s) : t.lastIrredundant = s.lastIrredundant :=
+  congrArg Prod.fst h
+
+theorem LKey.fr {s t : Solver} (h : LKey t = LKey s) : t.firstReducible = s.firstReducible :=
+  congrArg Prod.snd h
+
+/-- `last_irredundant`: every live irredundant large clause is at or before it. If it is
+  `INVALID_REF`, every live irredundant large clause precedes every live redundant one: a sparse
+  collection from `first_reducible` dropping every clause after it invalidates `last_irredundant`
+  although irredundant clauses precede `first_reducible`, and `kissat_update_last_irredundant` then
+  sets it to the clause made irredundant. -/
+def LIOK (s : Solver) : Prop :=
+  ∀ r, s.LiveRef r → s.arena.redundant r = false →
+    (s.lastIrredundant ≠ INVALID_REF ∧ r ≤ s.lastIrredundant) ∨
+    (s.lastIrredundant = INVALID_REF ∧ ∀ c, s.LiveRef c → s.arena.redundant c = true → r < c)
+
+/-- `first_reducible`: every live redundant large clause is at or after it (`INVALID_REF`: there is
+  none); it is a clause reference. -/
+structure FROK (s : Solver) : Prop where
+  le : ∀ c, s.LiveRef c → s.arena.redundant c = true → s.firstReducible ≠ INVALID_REF ∧ s.firstReducible ≤ c
+  bnd : s.firstReducible = INVALID_REF ∨ s.firstReducible ∈ s.refsL
+
+/-- A clause without complementary literals. -/
+def NoTaut (c : List Lit) : Prop := ∀ x ∈ c, NOT x ∉ c
+
+/-- The live large clauses of `t` are live in `s`, with the same redundancy. -/
+def LiveSub (s t : Solver) : Prop := ∀ r, t.LiveRef r → s.LiveRef r ∧ t.arena.redundant r = s.arena.redundant r
+
+theorem LiveSub.refl (s : Solver) : LiveSub s s := fun _ h => ⟨h, rfl⟩
+
+theorem LiveSub.trans {a b c : Solver} (h1 : LiveSub a b) (h2 : LiveSub b c) : LiveSub a c := fun r hr =>
+  ⟨(h1 r (h2 r hr).1).1, (h2 r hr).2.trans (h1 r (h2 r hr).1).2⟩
+
+theorem LiveSub.of_arena {s t : Solver} (ha : t.arena = s.arena) : LiveSub s t := fun r hr =>
+  ⟨by unfold LiveRef refsL at hr ⊢; rw [ha] at hr; exact hr, by rw [ha]⟩
+
+theorem LIOK.mono {s t : Solver} (hl : t.lastIrredundant = s.lastIrredundant) (hs : LiveSub s t)
+    (h : LIOK s) : LIOK t := by
+  intro r hr hred
+  obtain ⟨hr', e⟩ := hs r hr
+  rw [hl]
+  rcases h r hr' (by rw [← e]; exact hred) with g | ⟨g1, g2⟩
+  · exact Or.inl g
+  · exact Or.inr ⟨g1, fun c hc hcr => g2 c (hs c hc).1 (by rw [← (hs c hc).2]; exact hcr)⟩
+
+theorem FROK.mono {s t : Solver} (hf : t.firstReducible = s.firstReducible) (hs : LiveSub s t)
+    (hr : ∀ x ∈ s.refsL, x ∈ t.refsL) (h : FROK s) : FROK t := by
+  refine ⟨fun c hc hcr => ?_, ?_⟩
+  · rw [hf]; exact h.le c (hs c hc).1 (by rw [← (hs c hc).2]; exact hcr)
+  · rw [hf]; rcases h.bnd with g | g
+    · exact Or.inl g
+    · exact Or.inr (hr _ g)
+
+theorem FROK.monoR {s t : Solver} (hf : t.firstReducible = s.firstReducible)
+    (hR : ∀ c, t.LiveRef c → t.arena.redundant c = true → s.LiveRef c ∧ s.arena.redundant c = true)
+    (hr : ∀ x ∈ s.refsL, x ∈ t.refsL) (h : FROK s) : FROK t := by
+  refine ⟨fun c hc hcr => ?_, ?_⟩
+  · rw [hf]; exact h.le c (hR c hc hcr).1 (hR c hc hcr).2
+  · rw [hf]; rcases h.bnd with g | g
+    · exact Or.inl g
+    · exact Or.inr (hr _ g)
+
+/-- The bound part of `FROK`: every live redundant large clause is at or after `first_reducible`. -/
+def FRLe (s : Solver) : Prop :=
+  ∀ c, s.LiveRef c → s.arena.redundant c = true → s.firstReducible ≠ INVALID_REF ∧ s.firstReducible ≤ c
+
+theorem FRLe.mono {s t : Solver} (hf : t.firstReducible = s.firstReducible) (hs : LiveSub s t)
+    (h : FRLe s) : FRLe t := fun c hc hcr => by
+  rw [hf]; exact h c (hs c hc).1 (by rw [← (hs c hc).2]; exact hcr)
+
+theorem FRLe.congr {s t : Solver} (ha : t.arena = s.arena) (hf : t.firstReducible = s.firstReducible)
+    (h : FRLe s) : FRLe t := h.mono hf (LiveSub.of_arena ha)
+
+theorem LIOK.congr {s t : Solver} (ha : t.arena = s.arena) (hl : t.lastIrredundant = s.lastIrredundant)
+    (h : LIOK s) : LIOK t := h.mono hl (LiveSub.of_arena ha)
+
+theorem FROK.congr {s t : Solver} (ha : t.arena = s.arena) (hf : t.firstReducible = s.firstReducible)
+    (h : FROK s) : FROK t := h.mono hf (LiveSub.of_arena ha) (fun x hx => by unfold refsL at *; rw [ha]; exact hx)
+
+/-- The facts on the clause database: `last_irredundant` and `first_reducible` bound the irredundant
+  and redundant large clauses and no clause is tautological. -/
+structure XInv (s : Solver) : Prop where
+  li : LIOK s
+  fr : FROK s
+  taut : ∀ r, s.LiveRef r → NoTaut (s.clauseL r)
+  btaut : ∀ a b, s.BinWatched a b → b ≠ NOT a
+
+theorem XInv.congr {s t : Solver} (ha : t.arena = s.arena) (hw : t.watches = s.watches)
+    (hl : LKey t = LKey s) (h : XInv s) : XInv t := by
+  refine ⟨h.li.congr ha (LKey.li hl), h.fr.congr ha (LKey.fr hl), fun r hr => ?_, fun a b hab => h.btaut a b ?_⟩
+  · have hr' : s.LiveRef r := by unfold LiveRef refsL at hr ⊢; rw [ha] at hr; exact hr
+    have e : t.clauseL r = s.clauseL r := by unfold clauseL; rw [ha]
+    rw [e]; exact h.taut r hr'
+  · unfold BinWatched entries watchesOf at hab ⊢; rw [← hw]; exact hab
+
+/-- The database facts of a state without live large clauses. -/
+theorem XInv.of_noLive {s t : Solver} (hx : XInv s) (hw : t.watches = s.watches) (hnl : ∀ r, ¬ t.LiveRef r)
+    (hfr : t.firstReducible = INVALID_REF ∨ t.firstReducible ∈ t.refsL) : XInv t :=
+  ⟨fun r hr => absurd hr (hnl r), ⟨fun c hc => absurd hc (hnl c), hfr⟩, fun r hr => absurd hr (hnl r),
+    fun a b hab => hx.btaut a b (by unfold BinWatched entries watchesOf at hab ⊢; rw [← hw]; exact hab)⟩
+
 end Solver
 end LeanKissat

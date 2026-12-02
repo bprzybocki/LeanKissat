@@ -35,7 +35,8 @@ theorem SearchInvX.of_sfr {Φ : (Nat → Bool) → Prop} {s t : Solver} (h : SFr
     SearchInvX Φ t := by
   refine ⟨h.same.sinv hs.inv, fun c hc => ?_, fun e => hs.incons (by rw [← (Flg.inconsistent h.flg)]; exact e),
     by rw [(Flg.watching h.flg)]; exact hs.watching, hs.imp.flg h.flg, hs.marks.congr h.marks h.same.vars,
-    hs.ll.congr h.ll (by unfold refsL; rw [h.same.arena]), hs.act.of_dec h.act h.same.asg h.same.vars h.same.inDB h.dec h.fx h.ukey⟩
+    hs.ll.congr h.ll (by unfold refsL; rw [h.same.arena]), hs.act.of_dec h.act h.same.asg h.same.vars h.same.inDB h.dec h.fx h.ukey,
+    hs.x.congr h.same.arena h.same.watches h.li⟩
   unfold InvS; rw [h.same.invSAt, h.same.propagate]; exact hs.invS c ((h.same.inDB c).mp hc)
 
 /-- The facts about the deduced clause and the candidate used for learning. -/
@@ -120,7 +121,7 @@ theorem vivifyLearnUnit_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {cand 
   obtain ⟨hIW, hlvW, hnone, hsome, hclW, hbW, hnpW, hanW, hrfW⟩ := probingPropRootX hXG hlvG
   generalize hG : M.markClauseAsGarbage cand = g at hXG G hcov hlvG hIW hlvW hnone hsome hclW hbW hnpW hanW hrfW
   have hGk := G.keep
-  have hanaG : anaSide g = anaSide M := hGk.ana
+  have hanaG := hGk.ana
   simp only [anaSide, Prod.mk.injEq] at hanaG hanaL
   have eMa := eM.2.2; simp only [anaSide, Prod.mk.injEq] at eMa
   by_cases hc : (g.probingPropagate none true).2 = none
@@ -198,6 +199,7 @@ theorem vivifyLearnBinary_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {can
   obtain ⟨hVN, hBN, hq⟩ := hVb.addBin (a := x) (b := y) (by unfold ValidLit at *; rw [hvars]; exact hxv)
     (by unfold ValidLit at *; rw [hvars]; exact hyv) hxy himp (hnrb x hx) (hnrb y hy)
     ⟨_, Or.inl ⟨cand, hliveb, rfl⟩, by rw [hclb]; exact hxc⟩ ⟨_, Or.inl ⟨cand, hliveb, rfl⟩, by rw [hclb]; exact hyc⟩
+    (fun e => hVb.x.taut cand hliveb x (by rw [hclb]; exact hxc) (by rw [hclb, ← e]; exact hyc))
   generalize hN : b.newBinaryClauseAux false true x y = N at hVN hBN hq
   have eNw : N.arena = b.arena ∧ N.asg = b.asg ∧ anaSide N = anaSide b ∧ N.marks = b.marks ∧ N.level = b.level ∧
       N.propagate = b.propagate := by

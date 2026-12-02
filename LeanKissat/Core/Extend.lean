@@ -30,6 +30,11 @@ def pushClauseLiteral (s : Solver) (ilit : Lit) : Solver :=
 def weakenBinary (s : Solver) (lit other : Lit) : Solver :=
   (s.pushWitnessLiteral lit).pushClauseLiteral other
 
+/-- `kissat_weaken_clause` (weaken.c): the clause `c` with witness `lit`. -/
+def weakenClause (s : Solver) (lit : Lit) (c : Ref) : Solver :=
+  (s.arena.lits c).foldl (fun s other => if lit != other then s.pushClauseLiteral other else s)
+    (s.pushWitnessLiteral lit)
+
 /-- `kissat_weaken_unit` (weaken.c). -/
 def weakenUnit (s : Solver) (lit : Lit) : Solver :=
   s.pushWitnessLiteral lit

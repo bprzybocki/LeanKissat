@@ -312,7 +312,7 @@ theorem resetFold_spec (an : U32Vec) : ∀ (L : List Nat) (u : Solver),
 
 theorem af_with_ac (u : Solver) (A C : U32Vec) : AF { u with analyzed := A, clause := C } u :=
   ⟨rfl, rfl, rfl, rfl, rfl, fun _ => rfl, rfl, Arena.Same.refl _, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-   rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+   rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 theorem reset_spec (s : Solver) (hana : ANA s) :
     AF s.resetVivifyAnalyzed s ∧ (∃ a, s.resetVivifyAnalyzed =

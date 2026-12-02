@@ -78,6 +78,16 @@ theorem markFixedLiteral_lastLearned (s : Solver) (lit : Lit) :
   simp [markFixedLiteral, deactivateVariable, setVarFlag]
   split <;> rfl
 
+theorem markFixedLiteral_lastIrredundant (s : Solver) (lit : Lit) :
+    (s.markFixedLiteral lit).lastIrredundant = s.lastIrredundant := by
+  simp [markFixedLiteral, deactivateVariable, setVarFlag]
+  split <;> rfl
+
+theorem markFixedLiteral_firstReducible (s : Solver) (lit : Lit) :
+    (s.markFixedLiteral lit).firstReducible = s.firstReducible := by
+  simp [markFixedLiteral, deactivateVariable, setVarFlag]
+  split <;> rfl
+
 theorem markFixedLiteral_watches (s : Solver) (lit : Lit) :
     (s.markFixedLiteral lit).watches = s.watches := by
   simp [markFixedLiteral, deactivateVariable, setVarFlag]
@@ -134,6 +144,23 @@ theorem assign_watches (s : Solver) (probing : Bool) (level : UInt32) (binary : 
     (reason : UInt32) : (s.assign probing level binary lit reason).watches = s.watches := by
   unfold Solver.assign
   split <;> simp [markFixedLiteral_watches]
+
+theorem assign_lastIrredundant (s : Solver) (probing : Bool) (level : UInt32) (binary : Bool) (lit : Lit)
+    (reason : UInt32) : (s.assign probing level binary lit reason).lastIrredundant = s.lastIrredundant := by
+  unfold Solver.assign
+  split <;> simp [markFixedLiteral_lastIrredundant]
+
+theorem assign_firstReducible (s : Solver) (probing : Bool) (level : UInt32) (binary : Bool) (lit : Lit)
+    (reason : UInt32) : (s.assign probing level binary lit reason).firstReducible = s.firstReducible := by
+  unfold Solver.assign
+  split <;> simp [markFixedLiteral_firstReducible]
+
+theorem markFixedLiteral_lkey (s : Solver) (lit : Lit) : LKey (s.markFixedLiteral lit) = LKey s := by
+  unfold LKey; rw [markFixedLiteral_lastIrredundant, markFixedLiteral_firstReducible]
+
+theorem assign_lkey (s : Solver) (probing : Bool) (level : UInt32) (binary : Bool) (lit : Lit)
+    (reason : UInt32) : LKey (s.assign probing level binary lit reason) = LKey s := by
+  unfold LKey; rw [assign_lastIrredundant, assign_firstReducible]
 
 theorem assign_propagate (s : Solver) (probing : Bool) (level : UInt32) (binary : Bool) (lit : Lit)
     (reason : UInt32) : (s.assign probing level binary lit reason).propagate = s.propagate := by

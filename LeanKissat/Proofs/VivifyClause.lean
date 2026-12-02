@@ -50,11 +50,11 @@ theorem garbage_sat {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (hC : VC Φ s
     · exact (rootTrue_congr G'.keep.asg x).mpr hx
   have hV := hC.vb.garbage hlive hnr (Or.inr hcov)
   have hK := G.keep
-  have hana : anaSide (t.markClauseAsGarbage cand) = anaSide t := hK.ana
+  have hana := hK.ana
   simp only [anaSide, Prod.mk.injEq] at hana
   refine Or.inr (Or.inr ⟨⟨hV, by rw [hK.propagate]; unfold trailL; rw [hK.asg]; exact hC.prop,
     fun v b hb => by unfold abit abits; rw [hK.asg]; exact hC.clean v b hb, by rw [hana.1]; exact hC.clauseEmpty,
-    hC.marks.congr hK.marks (Flg.vars (flg_of_anaSide hK.ana))⟩,
+    hC.marks.congr hK.marks (by have := flg_of_anaSide hK.ana; exact Flg.vars this)⟩,
     by rw [hana.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1]; exact hnp, hK.refs⟩)
 
 /-- The facts kept from the state before the assumptions to the state `t2`. -/
@@ -372,7 +372,7 @@ theorem oin_base {Φ : (Nat → Bool) → Prop} {s0 S t2 A r : Solver} {cand : R
       X.propagate = Y.propagate ∧ X.frameTrail = Y.frameTrail ∧ X.frameDecision = Y.frameDecision := by
     rw [← hY]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   have hSM : SFrM X Y := by
-    rw [← hY]; exact ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, fun _ h => h, rfl⟩
+    rw [← hY]; exact ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, fun _ h => h, rfl, rfl⟩
   have hVX := hVY.of_same hSM
   have eT : X.IsTrue = A.IsTrue := by funext l; unfold IsTrue; rw [eXY.1, hAF.values]
   have eF : X.IsFalse = A.IsFalse := by funext l; unfold IsFalse; rw [eXY.1, hAF.values]

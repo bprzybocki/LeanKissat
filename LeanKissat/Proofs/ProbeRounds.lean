@@ -362,7 +362,7 @@ theorem BBI.root (hS : SearchInv Φ S) (hz : BBI Φ S x) (hT : x.trailL = []) (h
   have hp : x.propagate = 0 := by have := hz.prop; rw [hT] at this; simpa using this
   have hF : SFr (scratchOf S x) S :=
     ⟨⟨rfl, rfl, rfl, rfl, rfl, by show x.level = S.level; rw [hl, hSl], rfl, by show x.propagate = S.propagate; rw [hp, hSp], rfl, rfl⟩,
-      rfl, rfl, rfl, rfl, rfl, hz.act, hz.fx, DecStep.of_eq rfl rfl rfl, rfl⟩
+      rfl, rfl, rfl, rfl, rfl, hz.act, hz.fx, DecStep.of_eq rfl rfl rfl, rfl, rfl⟩
   have hS1 := hF.searchInv hS
   have e := eq_withLR_of_strip hz.strip hv
   have hT' : x.asg.trail.view = (scratchOf S x).asg.trail.view := by
@@ -392,7 +392,9 @@ theorem learnedUnit_spec (hS : SearchInv Φ s) {x : Lit} (hx : s.ValidLit x)
     fun e => hS.incons (by rw [← Flg.inconsistent hflg]; exact e), by rw [Flg.watching hflg]; exact hS.watching,
     hS.imp.flg hflg, hS.marks.congr (assign_marks _ _ _ _ _ _) (Flg.vars hflg),
     hS.ll.congr (assign_lastLearned _ _ _ _ _ _) (by unfold refsL; rw [assign_arena]),
-    hS.act.assign hc hx hun hnv _ _ _ _⟩, ⟨assign_irrMono hc hx hun, IMap.of_flg hflg⟩⟩
+    hS.act.assign hc hx hun hnv _ _ _ _,
+    hS.x.congr (assign_arena _ _ _ _ _ _) (assign_watches _ _ _ _ _ _) (assign_lkey _ _ _ _ _ _)⟩,
+    ⟨assign_irrMono hc hx hun, IMap.of_flg hflg⟩⟩
   · have hc'' : s.InDB c := (inDB_congr (assign_watches _ _ _ _ _ _) (assign_arena _ _ _ _ _ _) c).mp hc'
     unfold InvS; rw [a4]; exact a2 _ c hS.inv.levelOK.propLe (hS.invS c hc'')
   · have := hana; simp only [anaSide, Prod.mk.injEq] at this; rw [this.1]; exact hS.clauseEmpty
@@ -723,7 +725,7 @@ theorem schedule_candOK {s : Solver} (hsm : s.vars.toNat < 2 ^ 30) : CandOK s s.
 
 theorem sfr_setBB (t : Solver) (idx : UInt32) (l : Lit) (on : Bool) : SFr (t.setVarFlag idx (backboneBit l) on) t :=
   ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, (setVarFlag_bb t idx l on).1,
-    (setVarFlag_bb t idx l on).2, DecStep.of_eq rfl rfl rfl, rfl⟩
+    (setVarFlag_bb t idx l on).2, DecStep.of_eq rfl rfl rfl, rfl, rfl⟩
 
 theorem keep_sfr (s : Solver) (cands : Array Lit) : SFr (s.keepBackboneCandidates cands) s := by
   unfold keepBackboneCandidates

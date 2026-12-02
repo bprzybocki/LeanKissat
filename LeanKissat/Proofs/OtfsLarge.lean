@@ -473,7 +473,18 @@ theorem LgRel.ws {s t : Solver} {R : Ref} {uip w l1 : Lit} {F : List Lit} (h : L
     have h3 := (hW.live r hl).1
     exact ⟨lit_eq_of_clauseL (h.cl r hr hne') (by omega), lit_eq_of_clauseL (h.cl r hr hne') (by omega)⟩
   refine ⟨h.words, fun l b r he => ?_, fun r hr => ?_, fun a b hab => ?_, by rw [f6]; exact hW.delayed,
-    by rw [h.wsize, f12]; exact hW.watchesSize, by rw [f12]; exact hW.varsBound, binCnt_of_count h.count_bin hW.binCnt⟩
+    by rw [h.wsize, f12]; exact hW.watchesSize, by rw [f12]; exact hW.varsBound, binCnt_of_count h.count_bin hW.binCnt,
+    fun l hl => by
+      rw [f12] at hl
+      have g := hW.live R hR
+      have hv : ∀ x ∈ s.clauseL R, l ≠ x := fun x hx e => by
+        subst e; have := validLit_lt (g.2.2.2.2.2.2 _ hx); omega
+      have hm0 : s.lit0 R ∈ s.clauseL R := lit_mem_litsL _ _ _ (by have := g.1; omega)
+      have hm1 : s.lit1 R ∈ s.clauseL R := lit_mem_litsL _ _ _ (by have := g.1; omega)
+      have hu : l ≠ uip := by rcases huw with ⟨e1, _⟩ | ⟨e1, _⟩ <;> rw [e1] <;> apply hv <;> assumption
+      have hw' : l ≠ w := by rcases huw with ⟨_, e1⟩ | ⟨_, e1⟩ <;> rw [e1] <;> apply hv <;> assumption
+      have hl1' : l ≠ l1 := hv l1 (hsub l1 (h.permR.mem_iff.mp hl1mem))
+      rw [h.entries l, ite_eq_right hu, ite_eq_right hw', ite_eq_right hl1']; exact hW.high l hl⟩
   · -- entries point to clauses
     by_cases hr : r = R
     · subst hr
@@ -615,11 +626,14 @@ structure OFr (t s : Solver) : Prop where
   eliminated : t.eliminated = s.eliminated
   etrail : t.etrail = s.etrail
 
+theorem lfTuple_li {s t : Solver} (h : lfTuple t = lfTuple s) : LKey t = LKey s := by
+  unfold lfTuple at h; simp only [Prod.mk.injEq] at h; exact anaSide_li h.2.1
+
 theorem OFr.of_lf {s t : Solver} (h : lfTuple t = lfTuple s) : OFr t s := by
   unfold lfTuple anaSide at h
   simp only [Prod.mk.injEq] at h
   obtain ⟨h1, ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, _, _, a16, a17, a18, a19, a20, a21, a22, a23,
-    a24⟩, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15⟩ := h
+    a24, _⟩, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15⟩ := h
   exact ⟨h1, h3, h4, h5, h6, h7, h8, h9, h10, h11, a18, a8, a11, a1, a2, a9, a10, a13, a12, a16, a17, a19, a3, a4,
     a5, a6, a7, h12, h13, a20, h14, h15, a21, a22, a23, a24⟩
 
@@ -647,6 +661,7 @@ structure ONext (Φ : (Nat → Bool) → Prop) (s t : Solver) (c : CRef) (L : Na
   refs : t.refsL = s.refsL
   mono : IrrMono s t
   act : ActInv s → ActInv t
+  x : XInv s → XInv t
 
 /-- The invariants after large strengthening of the reason of `uip`. -/
 theorem large_next {Φ : (Nat → Bool) → Prop} {s : Solver} {L P p : Nat} {uip : Lit}
@@ -849,7 +864,8 @@ theorem large_next {Φ : (Nat → Bool) → Prop} {s : Solver} {L P p : Nat} {ui
         have := congrArg List.length hab
         rw [clauseL_eq_litsL, length_litsL, H.sizeR] at this; simp at this; omega
     · rw [eFr, invSAt_congr f1 f4]; exact hinvP d hd'
-  refine ⟨⟨hinvA, hstale, hstp, hconf, hinvP', OFr.of_lf H.lf, H.refs, ?_, fun ha => ?_⟩, fun x hx => ?_, H.red R hRr,
+  refine ⟨⟨hinvA, hstale, hstp, hconf, hinvP', OFr.of_lf H.lf, H.refs, ?_, fun ha => ?_, fun hx => ?_⟩, fun x hx => ?_,
+    H.red R hRr,
     fun x hx hne => ⟨hlive' x, H.cl x hx hne⟩⟩
   · apply IrrMono.of_large
     · intro r hr hred
@@ -862,6 +878,11 @@ theorem large_next {Φ : (Nat → Bool) → Prop} {s : Solver} {L P p : Nat} {ui
     rcases hInDB c hc with rfl | hc'
     · exact ⟨_, (inDB_iff _ _).mpr (Or.inl ⟨R, hlive, rfl⟩), (hDsub x hx).1⟩
     · exact ⟨c, hc', hx⟩
+  · refine hx.of_new (lfTuple_li H.lf) (fun r hr => ⟨(hlive' r).mp hr, H.red _ ((hlive' r).mp hr).1⟩)
+      (fun x hx => by rw [H.refs]; exact hx) (fun d hd => ?_)
+    · rcases hInDB d hd with rfl | hd'
+      · exact Or.inr ((hx.taut R hlive).sub (fun y hy => (hDsub y hy).1))
+      · exact Or.inl hd'
   · have hxs := hDsub x hx
     have hax := hante x hxs.1 hxs.2
     by_cases h0 : s.lvl x = 0

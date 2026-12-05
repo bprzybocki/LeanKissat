@@ -71,23 +71,16 @@ theorem sweepClause_impK (s : Solver) (m : Lit → Lit) (first : Ref) (st : Swee
   · rfl
   · exact scTail_impK _ _ _ _ _
 
-theorem sweepLoop_impK (m : Lit → Lit) (first endRef : Ref) : ∀ (fuel : Nat) (s : Solver) (st : SweepState) (src : Ref),
-    impK (s.sweepLoop m first endRef st src fuel).1 = impK s := by
-  intro fuel
-  induction fuel with
-  | zero => intro s st src; rfl
-  | succ n ih =>
-    intro s st src
-    unfold sweepLoop
-    split
-    · rfl
-    · rw [ih, sweepClause_impK]
+theorem sweepLoop_impK (m : Lit → Lit) (first endRef : Ref) (s : Solver) (st : SweepState) (src : Ref) :
+    impK (s.sweepLoop m first endRef st src).1 = impK s :=
+  sweepLoop_gen (fun t => impK t = impK s) m first endRef
+    (fun t st src h => (sweepClause_impK t m first st src).trans h) s st src rfl
 
 theorem sweep_impK (w : Solver) (start : Ref) (m : Lit → Lit) :
     impK (w.sparseSweepGarbageClauses start m).2 = impK w := by
   unfold sparseSweepGarbageClauses
   dsimp only
-  generalize hR : w.sweepLoop m start (UInt32.ofNat w.arena.sizeWards) _ start w.arena.sizeWards = R
+  generalize hR : w.sweepLoop m start (UInt32.ofNat w.arena.sizeWards) _ start = R
   have hi : impK R.1 = impK w := by rw [← hR, sweepLoop_impK]
   obtain ⟨r1, st⟩ := R
   dsimp only at hi ⊢

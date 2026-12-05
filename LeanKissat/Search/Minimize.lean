@@ -327,28 +327,40 @@ def shrinkAlongReason (s : Solver) (level : UInt32) (uip : Lit) (resolveLarge : 
   else if resolveLarge then s.shrinkAlongLarge level uip (s.reasonIdx idx)
   else (0, true, s)
 
-/-- Trail walk of `shrink_block`: find the previous shrinkable trail literal at or
-  before position `t`. Returns the literal and the position before it. -/
+/-- Trail walk of `shrink_block` (`do uip = *t--; while (!shrinkable)`): the previous shrinkable
+  trail literal at or before position `t`, and its position. At `t = 0` with a literal that is
+  not shrinkable C would read before the trail; this boundary is unreachable
+  (`findShrinkable_spec`). -/
 def findShrinkable (s : Solver) (t : Nat) : Lit × Nat :=
   let lit := s.asg.trail.get! t
-  if s.abit (IDX lit) ABits.shrinkable then (lit, t - 1)
+  if s.abit (IDX lit) ABits.shrinkable then (lit, t)
   else if h : t = 0 then (lit, 0)
   else findShrinkable s (t - 1)
 termination_by t
 
-/-- Main loop of `shrink_block`.
-  -- FUEL: bounded by the trail size (each round consumes one trail position). -/
-def shrinkBlockLoop (s : Solver) (level : UInt32) (resolveLarge : Bool) (opened t : Nat)
-    (fuel : Nat) : Lit × Bool × Solver :=
-  match fuel with
-  | 0 => (INVALID_LIT, true, s)
-  | fuel + 1 =>
-    let (uip, t) := s.findShrinkable t
-    if opened == 1 then (uip, false, s)
+theorem findShrinkable_le (s : Solver) : ∀ t, (s.findShrinkable t).2 ≤ t
+  | 0 => by rw [findShrinkable]; split <;> simp
+  | t + 1 => by
+    rw [findShrinkable]
+    split
+    · simp
+    · rw [dite_eq_right (by omega)]
+      have := findShrinkable_le s t; simp only [Nat.add_sub_cancel]; omega
+
+/-- Main loop of `shrink_block`. `n` is C's trail pointer `t` plus one (after reading the first
+  trail literal C's `t` is `begin_trail - 1`); it decreases in every round. At `n = 0` C would
+  read before the trail; this boundary is unreachable (`shrinkBlockLoop_spec`). -/
+def shrinkBlockLoop (s : Solver) (level : UInt32) (resolveLarge : Bool) (opened n : Nat) :
+    Lit × Bool × Solver :=
+  if _hn : n = 0 then (INVALID_LIT, true, s) else
+    let r := s.findShrinkable (n - 1)
+    if opened == 1 then (r.1, false, s)
     else
-      let (o, failed, s) := s.shrinkAlongReason level uip resolveLarge
-      if failed then (uip, true, s)
-      else shrinkBlockLoop s level resolveLarge (opened + o - 1) t fuel
+      let (o, failed, s) := s.shrinkAlongReason level r.1 resolveLarge
+      if failed then (r.1, true, s)
+      else shrinkBlockLoop s level resolveLarge (opened + o - 1) r.2
+termination_by n
+decreasing_by exact Nat.lt_of_le_of_lt (findShrinkable_le _ _) (by omega)
 
 /-- `shrink_literal` on the literals of the block `clause[p..e)`. -/
 def shrinkBlockLits (s : Solver) (level : UInt32) (p e : Nat) : Solver :=
@@ -384,25 +396,32 @@ def shrinkBlock (s : Solver) (beginBlock endBlock : Nat) (level : UInt32) (maxTr
   -- checked assertion: every block literal became shrinkable
   if s.shrinkable.size != before + opened then (0, s.resetShrinkable) else
   let resolveLarge := s.options.shrink > 1
-  let (uip, failed, s2) := s.shrinkBlockLoop level resolveLarge opened maxTrail (s.asg.trail.size + 1)
+  let (uip, failed, s2) := s.shrinkBlockLoop level resolveLarge opened (maxTrail + 1)
   if failed then (0, s2.resetShrinkable)
   else s2.shrunkenBlock beginBlock endBlock uip
 
-/-- Port of `next_block` (shrink.c): returns `(beginBlock, level, maxTrail)`. -/
-def nextBlock (s : Solver) (endBlock : Nat) : Nat × UInt32 × Nat := Id.run do
-  let mut level := INVALID_LEVEL
-  let mut maxTrail := 0
-  let mut b := endBlock
-  for _ in [0:endBlock] do
+/-- The loop of `next_block` (shrink.c) with `begin_block = b`: `while (begin_lits < begin_block)`. -/
+def nextBlockLoop (s : Solver) (b : Nat) (level : UInt32) (maxTrail : Nat) : Nat × UInt32 × Nat :=
+  if _h : 0 < b then
     let lit := s.clause.get! (b - 1)
     let idx := IDX lit
     let litLevel := s.levelIdx idx
-    if level == INVALID_LEVEL then level := litLevel
-    else if litLevel > level then break
-    b := b - 1
-    let tr := (s.trailIdx idx).toNat
-    if tr > maxTrail then maxTrail := tr
-  return (b, level, maxTrail)
+    if level != INVALID_LEVEL && litLevel > level then (b, level, maxTrail)
+    else
+      let level := if level == INVALID_LEVEL then litLevel else level
+      let tr := (s.trailIdx idx).toNat
+      s.nextBlockLoop (b - 1) level (if tr > maxTrail then tr else maxTrail)
+  else (b, level, maxTrail)
+termination_by b
+
+theorem nextBlockLoop_le (s : Solver) (b : Nat) (level : UInt32) (mt : Nat) :
+    (s.nextBlockLoop b level mt).1 ≤ b := by
+  fun_induction s.nextBlockLoop b level mt
+  all_goals (simp_all; try omega)
+
+/-- Port of `next_block` (shrink.c): returns `(beginBlock, level, maxTrail)`. -/
+def nextBlock (s : Solver) (endBlock : Nat) : Nat × UInt32 × Nat :=
+  s.nextBlockLoop endBlock INVALID_LEVEL 0
 
 /-- The literal loop of `minimize_block`. -/
 def minimizeBlockLoop (s : Solver) (p e minimized : Nat) : Nat × Solver :=
@@ -430,14 +449,35 @@ def minimizeAndShrinkBlock (s : Solver) (endBlock : Nat) : Nat × Solver :=
       (beginBlock, s)
     else (beginBlock, s)
 
-/-- Outer loop of `kissat_shrink_clause`. -/
+/-- `next_block` consumes at least one literal. -/
+theorem nextBlock_lt (s : Solver) {e : Nat} (he : 0 < e) : (s.nextBlock e).1 < e := by
+  unfold nextBlock
+  rw [nextBlockLoop, dite_eq_left he]
+  have := nextBlockLoop_le s (e - 1)
+  simp only [bne_self_eq_false, Bool.false_and, Bool.false_eq_true, ite_false, beq_self_eq_true, ite_true]
+  exact Nat.lt_of_le_of_lt (this _ _) (by omega)
+
+theorem minimizeAndShrinkBlock_lt (s : Solver) {e : Nat} (he : 0 < e) : (s.minimizeAndShrinkBlock e).1 < e := by
+  have := nextBlock_lt s he
+  unfold minimizeAndShrinkBlock
+  generalize s.nextBlock e = nb at this
+  obtain ⟨b, level, maxTrail⟩ := nb
+  simp only at this ⊢
+  split
+  · exact this
+  · generalize s.shrinkBlock b e level maxTrail = R
+    obtain ⟨n, s1⟩ := R
+    simp only
+    split <;> exact this
+
+/-- Outer loop of `kissat_shrink_clause`: `while (end_block != begin_lits)`. -/
 def shrinkClauseLoop (s : Solver) (endBlock : Nat) : Solver :=
   if _h : endBlock = 0 then s
   else
-    let (b, s) := s.minimizeAndShrinkBlock endBlock
-    if _hb : b < endBlock then shrinkClauseLoop s b
-    else s  -- unreachable: `next_block` consumes at least one literal
+    let r := s.minimizeAndShrinkBlock endBlock
+    shrinkClauseLoop r.2 r.1
 termination_by endBlock
+decreasing_by exact minimizeAndShrinkBlock_lt s (by omega)
 
 /-- Port of `kissat_shrink_clause` (shrink.c). -/
 def shrinkClause (s : Solver) : Solver :=

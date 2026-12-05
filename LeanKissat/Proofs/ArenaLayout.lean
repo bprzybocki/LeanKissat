@@ -18,6 +18,24 @@ namespace Arena
 
 /-! ### The extent of a clause -/
 
+/-- `scanTerm` with a fuel bound (proof-only specification). -/
+def actualWards.go (a : Arena) (p : Nat) : Nat → Nat
+  | 0 => p
+  | fuel + 1 => if a.words.get! p == INVALID_LIT then p + 1 else go a (p + 1) fuel
+
+theorem scanTerm_eq (a : Arena) : ∀ (n p : Nat), a.words.size - p = n → a.scanTerm p = actualWards.go a p n := by
+  intro n
+  induction n with
+  | zero =>
+    intro p h
+    rw [scanTerm, dite_eq_right (by omega)]; rfl
+  | succ n ih =>
+    intro p h
+    rw [scanTerm, dite_eq_left (by omega), actualWards.go]
+    split
+    · rfl
+    · exact ih (p + 1) (by omega)
+
 theorem go_ge (a : Arena) : ∀ (fuel p : Nat), p ≤ actualWards.go a p fuel := by
   intro fuel
   induction fuel with
@@ -105,10 +123,12 @@ theorem ext_of_not_shrunken (a : Arena) (x : Ref) (h : a.shrunken x = false) : a
 
 theorem actualWards_eq_ext (a : Arena) (x : Ref) : a.actualWards x = wardsOfClause (a.ext x) := by
   unfold actualWards ext wardsOfClause litPos base
+  dsimp only
+  rw [scanTerm_eq a _ _ rfl]
   split
   · have := go_ge a (a.words.size - (4 * x.toNat + 3 + 0 + (a.size x).toNat)) (4 * x.toNat + 3 + 0 + (a.size x).toNat)
-    simp only at this ⊢; omega
-  · simp only; omega
+    omega
+  · omega
 
 /-- The terminator of a shrunken clause exists inside the arena. -/
 def TermOK (a : Arena) (x : Ref) : Prop :=

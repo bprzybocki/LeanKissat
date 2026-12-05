@@ -7,6 +7,24 @@ Reordering decisions by clause-size weights (`reorder.c`).
 namespace LeanKissat
 namespace Solver
 
+/-- The binary watches of `lit` from position `p` in `compute_weights` (reorder.c,
+  `all_binary_blocking_watches`): each binary clause adds `w` to the weights of both literals. -/
+def binWeightLoop (s : Solver) (lit : Lit) (ws : WVec) (w : Float) (p : Nat) (weights : FloatArray) :
+    FloatArray :=
+  if _h : p < ws.size then
+    let watch := ws.get! p
+    if !watchIsBinary watch then binWeightLoop s lit ws w (p + 2) weights
+    else
+      let other := watchLit watch
+      if other < lit then binWeightLoop s lit ws w (p + 1) weights
+      else if !s.isActive (IDX other) then binWeightLoop s lit ws w (p + 1) weights
+      else
+        let weights := weights.set! lit.toNat (weights.get! lit.toNat + w)
+        let weights := weights.set! other.toNat (weights.get! other.toNat + w)
+        binWeightLoop s lit ws w (p + 1) weights
+  else weights
+termination_by ws.size - p
+
 /-- Port of `compute_weights` (reorder.c). The result is indexed by literals,
   except that entry `idx` of every active variable `idx` is overwritten by its
   combined variable weight (exactly as in C, which reuses the array). -/
@@ -47,20 +65,7 @@ def computeWeights (s : Solver) : FloatArray := Id.run do
   for l in [0:lits] do
     let lit := UInt32.ofNat l
     if !s.isActive (IDX lit) then continue
-    let ws := s.watchesOf lit
-    let mut p := 0
-    for _ in [0:ws.size] do
-      if p ≥ ws.size then break
-      let watch := ws.get! p
-      if !watchIsBinary watch then
-        p := p + 2
-        continue
-      p := p + 1
-      let other := watchLit watch
-      if other < lit then continue
-      if !s.isActive (IDX other) then continue
-      weights := weights.set! l (weights.get! l + w)
-      weights := weights.set! other.toNat (weights.get! other.toNat + w)
+    weights := s.binWeightLoop lit (s.watchesOf lit) w 0 weights
   for i in [0:s.vars.toNat] do
     if !s.isActive (UInt32.ofNat i) then continue
     let pos := weights.get! (2 * i)

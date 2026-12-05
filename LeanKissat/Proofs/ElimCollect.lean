@@ -141,28 +141,28 @@ structure DSI (A a : Arena) (src dst : Ref) (first last : Option Ref) (D R : Lis
   firstM : ∀ f, first = some f → ∃ p ∈ P, p.2 = f
   firstR : ∀ p ∈ P, a.redundant p.2 = true → ∃ f, first = some f ∧ f.toNat ≤ p.2.toNat
 
-theorem dsl_garbage (endRef : Ref) (a : Arena) (src dst : Ref) (first last : Option Ref) (fuel : Nat)
-    (h1 : ¬ src ≥ endRef) (h2 : a.garbage src = true) :
-    Solver.denseSweepLoop endRef a src dst first last (fuel + 1) =
-      Solver.denseSweepLoop endRef a (a.nextClause src) dst first last fuel := by
-  rw [Solver.denseSweepLoop, ite_eq_right h1]; dsimp only; rw [ite_eq_left h2]
+theorem dsl_garbage (endRef : Ref) (a : Arena) (src dst : Ref) (first last : Option Ref)
+    (h1 : src < endRef) (hn : src < a.nextClause src) (h2 : a.garbage src = true) :
+    Solver.denseSweepLoop endRef a src dst first last =
+      Solver.denseSweepLoop endRef a (a.nextClause src) dst first last := by
+  rw [Solver.denseSweepLoop, dite_eq_left h1, dite_eq_left hn]; dsimp only; rw [ite_eq_left h2]
 
-theorem dsl_move (endRef : Ref) (a : Arena) (src dst : Ref) (first last : Option Ref) (fuel : Nat)
-    (h1 : ¬ src ≥ endRef) (h2 : a.garbage src = false) :
-    Solver.denseSweepLoop endRef a src dst first last (fuel + 1) =
+theorem dsl_move (endRef : Ref) (a : Arena) (src dst : Ref) (first last : Option Ref)
+    (h1 : src < endRef) (hn : src < a.nextClause src) (h2 : a.garbage src = false) :
+    Solver.denseSweepLoop endRef a src dst first last =
       Solver.denseSweepLoop endRef (denseMove a src dst) (a.nextClause src) ((denseMove a src dst).nextClause dst)
         (if !(denseMove a src dst).redundant dst then first else (if first.isNone then some dst else first))
-        (if !(denseMove a src dst).redundant dst then some dst else last) fuel := by
-  rw [Solver.denseSweepLoop, ite_eq_right h1]; dsimp only; rw [ite_eq_right (by rw [h2]; simp)]
+        (if !(denseMove a src dst).redundant dst then some dst else last) := by
+  rw [Solver.denseSweepLoop, dite_eq_left h1, dite_eq_left hn]; dsimp only; rw [ite_eq_right (by rw [h2]; simp)]
   show (match (if !(denseMove a src dst).redundant dst then (first, some dst)
       else (if first.isNone then some dst else first, last)) with
     | (first, last) => Solver.denseSweepLoop endRef (denseMove a src dst) (a.nextClause src)
-        ((denseMove a src dst).nextClause dst) first last fuel) = _
+        ((denseMove a src dst).nextClause dst) first last) = _
   cases (denseMove a src dst).redundant dst <;> rfl
 
 theorem dsl_step {A a : Arena} (hA : A.Layout) {src dst : Ref} {first last : Option Ref} {D R : List Ref}
     {P : List (Ref × Ref)} (h : DSI A a src dst first last D (src :: R) P) :
-    (src.toNat < A.sizeWards) ∧
+    (src.toNat < A.sizeWards) ∧ src < a.nextClause src ∧
     (a.garbage src = true → DSI A a (a.nextClause src) dst first last (D ++ [src]) R P) ∧
     (a.garbage src = false → DSI A (denseMove a src dst) (a.nextClause src) ((denseMove a src dst).nextClause dst)
       (if !(denseMove a src dst).redundant dst then first else (if first.isNone then some dst else first))
@@ -181,7 +181,8 @@ theorem dsl_step {A a : Arena} (hA : A.Layout) {src dst : Ref} {first last : Opt
     (hreg.mono (Nat.le_refl _) (by have := wardsOfClause_mono hse; omega))
   have hg : a.garbage src = A.garbage src := by unfold garbage; exact (flag_eq_of_word0 c0 _).symm
   have hsplit : (D ++ [src]) ++ R = A.chain 0 A.sizeWards := by rw [← h.split]; simp
-  refine ⟨hlt, fun hgt => ?_, fun hgf => ?_⟩
+  refine ⟨hlt, by rw [UInt32.lt_iff_toNat_lt, hnc, hnext]; have := wardsOfClause_pos (A.ext src); omega,
+    fun hgt => ?_, fun hgf => ?_⟩
   · refine ⟨hsplit, by rw [hnc]; exact hrest, h.wsize, h.eq.mono (by rw [hnc]; omega) (Nat.le_refl _), h.newL,
       by rw [hnc]; have := h.le; omega, fun p hp => ?_, fun r hr hgr => ?_, h.lastI, h.firstM, h.firstR⟩
     · obtain ⟨k1, k2, k3⟩ := h.corr p hp; exact ⟨List.mem_append_left _ k1, k2, k3⟩
@@ -279,43 +280,35 @@ theorem dsl_step {A a : Arena} (hA : A.Layout) {src dst : Ref} {first last : Opt
           refine ⟨g, by simp, ?_⟩
           rw [← e]; exact Nat.le_of_lt (hold' q hq).1
 
-theorem dsl_spec {A : Arena} (hA : A.Layout) : ∀ (fuel : Nat) (a : Arena) (src dst : Ref) (first last : Option Ref)
-    (D R : List Ref) (P : List (Ref × Ref)), R.length ≤ fuel → DSI A a src dst first last D R P →
-    ∃ src' P', DSI A (Solver.denseSweepLoop (UInt32.ofNat A.sizeWards) a src dst first last fuel).1 src'
-      (Solver.denseSweepLoop (UInt32.ofNat A.sizeWards) a src dst first last fuel).2.1
-      (Solver.denseSweepLoop (UInt32.ofNat A.sizeWards) a src dst first last fuel).2.2.1
-      (Solver.denseSweepLoop (UInt32.ofNat A.sizeWards) a src dst first last fuel).2.2.2
+theorem dsl_spec {A : Arena} (hA : A.Layout) : ∀ (R : List Ref) (a : Arena) (src dst : Ref) (first last : Option Ref)
+    (D : List Ref) (P : List (Ref × Ref)), DSI A a src dst first last D R P →
+    ∃ src' P', DSI A (Solver.denseSweepLoop (UInt32.ofNat A.sizeWards) a src dst first last).1 src'
+      (Solver.denseSweepLoop (UInt32.ofNat A.sizeWards) a src dst first last).2.1
+      (Solver.denseSweepLoop (UInt32.ofNat A.sizeWards) a src dst first last).2.2.1
+      (Solver.denseSweepLoop (UInt32.ofNat A.sizeWards) a src dst first last).2.2.2
       (A.chain 0 A.sizeWards) [] P' := by
   have hb := hA.bound
   have hE : (UInt32.ofNat A.sizeWards).toNat = A.sizeWards := UInt32.toNat_ofNat_of_lt' (by simp [UInt32.size]; omega)
-  intro fuel
-  induction fuel with
-  | zero =>
-    intro a src dst first last D R P hf h
-    have hR : R = [] := List.eq_nil_of_length_eq_zero (by omega)
-    subst hR
+  intro R
+  induction R with
+  | nil =>
+    intro a src dst first last D P h
+    have hs : src.toNat = A.sizeWards := h.rest
     have hD : D = A.chain 0 A.sizeWards := by have := h.split; simpa using this
+    rw [Solver.denseSweepLoop, dite_eq_right (by rw [UInt32.lt_iff_toNat_lt, hE]; omega)]
     rw [hD] at h
     exact ⟨src, P, h⟩
-  | succ fuel ih =>
-    intro a src dst first last D R P hf h
-    cases R with
-    | nil =>
-      have hs : src.toNat = A.sizeWards := h.rest
-      have hD : D = A.chain 0 A.sizeWards := by have := h.split; simpa using this
-      rw [Solver.denseSweepLoop, ite_eq_left (by rw [ge_iff_le, UInt32.le_iff_toNat_le, hE]; omega)]
-      rw [hD] at h
-      exact ⟨src, P, h⟩
-    | cons x R =>
-      have hx : x = src := h.rest.1
-      subst hx
-      obtain ⟨hlt, hG, hMv⟩ := dsl_step hA h
-      have h1 : ¬ x ≥ UInt32.ofNat A.sizeWards := by rw [ge_iff_le, UInt32.le_iff_toNat_le, hE]; omega
-      cases hg : a.garbage x
-      · rw [dsl_move _ _ _ _ _ _ _ h1 hg]
-        exact ih _ _ _ _ _ _ _ _ (by simp at hf; omega) (hMv hg)
-      · rw [dsl_garbage _ _ _ _ _ _ _ h1 hg]
-        exact ih _ _ _ _ _ _ _ _ (by simp at hf; omega) (hG hg)
+  | cons x R ih =>
+    intro a src dst first last D P h
+    have hx : x = src := h.rest.1
+    subst hx
+    obtain ⟨hlt, hn, hG, hMv⟩ := dsl_step hA h
+    have h1 : x < UInt32.ofNat A.sizeWards := by rw [UInt32.lt_iff_toNat_lt, hE]; omega
+    cases hg : a.garbage x
+    · rw [dsl_move _ _ _ _ _ _ h1 hn hg]
+      exact ih _ _ _ _ _ _ _ (hMv hg)
+    · rw [dsl_garbage _ _ _ _ _ _ h1 hn hg]
+      exact ih _ _ _ _ _ _ _ (hG hg)
 
 theorem dsi_init {A : Arena} (hA : A.Layout) : DSI A A 0 0 none none [] (A.chain 0 A.sizeWards) [] := by
   refine ⟨rfl, layoutFrom_iff.mp hA.chain, rfl, fun _ _ _ => rfl, rfl, Nat.le_refl _, fun p hp => by simp at hp,
@@ -370,7 +363,7 @@ theorem dense_final {A a : Arena} (hA : A.Layout) {src dst : Ref} {first last : 
 
 /-- The result of the sweep loop of `kissat_dense_collect`. -/
 def dRes (A : Arena) : Arena × Ref × Option Ref × Option Ref :=
-  Solver.denseSweepLoop (UInt32.ofNat A.sizeWards) A 0 0 none none A.sizeWards
+  Solver.denseSweepLoop (UInt32.ofNat A.sizeWards) A 0 0 none none
 
 /-- The compacted arena. -/
 def dArena (r : Arena × Ref × Option Ref × Option Ref) : Arena := { words := r.1.words.shrink (4 * r.2.1.toNat) }
@@ -381,7 +374,7 @@ theorem denseSweep_spec {A : Arena} (hA : A.Layout) :
   have hI := dsi_init hA
   have hlen : (A.chain 0 A.sizeWards).length ≤ A.sizeWards := by
     have := (layoutFrom_iff.mp hA.chain).length_le; simp at this; omega
-  obtain ⟨src', P', h⟩ := dsl_spec hA A.sizeWards A 0 0 none none [] _ [] hlen hI
+  obtain ⟨src', P', h⟩ := dsl_spec hA _ A 0 0 none none [] [] hI
   change DSI A (dRes A).1 src' (dRes A).2.1 (dRes A).2.2.1 (dRes A).2.2.2 _ [] P' at h
   refine ⟨P', dense_final hA h, ?_⟩
   have hs : src'.toNat = A.sizeWards := h.rest
@@ -452,7 +445,7 @@ theorem denseCollect_eq (s : Solver) : s.denseCollect = { s with
     lastLearned := #[INVALID_REF, INVALID_REF, INVALID_REF, INVALID_REF] } := by
   unfold denseCollect Arena.dArena Arena.dRes
   dsimp only
-  generalize denseSweepLoop (UInt32.ofNat s.arena.sizeWards) s.arena 0 0 none none s.arena.sizeWards = r
+  generalize denseSweepLoop (UInt32.ofNat s.arena.sizeWards) s.arena 0 0 none none = r
   obtain ⟨a, d, f, l⟩ := r
   dsimp only
   unfold updateFirstReducibleEnd updateLastIrredundantEnd resetLastLearned dcFR dcLI

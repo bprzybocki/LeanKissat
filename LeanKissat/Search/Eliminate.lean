@@ -148,44 +148,48 @@ def elimFuel (s : Solver) : Nat :=
   4 * (s.arena.words.size + occs + s.vars.toNat + 1) * (s.options.eliminateclslim + 2) *
     (s.options.eliminateocclim + s.bounds.eliminateAdditionalClauses.toNat + 2)
 
-/-- The rounds of `eliminate_variables` (eliminate.c) from round `round`. -/
-def elimRounds (limit : UInt64) (forward : Bool) (round : Nat) (s : Solver) : Nat → Solver
-  | 0 => { s with notPorted := true }
-  | fuel + 1 =>
-    let round := round + 1
-    -- `.inl`: the inconsistent state after forward subsumption
-    let r : Solver ⊕ (Bool × Solver) :=
-      if forward then
-        let propagate := s.propagate
-        let (complete, s) := s.forwardSubsumeDuringElimination
-        if s.inconsistent then .inl s else
-        let s := s.flushLargeConnected
-        let s := s.connectIrredundantLargeClauses
-        let s := { s with propagate := propagate }
-        let s := s.flushUnitsWhileConnected
-        if s.inconsistent then .inl s else .inr (complete, s)
-      else .inr (true, s.connectIrredundantLargeClauses)
-    match r with
-    | .inl s => s
-    | .inr (complete, s) =>
-      let s := s.scheduleVariables
-      let (complete, eliminated, s) := elimLoop limit complete 0 s (elimFuel s)
-      let complete := if eliminated != 0 then false else complete
-      let s := if !s.inconsistent then s.flushLargeConnected.denseCollect else s
-      if s.inconsistent then s else
-      let s := { s with schedule := s.schedule.release }
-      if complete then s
-      else if round == s.options.eliminaterounds then s
-      else if s.stats.eliminate_resolutions > limit then s
-      else if s.terminationFlagged then s
-      else elimRounds limit forward round s fuel
-  -- `notPorted` is never set on the paths of C (the number of rounds is at most `eliminaterounds`)
+/-- The rounds of `eliminate_variables` (eliminate.c) after round `round` (C: `int round`, at most
+  `rounds`). `rounds` is `GET_OPTION (eliminaterounds)`, read once (the options do not change during
+  elimination). The test `round == GET_OPTION (eliminaterounds)` bounds the rounds. -/
+def elimRounds (limit : UInt64) (forward : Bool) (rounds round : UInt32) (s : Solver) : Solver :=
+  -- `round + 1` is the current round (C: `round++`)
+  -- `.inl`: the inconsistent state after forward subsumption
+  let r : Solver ⊕ (Bool × Solver) :=
+    if forward then
+      let propagate := s.propagate
+      let (complete, s) := s.forwardSubsumeDuringElimination
+      if s.inconsistent then .inl s else
+      let s := s.flushLargeConnected
+      let s := s.connectIrredundantLargeClauses
+      let s := { s with propagate := propagate }
+      let s := s.flushUnitsWhileConnected
+      if s.inconsistent then .inl s else .inr (complete, s)
+    else .inr (true, s.connectIrredundantLargeClauses)
+  match r with
+  | .inl s => s
+  | .inr (complete, s) =>
+    let s := s.scheduleVariables
+    let (complete, eliminated, s) := elimLoop limit complete 0 s (elimFuel s)
+    let complete := if eliminated != 0 then false else complete
+    let s := if !s.inconsistent then s.flushLargeConnected.denseCollect else s
+    if s.inconsistent then s else
+    let s := { s with schedule := s.schedule.release }
+    if complete then s
+    else if h : round + 1 == rounds then s
+    else if s.stats.eliminate_resolutions > limit then s
+    else if s.terminationFlagged then s
+    else elimRounds limit forward rounds (round + 1) s
+termination_by (rounds - (round + 1)).toNat
+decreasing_by
+  have h' : (round + 1).toNat ≠ rounds.toNat := fun e => h (by simp [UInt32.toNat_inj.mp e])
+  simp only [UInt32.toNat_sub, UInt32.toNat_add, UInt32.toNat_one] at h' ⊢
+  have := UInt32.toNat_lt rounds; have := UInt32.toNat_lt round
+  omega
 
 /-- Port of `eliminate_variables` (eliminate.c). -/
 def eliminateVariables (s : Solver) : Solver :=
-  let (limit, o) := s.effortLimit s.stats.eliminate_resolutions s.options.eliminateeffort
-  let s := if o then { s with overflowed := true } else s
-  let s := elimRounds limit (s.options.forward != 0) 0 s (s.options.eliminaterounds + 1)
+  let limit := s.effortLimit s.stats.eliminate_resolutions s.options.eliminateeffort
+  let s := elimRounds limit (s.options.forward != 0) (UInt32.ofNat s.options.eliminaterounds) 0 s
   let remain := s.schedule.sizeHeap
   let s := { s with schedule := s.schedule.release }
   if s.inconsistent then s else

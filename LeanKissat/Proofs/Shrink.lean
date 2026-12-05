@@ -238,7 +238,7 @@ namespace Solver
 theorem findShrinkable_spec (s0 s : Solver) (hs : AF s s0) :
     ∀ t, t < s0.trailL.length → 1 ≤ shCount s0 s t →
     ∃ p, p ≤ t ∧ s0.trailL[p]? = some (s.findShrinkable t).1 ∧ s.isSh (IDX (s.findShrinkable t).1) = true ∧
-      (s.findShrinkable t).2 = p - 1 ∧ shCount s0 s t = (s0.trailL.take p).countP (fun l => s.isSh (IDX l)) + 1 ∧
+      (s.findShrinkable t).2 = p ∧ shCount s0 s t = (s0.trailL.take p).countP (fun l => s.isSh (IDX l)) + 1 ∧
       (∀ q, p < q → q ≤ t → ∀ l, s0.trailL[q]? = some l → s.isSh (IDX l) = false) := by
   intro t
   induction t with
@@ -514,27 +514,25 @@ def ShOut (s0 : Solver) (B : List Lit) (s : Solver) (r : Lit × Bool × Solver) 
     ∀ y, s0.IsFalse y → 0 < s0.lvl y → r.2.2.isSh (IDX y) = true → IDX y ≠ IDX r.1 →
       RCE s0 r.2.2 r.2.2.shrinkable.view y)
 
-theorem shrinkBlockLoop_succ (s : Solver) (level : UInt32) (rl : Bool) (opened t fuel : Nat) :
-    s.shrinkBlockLoop level rl opened t (fuel + 1) =
+theorem shrinkBlockLoop_pos (s : Solver) (level : UInt32) (rl : Bool) (opened t : Nat) :
+    s.shrinkBlockLoop level rl opened (t + 1) =
       (if opened == 1 then ((s.findShrinkable t).1, false, s)
        else
          let r := s.shrinkAlongReason level (s.findShrinkable t).1 rl
          if r.2.1 then ((s.findShrinkable t).1, true, r.2.2)
-         else r.2.2.shrinkBlockLoop level rl (opened + r.1 - 1) (s.findShrinkable t).2 fuel) := by
-  rw [shrinkBlockLoop]
+         else r.2.2.shrinkBlockLoop level rl (opened + r.1 - 1) (s.findShrinkable t).2) := by
+  rw [shrinkBlockLoop, dite_eq_right (by omega)]; rfl
 
+/-- The loop runs on C's trail pointer plus one, `t + 1`; it never reaches the boundary `0`. -/
 theorem shrinkBlockLoop_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : Nat} (hb : DBase Φ s0 L)
     (B : List Lit) (level : UInt32) (rl : Bool) :
-    ∀ fuel (s : Solver) (opened t : Nat), ShInv s0 B s t opened → 1 ≤ opened →
-    ShOut s0 B s (s.shrinkBlockLoop level rl opened t fuel) := by
-  intro fuel
-  induction fuel with
-  | zero =>
-    intro s opened t h _
-    exact ⟨h.fin, fun j hj => hj, fun j hj => hj, fun hf => absurd hf (by simp [shrinkBlockLoop])⟩
-  | succ fuel ih =>
-    intro s opened t h hop
-    rw [shrinkBlockLoop_succ]
+    ∀ t (s : Solver) (opened : Nat), ShInv s0 B s t opened → 1 ≤ opened →
+    ShOut s0 B s (s.shrinkBlockLoop level rl opened (t + 1)) := by
+  intro t
+  induction t using Nat.strongRecOn with
+  | ind t ih =>
+    intro s opened h hop
+    rw [shrinkBlockLoop_pos]
     obtain ⟨p, hpt, hp, hsh, ht', hcnt, hgap⟩ :=
       findShrinkable_spec s0 s h.af t h.tlt (by rw [← h.count]; exact hop)
     generalize s.findShrinkable t = F at hp hsh ht' hcnt hgap ⊢
@@ -617,7 +615,9 @@ theorem shrinkBlockLoop_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : N
         · unfold shCount
           rw [show p - 1 + 1 = p by omega]
           have := r1.count; rw [hcnt'] at this; omega
-      obtain ⟨q1, q2, q3, q4⟩ := ih s' (opened + o - 1) (p - 1) hinv (by omega)
+      have hq := ih (p - 1) (by omega) s' (opened + o - 1) hinv (by omega)
+      rw [Nat.sub_add_cancel hp1] at hq
+      obtain ⟨q1, q2, q3, q4⟩ := hq
       rw [ht']
       exact ⟨q1, fun j hj => q2 j (r4 j hj), fun j hj => q3 j (r3 j hj), q4⟩
 
@@ -1316,9 +1316,9 @@ theorem shrinkBlock_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : Nat} 
   have hall := n3 hlen
   have hinv : ShInv s0 s.clause.view s1 maxTrail (e - b) := by
     have := i1; rw [n1, hlen] at this; exact this
-  have hout := shrinkBlockLoop_spec hb s.clause.view level (s1.options.shrink > 1) (s1.asg.trail.size + 1)
-    s1 (e - b) maxTrail hinv (by omega)
-  generalize s1.shrinkBlockLoop level (s1.options.shrink > 1) (e - b) maxTrail (s1.asg.trail.size + 1) = R at hout ⊢
+  have hout := shrinkBlockLoop_spec hb s.clause.view level (s1.options.shrink > 1) maxTrail
+    s1 (e - b) hinv (by omega)
+  generalize s1.shrinkBlockLoop level (s1.options.shrink > 1) (e - b) (maxTrail + 1) = R at hout ⊢
   obtain ⟨uip, failed, s2⟩ := R
   obtain ⟨o1, o2, o3, o4⟩ := hout
   simp only at o1 o2 o3 o4 ⊢
@@ -1495,15 +1495,14 @@ theorem shrinkClauseLoop_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : 
     rw [shrinkClauseLoop]
     split
     · exact ⟨h, rfl, fun _ h => h⟩
+    rename_i hE0
+    have hbE := minimizeAndShrinkBlock_lt s (show 0 < E by omega)
     obtain ⟨a1, a2, a3, a4⟩ := minimizeAndShrinkBlock_spec hb h hes hpre
-    generalize s.minimizeAndShrinkBlock E = R at a1 a2 a3 a4 ⊢
+    generalize s.minimizeAndShrinkBlock E = R at a1 a2 a3 a4 hbE ⊢
     obtain ⟨b, s1⟩ := R
-    simp only at a1 a2 a3 a4 ⊢
-    split
-    · rename_i hbE
-      obtain ⟨c1, c2, c3⟩ := ih b hbE s1 a1 (by rw [a2]; omega) (fun q hq => a4 q hq (by omega))
-      exact ⟨c1, by rw [c2, a2], fun i hi => c3 i (a3 i hi)⟩
-    · exact ⟨a1, a2, a3⟩
+    simp only at a1 a2 a3 a4 hbE ⊢
+    obtain ⟨c1, c2, c3⟩ := ih b hbE s1 a1 (by rw [a2]; omega) (fun q hq => a4 q hq (by omega))
+    exact ⟨c1, by rw [c2, a2], fun i hi => c3 i (a3 i hi)⟩
 
 end Solver
 end LeanKissat

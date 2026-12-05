@@ -24,23 +24,27 @@ def existsLargeAllPolarity (s : Solver) (negative : Bool) : Bool := Id.run do
     if !ok then return true
   return false
 
+/-- The binary watches of `ws` from position `p` in `no_all_negative_clauses` (`negative`) and
+  `no_all_positive_clauses` (lucky.c): whether one has an active other literal of that polarity
+  (`all_binary_blocking_watches`). -/
+def luckyBinScan (s : Solver) (negative : Bool) (ws : WVec) (p : Nat) : Bool :=
+  if _h : p < ws.size then
+    let w := ws.get! p
+    if watchIsBinary w then
+      let other := watchLit w
+      if NEGATED other == negative && s.isActive (IDX other) then true
+      else luckyBinScan s negative ws (p + 1)
+    else luckyBinScan s negative ws (p + 2)
+  else false
+termination_by ws.size - p
+
 /-- Port of `no_all_negative_clauses` (lucky.c). -/
 def noAllNegativeClauses (s : Solver) : Bool := Id.run do
   if s.existsLargeAllPolarity true then return false
   for i in [0:s.vars.toNat] do
     let idx := UInt32.ofNat i
     if !s.isActive idx then continue
-    let notLit := NOT (LIT idx)
-    let ws := s.watchesOf notLit
-    let mut p := 0
-    for _ in [0:ws.size] do
-      if p ≥ ws.size then break
-      let w := ws.get! p
-      if watchIsBinary w then
-        let other := watchLit w
-        if NEGATED other && s.isActive (IDX other) then return false
-        p := p + 1
-      else p := p + 2
+    if s.luckyBinScan true (s.watchesOf (NOT (LIT idx))) 0 then return false
   return true
 
 /-- Port of `no_all_positive_clauses` (lucky.c). -/
@@ -49,17 +53,7 @@ def noAllPositiveClauses (s : Solver) : Bool := Id.run do
   for i in [0:s.vars.toNat] do
     let idx := UInt32.ofNat i
     if !s.isActive idx then continue
-    let lit := LIT idx
-    let ws := s.watchesOf lit
-    let mut p := 0
-    for _ in [0:ws.size] do
-      if p ≥ ws.size then break
-      let w := ws.get! p
-      if watchIsBinary w then
-        let other := watchLit w
-        if !NEGATED other && s.isActive (IDX other) then return false
-        p := p + 1
-      else p := p + 2
+    if s.luckyBinScan false (s.watchesOf (LIT idx)) 0 then return false
   return true
 
 /-- `kissat_internal_assume` with its preconditions checked: the literal is valid and

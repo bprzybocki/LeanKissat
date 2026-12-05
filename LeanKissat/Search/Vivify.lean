@@ -17,9 +17,9 @@ namespace Solver
 
 /-! ### Limits and delays (`kimits.c`) -/
 
-/-- `SET_EFFORT_LIMIT (LIMIT, NAME, START)` (kimits.h) for the counter value `start`, with the
-  overflow flag of the addition. -/
-def effortLimit (s : Solver) (start : UInt64) (effortOpt : Nat) : UInt64 × Bool :=
+/-- `SET_EFFORT_LIMIT (LIMIT, NAME, START)` (kimits.h) for the counter value `start` (the sum
+  wraps around as in C). -/
+def effortLimit (s : Solver) (start : UInt64) (effortOpt : Nat) : UInt64 :=
   let ticks := s.stats.search_ticks
   let last := if s.probing then s.last.ticksProbe else s.last.ticksEliminate
   let reference := ticks - last
@@ -27,7 +27,7 @@ def effortLimit (s : Solver) (start : UInt64) (effortOpt : Nat) : UInt64 × Bool
   let reference := if reference < minEffort then minEffort else reference
   let effort := (UInt64.ofNat effortOpt).toFloat * 1e-3
   let delta : UInt64 := (effort * reference.toFloat).toUInt64
-  addOverflow start delta
+  start + delta
 
 
 /-- `kissat_bump_delay` (kimits.c). -/
@@ -44,29 +44,28 @@ def reduceDelay (d : Delay) : Delay :=
 
 /-! ### `kissat_flush_large_watches` (watch.c) -/
 
+/-- The loop `while (p != end)` of `kissat_flush_large_watches` (watch.c) over one watch list from
+  position `p`; the kept watches are collected in `out`. -/
+def flvLoop (lit : Lit) (ws : WVec) (p : Nat) (out : Array UInt32) (s : Solver) (marks : ByteArray) :
+    Array UInt32 × Solver × ByteArray :=
+  if _h : p < ws.size then
+    let w := ws.get! p
+    if !watchIsBinary w then flvLoop lit ws (p + 2) out s marks
+    else
+      let other := watchLit w
+      if marks.get! other.toNat != 0 then
+        flvLoop lit ws (p + 1) out (if lit < other then s.deleteBinary lit other else s) marks
+      else flvLoop lit ws (p + 1) (out.push w) s (marks.set! other.toNat 1)
+  else (out, s, marks)
+termination_by ws.size - p
+
 /-- The watch list of `lit` in `kissat_flush_large_watches` (watch.c): large watches are dropped,
   duplicated binary watches are removed (the clause is deleted once, from its smaller literal),
   and the marks of the kept binary watches are reset. -/
 def flushLargeWatchList (lit : Lit) (ws : WVec) (s : Solver) (marks : ByteArray) :
     WVec × Solver × ByteArray := Id.run do
-  let mut out : Array UInt32 := #[]
-  let mut s := s
+  let (out, s, marks) := flvLoop lit ws 0 #[] s marks
   let mut marks := marks
-  let mut p := 0
-  -- FUEL: every iteration consumes at least one word
-  for _ in [0:ws.size] do
-    if p ≥ ws.size then break
-    let w := ws.get! p
-    if !watchIsBinary w then
-      p := p + 2
-    else
-      p := p + 1
-      let other := watchLit w
-      if marks.get! other.toNat != 0 then
-        if lit < other then s := s.deleteBinary lit other
-      else
-        marks := marks.set! other.toNat 1
-        out := out.push w
   for w in out do
     marks := marks.set! (watchLit w).toNat 0
   return (⟨out⟩, s, marks)
@@ -817,8 +816,7 @@ def vivify (s : Solver) : Solver :=
     if sum == 0 then s else
     -- vivifications: COUNTER
     let s := INC! s vivifications
-    let (limit, o) := s.effortLimit s.stats.probing_ticks s.options.vivifyeffort
-    let s := if o then { s with overflowed := true } else s
+    let limit := s.effortLimit s.stats.probing_ticks s.options.vivifyeffort
     let total := limit - s.stats.probing_ticks
     let limit := s.stats.probing_ticks
     let (tier1Budget, tier2Budget) :=

@@ -14,26 +14,11 @@ open Arena
 
 /-! ### `kissat_flush_large_watches` on one watch list -/
 
-/-- The loop body of `flushLargeWatchList`. -/
-def flvBody (lit : Lit) (ws : WVec) (_ : Nat) (st : Array UInt32 × Solver × ByteArray × Nat) :
-    Id (ForInStep (Array UInt32 × Solver × ByteArray × Nat)) :=
-  if st.2.2.2 ≥ ws.size then pure (ForInStep.done (st.1, st.2.1, st.2.2.1, st.2.2.2)) else
-  if (!watchIsBinary (ws.get! st.2.2.2)) = true then pure (ForInStep.yield (st.1, st.2.1, st.2.2.1, st.2.2.2 + 2))
-  else if (st.2.2.1.get! (watchLit (ws.get! st.2.2.2)).toNat != 0) = true then
-    if lit < watchLit (ws.get! st.2.2.2) then
-      pure (ForInStep.yield (st.1, st.2.1.deleteBinary lit (watchLit (ws.get! st.2.2.2)), st.2.2.1, st.2.2.2 + 1))
-    else pure (ForInStep.yield (st.1, st.2.1, st.2.2.1, st.2.2.2 + 1))
-  else pure (ForInStep.yield (st.1.push (ws.get! st.2.2.2), st.2.1,
-    st.2.2.1.set! (watchLit (ws.get! st.2.2.2)).toNat 1, st.2.2.2 + 1))
-
 theorem flushLargeWatchList_eq (lit : Lit) (ws : WVec) (s : Solver) (marks : ByteArray) :
     flushLargeWatchList lit ws s marks =
-      (⟨(forIn (m := Id) [:ws.size] ((#[] : Array UInt32), s, marks, 0) (flvBody lit ws)).1⟩,
-        (forIn (m := Id) [:ws.size] ((#[] : Array UInt32), s, marks, 0) (flvBody lit ws)).2.1,
-        forIn (m := Id) (forIn (m := Id) [:ws.size] ((#[] : Array UInt32), s, marks, 0) (flvBody lit ws)).1
-          (forIn (m := Id) [:ws.size] ((#[] : Array UInt32), s, marks, 0) (flvBody lit ws)).2.2.1
+      (⟨(flvLoop lit ws 0 #[] s marks).1⟩, (flvLoop lit ws 0 #[] s marks).2.1,
+        forIn (m := Id) (flvLoop lit ws 0 #[] s marks).1 (flvLoop lit ws 0 #[] s marks).2.2
           (fun w (m : ByteArray) => pure (ForInStep.yield (m.set! (watchLit w).toNat 0)))) := rfl
-
 
 /-- One binary watch of `flushLargeWatchList`. -/
 def flvStep (lit : Lit) (st : Array UInt32 × Solver × ByteArray) (o : Lit) : Array UInt32 × Solver × ByteArray :=
@@ -46,80 +31,58 @@ def flvRun (lit : Lit) : Array UInt32 × Solver × ByteArray → List WEntry →
   | st, .large _ _ :: es => flvRun lit st es
   | st, .bin o :: es => flvRun lit (flvStep lit st o) es
 
-theorem flvBody_done (lit : Lit) (ws : WVec) (a : Nat) (st : Array UInt32 × Solver × ByteArray) (p : Nat)
-    (hp : p ≥ ws.size) : flvBody lit ws a (st.1, st.2.1, st.2.2, p) = pure (ForInStep.done (st.1, st.2.1, st.2.2, p)) := by
-  unfold flvBody; simp [hp]
-
-theorem flvBody_bin (lit : Lit) (ws : WVec) (a : Nat) (st : Array UInt32 × Solver × ByteArray) (p : Nat)
-    (hp : ¬ p ≥ ws.size) {o : Lit} (hw : ws.get! p = binaryWatch o) (ho : o.toNat < 2 ^ 31) :
-    flvBody lit ws a (st.1, st.2.1, st.2.2, p) =
-      pure (ForInStep.yield ((flvStep lit st o).1, (flvStep lit st o).2.1, (flvStep lit st o).2.2, p + 1)) := by
-  have hb := binary_is_binary o ho
-  have hl := watchLit_binary o ho
-  obtain ⟨out, s, marks⟩ := st
-  unfold flvBody flvStep
-  simp only [hp, ↓reduceIte, hw, hb, hl, Bool.not_true, Bool.false_eq_true]
-  by_cases h1 : (marks.get! o.toNat != 0) = true
-  · simp only [h1, ↓reduceIte]; split <;> rfl
-  · simp only [h1, ↓reduceIte, Bool.false_eq_true]
-
-theorem flvBody_large (lit : Lit) (ws : WVec) (a : Nat) (st : Array UInt32 × Solver × ByteArray) (p : Nat)
-    (hp : ¬ p ≥ ws.size) {b : Lit} (hw : ws.get! p = blockingWatch b) (hbw : b.toNat < 2 ^ 31) :
-    flvBody lit ws a (st.1, st.2.1, st.2.2, p) = pure (ForInStep.yield (st.1, st.2.1, st.2.2, p + 1 + 1)) := by
-  have hb := blocking_not_binary b hbw
-  unfold flvBody
-  simp only [hp, ↓reduceIte, hw, hb, Bool.not_false]
-
 theorem flv_loop (lit : Lit) (ws : WVec) :
-    ∀ (m a : Nat) (R : List WEntry) (st : Array UInt32 × Solver × ByteArray) (p : Nat),
-      ws.data.toList.drop p = encodeWatches R → (∀ e ∈ R, e.WF) → ws.size ≤ p + m →
-      ((forIn (m := Id) (List.range' a m) (st.1, st.2.1, st.2.2, p) (flvBody lit ws)).1,
-        (forIn (m := Id) (List.range' a m) (st.1, st.2.1, st.2.2, p) (flvBody lit ws)).2.1,
-        (forIn (m := Id) (List.range' a m) (st.1, st.2.1, st.2.2, p) (flvBody lit ws)).2.2.1) =
-        flvRun lit st R := by
-  intro m
-  induction m with
-  | zero =>
-    intro a R st p hd _ hle
-    have : R = [] := by
-      apply encodeWatches_nil; rw [← hd]; apply List.drop_eq_nil_of_le; simpa [WVec.size] using hle
-    subst this; rfl
-  | succ m ih =>
-    intro a R st p hd hwf hle
-    rw [List.range'_succ, List.forIn_cons]
-    by_cases hp : p ≥ ws.size
-    · have hR : R = [] := by
-        apply encodeWatches_nil; rw [← hd]; apply List.drop_eq_nil_of_le; simpa [WVec.size] using hp
-      subst hR
-      rw [flvBody_done lit ws a st p hp]
-      rfl
-    · have hpl : p < ws.data.toList.length := by simp [WVec.size] at hp; simpa using hp
-      cases R with
-      | nil =>
-        exfalso; have : ws.data.toList.drop p = [] := by simpa [encodeWatches] using hd
-        rw [List.drop_eq_nil_iff] at this; omega
-      | cons e R =>
-        cases e with
-        | bin o =>
-          have hd' : ws.data.toList.drop p = binaryWatch o :: encodeWatches R := by
-            rw [hd]; simp [encodeWatches, WEntry.words]
-          obtain ⟨_, h1, h2⟩ := drop_cons_getElem _ _ _ _ hd'
-          have ho : o.toNat < 2 ^ 31 := hwf _ (List.mem_cons_self ..)
-          have hw : ws.get! p = binaryWatch o := by rw [wvec_get!_eq ws p (by simpa using hpl)]; exact h1
-          rw [flvBody_bin lit ws a st p hp hw ho]
-          exact ih (a + 1) R (flvStep lit st o) (p + 1) h2 (fun e he => hwf e (List.mem_cons_of_mem _ he))
-            (by omega)
-        | large b r =>
-          have hd' : ws.data.toList.drop p = blockingWatch b :: (largeWatch r :: encodeWatches R) := by
-            rw [hd]; simp [encodeWatches, WEntry.words]
-          obtain ⟨_, h1, h2⟩ := drop_cons_getElem _ _ _ _ hd'
-          obtain ⟨_, _, h3⟩ := drop_cons_getElem _ _ _ _ h2
-          have hbw : b.toNat < 2 ^ 31 := (hwf _ (List.mem_cons_self ..)).1
-          have hw : ws.get! p = blockingWatch b := by rw [wvec_get!_eq ws p (by simpa using hpl)]; exact h1
-          rw [flvBody_large lit ws a st p hp hw hbw]
-          show _ = flvRun lit st R
-          exact ih (a + 1) R st (p + 1 + 1) h3 (fun e he => hwf e (List.mem_cons_of_mem _ he)) (by omega)
-
+    ∀ (R : List WEntry) (st : Array UInt32 × Solver × ByteArray) (p : Nat),
+      ws.data.toList.drop p = encodeWatches R → (∀ e ∈ R, e.WF) →
+      flvLoop lit ws p st.1 st.2.1 st.2.2 = flvRun lit st R := by
+  intro R
+  induction R with
+  | nil =>
+    intro st p hd _
+    have hp : ¬ p < ws.size := by
+      intro hp
+      have : ws.data.toList.drop p = [] := by simpa [encodeWatches] using hd
+      rw [List.drop_eq_nil_iff, Array.length_toList] at this; simp [WVec.size] at hp; omega
+    rw [flvLoop, dite_eq_right_iff.mpr (fun h => absurd h hp)]
+    rfl
+  | cons e R ih =>
+    intro st p hd hwf
+    have hpl : p < ws.data.toList.length := by
+      have : ws.data.toList.drop p ≠ [] := by
+        rw [hd]; cases e <;> simp [encodeWatches, WEntry.words]
+      rw [Ne, List.drop_eq_nil_iff] at this; omega
+    have hp : p < ws.size := by simpa [WVec.size] using hpl
+    obtain ⟨out, s, marks⟩ := st
+    cases e with
+    | bin o =>
+      have hd' : ws.data.toList.drop p = binaryWatch o :: encodeWatches R := by
+        rw [hd]; simp [encodeWatches, WEntry.words]
+      obtain ⟨_, h1, h2⟩ := drop_cons_getElem _ _ _ _ hd'
+      have ho : o.toNat < 2 ^ 31 := hwf _ (List.mem_cons_self ..)
+      have hw : ws.get! p = binaryWatch o := by rw [wvec_get!_eq ws p (by simpa using hpl)]; exact h1
+      have hb := binary_is_binary o ho
+      have hl := watchLit_binary o ho
+      have ih' := ih (flvStep lit (out, s, marks) o) (p + 1) h2 (fun e he => hwf e (List.mem_cons_of_mem _ he))
+      rw [flvLoop, dite_eq_left_iff.mpr (fun h => absurd hp h)]
+      simp only [hw, hb, hl, Bool.not_true, Bool.false_eq_true, ite_false]
+      show _ = flvRun lit (flvStep lit (out, s, marks) o) R
+      rw [← ih']
+      unfold flvStep
+      by_cases h1 : (marks.get! o.toNat != 0) = true
+      · simp only [h1, ite_true]
+      · simp only [h1, Bool.false_eq_true, ite_false]
+    | large b r =>
+      have hd' : ws.data.toList.drop p = blockingWatch b :: (largeWatch r :: encodeWatches R) := by
+        rw [hd]; simp [encodeWatches, WEntry.words]
+      obtain ⟨_, h1, h2⟩ := drop_cons_getElem _ _ _ _ hd'
+      obtain ⟨_, _, h3⟩ := drop_cons_getElem _ _ _ _ h2
+      have hbw : b.toNat < 2 ^ 31 := (hwf _ (List.mem_cons_self ..)).1
+      have hw : ws.get! p = blockingWatch b := by rw [wvec_get!_eq ws p (by simpa using hpl)]; exact h1
+      have hb := blocking_not_binary b hbw
+      rw [flvLoop, dite_eq_left_iff.mpr (fun h => absurd hp h)]
+      simp only [hw, hb, Bool.not_false, ite_true]
+      show _ = flvRun lit (out, s, marks) R
+      exact ih (out, s, marks) (p + 1 + 1) h3 (fun e he => hwf e (List.mem_cons_of_mem _ he))
 
 /-- The other literals of the binary watches kept by `flushLargeWatchList`: the first occurrence of
   each. -/
@@ -276,12 +239,10 @@ theorem flushLargeWatchList_spec (lit : Lit) (ws : WVec) (s : Solver) (marks : B
     (flushLargeWatchList lit ws s marks).2.2.size = marks.size ∧
     (∀ j, (flushLargeWatchList lit ws s marks).2.2.get! j = 0) := by
   rw [flushLargeWatchList_eq]
-  have hloop := flv_loop lit ws ws.size 0 (parseWatches ws.data.toList) ((#[] : Array UInt32), s, marks) 0
-    (by simp; exact (encode_parse _ hw).symm) (parse_wf _) (by omega)
-  rw [Std.Legacy.Range.forIn_eq_forIn_range']
-  simp only [Std.Legacy.Range.size, Nat.sub_zero, Nat.add_sub_cancel, Nat.div_one]
-  generalize forIn (m := Id) (List.range' 0 ws.size) ((#[] : Array UInt32), s, marks, 0) (flvBody lit ws) = r at hloop ⊢
-  obtain ⟨out, s', m', p⟩ := r
+  have hloop := flv_loop lit ws (parseWatches ws.data.toList) ((#[] : Array UInt32), s, marks) 0
+    (by simp; exact (encode_parse _ hw).symm) (parse_wf _)
+  generalize flvLoop lit ws 0 #[] s marks = r at hloop ⊢
+  obtain ⟨out, s', m'⟩ := r
   simp only at hloop ⊢
   have hI := flvRun_spec lit s marks.size (parseWatches ws.data.toList) [] ((#[] : Array UInt32), s, marks)
     ⟨rfl, fun j => by rw [hm j]; simp, rfl, fun o ho => by simp at ho, rfl, rfl, rfl⟩ hsz

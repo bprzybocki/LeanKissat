@@ -362,7 +362,7 @@ def lgS7 (s : Solver) (ref : Ref) (h : Nat) : Solver :=
 def lgTail (s : Solver) (ref : Ref) : Solver :=
   let s := s.watchBlocking (s.arena.lit ref 1) (s.arena.lit ref 0) ref
   let ws := s.watchesOf (s.arena.lit ref 0)
-  let pos := otfsFindWatch ws ref 0 ws.size
+  let pos := otfsFindWatch ws ref 0
   if pos < ws.size then s.modifyWatches (s.arena.lit ref 0) (·.set! pos (blockingWatch (s.arena.lit ref 1))) else s
 
 theorem large_eq (s : Solver) (ref : Ref) (lit : Lit) :

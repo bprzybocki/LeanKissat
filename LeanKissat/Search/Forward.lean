@@ -336,8 +336,7 @@ def forwardSubsumeAllClauses (s : Solver) : Bool × Solver :=
   let (s, cands) := s.findForwardCandidates
   let cands := Radix.radixSortArray32 (fun c => s.arena.size c) cands
   let occlim := s.options.subsumeocclim
-  let (limit, o) := s.effortLimit s.stats.forward_steps s.options.forwardeffort
-  let s := if o then { s with overflowed := true } else s
+  let limit := s.effortLimit s.stats.forward_steps s.options.forwardeffort
   let (p, newBinaries, s) := fwdCandLoop cands limit occlim 0 #[] s
   let s := (List.range s.vars.toNat).foldl (fun s i => s.setVarFlag (UInt32.ofNat i) VarFlags.subsume false) s
   let (s, reactivated) := (List.range cands.size).foldl (fun (q : Solver × Nat) k =>

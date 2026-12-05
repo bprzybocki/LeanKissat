@@ -17,7 +17,7 @@ def elapsed (start : Nat) : IO Float := do
   return ((← IO.monoNanosNow) - start).toFloat / 1.0e9
 
 /-- Wait for `t` until the monotonic clock passes `deadline` (polling every 10 ms); `none` on timeout.
-  Fuel bounds the loop: 10^9 polls are more than 300 years. -/
+  Fuel bounds the loop: 10^9 polls of 10 ms are about 116 days. -/
 def waitUntil {α} (t : Task (Except IO.Error α)) (deadline : Nat) : Nat → IO (Option α)
   | 0 => pure none
   | fuel + 1 => do

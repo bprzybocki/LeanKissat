@@ -223,19 +223,21 @@ def configurationUsage : List String :=
 
 private def isPow2 (w : Nat) : Bool := w != 0 && (w &&& (w - 1)) == 0
 
-private def countTrailingZeros10 (w : Nat) (fuel : Nat) : Nat × Nat :=
-  match fuel with
-  | 0 => (w, 0)
-  | f+1 => if w % 10 == 0 && w != 0 then
-      let (r, l) := countTrailingZeros10 (w / 10) f
-      (r, l + 1)
-    else (w, 0)
+/-- `for (l = 0; !(w % 10); l++) w /= 10;` (format.c). The test `w != 0` never fires: the caller
+  has `w ≥ 1000`, and dividing a nonzero multiple of ten by ten leaves it nonzero. -/
+private def countTrailingZeros10 (w : Nat) : Nat × Nat :=
+  if _h : w % 10 == 0 && w != 0 then
+    let (r, l) := countTrailingZeros10 (w / 10)
+    (r, l + 1)
+  else (w, 0)
+termination_by w
+decreasing_by simp at _h; omega
 
 /-- Port of `format_count` (format.c). -/
 def formatCount (w : Nat) : String :=
   if w ≥ 128 && isPow2 w then s!"2^{w.log2}"
   else if w ≥ 1000 && w % 1000 == 0 then
-    let (r, l) := countTrailingZeros10 w 64
+    let (r, l) := countTrailingZeros10 w
     s!"{r}e{l}"
   else toString w
 

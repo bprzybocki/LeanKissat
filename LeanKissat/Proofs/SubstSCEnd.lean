@@ -138,7 +138,7 @@ theorem sC_spec {u0 : Solver} {repr : Array UInt32} (hB : BSt Φ u0) (hRB : RepB
   unfold substituteClauses
   rw [ite_eq_right (by simp [hinc])]
   dsimp only
-  rw [show (u0.arena.clauseRefsFrom 0).toList = u0.refsL by rw [clauseRefsFrom_eq]; rfl]
+  rw [show (u0.arena.clauseRefsFrom 0).toList = u0.refsL by rw [clauseRefsFrom_eq0 hB.lay]; rfl]
   have L := scLoop_spec hB hRB rfl hinc u0.refsL [] u0 #[] #[] (sci_init hB rfl)
   generalize scLoop repr u0.refsL u0 #[] #[] = R at L
   obtain ⟨t, units, gl⟩ := R

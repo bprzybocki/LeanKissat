@@ -749,28 +749,25 @@ theorem failedStep_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {c : CRef} 
 
 theorem failedWalk_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {c : CRef} (hb : DBase Φ s0 1)
     (hc : ConflictOK s0 s0 c) (notFailed : Lit) :
-    ∀ fuel (s : Solver) (t u : Nat) (unit : Lit), FInv Φ s0 c (s0.crefSize c) s t u →
+    ∀ (t : Nat) (s : Solver) (u : Nat) (unit : Lit), FInv Φ s0 c (s0.crefSize c) s t u →
       (unit = INVALID_LIT ∨ s.isAnalyzed (IDX unit) = true) →
-      FPost Φ s0 (s.failedWalk notFailed t u unit fuel) := by
-  intro fuel
-  induction fuel with
-  | zero => intro s t u unit h _; exact h.post
-  | succ fuel ih =>
-  intro s t u unit h hun
+      FPost Φ s0 (s.failedWalk notFailed t u unit) := by
+  intro t
+  induction t using Nat.strongRecOn with
+  | ind t ih =>
+  intro s u unit h hun
   rw [failedWalk]
-  generalize hpa : s.prevAnalyzed t = P
-  cases P with
-  | none => exact h.post.overflow
-  | some p =>
-  dsimp only
-  have hst := failedStep_spec hb hc notFailed h hun hpa
-  generalize s.failedStep notFailed p u unit = R at hst ⊢
-  cases R with
-  | inl s' => exact hst
-  | inr x =>
-    obtain ⟨s', u', unit'⟩ := x
-    obtain ⟨k1, k2⟩ := hst
-    exact ih s' p u' unit' k1 k2
+  split
+  · exact h.post.overflow
+  · rename_i p hpa
+    have hst := failedStep_spec hb hc notFailed h hun hpa
+    generalize s.failedStep notFailed p u unit = R at hst ⊢
+    cases R with
+    | inl s' => exact hst
+    | inr x =>
+      obtain ⟨s', u', unit'⟩ := x
+      obtain ⟨k1, k2⟩ := hst
+      exact ih p (prevAnalyzed_lt s t p hpa) s' u' unit' k1 k2
 
 end Solver
 end LeanKissat
@@ -952,7 +949,7 @@ theorem failedCollect_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef
     have htr : s1.asg.trail.size = s.trailL.length := by
       unfold trailL; rw [k1.af.trail]; simp
     rw [htr]
-    exact failedWalk_spec hb h.conflict _ _ s1 _ u INVALID_LIT k1 (Or.inl rfl)
+    exact failedWalk_spec hb h.conflict _ _ s1 u INVALID_LIT k1 (Or.inl rfl)
 
 end Solver
 end LeanKissat

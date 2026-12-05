@@ -767,16 +767,10 @@ theorem computeBackbone_spec {s0 s : Solver} (hR : RStart Φ s0 s) : PRes Φ s0 
   have hC := schedule_candOK hsm
   unfold computeBackbone
   generalize s.scheduleBackboneCandidates = cands at hC
-  generalize s.effortLimit s.stats.backbone_ticks s.options.backboneeffort = E
-  obtain ⟨tl, o⟩ := E
+  generalize s.effortLimit s.stats.backbone_ticks s.options.backboneeffort = tl
   dsimp only
-  have hR1 : RStart Φ s0 (if o = true then { s with overflowed := true } else s) ∧
-      CandOK (if o = true then { s with overflowed := true } else s) cands := by
-    split
-    · have hF : SFr { s with overflowed := true } s := by sf_rfl
-      exact ⟨hR.of_sfr hF, hC.of_sfr hF⟩
-    · exact ⟨hR, hC⟩
-  generalize (if o = true then { s with overflowed := true } else s) = s1 at hR1
+  have hR1 : RStart Φ s0 s ∧ CandOK s cands := ⟨hR, hC⟩
+  generalize s = s1 at hR1 ⊢
   have hRR := backboneRounds_spec tl (min (s1.options.backbonerounds * s1.stats.backbone_computations.toNat)
     s1.options.backbonemaxrounds) _ 0 cands 0 #[] s1 (Nat.lt_succ_self _) hR1.1 hR1.2 (by simp) rfl
   generalize backboneRounds tl _ 0 cands 0 #[] s1 = res at hRR

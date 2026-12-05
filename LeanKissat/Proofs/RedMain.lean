@@ -92,23 +92,16 @@ theorem sweepClause_incons (s : Solver) (m : Lit → Lit) (first : Ref) (st : Sw
     · rw [sweepBinary_incons]
     · rw [sweepLarge_incons]
 
-theorem sweepLoop_incons (m : Lit → Lit) (first endRef : Ref) : ∀ (fuel : Nat) (s : Solver) (st : SweepState) (src : Ref),
-    (s.sweepLoop m first endRef st src fuel).1.inconsistent = s.inconsistent := by
-  intro fuel
-  induction fuel with
-  | zero => intro s st src; rfl
-  | succ n ih =>
-    intro s st src
-    unfold sweepLoop
-    split
-    · rfl
-    · rw [ih, sweepClause_incons]
+theorem sweepLoop_incons (m : Lit → Lit) (first endRef : Ref) (s : Solver) (st : SweepState) (src : Ref) :
+    (s.sweepLoop m first endRef st src).1.inconsistent = s.inconsistent :=
+  sweepLoop_gen (fun t => t.inconsistent = s.inconsistent) m first endRef
+    (fun t st src h => (sweepClause_incons t m first st src).trans h) s st src rfl
 
 theorem sweep_incons (w : Solver) (start : Ref) (m : Lit → Lit) :
     (w.sparseSweepGarbageClauses start m).2.inconsistent = w.inconsistent := by
   unfold sparseSweepGarbageClauses
   dsimp only
-  generalize hR : w.sweepLoop m start (UInt32.ofNat w.arena.sizeWards) _ start w.arena.sizeWards = R
+  generalize hR : w.sweepLoop m start (UInt32.ofNat w.arena.sizeWards) _ start = R
   have hi : R.1.inconsistent = w.inconsistent := by rw [← hR, sweepLoop_incons]
   obtain ⟨r1, st⟩ := R
   obtain ⟨_, _, _, _, f5⟩ := sweepFinal_fields r1 st.dst st.firstReducible st.lastIrredundant
@@ -120,8 +113,8 @@ theorem watchBlocking_incons (t : Solver) (a b : Lit) (r : Ref) :
     (t.watchBlocking a b r).inconsistent = t.inconsistent := rfl
 
 theorem rewatch_incons (t : Solver) (start : Ref) : (t.rewatchClauses start).inconsistent = t.inconsistent := by
-  rw [rewatchClauses_eq]
-  generalize t.arena.chain start t.arena.sizeWards = L
+  rw [rewatchClauses_list]
+  generalize (t.arena.clauseRefsFrom start).toList = L
   induction L generalizing t with
   | nil => rfl
   | cons x L ih =>
@@ -259,56 +252,32 @@ theorem flushAndMark_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (hS : Sear
 
 /-! ### The checked conditions -/
 
-theorem reaches_split {a : Arena} {start : Ref} : ∀ (fuel : Nat) (r : Ref) (rest : List Ref),
-    LayoutTo a r a.sizeWards rest → rest.length < fuel → a.reaches start r fuel = true →
-    ∃ P Q, LayoutTo a r start.toNat P ∧ rest = P ++ Q ∧ LayoutTo a start a.sizeWards Q := by
-  intro fuel
-  induction fuel with
-  | zero => intro r rest _ h; omega
-  | succ n ih =>
-    intro r rest hl hf hr
-    unfold Arena.reaches at hr
-    by_cases e : r = start
-    · subst e; exact ⟨[], rest, rfl, by simp, hl⟩
-    · rw [ite_eq_right (by simpa using e)] at hr
-      split at hr
-      · rename_i hc
-        simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
-        cases rest with
-        | nil => exfalso; have : r.toNat = a.sizeWards := hl; omega
-        | cons x rest' =>
-          obtain ⟨rfl, hlt, hsh, hnext, hrest⟩ := hl
-          obtain ⟨P, Q, h1, h2, h3⟩ := ih _ rest' hrest (by simp at hf; omega) hr
-          refine ⟨x :: P, Q, ⟨rfl, ?_, hsh, hnext, h1⟩, by rw [h2]; rfl, h3⟩
-          rw [UInt32.lt_iff_toNat_lt] at hc; exact hc.1
-      · simp at hr
+/-- A clause reference of a layout splits it. -/
+theorem layout_split_mem {a : Arena} {start : Ref} : ∀ (rest : List Ref) (r : Ref) (e : Nat),
+    LayoutTo a r e rest → start ∈ rest →
+    ∃ P Q, LayoutTo a r start.toNat P ∧ rest = P ++ Q ∧ LayoutTo a start e Q := by
+  intro rest
+  induction rest with
+  | nil => intro r e _ h; simp at h
+  | cons x rest' ih =>
+    intro r e hl hm
+    have hsort := LayoutTo.sorted hl
+    obtain ⟨rfl, hlt, hsh, hnext, hrest⟩ := hl
+    by_cases ex : x = start
+    · subst ex; exact ⟨[], x :: rest', rfl, by simp, ⟨rfl, hlt, hsh, hnext, hrest⟩⟩
+    · have hm' : start ∈ rest' := by
+        rcases List.mem_cons.mp hm with h | h
+        · exact absurd h.symm ex
+        · exact h
+      obtain ⟨P, Q, h1, h2, h3⟩ := ih _ _ hrest hm'
+      have hxs : x.toNat < start.toNat := (List.pairwise_cons.mp hsort).1 start hm'
+      exact ⟨x :: P, Q, ⟨rfl, hxs, hsh, hnext, h1⟩, by rw [h2]; rfl, h3⟩
 
-theorem unusedWatches_spec (s : Solver) : ∀ j, s.unusedWatchesEmpty j = true →
-    ∀ k, j ≤ k → (h : k < s.watches.size) → s.watches[k].size = 0 := by
-  intro j
-  induction j using unusedWatchesEmpty.induct s with
-  | case1 j hj ih =>
-    intro h k hk hks
-    rw [unusedWatchesEmpty, dite_eq_left hj] at h
-    simp only [Bool.and_eq_true, beq_iff_eq] at h
-    by_cases e : k = j
-    · subst e; exact h.1
-    · exact ih h.2 k (by omega) hks
-  | case2 j hj =>
-    intro _ k hk hks; omega
-
-theorem unused_entries {Φ : (Nat → Bool) → Prop} {s : Solver} (_hs : SInv Φ s)
-    (h : s.unusedWatchesEmpty (2 * s.vars.toNat) = true) :
+/-- The watch lists of the literals beyond the variables are empty (`WatchStruct.high`). -/
+theorem high_entries {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInv Φ s) :
     ∀ l, ¬ (IDX l).toNat < s.vars.toNat → s.entries l = [] := by
   intro l hl
-  unfold entries watchesOf
-  have hl' : 2 * s.vars.toNat ≤ l.toNat := by rw [IDX_toNat] at hl; omega
-  by_cases hk : l.toNat < s.watches.size
-  · rw [getElem!_pos s.watches l.toNat hk]
-    have := unusedWatches_spec s _ h l.toNat hl' hk
-    have e : s.watches[l.toNat].data = #[] := Array.eq_empty_of_size_eq_zero this
-    rw [e]; rfl
-  · rw [getElem!_neg s.watches l.toNat hk]; rfl
+  exact hs.ws.high l (by rw [IDX_toNat] at hl; omega)
 
 /-! ### The candidates keep the collection precondition -/
 
@@ -413,7 +382,8 @@ theorem IMono.setFr (s : Solver) (v : Ref) : IMono s { s with firstReducible := 
   IMono.of (IrrMono.of_eq rfl rfl rfl) rfl
 
 theorem reduceFrom_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (hS : SearchInv Φ s)
-    (hp : s.propagate = s.trailL.length) (start : Ref) (hst : start = s.firstReducible) :
+    (hp : s.propagate = s.trailL.length) (start : Ref) (hst : start = s.firstReducible)
+    (hne : start ≠ INVALID_REF) :
     ROut Φ s (s.reduceFrom false start) := by
   obtain ⟨a1, a2, a3⟩ := flushAndMark_spec hS hp start
   have afr := flushAndMark_fr hS.inv start
@@ -429,17 +399,16 @@ theorem reduceFrom_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (hS : Search
   rw [ite_eq_right hnp]
   rcases a3 with h | ⟨hx, hmx, hpx, hrb⟩
   · exact absurd h hnp
-  split
-  · exact ⟨a2, Or.inl (Or.inr (Or.inr rfl))⟩
-  rename_i hchk
-  simp only [Bool.or_eq_true, Bool.not_eq_true', not_or, Bool.not_eq_false] at hchk
-  obtain ⟨hreach, hunused⟩ := hchk
   have hlx := hx.inv.layout
-  obtain ⟨P, Q, hP, hPQ, hQ⟩ := reaches_split (x.arena.sizeWards + 1) 0 _ (layoutFrom_iff.mp hlx.chain)
-    (by have := LayoutFrom.length_le hlx.chain; simp at this; omega) hreach
+  -- `first_reducible` is a clause reference
+  have hstm : start ∈ x.arena.chain 0 x.arena.sizeWards := by
+    rcases hx.x.fr.bnd with g | g
+    · exact absurd (show start = INVALID_REF by rw [hst, ← afr]; exact g) hne
+    · rw [hst, ← afr]; exact g
+  obtain ⟨P, Q, hP, hPQ, hQ⟩ := layout_split_mem _ 0 _ (layoutFrom_iff.mp hlx.chain) hstm
   have hpre : ColPre Φ x start P Q :=
     ⟨hx.inv, hx.invS, hpx, hP, hPQ, hQ, fun l ht hl hb hd hst => hrb l ht ⟨hl, hb, hd, hst⟩,
-      unused_entries hx.inv hunused⟩
+      high_entries hx.inv⟩
   have hQc : x.arena.chain start x.arena.sizeWards = Q := hQ.chain_eq _ (by have := hQ.length_le; omega)
   have hQsub : ∀ y ∈ x.arena.chain start x.arena.sizeWards, y ∈ x.arena.chain 0 x.arena.sizeWards := by
     intro y hy; rw [hQc] at hy; rw [hPQ]; simp [hy]
@@ -464,29 +433,15 @@ theorem reduceFrom_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (hS : Search
     obtain ⟨hne, hreds⟩ := c3 reds rfl
     have hlc : c.arena.Layout := c1.arena.layout hlx
     have hcch : c.arena.chain 0 c.arena.sizeWards = x.arena.chain 0 x.arena.sizeWards := c1.arena.chain
-    -- the sorted candidates are candidates (or `default`, at reference 0)
-    have hall := Radix.radixSortArray64_allP (P := fun y : Reducible => y.ref ∈ Q ∨ y.ref = 0) (Or.inr rfl)
-      (·.rank) reds (fun y hy => Or.inl (by rw [← hQc]; exact (hreds y hy).1))
-    have hQne : start ∈ Q := by
-      have h0 : 0 < reds.size := Nat.pos_of_ne_zero hne
-      have hm := (hreds reds[0] (Array.getElem_mem h0)).1
-      rw [hQc] at hm
-      cases Q with
-      | nil => simp at hm
-      | cons q Q' => obtain ⟨rfl, _⟩ := hQ; simp
-    have hsorted : ∀ i : Nat, start ≤ ((Radix.radixSortArray64 (·.rank) reds)[i]!).ref →
-        ((Radix.radixSortArray64 (·.rank) reds)[i]!).ref ∈ c.arena.chain 0 c.arena.sizeWards := by
-      intro i hi
-      rw [hcch, hPQ]
-      rcases hall i with h | h
-      · simp [h]
-      · have : start = 0 := by rw [h] at hi; exact UInt32.le_zero_iff.mp hi
-        rw [h, ← this]; simp [hQne]
     unfold markLessUsefulClausesAsGarbage
     dsimp only
-    generalize (min _ _ : Nat) = n
+    generalize hn : (min _ _ : Nat) = n
+    have hsorted := sorted_cands (x := x) (c := c) (start := start) reds hQ hQc
+      (fun y hy => by rw [hcch, hPQ]; simp [hy])
+      hreds (fun y hy => (c1.arena.flags (show y ∈ x.arena.chain 0 x.arena.sizeWards by rw [hPQ]; simp [hy])).2.1)
+      (fun y hy => c2 y (by rw [hPQ]; simp [hy])) n (by rw [← hn]; exact Nat.min_le_right _ _)
     obtain ⟨g1, g2⟩ := markGarbageLoop_spec start _ n c hlc hsorted c 0 rfl (GSame.refl _ _)
-    generalize markGarbageLoop start (Radix.radixSortArray64 (·.rank) reds) n c 0 = v at g1 g2 ⊢
+    generalize markGarbageLoop (Radix.radixSortArray64 (·.rank) reds) n c 0 = v at g1 g2 ⊢
     obtain ⟨hpv, hmv, hbv, hclv, hflv, hdbv⟩ := gsame_colPre hpc g1 g2
     have hSv := markGarbage_searchInv hSc g1 hpv hmv hbv hclv hflv hdbv (by unfold refsL; rw [g2.chain hlc]) g2.gset
     have hstv : ∀ y, v.LiveRef y → v.arena.redundant y = true → start ≤ y := by

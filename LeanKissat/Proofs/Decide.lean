@@ -589,67 +589,58 @@ theorem randomPickLoop_sf : ∀ (fuel : Nat) (s : Solver), SFr (s.randomPickLoop
 theorem LIT_toNat' (idx : UInt32) (h : idx.toNat < 2 ^ 31) : (LIT idx).toNat = 2 * idx.toNat := by
   unfold LIT; rw [UInt32.toNat_shiftLeft]; simp; omega
 
-theorem largestScoreLoop_eq : ∀ (fuel : Nat) (t : Solver),
-    (t.largestScoreLoop fuel).2 = { t with scores := (t.largestScoreLoop fuel).2.scores } := by
-  intro fuel
-  induction fuel with
-  | zero => intro t; rfl
-  | succ m ih =>
-    intro t
-    unfold largestScoreLoop
-    dsimp only
-    split
-    · generalize t.scores.popMax = Q
-      obtain ⟨qx, qh⟩ := Q
-      dsimp only
-      rw [ih]
-    · rfl
+theorem largestScoreLoop_eq (t : Solver) :
+    t.largestScoreLoop.2 = { t with scores := t.largestScoreLoop.2.scores } := by
+  fun_induction largestScoreLoop t with
+  | case1 => rfl
+  | case2 t _ _ _ ih => rw [ih]
+  | case3 => rfl
 
 /-- The score-heap decision loop pops assigned variables only, so an unassigned contained
   variable stays contained and the result is contained. -/
-theorem largestScoreLoop_spec {f : U32Vec} {n : Nat} (hn : n < 2 ^ 31) : ∀ (fuel : Nat) (s : Solver),
+theorem largestScoreLoop_spec {f : U32Vec} {n : Nat} (hn : n < 2 ^ 31) : ∀ (s : Solver),
     DecF f s.asg n s.queue s.scores s.stable → (∃ v, s.scores.cont v = true ∧ asgF s.asg v = false) →
-    DecF f s.asg n s.queue (s.largestScoreLoop fuel).2.scores s.stable ∧
-    (s.largestScoreLoop fuel).2.scores.cont (s.largestScoreLoop fuel).1.toNat = true := by
-  intro fuel
-  induction fuel with
-  | zero =>
-    intro s hd hex
+    DecF f s.asg n s.queue s.largestScoreLoop.2.scores s.stable ∧
+    s.largestScoreLoop.2.scores.cont s.largestScoreLoop.1.toNat = true := by
+  intro s
+  fun_induction largestScoreLoop s with
+  | case1 s h0 =>
+    intro hd hex
     obtain ⟨v, hv, _⟩ := hex
-    refine ⟨hd, ?_⟩
-    show s.scores.cont s.scores.maxHeap.toNat = true
-    rw [← Heap.contains_eq]; exact Heap.maxHeap_mem _ hd.wf (Heap.stack_pos_of_cont hd.wf hv)
-  | succ k ih =>
-    intro s hd hex
+    have := Heap.stack_pos_of_cont hd.wf hv
+    unfold Heap.sizeHeap at h0; omega
+  | case2 s _ res hval ih =>
+    intro hd hex
+    change (s.value (LIT s.scores.maxHeap) != 0) = true at hval
     obtain ⟨v, hv, hva⟩ := hex
     have hne := Heap.stack_pos_of_cont hd.wf hv
     have hmc := Heap.maxHeap_mem _ hd.wf hne
     obtain ⟨p1, _, p3, p4, p5, _, p7⟩ := Heap.popMax_spec s.scores hd.wf hne
-    unfold largestScoreLoop
-    dsimp only
-    split
-    · rename_i hval
-      have hlt : s.scores.maxHeap.toNat < n := (hd.sound _ (by rw [← Heap.contains_eq]; exact hmc)).1
-      have hasg : asgF s.asg s.scores.maxHeap.toNat = true := by
-        unfold asgF; unfold value at hval; rw [LIT_toNat' _ (by omega)] at hval; simpa using hval
-      have hres : s.scores.popMax.1 = s.scores.maxHeap := p1
-      generalize s.scores.popMax = P at p1 p3 p4 p5 p7 hres ⊢
-      obtain ⟨px, ph⟩ := P
-      dsimp only at p3 p4 p5 p7 hres ⊢
-      have hd' : DecF f s.asg n s.queue ph s.stable :=
-        ⟨hd.queue, hd.qsize, p3, by rw [p5]; exact hd.hsize, by rw [p4]; exact hd.hvars,
-          fun w hw => hd.sound w (by rw [p7] at hw; simp at hw; exact hw.1),
-          fun hst w hw h1 h2 => by
-            rw [p7]; simp only [Bool.and_eq_true, bne_iff_ne, ne_eq]
-            refine ⟨hd.complete hst w hw h1 h2, fun e => ?_⟩
-            rw [e, hres, hasg] at h2; exact absurd h2 (by decide), hd.ql⟩
-      have hex' : ∃ v, ph.cont v = true ∧ asgF s.asg v = false := ⟨v, by
-        rw [p7]; simp only [Bool.and_eq_true, bne_iff_ne, ne_eq]
-        refine ⟨hv, fun e => ?_⟩
-        rw [e, hres, hasg] at hva; exact absurd hva (by decide), hva⟩
-      exact ih { s with scores := ph } hd' hex'
-    · refine ⟨hd, ?_⟩
-      rw [← Heap.contains_eq]; exact hmc
+    have hlt : s.scores.maxHeap.toNat < n := (hd.sound _ (by rw [← Heap.contains_eq]; exact hmc)).1
+    have hasg : asgF s.asg s.scores.maxHeap.toNat = true := by
+      unfold asgF; unfold value at hval; rw [LIT_toNat' _ (by omega)] at hval; simpa using hval
+    have hres : s.scores.popMax.1 = s.scores.maxHeap := p1
+    generalize s.scores.popMax = P at p1 p3 p4 p5 p7 hres ih ⊢
+    obtain ⟨px, ph⟩ := P
+    dsimp only at p3 p4 p5 p7 hres ih ⊢
+    have hd' : DecF f s.asg n s.queue ph s.stable :=
+      ⟨hd.queue, hd.qsize, p3, by rw [p5]; exact hd.hsize, by rw [p4]; exact hd.hvars,
+        fun w hw => hd.sound w (by rw [p7] at hw; simp at hw; exact hw.1),
+        fun hst w hw h1 h2 => by
+          rw [p7]; simp only [Bool.and_eq_true, bne_iff_ne, ne_eq]
+          refine ⟨hd.complete hst w hw h1 h2, fun e => ?_⟩
+          rw [e, hres, hasg] at h2; exact absurd h2 (by decide), hd.ql⟩
+    have hex' : ∃ v, ph.cont v = true ∧ asgF s.asg v = false := ⟨v, by
+      rw [p7]; simp only [Bool.and_eq_true, bne_iff_ne, ne_eq]
+      refine ⟨hv, fun e => ?_⟩
+      rw [e, hres, hasg] at hva; exact absurd hva (by decide), hva⟩
+    exact ih hd' hex'
+  | case3 s _ res _ =>
+    intro hd hex
+    obtain ⟨v, hv, _⟩ := hex
+    have hmc := Heap.maxHeap_mem _ hd.wf (Heap.stack_pos_of_cont hd.wf hv)
+    refine ⟨hd, ?_⟩
+    rw [← Heap.contains_eq]; exact hmc
 
 /-- In stable mode with unassigned variables left, an unassigned variable is on the heap. -/
 theorem heap_exists {s : Solver} (hA : ActF s.flags s.asg s.vars.toNat)
@@ -663,7 +654,7 @@ theorem largestScore_sf (s : Solver) (hu : s.asg.unassigned ≠ 0) (hst : s.stab
   unfold largestScoreUnassignedVariable
   rw [largestScoreLoop_eq]
   refine ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun hA hD => ?_, rfl, rfl⟩
-  exact (largestScoreLoop_spec hsm _ s hD (heap_exists hA hD hu hst)).1
+  exact (largestScoreLoop_spec hsm s hD (heap_exists hA hD hu hst)).1
 
 theorem randomStart_sf (s : Solver) : ∀ x, s.randomStart = some x → SFr x s := by
   intro x hx
@@ -773,7 +764,7 @@ theorem nextDecisionVariable_good (s : Solver) (hA : ActF s.flags s.asg s.vars.t
       obtain ⟨w, hw, hw1, hw2⟩ := hA.exists_active hu
       have hex : ∃ v, s1.scores.cont v = true ∧ asgF s1.asg v = false :=
         ⟨w, hD1.complete hst w hw hw1 hw2, by rw [ha1]; exact hw2⟩
-      obtain ⟨r1, r2⟩ := largestScoreLoop_spec hsm _ s1 hD1' hex
+      obtain ⟨r1, r2⟩ := largestScoreLoop_spec hsm s1 hD1' hex
       have := (r1.sound _ r2).2
       rw [ha1] at this; exact this
     · intro hlt

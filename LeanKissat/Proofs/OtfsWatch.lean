@@ -52,62 +52,55 @@ theorem wvec_get!_toList (ws : WVec) (p : Nat) (hp : p < ws.data.toList.length) 
 
 /-- The scan finds the first large watch of `R`. -/
 theorem findWatch_spec (ws : WVec) (R : Ref) (hR : R.toNat < 2 ^ 31) :
-    ∀ (E1 : List WEntry) (p fuel : Nat) (b : Lit) (rest : List UInt32),
+    ∀ (E1 : List WEntry) (p : Nat) (b : Lit) (rest : List UInt32),
     (∀ e ∈ E1, e.WF) → b.toNat < 2 ^ 31 → countRef R E1 = 0 →
     ws.data.toList.drop p = encodeWatches E1 ++ [blockingWatch b, largeWatch R] ++ rest →
-    (encodeWatches E1).length < fuel →
-    otfsFindWatch ws R p fuel = p + (encodeWatches E1).length := by
+    otfsFindWatch ws R p = p + (encodeWatches E1).length := by
   intro E1
   induction E1 with
   | nil =>
-    intro p fuel b rest _ hb _ hd hf
+    intro p b rest _ hb _ hd
     obtain ⟨hp1, e1, hd1⟩ := drop_cons_getElem _ _ _ _ (by simpa [encodeWatches] using hd)
     obtain ⟨hp2, e2, _⟩ := drop_cons_getElem _ _ _ _ hd1
-    cases fuel with
-    | zero => simp [encodeWatches] at hf
-    | succ f =>
-      unfold otfsFindWatch
-      rw [wvec_size_toList, ite_eq_right (by omega), wvec_get!_toList _ _ hp1, e1, blocking_not_binary b hb,
-        wvec_get!_toList _ _ hp2, e2, largeWatch_eq R hR]
-      simp [encodeWatches]
+    unfold otfsFindWatch
+    rw [wvec_size_toList, ite_eq_right (by omega), wvec_get!_toList _ _ hp1, e1, blocking_not_binary b hb,
+      wvec_get!_toList _ _ hp2, e2, largeWatch_eq R hR]
+    simp [encodeWatches]
   | cons e E1 ih =>
-    intro p fuel b rest hwf hb hc hd hf
-    cases fuel with
-    | zero => omega
-    | succ f =>
-      cases e with
-      | bin x =>
-        have hx : x.toNat < 2 ^ 31 := hwf (.bin x) (List.mem_cons_self ..)
-        have hd' : ws.data.toList.drop p = binaryWatch x :: (encodeWatches E1 ++ [blockingWatch b, largeWatch R] ++ rest) := by
-          rw [hd]; simp [encodeWatches, WEntry.words]
-        obtain ⟨hp1, e1, hd1⟩ := drop_cons_getElem _ _ _ _ hd'
-        unfold otfsFindWatch
-        rw [wvec_size_toList, ite_eq_right (by omega), wvec_get!_toList _ _ hp1, e1, binary_is_binary x hx, ite_eq_left rfl]
-        have hlen : (encodeWatches (.bin x :: E1)).length = (encodeWatches E1).length + 1 := by
-          simp [encodeWatches, WEntry.words]
-        rw [hlen] at hf ⊢
-        rw [ih (p + 1) f b rest (fun e he => hwf e (List.mem_cons_of_mem _ he)) hb (by simpa [countRef] using hc) hd1 (by omega)]
-        omega
-      | large b' r' =>
-        obtain ⟨hb', hr'⟩ : b'.toNat < 2 ^ 31 ∧ r'.toNat < 2 ^ 31 := hwf (.large b' r') (List.mem_cons_self ..)
-        have hne : r' ≠ R := by intro e; simp [countRef, e] at hc
-        have hc' : countRef R E1 = 0 := by simp only [countRef, ite_eq_right hne] at hc; omega
-        have hd' : ws.data.toList.drop p = blockingWatch b' :: largeWatch r' ::
-            (encodeWatches E1 ++ [blockingWatch b, largeWatch R] ++ rest) := by
-          rw [hd]; simp [encodeWatches, WEntry.words]
-        obtain ⟨hp1, e1, hd1⟩ := drop_cons_getElem _ _ _ _ hd'
-        obtain ⟨hp2, e2, hd2⟩ := drop_cons_getElem _ _ _ _ hd1
-        unfold otfsFindWatch
-        have hneq : (largeWatch r' == R) = false := by
-          rw [largeWatch_eq r' hr']; simpa using hne
-        rw [wvec_size_toList, ite_eq_right (by omega), wvec_get!_toList _ _ hp1, e1, blocking_not_binary b' hb',
-          wvec_get!_toList _ _ hp2, e2, hneq]
-        simp only [Bool.false_eq_true, ite_false]
-        have hlen : (encodeWatches (.large b' r' :: E1)).length = (encodeWatches E1).length + 2 := by
-          simp [encodeWatches, WEntry.words]
-        rw [hlen] at hf ⊢
-        rw [ih (p + 1 + 1) f b rest (fun e he => hwf e (List.mem_cons_of_mem _ he)) hb hc' hd2 (by omega)]
-        omega
+    intro p b rest hwf hb hc hd
+    cases e with
+    | bin x =>
+      have hx : x.toNat < 2 ^ 31 := hwf (.bin x) (List.mem_cons_self ..)
+      have hd' : ws.data.toList.drop p = binaryWatch x :: (encodeWatches E1 ++ [blockingWatch b, largeWatch R] ++ rest) := by
+        rw [hd]; simp [encodeWatches, WEntry.words]
+      obtain ⟨hp1, e1, hd1⟩ := drop_cons_getElem _ _ _ _ hd'
+      unfold otfsFindWatch
+      rw [wvec_size_toList, ite_eq_right (by omega), wvec_get!_toList _ _ hp1, e1, binary_is_binary x hx, ite_eq_left rfl]
+      have hlen : (encodeWatches (.bin x :: E1)).length = (encodeWatches E1).length + 1 := by
+        simp [encodeWatches, WEntry.words]
+      rw [hlen]
+      rw [ih (p + 1) b rest (fun e he => hwf e (List.mem_cons_of_mem _ he)) hb (by simpa [countRef] using hc) hd1]
+      omega
+    | large b' r' =>
+      obtain ⟨hb', hr'⟩ : b'.toNat < 2 ^ 31 ∧ r'.toNat < 2 ^ 31 := hwf (.large b' r') (List.mem_cons_self ..)
+      have hne : r' ≠ R := by intro e; simp [countRef, e] at hc
+      have hc' : countRef R E1 = 0 := by simp only [countRef, ite_eq_right hne] at hc; omega
+      have hd' : ws.data.toList.drop p = blockingWatch b' :: largeWatch r' ::
+          (encodeWatches E1 ++ [blockingWatch b, largeWatch R] ++ rest) := by
+        rw [hd]; simp [encodeWatches, WEntry.words]
+      obtain ⟨hp1, e1, hd1⟩ := drop_cons_getElem _ _ _ _ hd'
+      obtain ⟨hp2, e2, hd2⟩ := drop_cons_getElem _ _ _ _ hd1
+      unfold otfsFindWatch
+      have hneq : (largeWatch r' == R) = false := by
+        rw [largeWatch_eq r' hr']; simpa using hne
+      rw [wvec_size_toList, ite_eq_right (by omega), wvec_get!_toList _ _ hp1, e1, blocking_not_binary b' hb',
+        wvec_get!_toList _ _ hp2, e2, hneq]
+      simp only [Bool.false_eq_true, ite_false]
+      have hlen : (encodeWatches (.large b' r' :: E1)).length = (encodeWatches E1).length + 2 := by
+        simp [encodeWatches, WEntry.words]
+      rw [hlen]
+      rw [ih (p + 1 + 1) b rest (fun e he => hwf e (List.mem_cons_of_mem _ he)) hb hc' hd2]
+      omega
 
 end Solver
 end LeanKissat
@@ -118,10 +111,10 @@ namespace Solver
 /-- Finding the watch of `R` and replacing its blocking literal. -/
 theorem findSet_spec (ws : WVec) (R : Ref) (l : Lit) (hR : R.toNat < 2 ^ 31) (hl : l.toNat < 2 ^ 31)
     (hW : WordsOK ws.data.toList) (hc : countRef R (parseWatches ws.data.toList) = 1) :
-    otfsFindWatch ws R 0 ws.size < ws.size ∧
-    parseWatches (ws.set! (otfsFindWatch ws R 0 ws.size) (blockingWatch l)).data.toList =
+    otfsFindWatch ws R 0 < ws.size ∧
+    parseWatches (ws.set! (otfsFindWatch ws R 0) (blockingWatch l)).data.toList =
       (parseWatches ws.data.toList).map (setBlk R l) ∧
-    WordsOK (ws.set! (otfsFindWatch ws R 0 ws.size) (blockingWatch l)).data.toList := by
+    WordsOK (ws.set! (otfsFindWatch ws R 0) (blockingWatch l)).data.toList := by
   have hEnc := encode_parse _ hW
   have hwf := parse_wf ws.data.toList
   generalize hE : parseWatches ws.data.toList = E at hc hEnc hwf ⊢
@@ -132,8 +125,8 @@ theorem findSet_spec (ws : WVec) (R : Ref) (l : Lit) (hR : R.toNat < 2 ^ 31) (hl
     rw [← hEnc, encode_append, encode_append]; simp [encodeWatches, WEntry.words]
   have hlenW : ws.data.toList.length = (encodeWatches E1).length + 2 + (encodeWatches E2).length := by
     rw [hW']; simp; omega
-  have hpos := findWatch_spec ws R hR E1 0 ws.size b (encodeWatches E2)
-    (fun e he => hwf e (by simp [he])) hb h1 (by rw [List.drop_zero]; exact hW') (by rw [wvec_size_toList]; omega)
+  have hpos := findWatch_spec ws R hR E1 0 b (encodeWatches E2)
+    (fun e he => hwf e (by simp [he])) hb h1 (by rw [List.drop_zero]; exact hW')
   rw [Nat.zero_add] at hpos
   rw [hpos]
   have hset : (ws.set! (encodeWatches E1).length (blockingWatch l)).data.toList =

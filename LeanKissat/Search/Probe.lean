@@ -322,8 +322,7 @@ termination_by roundLimit - round
 /-- Port of `compute_backbone` (backbone.c). -/
 def computeBackbone (s : Solver) : Solver :=
   let cands := s.scheduleBackboneCandidates
-  let (ticksLimit, o) := s.effortLimit s.stats.backbone_ticks s.options.backboneeffort
-  let s := if o then { s with overflowed := true } else s
+  let ticksLimit := s.effortLimit s.stats.backbone_ticks s.options.backboneeffort
   let roundLimit := min (s.options.backbonerounds * s.stats.backbone_computations.toNat)
     s.options.backbonemaxrounds
   let (s, cands, inconsistent) := backboneRounds ticksLimit roundLimit 0 cands 0 #[] s
@@ -343,23 +342,21 @@ def binaryClausesBackbone (s : Solver) : Solver :=
 
 /-! ### `transitive.c` -/
 
+/-- The loop `while (p != end_watches)` of `prioritize_binaries` (transitive.c) over one watch list
+  from position `p`: the binary watches and the large watches in their order. -/
+def prioLoop (ws : WVec) (p : Nat) (bin large : Array UInt32) : Array UInt32 × Array UInt32 :=
+  if _h : p < ws.size then
+    let w := ws.get! p
+    if watchIsBinary w then prioLoop ws (p + 1) (bin.push w) large
+    else prioLoop ws (p + 2) bin ((large.push w).push (ws.get! (p + 1)))
+  else (bin, large)
+termination_by ws.size - p
+
 /-- One watch list of `prioritize_binaries` (transitive.c): the binary watches first, then the
   large watches, both in their order. -/
-def prioritizeWatches (ws : WVec) : WVec := Id.run do
-  let mut bin : Array UInt32 := #[]
-  let mut large : Array UInt32 := #[]
-  let mut p := 0
-  -- FUEL: every iteration consumes at least one word
-  for _ in [0:ws.size] do
-    if p ≥ ws.size then break
-    let w := ws.get! p
-    if watchIsBinary w then
-      bin := bin.push w
-      p := p + 1
-    else
-      large := (large.push w).push (ws.get! (p + 1))
-      p := p + 2
-  return ⟨bin ++ large⟩
+def prioritizeWatches (ws : WVec) : WVec :=
+  let (bin, large) := prioLoop ws 0 #[] #[]
+  ⟨bin ++ large⟩
 
 /-- Port of `prioritize_binaries` (transitive.c). -/
 def prioritizeBinaries (s : Solver) : Solver := Id.run do
@@ -493,22 +490,19 @@ def transitiveSrcLoop (src : Lit) (limit : UInt64) (n : Nat) (pi : Nat) (reduced
   else ⟨s, reduced, false⟩
 termination_by n - pi
 
+/-- The loop `for (p = begin_src; p != end_src; p++)` at the end of `transitive_reduce`
+  (transitive.c) from position `p`. -/
+def dropLoop (ws : WVec) (p : Nat) (out : Array UInt32) : Array UInt32 :=
+  if _h : p < ws.size then
+    let w := ws.get! p
+    if !watchIsBinary w then dropLoop ws (p + 2) ((out.push w).push (ws.get! (p + 1)))
+    else dropLoop ws (p + 1) (if watchLit w != ILLEGAL_LIT then out.push w else out)
+  else out
+termination_by ws.size - p
+
 /-- The compaction at the end of `transitive_reduce` (transitive.c): drop the reduced (illegal)
   binary watches. -/
-def dropIllegalWatches (ws : WVec) : WVec := Id.run do
-  let mut out : Array UInt32 := #[]
-  let mut p := 0
-  -- FUEL: every iteration consumes at least one word
-  for _ in [0:ws.size] do
-    if p ≥ ws.size then break
-    let w := ws.get! p
-    if !watchIsBinary w then
-      out := (out.push w).push (ws.get! (p + 1))
-      p := p + 2
-    else
-      if watchLit w != ILLEGAL_LIT then out := out.push w
-      p := p + 1
-  return ⟨out⟩
+def dropIllegalWatches (ws : WVec) : WVec := ⟨dropLoop ws 0 #[]⟩
 
 /-- The ticks of the watches of `src` at the start of `transitive_reduce` (transitive.c). -/
 def transitiveReduceTicks (s : Solver) (src : Lit) : Solver :=
@@ -599,8 +593,7 @@ def transitiveReduction (s : Solver) : Solver :=
   else
     -- transitive_reductions: METRIC
     let s := s.prioritizeBinaries
-    let (limit, o) := s.effortLimit s.stats.transitive_ticks s.options.transitiveeffort
-    let s := if o then { s with overflowed := true } else s
+    let limit := s.effortLimit s.stats.transitive_ticks s.options.transitiveeffort
     let probes := s.scheduleTransitive
     let (s, probes) := transitiveProbeLoop limit probes s
     if s.options.transitivekeep != 0 then s

@@ -213,17 +213,22 @@ def sweepClause (s : Solver) (m : Lit → Lit) (first : Ref) (st : SweepState) (
     if newSize == 2 then (s.sweepBinary dst src L, st.dropLast src first)
     else s.sweepLarge dst src newSize L st
 
-/-- Clause loop of `sparse_sweep_garbage_clauses` (collect.c).
-  -- FUEL: every clause occupies at least one ward, so the arena size bounds the
-  number of iterations. -/
+/-- Clause loop of `sparse_sweep_garbage_clauses` (collect.c),
+  `for (clause *src = begin; src != end; src = next)`. A next clause starting at or below `src` (the
+  reference wrapping around) would leave the arena in C. -/
 def sweepLoop (s : Solver) (m : Lit → Lit) (first endRef : Ref) (st : SweepState) (src : Ref) :
-    Nat → Solver × SweepState
-  | 0 => (s, st)
-  | fuel + 1 =>
-    if src ≥ endRef then (s, st) else
+    Solver × SweepState :=
+  if _h : src < endRef then
+    -- `next` is computed before the clause is swept (so the arena is not shared)
     let next := s.arena.nextClause src
     let r := s.sweepClause m first st src
-    sweepLoop r.1 m first endRef r.2 next fuel
+    if _hn : src < next then sweepLoop r.1 m first endRef r.2 next else r
+  else (s, st)
+termination_by endRef.toNat - src.toNat
+decreasing_by
+  change src < s.arena.nextClause src at _hn
+  rw [UInt32.lt_iff_toNat_lt] at _h _hn
+  omega
 
 /-- Port of `sparse_sweep_garbage_clauses` (collect.c); the clause literals are mapped by `m`
   (`kissat_map_literal (solver, lit, compact)`: the identity unless compacting; the maps do not
@@ -235,7 +240,7 @@ def sparseSweepGarbageClauses (s : Solver) (start : Ref) (m : Lit → Lit) : Ref
     { dst := start,
       lastIrredundant := if start != 0 then
         (if s.lastIrredundant == INVALID_REF then none else some s.lastIrredundant) else none }
-  let r := sweepLoop s m start endRef st0 start s.arena.sizeWards
+  let r := sweepLoop s m start endRef st0 start
   let st := r.2
   let dst := st.dst
   let s := ((r.1.updateFirstReducibleEnd dst st.firstReducible).updateLastIrredundantEnd dst
@@ -261,19 +266,19 @@ def moveClause (old : U32Vec) (s : Solver) (p q wards : Nat) : Solver :=
   let qr := UInt32.ofNat q
   if s.arena.reason qr then s.updateLargeReasonFrom (s.getForced qr) (UInt32.ofNat p) qr else s
 
-/-- First loop of `move_redundant_clauses_to_the_end` (collect.c): irredundant clauses
-  are moved down to `q`, redundant ones collected.
-  -- FUEL: every clause occupies at least one ward. -/
+/-- First loop of `move_redundant_clauses_to_the_end` (collect.c), `while (p != end)`: irredundant
+  clauses are moved down to `q`, redundant ones collected. -/
 def moveIrrLoop (old : U32Vec) (endRef : Nat) (s : Solver) (lastIrr : Option Ref) (reds : Array Nat)
-    (p q : Nat) : Nat → Solver × Option Ref × Array Nat × Nat
-  | 0 => (s, lastIrr, reds, q)
-  | fuel + 1 =>
-    if p ≥ endRef then (s, lastIrr, reds, q) else
+    (p q : Nat) : Solver × Option Ref × Array Nat × Nat :=
+  if _h : p < endRef then
     let wards := wardsOfClause (old.get! (4 * p + 2)).toNat
     if (old.get! (4 * p) &&& ClauseHeader.redundantBit) != 0 then
-      moveIrrLoop old endRef s lastIrr (reds.push p) (p + wards) q fuel
+      moveIrrLoop old endRef s lastIrr (reds.push p) (p + wards) q
     else
-      moveIrrLoop old endRef (moveClause old s p q wards) (some (UInt32.ofNat q)) reds (p + wards) (q + wards) fuel
+      moveIrrLoop old endRef (moveClause old s p q wards) (some (UInt32.ofNat q)) reds (p + wards) (q + wards)
+  else (s, lastIrr, reds, q)
+termination_by endRef - p
+decreasing_by all_goals (unfold wardsOfClause; omega)
 
 /-- Second loop of `move_redundant_clauses_to_the_end` (collect.c). -/
 def moveRedLoop (old : U32Vec) (s : Solver) (first : Option Ref) (q : Nat) : List Nat → Solver × Option Ref × Nat
@@ -290,7 +295,7 @@ def moveRedundantClausesToTheEnd (s : Solver) (ref : Ref) : Solver :=
   let endRef := s.arena.sizeWards
   let old := s.arena.words      -- copy of the region (C: malloc'ed buffer)
   let lastIrr := if s.lastIrredundant == INVALID_REF then none else some s.lastIrredundant
-  let r1 := moveIrrLoop old endRef s lastIrr #[] ref.toNat ref.toNat endRef
+  let r1 := moveIrrLoop old endRef s lastIrr #[] ref.toNat ref.toNat
   let r2 := moveRedLoop old r1.1 none r1.2.2.2 r1.2.2.1.toList
   let q := r2.2.2
   ((r2.1.updateFirstReducibleEnd (UInt32.ofNat q) r2.2.1).updateLastIrredundantEnd (UInt32.ofNat q)
@@ -310,48 +315,43 @@ def rewatchClause (s : Solver) (ref : Ref) : Solver :=
 def rewatchClauses (s : Solver) (start : Ref) : Solver :=
   (s.arena.clauseRefsFrom start).foldl rewatchClause s
 
-theorem rewatchClauses_eq (s : Solver) (start : Ref) :
-    s.rewatchClauses start = (s.arena.chain start s.arena.sizeWards).foldl rewatchClause s := by
-  unfold rewatchClauses; rw [Arena.clauseRefsFrom_eq, List.foldl_toArray]
-
 /-! ### Compacting variants (`compact = true`) -/
 
-/-- Port of `flush_watched_clauses_by_literal` (collect.c), `compact = true`:
-  binary watches are mapped and the watch list is moved to `watches[mlit]`. -/
-def flushWatchedClausesByLiteralMap (s : Solver) (lit : Lit) (start : Ref) : Solver := Id.run do
-  let litValue := s.value lit
-  let litFixed : Value := if litValue != 0 && s.level' lit == 0 then litValue else 0
-  let mlit := s.mapLiteral lit
-  let ws := s.watchesOf lit
-  let mut s := s.modifyWatches lit (fun _ => WVec.empty)
-  let mut out := WVec.empty
-  let mut p := 0
-  for _ in [0:ws.size] do
-    if p ≥ ws.size then break
+/-- The loop `while (p != end_watches)` of `flush_watched_clauses_by_literal` (collect.c),
+  `compact = true`, over the watch list `ws` of `lit` from position `p`. -/
+def fwmLoop (lit : Lit) (litFixed : Value) (start : Ref) (ws : WVec) (p : Nat) (s : Solver) (out : WVec) :
+    Solver × WVec :=
+  if _h : p < ws.size then
     let head := ws.get! p
-    p := p + 1
     if watchIsBinary head then
       let other := watchLit head
       let otherValue := s.value other
       let otherFixed : Value := if otherValue != 0 && s.level' other == 0 then otherValue else 0
       let mother := s.mapLiteral other
       if vTrue litFixed || vTrue otherFixed || mother == INVALID_LIT then
-        if lit < other then s := s.deleteBinary lit other
-      else
-        out := out.push (binaryWatch mother)
+        fwmLoop lit litFixed start ws (p + 1) (if lit < other then s.deleteBinary lit other else s) out
+      else fwmLoop lit litFixed start ws (p + 1) s (out.push (binaryWatch mother))
     else
-      let tail := ws.get! p
-      p := p + 1
-      if litFixed == 0 then
-        let ref := watchRef tail
-        if ref < start then
-          out := (out.push head).push tail
-  if mlit == INVALID_LIT then return s.modifyWatches lit (fun _ => out)
-  if litFixed != 0 then return s.modifyWatches lit (fun _ => out)
-  if mlit < lit then
-    -- `*mlit_watches = *lit_watches; memset (lit_watches, 0, ...)`
-    return s.modifyWatches mlit (fun _ => out)
-  return s.modifyWatches lit (fun _ => out)
+      let tail := ws.get! (p + 1)
+      if litFixed == 0 && watchRef tail < start then
+        fwmLoop lit litFixed start ws (p + 2) s ((out.push head).push tail)
+      else fwmLoop lit litFixed start ws (p + 2) s out
+  else (s, out)
+termination_by ws.size - p
+
+/-- Port of `flush_watched_clauses_by_literal` (collect.c), `compact = true`:
+  binary watches are mapped and the watch list is moved to `watches[mlit]`. -/
+def flushWatchedClausesByLiteralMap (s : Solver) (lit : Lit) (start : Ref) : Solver :=
+  let litValue := s.value lit
+  let litFixed : Value := if litValue != 0 && s.level' lit == 0 then litValue else 0
+  let mlit := s.mapLiteral lit
+  let ws := s.watchesOf lit
+  let r := fwmLoop lit litFixed start ws 0 (s.modifyWatches lit (fun _ => WVec.empty)) WVec.empty
+  if mlit == INVALID_LIT then r.1.modifyWatches lit (fun _ => r.2)
+  else if litFixed != 0 then r.1.modifyWatches lit (fun _ => r.2)
+  -- `*mlit_watches = *lit_watches; memset (lit_watches, 0, ...)`
+  else if mlit < lit then r.1.modifyWatches mlit (fun _ => r.2)
+  else r.1.modifyWatches lit (fun _ => r.2)
 
 /-- Port of `flush_all_watched_clauses` (collect.c), `compact = true`. -/
 def flushAllWatchedClausesMap (s : Solver) (start : Ref) : Solver := Id.run do

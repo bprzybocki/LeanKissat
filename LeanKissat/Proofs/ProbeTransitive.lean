@@ -18,93 +18,71 @@ def isBinE : WEntry → Bool
   | .bin _ => true
   | .large _ _ => false
 
+theorem prio_loop (ws : WVec) : ∀ (R : List WEntry) (bin large : Array UInt32) (p : Nat),
+    ws.data.toList.drop p = encodeWatches R → (∀ e ∈ R, e.WF) →
+    (prioLoop ws p bin large).1.toList = bin.toList ++ encodeWatches (R.filter isBinE) ∧
+    (prioLoop ws p bin large).2.toList = large.toList ++ encodeWatches (R.filter (fun e => !isBinE e)) := by
+  intro R
+  induction R with
+  | nil =>
+    intro bin large p hd _
+    have hp : ¬ p < ws.size := by
+      intro hp
+      have : ws.data.toList.drop p = [] := by simpa [encodeWatches] using hd
+      rw [List.drop_eq_nil_iff, Array.length_toList] at this; simp [WVec.size] at hp; omega
+    rw [prioLoop, dite_eq_right_iff.mpr (fun h => absurd h hp)]
+    simp [encodeWatches]
+  | cons e R ih =>
+    intro bin large p hd hwf
+    have hpl : p < ws.data.toList.length := by
+      have : ws.data.toList.drop p ≠ [] := by
+        rw [hd]; cases e <;> simp [encodeWatches, WEntry.words]
+      rw [Ne, List.drop_eq_nil_iff] at this; omega
+    have hp : p < ws.size := by simpa [WVec.size] using hpl
+    have hwfe := hwf e (List.mem_cons_self ..)
+    have hRwf : ∀ e ∈ R, e.WF := fun e he => hwf e (List.mem_cons_of_mem _ he)
+    rw [prioLoop, dite_eq_left_iff.mpr (fun h => absurd hp h)]
+    cases e with
+    | bin o =>
+      have hd' : ws.data.toList.drop p = binaryWatch o :: encodeWatches R := by
+        rw [hd]; simp [encodeWatches, WEntry.words]
+      obtain ⟨_, h1, h2⟩ := drop_cons_getElem _ _ _ _ hd'
+      have hw : ws.get! p = binaryWatch o := by rw [wvec_get!_eq ws p hpl]; exact h1
+      have hb : watchIsBinary (ws.get! p) = true := by rw [hw]; exact binary_is_binary o hwfe
+      simp only [hb, ite_true]
+      obtain ⟨k1, k2⟩ := ih (bin.push (ws.get! p)) large (p + 1) h2 hRwf
+      refine ⟨?_, ?_⟩
+      · rw [k1, Array.toList_push, hw]
+        simp only [List.filter_cons, isBinE, ite_true, encodeWatches, List.flatMap_cons, WEntry.words,
+          List.append_assoc, List.singleton_append]
+      · rw [k2]; simp only [List.filter_cons, isBinE, Bool.not_true, Bool.false_eq_true, ite_false]
+    | large b rr =>
+      have hd' : ws.data.toList.drop p = blockingWatch b :: (largeWatch rr :: encodeWatches R) := by
+        rw [hd]; simp [encodeWatches, WEntry.words]
+      obtain ⟨_, h1, h2⟩ := drop_cons_getElem _ _ _ _ hd'
+      obtain ⟨hL1, h3, h4⟩ := drop_cons_getElem _ _ _ _ h2
+      have hw : ws.get! p = blockingWatch b := by rw [wvec_get!_eq ws p hpl]; exact h1
+      have hw1 : ws.get! (p + 1) = largeWatch rr := by rw [wvec_get!_eq ws (p + 1) hL1]; exact h3
+      have hb : watchIsBinary (ws.get! p) = false := by rw [hw]; exact blocking_not_binary b hwfe.1
+      simp only [hb, Bool.false_eq_true, ite_false]
+      obtain ⟨k1, k2⟩ := ih bin ((large.push (ws.get! p)).push (ws.get! (p + 1))) (p + 2) h4 hRwf
+      refine ⟨?_, ?_⟩
+      · rw [k1]; simp only [List.filter_cons, isBinE, Bool.false_eq_true, ite_false]
+      · rw [k2, Array.toList_push, Array.toList_push, hw, hw1]
+        simp only [List.filter_cons, isBinE, Bool.not_false, ite_true, encodeWatches, List.flatMap_cons,
+          WEntry.words, List.append_assoc, List.cons_append, List.nil_append]
+
 /-- One watch list of `prioritize_binaries`: the binary entries, then the large ones. -/
 theorem prio_spec (ws : WVec) (hw : WordsOK ws.data.toList) :
     (prioritizeWatches ws).data.toList = encodeWatches ((parseWatches ws.data.toList).filter isBinE) ++
       encodeWatches ((parseWatches ws.data.toList).filter (fun e => !isBinE e)) := by
-  have hwf := parse_wf ws.data.toList
-  generalize hE : parseWatches ws.data.toList = E at hwf
+  obtain ⟨k1, k2⟩ := prio_loop ws (parseWatches ws.data.toList) #[] #[] 0
+    (by rw [List.drop_zero]; exact (encode_parse _ hw).symm) (parse_wf _)
   unfold prioritizeWatches
-  dsimp only [Id.run]
-  refine id_bind_inv (Q := fun st : Array UInt32 × Array UInt32 × Nat => st.1.toList = encodeWatches (E.filter isBinE) ∧
-      st.2.1.toList = encodeWatches (E.filter (fun e => !isBinE e)))
-    (P := fun w : WVec => w.data.toList = encodeWatches (E.filter isBinE) ++ encodeWatches (E.filter (fun e => !isBinE e)))
-    ?_ (fun st h => by show (st.1 ++ st.2.1).toList = _; rw [Array.toList_append, h.1, h.2])
-  refine forIn_range_idx_done
-    (fun j (st : Array UInt32 × Array UInt32 × Nat) =>
-      (∃ R D, ws.data.toList.drop st.2.2 = encodeWatches R ∧ E = D ++ R ∧ (∀ e ∈ R, e.WF) ∧
-        st.1.toList = encodeWatches (D.filter isBinE) ∧ st.2.1.toList = encodeWatches (D.filter (fun e => !isBinE e))) ∧
-      (ws.size ≤ st.2.2 ∨ j ≤ st.2.2))
-    (fun st : Array UInt32 × Array UInt32 × Nat => st.1.toList = encodeWatches (E.filter isBinE) ∧
-      st.2.1.toList = encodeWatches (E.filter (fun e => !isBinE e))) _ _ ?_ ?_ _ ?_
-  · intro j st hj ⟨⟨R, D, hd, hED, hRwf, hb, hl⟩, hp⟩
-    obtain ⟨bin, large, p⟩ := st
-    dsimp only at hd hED hRwf hb hl hp ⊢
-    by_cases hps : ws.size ≤ p
-    · right
-      refine ⟨(bin, large, p), by rw [ite_eq_left hps]; rfl, ?_⟩
-      have hR : R = [] := by
-        cases R with
-        | nil => rfl
-        | cons e R =>
-          exfalso
-          have hL : ws.data.toList.length ≤ p := by simpa [WVec.size] using hps
-          rw [List.drop_eq_nil_of_le hL] at hd
-          cases e <;> simp [encodeWatches, WEntry.words] at hd
-      subst hR; simp only [List.append_nil] at hED; rw [hED]; exact ⟨hb, hl⟩
-    · left
-      rw [ite_eq_right hps]
-      have hp' : p < ws.size := by omega
-      have hL : p < ws.data.toList.length := by simpa [WVec.size] using hp'
-      have hw : ws.get! p = ws.data.toList[p] := wvec_get!_eq ws p hL
-      have hjp : j + 1 ≤ p + 1 := by omega
-      cases R with
-      | nil => exfalso; have : ws.data.toList.drop p = [] := by simpa [encodeWatches] using hd
-               rw [List.drop_eq_nil_iff] at this; omega
-      | cons e R =>
-      have hwfe := hRwf e (List.mem_cons_self ..)
-      have hRwf' : ∀ e ∈ R, e.WF := fun e he => hRwf e (List.mem_cons_of_mem _ he)
-      have hED' : E = (D ++ [e]) ++ R := by rw [hED]; simp
-      cases e with
-      | bin o =>
-        have hd' : ws.data.toList.drop p = binaryWatch o :: encodeWatches R := by
-          rw [hd]; simp [encodeWatches, WEntry.words]
-        obtain ⟨_, h1, h2⟩ := drop_cons_getElem _ _ _ _ hd'
-        have hb' : watchIsBinary (ws.get! p) = true := by rw [hw, h1]; exact binary_is_binary o hwfe
-        rw [ite_eq_left hb']
-        refine ⟨_, rfl, ⟨R, D ++ [.bin o], h2, hED', hRwf', ?_, ?_⟩, Or.inr hjp⟩
-        · show (bin.push (ws.get! p)).toList = _
-          rw [Array.toList_push, hb, hw, h1, List.filter_append]
-          simp [encodeWatches, isBinE, List.filter_cons]; rfl
-        · show large.toList = _
-          rw [hl, List.filter_append]; simp [isBinE]
-      | large b rr =>
-        have hd' : ws.data.toList.drop p = blockingWatch b :: (largeWatch rr :: encodeWatches R) := by
-          rw [hd]; simp [encodeWatches, WEntry.words]
-        obtain ⟨_, h1, h2⟩ := drop_cons_getElem _ _ _ _ hd'
-        obtain ⟨hL1, h3, h4⟩ := drop_cons_getElem _ _ _ _ h2
-        have hb' : watchIsBinary (ws.get! p) = false := by rw [hw, h1]; exact blocking_not_binary b hwfe.1
-        rw [ite_eq_right (by rw [hb']; simp)]
-        have hw1 : ws.get! (p + 1) = ws.data.toList[p + 1] := wvec_get!_eq ws (p + 1) hL1
-        refine ⟨_, rfl, ⟨R, D ++ [.large b rr], h4, hED', hRwf', ?_, ?_⟩, Or.inr (show j + 1 ≤ p + 2 by omega)⟩
-        · show bin.toList = _
-          rw [hb, List.filter_append]; simp [isBinE]
-        · show ((large.push (ws.get! p)).push (ws.get! (p + 1))).toList = _
-          rw [Array.toList_push, Array.toList_push, hl, hw, hw1, h1, h3, List.filter_append]
-          simp [encodeWatches, isBinE]; rfl
-  · intro st ⟨⟨R, D, hd, hED, _, hb, hl⟩, hp⟩
-    have hps : ws.size ≤ st.2.2 := by rcases hp with h | h <;> omega
-    have hR : R = [] := by
-      cases R with
-      | nil => rfl
-      | cons e R =>
-        exfalso
-        have hL : ws.data.toList.length ≤ st.2.2 := by simpa [WVec.size] using hps
-        rw [List.drop_eq_nil_of_le hL] at hd
-        cases e <;> simp [encodeWatches, WEntry.words] at hd
-    subst hR; simp only [List.append_nil] at hED; rw [hED]; exact ⟨hb, hl⟩
-  · exact ⟨⟨E, [], by rw [List.drop_zero, ← hE]; exact (encode_parse _ hw).symm, by simp, hwf, rfl, rfl⟩,
-      Or.inr (Nat.le_refl _)⟩
+  generalize prioLoop ws 0 #[] #[] = P at k1 k2
+  obtain ⟨bin, large⟩ := P
+  show (bin ++ large).toList = _
+  rw [Array.toList_append, k1, k2]; simp
 
 theorem parse_prio (ws : WVec) (hw : WordsOK ws.data.toList) :
     parseWatches (prioritizeWatches ws).data.toList = (parseWatches ws.data.toList).filter isBinE ++
@@ -464,97 +442,65 @@ theorem parse_set_bin (W : List UInt32) (pi : Nat) (w' : UInt32)
     rw [parse_bin_prefix (pi + 1) _ hpre', take_set_one W pi w' hpi, List.drop_set_of_lt (by omega),
       List.map_append, List.map_singleton]
 
+theorem drop_loop (ws : WVec) : ∀ (R : List WEntry) (out : Array UInt32) (p : Nat),
+    ws.data.toList.drop p = encodeWatches R → (∀ e ∈ R, e.WF) →
+    (dropLoop ws p out).toList = out.toList ++ encodeWatches (R.filter (fun e => e != .bin ILLEGAL_LIT)) := by
+  intro R
+  induction R with
+  | nil =>
+    intro out p hd _
+    have hp : ¬ p < ws.size := by
+      intro hp
+      have : ws.data.toList.drop p = [] := by simpa [encodeWatches] using hd
+      rw [List.drop_eq_nil_iff, Array.length_toList] at this; simp [WVec.size] at hp; omega
+    rw [dropLoop, dite_eq_right_iff.mpr (fun h => absurd h hp)]
+    simp [encodeWatches]
+  | cons e R ih =>
+    intro out p hd hwf
+    have hpl : p < ws.data.toList.length := by
+      have : ws.data.toList.drop p ≠ [] := by
+        rw [hd]; cases e <;> simp [encodeWatches, WEntry.words]
+      rw [Ne, List.drop_eq_nil_iff] at this; omega
+    have hp : p < ws.size := by simpa [WVec.size] using hpl
+    have hwfe := hwf e (List.mem_cons_self ..)
+    have hRwf : ∀ e ∈ R, e.WF := fun e he => hwf e (List.mem_cons_of_mem _ he)
+    rw [dropLoop, dite_eq_left_iff.mpr (fun h => absurd hp h)]
+    cases e with
+    | bin o =>
+      have hd' : ws.data.toList.drop p = binaryWatch o :: encodeWatches R := by
+        rw [hd]; simp [encodeWatches, WEntry.words]
+      obtain ⟨_, h1, h2⟩ := drop_cons_getElem _ _ _ _ hd'
+      have hw : ws.get! p = binaryWatch o := by rw [wvec_get!_eq ws p hpl]; exact h1
+      have hb : watchIsBinary (ws.get! p) = true := by rw [hw]; exact binary_is_binary o hwfe
+      have ho : watchLit (ws.get! p) = o := by rw [hw]; exact watchLit_binary o hwfe
+      simp only [hb, Bool.not_true, Bool.false_eq_true, ite_false, ho]
+      rw [ih _ (p + 1) h2 hRwf]
+      by_cases hk : (o != ILLEGAL_LIT) = true
+      · rw [ite_eq_left hk, Array.toList_push, hw]
+        have : (WEntry.bin o != WEntry.bin ILLEGAL_LIT) = true := by simpa using hk
+        simp [encodeWatches, this, WEntry.words]
+      · rw [ite_eq_right hk]
+        have : o = ILLEGAL_LIT := by simpa using hk
+        subst this; simp
+    | large b rr =>
+      have hd' : ws.data.toList.drop p = blockingWatch b :: (largeWatch rr :: encodeWatches R) := by
+        rw [hd]; simp [encodeWatches, WEntry.words]
+      obtain ⟨_, h1, h2⟩ := drop_cons_getElem _ _ _ _ hd'
+      obtain ⟨hL1, h3, h4⟩ := drop_cons_getElem _ _ _ _ h2
+      have hw : ws.get! p = blockingWatch b := by rw [wvec_get!_eq ws p hpl]; exact h1
+      have hw1 : ws.get! (p + 1) = largeWatch rr := by rw [wvec_get!_eq ws (p + 1) hL1]; exact h3
+      have hb : watchIsBinary (ws.get! p) = false := by rw [hw]; exact blocking_not_binary b hwfe.1
+      simp only [hb, Bool.not_false, ite_true]
+      rw [ih _ (p + 2) h4 hRwf, Array.toList_push, Array.toList_push, hw, hw1]
+      simp [encodeWatches, WEntry.words]
+
 theorem dropIllegal_spec (ws : WVec) (hw : WordsOK ws.data.toList) :
     (dropIllegalWatches ws).data.toList =
       encodeWatches ((parseWatches ws.data.toList).filter (fun e => e != .bin ILLEGAL_LIT)) := by
-  have hwf := parse_wf ws.data.toList
-  generalize hE : parseWatches ws.data.toList = E at hwf
-  unfold dropIllegalWatches
-  dsimp only [Id.run]
-  refine id_bind_inv (Q := fun st : Array UInt32 × Nat => st.1.toList = encodeWatches (E.filter (fun e => e != .bin ILLEGAL_LIT)))
-    (P := fun w : WVec => w.data.toList = encodeWatches (E.filter (fun e => e != .bin ILLEGAL_LIT)))
-    ?_ (fun st h => h)
-  refine forIn_range_idx_done
-    (fun j (st : Array UInt32 × Nat) =>
-      (∃ R D, ws.data.toList.drop st.2 = encodeWatches R ∧ E = D ++ R ∧ (∀ e ∈ R, e.WF) ∧
-        st.1.toList = encodeWatches (D.filter (fun e => e != .bin ILLEGAL_LIT))) ∧
-      (ws.size ≤ st.2 ∨ j ≤ st.2))
-    (fun st : Array UInt32 × Nat => st.1.toList = encodeWatches (E.filter (fun e => e != .bin ILLEGAL_LIT)))
-    _ _ ?_ ?_ _ ?_
-  · intro j st hj ⟨⟨R, D, hd, hED, hRwf, hb⟩, hp⟩
-    obtain ⟨out, p⟩ := st
-    dsimp only at hd hED hRwf hb hp ⊢
-    by_cases hps : ws.size ≤ p
-    · right
-      refine ⟨(out, p), by rw [ite_eq_left hps]; rfl, ?_⟩
-      have hR : R = [] := by
-        cases R with
-        | nil => rfl
-        | cons e R =>
-          exfalso
-          have hL : ws.data.toList.length ≤ p := by simpa [WVec.size] using hps
-          rw [List.drop_eq_nil_of_le hL] at hd
-          cases e <;> simp [encodeWatches, WEntry.words] at hd
-      subst hR; simp only [List.append_nil] at hED; rw [hED]; exact hb
-    · left
-      rw [ite_eq_right hps]
-      have hp' : p < ws.size := by omega
-      have hL : p < ws.data.toList.length := by simpa [WVec.size] using hp'
-      have hw : ws.get! p = ws.data.toList[p] := wvec_get!_eq ws p hL
-      have hjp : j + 1 ≤ p + 1 := by omega
-      cases R with
-      | nil => exfalso; have : ws.data.toList.drop p = [] := by simpa [encodeWatches] using hd
-               rw [List.drop_eq_nil_iff] at this; omega
-      | cons e R =>
-      have hwfe := hRwf e (List.mem_cons_self ..)
-      have hRwf' : ∀ e ∈ R, e.WF := fun e he => hRwf e (List.mem_cons_of_mem _ he)
-      have hED' : E = (D ++ [e]) ++ R := by rw [hED]; simp
-      cases e with
-      | bin o =>
-        have hd' : ws.data.toList.drop p = binaryWatch o :: encodeWatches R := by
-          rw [hd]; simp [encodeWatches, WEntry.words]
-        obtain ⟨_, h1, h2⟩ := drop_cons_getElem _ _ _ _ hd'
-        have hb' : watchIsBinary (ws.get! p) = true := by rw [hw, h1]; exact binary_is_binary o hwfe
-        have ho : watchLit (ws.get! p) = o := by rw [hw, h1]; exact watchLit_binary o hwfe
-        rw [ite_eq_right (by simp [hb']), ho]
-        by_cases hk : (o != ILLEGAL_LIT) = true
-        · rw [ite_eq_left hk]
-          refine ⟨_, rfl, ⟨R, D ++ [.bin o], h2, hED', hRwf', ?_⟩, Or.inr hjp⟩
-          show (out.push (ws.get! p)).toList = _
-          rw [Array.toList_push, hb, hw, h1, List.filter_append]
-          have : (WEntry.bin o != WEntry.bin ILLEGAL_LIT) = true := by simpa using hk
-          simp [encodeWatches, this]; rfl
-        · rw [ite_eq_right hk]
-          refine ⟨_, rfl, ⟨R, D ++ [.bin o], h2, hED', hRwf', ?_⟩, Or.inr hjp⟩
-          show out.toList = _
-          have : o = ILLEGAL_LIT := by simpa using hk
-          subst this
-          rw [hb, List.filter_append]; simp
-      | large b rr =>
-        have hd' : ws.data.toList.drop p = blockingWatch b :: (largeWatch rr :: encodeWatches R) := by
-          rw [hd]; simp [encodeWatches, WEntry.words]
-        obtain ⟨_, h1, h2⟩ := drop_cons_getElem _ _ _ _ hd'
-        obtain ⟨hL1, h3, h4⟩ := drop_cons_getElem _ _ _ _ h2
-        have hb' : watchIsBinary (ws.get! p) = false := by rw [hw, h1]; exact blocking_not_binary b hwfe.1
-        rw [ite_eq_left (by simp [hb'])]
-        have hw1 : ws.get! (p + 1) = ws.data.toList[p + 1] := wvec_get!_eq ws (p + 1) hL1
-        refine ⟨_, rfl, ⟨R, D ++ [.large b rr], h4, hED', hRwf', ?_⟩, Or.inr (show j + 1 ≤ p + 2 by omega)⟩
-        show ((out.push (ws.get! p)).push (ws.get! (p + 1))).toList = _
-        rw [Array.toList_push, Array.toList_push, hb, hw, hw1, h1, h3, List.filter_append]
-        simp [encodeWatches]; rfl
-  · intro st ⟨⟨R, D, hd, hED, _, hb⟩, hp⟩
-    have hps : ws.size ≤ st.2 := by rcases hp with h | h <;> omega
-    have hR : R = [] := by
-      cases R with
-      | nil => rfl
-      | cons e R =>
-        exfalso
-        have hL : ws.data.toList.length ≤ st.2 := by simpa [WVec.size] using hps
-        rw [List.drop_eq_nil_of_le hL] at hd
-        cases e <;> simp [encodeWatches, WEntry.words] at hd
-    subst hR; simp only [List.append_nil] at hED; rw [hED]; exact hb
-  · exact ⟨⟨E, [], by rw [List.drop_zero, ← hE]; exact (encode_parse _ hw).symm, by simp, hwf, rfl⟩,
-      Or.inr (Nat.le_refl _)⟩
+  have := drop_loop ws (parseWatches ws.data.toList) #[] 0
+    (by rw [List.drop_zero]; exact (encode_parse _ hw).symm) (parse_wf _)
+  show (dropLoop ws 0 #[]).toList = _
+  rw [this]; simp
 
 /-! ### Overlaid values -/
 
@@ -2036,14 +1982,9 @@ theorem transitive_ok' {Φ : (Nat → Bool) → Prop} (s0 : Solver) : PStepOK Φ
   obtain ⟨hR1, _⟩ := prioritize_rstart hR
   generalize t.prioritizeBinaries = t1 at hR1
   dsimp only
-  generalize t1.effortLimit t1.stats.transitive_ticks t1.options.transitiveeffort = E
-  obtain ⟨limit, o⟩ := E
-  dsimp only
-  have hR2 : RStart Φ s0 (if o = true then { t1 with overflowed := true } else t1) := by
-    split
-    · exact hR1.of_sfr (by sf_rfl)
-    · exact hR1
-  generalize (if o = true then { t1 with overflowed := true } else t1) = t2 at hR2
+  generalize t1.effortLimit t1.stats.transitive_ticks t1.options.transitiveeffort = limit
+  have hR2 : RStart Φ s0 t1 := hR1
+  generalize t1 = t2 at hR2 ⊢
   obtain ⟨p1, p2⟩ := transitiveProbeLoop_spec (s0 := s0) limit (t2.scheduleTransitive.size + 1)
     t2.scheduleTransitive t2 (by omega) hR2
   generalize transitiveProbeLoop limit t2.scheduleTransitive t2 = P at p1 p2

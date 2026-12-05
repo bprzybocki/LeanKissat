@@ -1422,58 +1422,57 @@ theorem sweepClause_np (s : Solver) (m : Lit → Lit) (first : Ref) (st : SweepS
       · rw [e]; exact h
       · exact e
 
-theorem sweepLoop_np (m : Lit → Lit) (first endRef : Ref) : ∀ (fuel : Nat) (s : Solver) (st : SweepState) (src : Ref),
-    s.notPorted = true → (s.sweepLoop m first endRef st src fuel).1.notPorted = true := by
-  intro fuel
-  induction fuel with
-  | zero => intro s st src h; exact h
-  | succ n ih =>
-    intro s st src h
-    unfold sweepLoop
-    split
-    · exact h
-    · exact ih _ _ _ (sweepClause_np s m first st src h)
+/-- A property kept by every swept clause holds after the sweep loop. -/
+theorem sweepLoop_gen (P : Solver → Prop) (m : Lit → Lit) (first endRef : Ref)
+    (hP : ∀ s st src, P s → P (s.sweepClause m first st src).1) :
+    ∀ (s : Solver) (st : SweepState) (src : Ref), P s → P (s.sweepLoop m first endRef st src).1 := by
+  intro s st src h
+  revert h
+  fun_induction s.sweepLoop m first endRef st src
+  all_goals intro h
+  all_goals first
+    | exact h
+    | exact hP _ _ _ h
+    | (rename_i ih; exact ih (hP _ _ _ h))
+
+theorem sweepLoop_np (m : Lit → Lit) (first endRef : Ref) (s : Solver) (st : SweepState) (src : Ref)
+    (h : s.notPorted = true) : (s.sweepLoop m first endRef st src).1.notPorted = true :=
+  sweepLoop_gen (fun t => t.notPorted = true) m first endRef (fun t st src h => sweepClause_np t m first st src h)
+    s st src h
 
 theorem sweepLoop_spec {w : Solver} {start : Ref} {Q : List Ref} {m : Lit → Lit} (hp : SwPre w start Q)
     (hm : MapOK w Q m) :
-    ∀ (fuel : Nat) (s : Solver) (st : SweepState) (src : Ref) (rest D N : List Ref), rest.length ≤ fuel →
+    ∀ (rest : List Ref) (s : Solver) (st : SweepState) (src : Ref) (D N : List Ref),
     SwI w start Q m s st src rest D N → SwK w start s st N →
-    (s.sweepLoop m start (UInt32.ofNat w.arena.sizeWards) st src fuel).1.notPorted = true ∨
-    ∃ src' N', SwI w start Q m (s.sweepLoop m start (UInt32.ofNat w.arena.sizeWards) st src fuel).1
-      (s.sweepLoop m start (UInt32.ofNat w.arena.sizeWards) st src fuel).2 src' [] Q N' ∧
-      SwK w start (s.sweepLoop m start (UInt32.ofNat w.arena.sizeWards) st src fuel).1
-        (s.sweepLoop m start (UInt32.ofNat w.arena.sizeWards) st src fuel).2 N' := by
+    (s.sweepLoop m start (UInt32.ofNat w.arena.sizeWards) st src).1.notPorted = true ∨
+    ∃ src' N', SwI w start Q m (s.sweepLoop m start (UInt32.ofNat w.arena.sizeWards) st src).1
+      (s.sweepLoop m start (UInt32.ofNat w.arena.sizeWards) st src).2 src' [] Q N' ∧
+      SwK w start (s.sweepLoop m start (UInt32.ofNat w.arena.sizeWards) st src).1
+        (s.sweepLoop m start (UInt32.ofNat w.arena.sizeWards) st src).2 N' := by
   have hb := hp.lay.bound
   have hE : (UInt32.ofNat w.arena.sizeWards).toNat = w.arena.sizeWards := by
     rw [UInt32.toNat_ofNat_of_lt' (by simp [UInt32.size]; omega)]
-  intro fuel
-  induction fuel with
-  | zero =>
-    intro s st src rest D N hf hI hK
-    have : rest = [] := List.eq_nil_of_length_eq_zero (by omega)
-    subst this
+  intro rest
+  induction rest with
+  | nil =>
+    intro s st src D N hI hK
+    have hsrc : src.toNat = w.arena.sizeWards := hI.lrest
+    rw [sweepLoop, dite_eq_right_iff.mpr (fun h => absurd h (by rw [UInt32.lt_iff_toNat_lt, hE]; omega))]
     have hq : D = Q := by have := hI.qsplit; simp at this; exact this.symm
     subst hq
     right; exact ⟨src, N, hI, hK⟩
-  | succ n ih =>
-    intro s st src rest D N hf hI hK
-    unfold sweepLoop
-    cases rest with
-    | nil =>
-      have hsrc : src.toNat = w.arena.sizeWards := hI.lrest
-      rw [ite_eq_left (by rw [ge_iff_le, UInt32.le_iff_toNat_le, hE]; omega)]
-      have hq : D = Q := by have := hI.qsplit; simp at this; exact this.symm
-      subst hq
-      right; exact ⟨src, N, hI, hK⟩
-    | cons x rest' =>
-      obtain ⟨rfl, hlt, _⟩ := hI.lrest
-      rw [ite_eq_right (by rw [ge_iff_le, UInt32.le_iff_toNat_le, hE]; omega)]
-      dsimp only
-      obtain ⟨_, _, _, _, _, _, en, _⟩ := hI.head
-      rw [en]
-      rcases sweepClause_spec hp hm hI hK with h | ⟨N', _, h, hk⟩
-      · left; exact sweepLoop_np _ _ _ _ _ _ _ h
-      · exact ih _ _ _ rest' (D ++ [x]) N' (by simp at hf; omega) h hk
+  | cons x rest' ih =>
+    intro s st src D N hI hK
+    obtain ⟨rfl, hlt, _, hnx, _⟩ := hI.lrest
+    obtain ⟨_, _, _, _, _, _, en, _⟩ := hI.head
+    have hwp := wardsOfClause_pos (w.arena.ext x)
+    rw [sweepLoop, dite_eq_left_iff.mpr (fun h => absurd (by rw [UInt32.lt_iff_toNat_lt, hE]; omega) h)]
+    dsimp only
+    rw [dite_eq_left_iff.mpr (fun h => absurd (by rw [UInt32.lt_iff_toNat_lt, en, hnx]; omega) h)]
+    rw [en]
+    rcases sweepClause_spec hp hm hI hK with h | ⟨N', _, h, hk⟩
+    · left; exact sweepLoop_np _ _ _ _ _ _ h
+    · exact ih _ _ _ (D ++ [x]) N' h hk
 
 /-! ### The whole sweep -/
 
@@ -1673,7 +1672,7 @@ theorem sweep_specm {w : Solver} {start : Ref} {Q : List Ref} {m : Lit → Lit} 
   unfold sparseSweepGarbageClauses
   dsimp only
   have hlen := hp.lq.length_le
-  have L := sweepLoop_spec hp hm w.arena.sizeWards w _ start Q [] [] (by omega) (sweep_init hp
+  have L := sweepLoop_spec hp hm Q w _ start [] [] (sweep_init hp
     { dst := start, lastIrredundant := if start != 0 then
         (if w.lastIrredundant == INVALID_REF then none else some w.lastIrredundant) else none } rfl rfl)
     (by rcases hli with e | h
@@ -1682,7 +1681,7 @@ theorem sweep_specm {w : Solver} {start : Ref} {Q : List Ref} {m : Lit → Lit} 
   generalize w.sweepLoop m start (UInt32.ofNat w.arena.sizeWards)
     { dst := start, lastIrredundant := if start != 0 then
         (if w.lastIrredundant == INVALID_REF then none else some w.lastIrredundant) else none }
-    start w.arena.sizeWards = R at L ⊢
+    start = R at L ⊢
   obtain ⟨r1, st⟩ := R
   dsimp only at L ⊢
   obtain ⟨f1, f2, f3, f4, f5⟩ := sweepFinal_fields r1 st.dst st.firstReducible st.lastIrredundant

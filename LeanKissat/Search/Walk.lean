@@ -24,6 +24,26 @@ namespace Solver
 
 /-! ### `dense.c` / `watch.c` helpers -/
 
+/-- The loop `while (p != end_watches)` of `flush_large_watches` (dense.c) over the watch list `ws`
+  of `lit` from position `p` (saved pairs, marks, solver, marked literals). -/
+def flwLoop (lit : Lit) (litValue : Value) (ws : WVec) (p : Nat) (irr : U32Vec) (marks : ByteArray)
+    (s : Solver) (marked : Array Lit) : U32Vec × ByteArray × Solver × Array Lit :=
+  if _h : p < ws.size then
+    let w := ws.get! p
+    if watchIsBinary w then
+      let other := watchLit w
+      let otherValue := s.value other
+      if litValue == 0 && otherValue == 0 then
+        if marks.get! other.toNat != 0 then
+          flwLoop lit litValue ws (p + 1) irr marks (if lit < other then s.deleteBinary lit other else s) marked
+        else
+          flwLoop lit litValue ws (p + 1) (if lit < other then (irr.push lit).push other else irr)
+            (marks.set! other.toNat 1) s (marked.push other)
+      else flwLoop lit litValue ws (p + 1) irr marks (if lit < other then s.deleteBinary lit other else s) marked
+    else flwLoop lit litValue ws (p + 2) irr marks s marked
+  else (irr, marks, s, marked)
+termination_by ws.size - p
+
 /-- Port of `flush_large_watches` (dense.c) with `irredundant != 0`: removes all
   watches, deletes satisfied and duplicated binary clauses and returns the remaining
   binary clauses (`lit < other`) as a flat literal-pair stack. -/
@@ -38,27 +58,11 @@ def flushLargeWatchesIrredundant (s : Solver) : U32Vec × Solver := Id.run do
     let ws := wss[l]!
     -- `memset (watches, 0, sizeof *watches)`
     wss := wss.set! l WVec.empty
-    let mut marked : Array Lit := #[]
-    let mut p := 0
-    for _ in [0:ws.size] do
-      if p ≥ ws.size then break
-      let w := ws.get! p
-      p := p + 1
-      if watchIsBinary w then
-        let other := watchLit w
-        let otherValue := s.value other
-        if litValue == 0 && otherValue == 0 then
-          if marks.get! other.toNat != 0 then
-            if lit < other then s := s.deleteBinary lit other
-          else
-            marks := marks.set! other.toNat 1
-            marked := marked.push other
-            if lit < other then irr := (irr.push lit).push other
-        else
-          if lit < other then s := s.deleteBinary lit other
-      else
-        p := p + 1
-    for o in marked do
+    let r := flwLoop lit litValue ws 0 irr marks s #[]
+    irr := r.1
+    s := r.2.2.1
+    marks := r.2.1
+    for o in r.2.2.2 do
       marks := marks.set! o.toNat 0
   -- `kissat_release_vectors`: no observable effect
   return (irr, { s with marks := marks, watches := wss })
@@ -164,14 +168,17 @@ def fzero : Float := 0.0
 def cbvals : Array (Float × Float) :=
   #[(0.0, 2.00), (3.0, 2.50), (4.0, 2.85), (5.0, 3.70), (6.0, 5.10), (7.0, 7.40)]
 
+/-- The loop `while (i + 2 < num_cbvals && (cbvals[i][0] > size || cbvals[i + 1][0] < size)) i++`
+  of `fit_cbval` (walk.c). -/
+def fitCbvalIdx (size : Float) (i : Nat) : Nat :=
+  if _h : i + 2 < cbvals.size then
+    if (cbvals[i]!).1 > size || (cbvals[i + 1]!).1 < size then fitCbvalIdx size (i + 1) else i
+  else i
+termination_by cbvals.size - i
+
 /-- Port of `fit_cbval` (walk.c). -/
 def fitCbval (size : Float) : Float := Id.run do
-  let num := cbvals.size
-  let mut i := 0
-  for _ in [0:num] do
-    if i + 2 < num && ((cbvals[i]!).1 > size || (cbvals[i + 1]!).1 < size) then
-      i := i + 1
-    else break
+  let i := fitCbvalIdx size 0
   let x2 := (cbvals[i + 1]!).1
   let x1 := (cbvals[i]!).1
   let y2 := (cbvals[i + 1]!).2
@@ -495,9 +502,9 @@ def importDecisionPhases (s : Solver) (vars : Nat) : ByteArray × ByteArray := I
     values := (values.set! (2 * i) v).set! (2 * i + 1) v.neg
   return (values, bestValues)
 
-/-- `init_walker_limit` (walk.c): `SET_EFFORT_LIMIT (limit, walk, walk_steps)`, with the
-  overflow flag of the addition. -/
-def walkLimit (s : Solver) : UInt64 × Bool :=
+/-- `init_walker_limit` (walk.c): `SET_EFFORT_LIMIT (limit, walk, walk_steps)` (the sum wraps
+  around as in C). -/
+def walkLimit (s : Solver) : UInt64 :=
   let oldLimit := s.stats.walk_steps
   let ticks := s.stats.search_ticks
   let last := if s.probing then s.last.ticksProbe else s.last.ticksEliminate
@@ -506,7 +513,7 @@ def walkLimit (s : Solver) : UInt64 × Bool :=
   let reference := if reference < minEffort then minEffort else reference
   let effort := (UInt64.ofNat s.options.walkeffort).toFloat * 1e-3
   let delta : UInt64 := (effort * reference.toFloat).toUInt64
-  addOverflow oldLimit delta
+  oldLimit + delta
 
 /-- `export_best_values` (walk.c): `memcpy (saved, best, VARS)`. -/
 def exportBestValues (s : Solver) (vars : Nat) (bv : ByteArray) : Solver := Id.run do
@@ -537,8 +544,7 @@ def walkSearch (s : Solver) (irr : U32Vec) (clauses random : UInt64) (vars : Nat
   let base := 1 / cb
   let (table, epsilon) := scoreTable base
   let oldLimit := s.stats.walk_steps
-  let (limit, o) := s.walkLimit
-  let s := if o then { s with overflowed := true } else s
+  let limit := s.walkLimit
   let ctx : WalkCtx :=
     { watches := lc.wss, refs := lc.refs, binaries := irr, arena := s.arena.words, table := table,
       exponents := table.size, epsilon := epsilon, vars := s.vars }
@@ -547,7 +553,7 @@ def walkSearch (s : Solver) (irr : U32Vec) (clauses random : UInt64) (vars : Nat
       bestValues := bestValues, scores := FloatArray.mk #[], random := random, flipped := 0,
       steps := oldLimit, bestTrailPos := 0, current := initial, minimum := initial }
   -- local_search_round
-  let w := if s.terminationFlagged || o then w else walkRound ctx limit w
+  let w := if s.terminationFlagged then w else walkRound ctx limit w
   let s := { s with stats := s.stats.set Counters.idx_walk_steps w.steps }
   let s := s.saveFinalMinimum vars initial w
   -- release_walker; kissat_resume_sparse_mode (solver, false, &irredundant)

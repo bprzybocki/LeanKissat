@@ -298,7 +298,7 @@ theorem rewatch_spec {t : Solver} {start : Ref} {N : List Ref}
     (h2 : ∀ n ∈ N, 2 ≤ (t.arena.size n).toNat) (hlay : t.arena.Layout)
     (hW : ∀ l, WordsOK (t.watchesOf l).data.toList) :
     RWI t start (t.rewatchClauses start) N [] := by
-  rw [rewatchClauses_eq]
+  rw [rewatchClauses_eq hN]
   rw [hN.chain_eq _ (by have := hN.length_le; omega)]
   exact rw_fold hN hval h2 hlay N [] t rfl ⟨rfl, fun _ _ _ => rfl, fun _ _ _ _ _ => rfl, fun n hn => by simp at hn,
     fun l => ⟨[], by simp, fun e he => by simp at he, fun r => by simp [countRef]⟩, hW, rfl, rfl⟩

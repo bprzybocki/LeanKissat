@@ -675,16 +675,15 @@ theorem deduceLoop_specO {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : Nat} 
     (hP : ∀ l, s0.IsTrue l → 0 < s0.lvl l → ¬ s0.ReasonAt l → ∀ q, s0.trailL[q]? = some l → P ≤ q)
     (hcs : cs = ((confL s0 conflict).filter (fun x => s0.lvl x != 0)).length) (hcnd : (confL s0 conflict).Nodup)
     (hcf : ∀ x ∈ confL s0 conflict, s0.IsFalse x) :
-    ∀ fuel (s : Solver) (t unres resolved : Nat), DInv s0 L s t unres → DCnt s unres → 1 ≤ unres →
+    ∀ t (s : Solver) (unres resolved : Nat), DInv s0 L s t unres → DCnt s unres → 1 ≤ unres →
     DPos s0 L s P → (∀ x ∈ confL s0 conflict, s0.lvl x = 0 ∨ s.isAnalyzed (IDX x) = true) →
     (resolved = 0 → t = s0.trailL.length ∧ ∀ i, s.isAnalyzed i = true → ∃ x ∈ confL s0 conflict, i = IDX x) →
-    DOutO s0 L conflict cs P s (s.deduceLoop conflict otfs cs unres resolved t fuel) := by
-  intro fuel
-  induction fuel with
-  | zero => intro s t unres resolved _ _ _ _ _ _; exact Or.inl ⟨rfl, Or.inl rfl⟩
-  | succ fuel ih =>
-    intro s t unres resolved h hc hu hd hcov hfirst
-    rw [deduceLoop_succ]
+    DOutO s0 L conflict cs P s (s.deduceLoop conflict otfs cs unres resolved t) := by
+  intro t
+  induction t using Nat.strongRecOn with
+  | ind t ih =>
+    intro s unres resolved h hc hu hd hcov hfirst
+    rw [deduceLoop_pos _ _ _ _ _ _ _ (h.t_ne hu)]
     unfold deduceRound
     have hfu := findUip_spec hb s h.af t h.tle (by rw [← h.count]; exact hu)
     generalize s.findUip t = r at hfu ⊢
@@ -712,7 +711,9 @@ theorem deduceLoop_specO {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : Nat} 
     have hu2 : 2 ≤ unres := by
       have : unres ≠ 1 := by intro e; apply h1; simp [e]
       omega
-    obtain ⟨hpP, hRA⟩ := uip_strict hb hd hP hp huip
+    have hUS := uip_strict hb hd hP hp huip
+    have hpP := hUS.1
+    have hRA := hUS.2
     generalize hR : ({ s with antecedentSize := 1 } : Solver).resolveReason uip unres = R
     obtain ⟨u2, s2⟩ := R
     obtain ⟨n1, n2, n3, n4, n5⟩ := round_next hb h hc hu2 hpt hp huip hgap hdec hR
@@ -730,7 +731,7 @@ theorem deduceLoop_specO {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : Nat} 
       exact first_sub hb hcs hcnd hcf honly hcov hp huip hgap O (fun i hi => n4 i hi) hlt
     · -- the next round
       have hD3 := n1.resol (s2.resolventSize - 1)
-      obtain ⟨o⟩ := (⟨ih _ p (u2 - 1) (resolved + 1) hD3 n2 (by omega)
+      obtain ⟨o⟩ := (⟨ih p hpt _ (u2 - 1) (resolved + 1) hD3 n2 (by omega)
         (fun y hf hl ha => (hd.next hb hp hpP n5) y hf hl ha)
         (fun x hx => (hcov x hx).imp_right (n4 _)) (fun e => absurd e (by omega))⟩ : Nonempty _)
       rcases o with ⟨o1, o2⟩ | ⟨s3', uip', p', u', rr, O', hp', hm', hs', he'⟩
@@ -935,7 +936,7 @@ theorem deduceFirstUip_specO {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CR
       refine ⟨_, hmem, ?_⟩
       unfold anaP; rw [IDX_NOT, ha, hb.inv.core.lvlVar, hkL]; simp
   have hO := deduceLoop_specO hb c (s3.options.otfs != 0) cs P hP hcs (confL_nodup hb.inv h.conflict) hcf
-    (s.trailL.length + 1) s3 s.trailL.length unres 0 d1 e1 hu hdpos hcov (fun _ => ⟨rfl, honly⟩)
+    s.trailL.length s3 unres 0 d1 e1 hu hdpos hcov (fun _ => ⟨rfl, honly⟩)
   rcases hO with ⟨o1, o2⟩ | ⟨s4, uip, p, u, rr, O, hpP, hm, hsub, he⟩
   · refine Or.inl ⟨o1, ?_⟩
     rcases o2 with o2 | ⟨o2, o3⟩

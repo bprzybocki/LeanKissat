@@ -549,8 +549,8 @@ theorem SchedI.toJ {Φ : (Nat → Bool) → Prop} {S : Solver} {R0 : List Ref} {
   rcases h with h | ⟨N, R, P, hs⟩
   · exact Or.inl h
   · refine Or.inr ⟨N, R, P, hs, fun c hc => ?_⟩
-    rw [List.nil_append, clauseRefsFrom_eq, List.toList_toArray] at hc
-    rw [← R]; exact hc
+    rw [List.nil_append] at hc
+    rw [← R]; exact mem_clauseRefsFrom hc
 
 theorem SchedJ.toI {Φ : (Nat → Bool) → Prop} {S : Solver} {R0 : List Ref} {s : Solver} {sched : Array Ref}
     {L : List Ref} (h : SchedJ Φ S R0 s sched L) : SchedI Φ S R0 s sched := by

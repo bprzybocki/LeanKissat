@@ -201,34 +201,39 @@ def moveWordsDown (w : U32Vec) (src dst n : Nat) (i : Nat) : U32Vec :=
   if i < n then moveWordsDown (w.set! (dst + i) (w.get! (src + i))) src dst n (i + 1) else w
 termination_by n - i
 
-/-- The clause loop of `dense_sweep_garbage_clauses` (collect.c): the non-garbage clauses from
-  `src` are moved down to `dst`.
-  -- FUEL: every clause occupies at least one ward. -/
+/-- The clause loop of `dense_sweep_garbage_clauses` (collect.c),
+  `for (clause *src = begin; src != end; src = next)`: the non-garbage clauses from `src` are moved
+  down to `dst`. A next clause starting at or below `src` (the reference wrapping around) would leave
+  the arena in C. -/
 def denseSweepLoop (endRef : Ref) (a : Arena) (src dst : Ref) (first last : Option Ref) :
-    Nat → Arena × Ref × Option Ref × Option Ref
-  | 0 => (a, dst, first, last)
-  | fuel + 1 =>
-    if src ≥ endRef then (a, dst, first, last) else
+    Arena × Ref × Option Ref × Option Ref :=
+  if _h : src < endRef then
     let next := a.nextClause src
-    if a.garbage src then denseSweepLoop endRef a next dst first last fuel else
-    let size := (a.size src).toNat
-    let searched := a.searched src
-    let a := a.setWord0 dst (a.word0 src)
-    let a := a.setSearched dst searched
-    let a := a.setSize dst (UInt32.ofNat size)
-    let a := a.setShrunken dst false
-    let a : Arena := { words := moveWordsDown a.words (Arena.litPos src 0) (Arena.litPos dst 0) size 0 }
-    let (first, last) :=
-      if !a.redundant dst then (first, some dst)
-      else (if first.isNone then some dst else first, last)
-    denseSweepLoop endRef a next (a.nextClause dst) first last fuel
+    if _hn : src < next then
+      if a.garbage src then denseSweepLoop endRef a next dst first last else
+      let size := (a.size src).toNat
+      let searched := a.searched src
+      let b := a.setWord0 dst (a.word0 src)
+      let b := b.setSearched dst searched
+      let b := b.setSize dst (UInt32.ofNat size)
+      let b := b.setShrunken dst false
+      let b : Arena := { words := moveWordsDown b.words (Arena.litPos src 0) (Arena.litPos dst 0) size 0 }
+      let (first, last) :=
+        if !b.redundant dst then (first, some dst)
+        else (if first.isNone then some dst else first, last)
+      denseSweepLoop endRef b next (b.nextClause dst) first last
+    else (a, dst, first, last)
+  else (a, dst, first, last)
+termination_by endRef.toNat - src.toNat
+decreasing_by
+  all_goals (change src < a.nextClause src at _hn; rw [UInt32.lt_iff_toNat_lt] at _h _hn; omega)
 
 /-- Port of `kissat_dense_collect` (collect.c). -/
 def denseCollect (s : Solver) : Solver :=
   -- INC (garbage_collections), INC (dense_garbage_collections): METRIC
   let a := s.arena
   let s := { s with arena := {} }
-  let (a, dst, first, last) := denseSweepLoop (UInt32.ofNat a.sizeWards) a 0 0 none none a.sizeWards
+  let (a, dst, first, last) := denseSweepLoop (UInt32.ofNat a.sizeWards) a 0 0 none none
   let s := { s with arena := { words := a.words.shrink (4 * dst.toNat) } }
   ((s.updateFirstReducibleEnd dst first).updateLastIrredundantEnd dst last).resetLastLearned
 

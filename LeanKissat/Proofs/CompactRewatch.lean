@@ -381,6 +381,18 @@ theorem RWC.fold {R : RenMap} {a b : Solver} (hR : Ren R a b) (hl : a.arena.Layo
     rw [List.foldl_cons, List.foldl_cons]
     exact ih (sa.rewatchClause r) (sb.rewatchClause r) (fun x hx => hM x (by simp [hx])) (h.step hR hl hr (h2 r hr))
 
+theorem Ren.layout {R : RenMap} {a b : Solver} (hR : Ren R a b) (hl : a.arena.Layout)
+    (hshr : ∀ r ∈ a.refsL, a.arena.shrunken r = false) : b.arena.Layout := by
+  have hsw : b.arena.sizeWards = a.arena.sizeWards := by unfold Arena.sizeWards; rw [hR.arena.wsize]
+  refine ⟨?_, by rw [hR.arena.wsize, hsw]; exact hl.mult4, by rw [hsw]; exact hl.bound⟩
+  rw [hR.arena.chain]
+  apply layoutFrom_congr hsw.symm _ 0 _ hl.chain
+  intro x hx
+  have hsb : b.arena.shrunken x = false := by
+    unfold Arena.shrunken; rw [flag_eq_of_word0 (hR.arena.cl x hx).1]; exact hshr x hx
+  exact ⟨by rw [ext_of_not_shrunken _ _ (hshr x hx), ext_of_not_shrunken _ _ hsb, (hR.arena.cl x hx).2.2.1],
+    fun _ => termOK_of_not_shrunken _ _ hsb⟩
+
 /-- Rewatching all clauses preserves the renaming. -/
 theorem rewatch_ren {R : RenMap} {a b : Solver} (hR : Ren R a b) (hl : a.arena.Layout)
     (hshr : ∀ r ∈ a.arena.chain 0 a.arena.sizeWards, a.arena.shrunken r = false)
@@ -388,7 +400,7 @@ theorem rewatch_ren {R : RenMap} {a b : Solver} (hR : Ren R a b) (hl : a.arena.L
     (hwa : ∀ l, WordsOK (a.watchesOf l).data.toList) (hwsa : 2 * R.n ≤ a.watches.size) :
     Ren R (a.rewatchClauses 0) (b.rewatchClauses 0) := by
   have hC : b.arena.chain 0 b.arena.sizeWards = a.arena.chain 0 a.arena.sizeWards := hR.arena.chain
-  rw [rewatchClauses_eq, rewatchClauses_eq]
+  rw [rewatchClauses_eq (layoutFrom_iff.mp hl.chain), rewatchClauses_eq (layoutFrom_iff.mp (hR.layout hl hshr).chain)]
   rw [hC]
   have h0 : RWC R a b a b := ⟨rfl, rfl, rfl, rfl, fun _ _ => ⟨rfl, rfl⟩, fun _ _ => ⟨rfl, rfl⟩,
     fun r hr => ⟨(hR.arena.cl r hr).2.1, fun i hi => ⟨(hR.arena.cl r hr).2.2.2 i hi, hR.arena.kept r hr i hi⟩⟩,

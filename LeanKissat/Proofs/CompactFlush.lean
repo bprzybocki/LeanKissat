@@ -126,34 +126,36 @@ theorem flushMap_post (s : Solver) (lit : Lit) (hl : lit.toNat < s.watches.size)
       · rename_i h3
         apply key lit (Or.inl rfl); unfold fdst; rw [ite_eq_right h1, ite_eq_right h2, ite_eq_right h3]
 
-/-- The compacting flush of the watch list of `lit` (`start = 0`). -/
-theorem flushLitMap_spec (s : Solver) (lit : Lit) (hw : WordsOK (s.watchesOf lit).data.toList)
-    (hl : lit.toNat < s.watches.size) : FLOut s lit (s.flushWatchedClausesByLiteralMap lit 0) := by
-  let ws := s.watchesOf lit
-  have hwf := parse_wf (ws.data.toList)
-  let s0 := s.modifyWatches lit (fun _ => WVec.empty)
-  have hs0a : s0.asg = s.asg := rfl
-  have hs0m : s0.mapLiteral = s.mapLiteral := rfl
-  have hE : s.entries lit = parseWatches ws.data.toList := rfl
-  unfold flushWatchedClausesByLiteralMap
-  dsimp only [Id.run]
-  refine id_bind_inv (Q := fun st : Solver × WVec × Nat => SFl st.1 s0 ∧
-      st.2.1.data.toList = encodeWatches (((s.entries lit).filter (keepM s (s.fixedValue lit))).map (renE s.mapLiteral)))
-    (P := FLOut s lit) ?_ ?_
-  rotate_left
-  · exact flushMap_post s lit hl
-  refine forIn_range_idx_done
-    (fun j (st : Solver × WVec × Nat) => SFl st.1 s0 ∧
-      (∃ R D, ws.data.toList.drop st.2.2 = encodeWatches R ∧ s.entries lit = D ++ R ∧ (∀ e ∈ R, e.WF) ∧
-        st.2.1.data.toList = encodeWatches ((D.filter (keepM s (s.fixedValue lit))).map (renE s.mapLiteral))) ∧
-      (ws.size ≤ st.2.2 ∨ j ≤ st.2.2))
-    (fun st => SFl st.1 s0 ∧
-      st.2.1.data.toList = encodeWatches (((s.entries lit).filter (keepM s (s.fixedValue lit))).map (renE s.mapLiteral)))
-    _ _ ?_ ?_ _ ?_
-  · intro j st hj ⟨hs, ⟨R, D, hd, hED, hRwf, hout⟩, hp⟩
-    obtain ⟨s', out, p⟩ := st
-    dsimp only at hs hd hED hRwf hout hp ⊢
-    show (∃ c, (if p ≥ ws.size then _ else _) = ForInStep.yield c ∧ _) ∨ _
+/-- The loop of the compacting flush of `lit` (`start = 0`). -/
+theorem fwm_loop (s : Solver) (lit : Lit) (ws : WVec) :
+    ∀ (R D : List WEntry) (s' : Solver) (out : WVec) (p : Nat),
+      SFl s' (s.modifyWatches lit (fun _ => WVec.empty)) →
+      ws.data.toList.drop p = encodeWatches R → s.entries lit = D ++ R → (∀ e ∈ R, e.WF) →
+      out.data.toList = encodeWatches ((D.filter (keepM s (s.fixedValue lit))).map (renE s.mapLiteral)) →
+      SFl (fwmLoop lit (s.fixedValue lit) 0 ws p s' out).1 (s.modifyWatches lit (fun _ => WVec.empty)) ∧
+      (fwmLoop lit (s.fixedValue lit) 0 ws p s' out).2.data.toList =
+        encodeWatches (((s.entries lit).filter (keepM s (s.fixedValue lit))).map (renE s.mapLiteral)) := by
+  intro R
+  induction R with
+  | nil =>
+    intro D s' out p hs hd hED _ hout
+    have hp : ¬ p < ws.size := by
+      intro hp
+      have : ws.data.toList.drop p = [] := by simpa [encodeWatches] using hd
+      rw [List.drop_eq_nil_iff, Array.length_toList] at this; simp [WVec.size] at hp; omega
+    rw [fwmLoop, dite_eq_right_iff.mpr (fun h => absurd h hp)]
+    simp only [List.append_nil] at hED; rw [hED]; exact ⟨hs, hout⟩
+  | cons e R ih =>
+    intro D s' out p hs hd hED hRwf hout
+    have hpl : p < ws.data.toList.length := by
+      have : ws.data.toList.drop p ≠ [] := by
+        rw [hd]; cases e <;> simp [encodeWatches, WEntry.words]
+      rw [Ne, List.drop_eq_nil_iff] at this; omega
+    have hp : p < ws.size := by simpa [WVec.size] using hpl
+    have hw : ws.get! p = ws.data.toList[p] := wvec_get!_eq ws p hpl
+    have hwfe := hRwf e (List.mem_cons_self ..)
+    have hRwf' : ∀ e ∈ R, e.WF := fun e he => hRwf e (List.mem_cons_of_mem _ he)
+    have hED' : s.entries lit = (D ++ [e]) ++ R := by rw [hED]; simp
     have hasg : s'.asg = s.asg := by have := congrArg Solver.asg hs.1; exact this
     have hmap : s'.mapLiteral = s.mapLiteral := by
       funext x; unfold mapLiteral
@@ -161,86 +163,64 @@ theorem flushLitMap_spec (s : Solver) (lit : Lit) (hw : WordsOK (s.watchesOf lit
       have e2 : s'.importBits = s.importBits := by have := congrArg Solver.importBits hs.1; exact this
       have e3 : s'.importLit = s.importLit := by have := congrArg Solver.importLit hs.1; exact this
       rw [e1, e2, e3]
-    by_cases hps : ws.size ≤ p
-    · right
-      refine ⟨(s', out, p), by rw [ite_eq_left hps]; rfl, hs, ?_⟩
-      have hR : R = [] := by
-        cases R with
-        | nil => rfl
-        | cons e R =>
-          exfalso
-          have hL : ws.data.toList.length ≤ p := by simpa [WVec.size] using hps
-          rw [List.drop_eq_nil_of_le hL] at hd
-          cases e <;> simp [encodeWatches, WEntry.words] at hd
-      subst hR; simp only [List.append_nil] at hED; rw [hED]; exact hout
-    · left
-      rw [ite_eq_right hps]
-      have hp' : p < ws.size := by omega
-      have hL : p < ws.data.toList.length := by simpa [WVec.size] using hp'
-      have hw : ws.get! p = ws.data.toList[p] := wvec_get!_eq ws p hL
-      have hjp : j + 1 ≤ p + 1 := by omega
-      cases R with
-      | nil => exfalso; have : ws.data.toList.drop p = [] := by simpa [encodeWatches] using hd
-               rw [List.drop_eq_nil_iff] at this; omega
-      | cons e R =>
-      have hwfe := hRwf e (List.mem_cons_self ..)
-      have hRwf' : ∀ e ∈ R, e.WF := fun e he => hRwf e (List.mem_cons_of_mem _ he)
-      have hED' : s.entries lit = (D ++ [e]) ++ R := by rw [hED]; simp
-      cases e with
-      | bin o =>
-        have hd' : ws.data.toList.drop p = binaryWatch o :: encodeWatches R := by
-          rw [hd]; simp [encodeWatches, WEntry.words]
-        obtain ⟨_, h1, h2⟩ := drop_cons_getElem _ _ _ _ hd'
-        have hb : watchIsBinary (ws.get! p) = true := by rw [hw, h1]; exact binary_is_binary o hwfe
-        have ho : watchLit (ws.get! p) = o := by rw [hw, h1]; exact watchLit_binary o hwfe
-        rw [ite_eq_left hb, ho]
-        simp only [litFx_eq, hmap]
-        rw [fixedValue_congr hasg o]
-        by_cases hk : (vTrue (s.fixedValue lit) || vTrue (s.fixedValue o) || s.mapLiteral o == INVALID_LIT) = true
-        · rw [ite_eq_left hk]
-          have hkf : keepM s (s.fixedValue lit) (.bin o) = false := by simp only [keepM]; simp [hk]
-          have hout' : out.data.toList =
-              encodeWatches (((D ++ [WEntry.bin o]).filter (keepM s (s.fixedValue lit))).map (renE s.mapLiteral)) := by
-            rw [hout, List.filter_append]; simp [hkf]
-          split
-          · exact ⟨_, rfl, ⟨by rw [strip_deleteBinary]; exact hs.1, by rw [actF_deleteBinary]; exact hs.2.1,
-              by rw [fxS_deleteBinary]; exact hs.2.2⟩, ⟨R, D ++ [.bin o], h2, hED', hRwf', hout'⟩, Or.inr hjp⟩
-          · exact ⟨_, rfl, hs, ⟨R, D ++ [.bin o], h2, hED', hRwf', hout'⟩, Or.inr hjp⟩
-        · rw [ite_eq_right hk]
-          have hkt : keepM s (s.fixedValue lit) (.bin o) = true := by simp only [keepM]; simpa using hk
-          refine ⟨_, rfl, hs, ⟨R, D ++ [.bin o], h2, hED', hRwf', ?_⟩, Or.inr hjp⟩
-          dsimp only
-          rw [wvec_push_toList, hout, List.filter_append]
-          simp [hkt, encodeWatches, WEntry.words, renE]
-      | large b rr =>
-        have hd' : ws.data.toList.drop p = blockingWatch b :: (largeWatch rr :: encodeWatches R) := by
-          rw [hd]; simp [encodeWatches, WEntry.words]
-        obtain ⟨_, h1, h2⟩ := drop_cons_getElem _ _ _ _ hd'
-        obtain ⟨_, _, h4⟩ := drop_cons_getElem _ _ _ _ h2
-        have hb : watchIsBinary (ws.get! p) = false := by rw [hw, h1]; exact blocking_not_binary b hwfe.1
-        rw [ite_eq_right (by rw [hb]; simp)]
-        have hkf : keepM s (s.fixedValue lit) (.large b rr) = false := rfl
+    rw [fwmLoop, dite_eq_left_iff.mpr (fun h => absurd hp h)]
+    cases e with
+    | bin o =>
+      have hd' : ws.data.toList.drop p = binaryWatch o :: encodeWatches R := by
+        rw [hd]; simp [encodeWatches, WEntry.words]
+      obtain ⟨_, h1, h2⟩ := drop_cons_getElem _ _ _ _ hd'
+      have hwo : ws.get! p = binaryWatch o := by rw [hw]; exact h1
+      have hb : watchIsBinary (ws.get! p) = true := by rw [hwo]; exact binary_is_binary o hwfe
+      have ho : watchLit (ws.get! p) = o := by rw [hwo]; exact watchLit_binary o hwfe
+      simp only [hb, ite_true, ho]
+      rw [litFx_eq, hmap, fixedValue_congr hasg o]
+      by_cases hk : (vTrue (s.fixedValue lit) || vTrue (s.fixedValue o) || s.mapLiteral o == INVALID_LIT) = true
+      · rw [ite_eq_left hk]
+        have hkf : keepM s (s.fixedValue lit) (.bin o) = false := by simp only [keepM]; simp [hk]
         have hout' : out.data.toList =
-            encodeWatches (((D ++ [WEntry.large b rr]).filter (keepM s (s.fixedValue lit))).map (renE s.mapLiteral)) := by
+            encodeWatches (((D ++ [WEntry.bin o]).filter (keepM s (s.fixedValue lit))).map (renE s.mapLiteral)) := by
           rw [hout, List.filter_append]; simp [hkf]
-        have h4' : ws.data.toList.drop (p + 1 + 1) = encodeWatches R := h4
-        simp only [show ∀ x : UInt32, ¬ (x < 0) from fun x => by simp, ite_false]
-        exact ⟨(s', out, p + 1 + 1), by rw [ite_self]; rfl, hs, ⟨R, D ++ [.large b rr], h4', hED', hRwf', hout'⟩,
-          Or.inr (show j + 1 ≤ p + 1 + 1 by omega)⟩
-  · intro st ⟨hs, ⟨R, D, hd, hED, _, hout⟩, hp⟩
-    refine ⟨hs, ?_⟩
-    have hps : ws.size ≤ st.2.2 := by rcases hp with h | h <;> omega
-    have hR : R = [] := by
-      cases R with
-      | nil => rfl
-      | cons e R =>
-        exfalso
-        have hL : ws.data.toList.length ≤ st.2.2 := by simpa [WVec.size] using hps
-        rw [List.drop_eq_nil_of_le hL] at hd
-        cases e <;> simp [encodeWatches, WEntry.words] at hd
-    subst hR; simp only [List.append_nil] at hED; rw [hED]; exact hout
-  · refine ⟨⟨rfl, rfl, rfl⟩, ⟨parseWatches ws.data.toList, [], by rw [List.drop_zero]; exact (encode_parse _ hw).symm, by simp [hE], hwf, by simp [encodeWatches, WVec.empty]⟩, Or.inr (Nat.le_refl _)⟩
+        apply ih (D ++ [.bin o]) _ out (p + 1) _ h2 hED' hRwf' hout'
+        split
+        · exact ⟨by rw [strip_deleteBinary]; exact hs.1, by rw [actF_deleteBinary]; exact hs.2.1,
+            by rw [fxS_deleteBinary]; exact hs.2.2⟩
+        · exact hs
+      · rw [ite_eq_right hk]
+        have hkt : keepM s (s.fixedValue lit) (.bin o) = true := by simp only [keepM]; simpa using hk
+        apply ih (D ++ [.bin o]) s' _ (p + 1) hs h2 hED' hRwf'
+        rw [wvec_push_toList, hout, List.filter_append]
+        simp [hkt, encodeWatches, WEntry.words, renE]
+    | large b rr =>
+      have hd' : ws.data.toList.drop p = blockingWatch b :: (largeWatch rr :: encodeWatches R) := by
+        rw [hd]; simp [encodeWatches, WEntry.words]
+      obtain ⟨_, h1, h2⟩ := drop_cons_getElem _ _ _ _ hd'
+      obtain ⟨_, _, h4⟩ := drop_cons_getElem _ _ _ _ h2
+      have hwo : ws.get! p = blockingWatch b := by rw [hw]; exact h1
+      have hb : watchIsBinary (ws.get! p) = false := by rw [hwo]; exact blocking_not_binary b hwfe.1
+      have hkf : keepM s (s.fixedValue lit) (.large b rr) = false := rfl
+      have hout' : out.data.toList =
+          encodeWatches (((D ++ [WEntry.large b rr]).filter (keepM s (s.fixedValue lit))).map (renE s.mapLiteral)) := by
+        rw [hout, List.filter_append]; simp [hkf]
+      simp only [hb, Bool.false_eq_true, ite_false, show ∀ x : UInt32, ¬ (x < 0) from fun x => by simp,
+        decide_false, Bool.and_false]
+      exact ih (D ++ [.large b rr]) s' out (p + 2) hs h4 hED' hRwf' hout'
 
+/-- The compacting flush of the watch list of `lit` (`start = 0`). -/
+theorem flushLitMap_spec (s : Solver) (lit : Lit) (hw : WordsOK (s.watchesOf lit).data.toList)
+    (hl : lit.toNat < s.watches.size) : FLOut s lit (s.flushWatchedClausesByLiteralMap lit 0) := by
+  have hE : s.entries lit = parseWatches (s.watchesOf lit).data.toList := rfl
+  have hL := fwm_loop s lit (s.watchesOf lit) (parseWatches (s.watchesOf lit).data.toList) []
+    (s.modifyWatches lit (fun _ => WVec.empty)) WVec.empty 0 ⟨rfl, rfl, rfl⟩
+    (by rw [List.drop_zero]; exact (encode_parse _ hw).symm) (by simp [hE]) (parse_wf _)
+    (by simp [encodeWatches, WVec.empty])
+  unfold flushWatchedClausesByLiteralMap
+  dsimp only
+  rw [litFx_eq] at *
+  generalize fwmLoop lit (s.fixedValue lit) 0 (s.watchesOf lit) 0 (s.modifyWatches lit fun _ => WVec.empty)
+    WVec.empty = r at hL ⊢
+  have := flushMap_post s lit hl (r.1, r.2, 0) hL
+  rw [litFx_eq] at this
+  exact this
 
 theorem flushedMapWords_congr {s t : Solver} (ha : t.asg = s.asg) (hm : t.mapLiteral = s.mapLiteral) (lit : Lit)
     (hw : (t.watchesOf lit).data.toList = (s.watchesOf lit).data.toList) :

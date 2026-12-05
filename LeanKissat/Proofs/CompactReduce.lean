@@ -174,19 +174,13 @@ theorem reduceFrom_compact_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (hS 
   rcases a3 with h | ⟨hx, hmx, hpx, hrb⟩
   · exact absurd h hnp
   have hufx : x.asg.unflushed = 0 := a4.resolve_left hnp
-  split
-  · exact ⟨a2, Or.inl (Or.inr (Or.inr rfl))⟩
-  rename_i hchk
-  simp only [Bool.or_eq_true, Bool.not_eq_true', not_or, Bool.not_eq_false] at hchk
-  obtain ⟨hreach, hunused⟩ := hchk
   have hlx := hx.inv.layout
-  obtain ⟨P, Q, hP, hPQ, hQ⟩ := reaches_split (x.arena.sizeWards + 1) 0 _ (layoutFrom_iff.mp hlx.chain)
-    (by have := LayoutFrom.length_le hlx.chain; simp at this; omega) hreach
-  have hP0 : P = [] := LayoutTo_zero hP
-  subst hP0
+  obtain ⟨Q, hQ, hPQ⟩ : ∃ Q, LayoutTo x.arena 0 x.arena.sizeWards Q ∧
+      x.arena.chain 0 x.arena.sizeWards = [] ++ Q := ⟨_, layoutFrom_iff.mp hlx.chain, rfl⟩
+  have hP : LayoutTo x.arena 0 (0 : Ref).toNat [] := rfl
   have hpre : ColPre Φ x 0 [] Q :=
     ⟨hx.inv, hx.invS, hpx, hP, hPQ, hQ, fun l ht hl hb hd hst => hrb l ht ⟨hl, hb, hd, hst⟩,
-      unused_entries hx.inv hunused⟩
+      high_entries hx.inv⟩
   have hQc : x.arena.chain 0 x.arena.sizeWards = Q := hQ.chain_eq _ (by have := hQ.length_le; omega)
   have hQsub : ∀ y ∈ x.arena.chain 0 x.arena.sizeWards, y ∈ x.arena.chain 0 x.arena.sizeWards := fun y hy => hy
   have hfrx := cfr_frok hlx hP hPQ hQ (fun c _ _ => UInt32.le_iff_toNat_le.mpr (Nat.zero_le _))
@@ -208,27 +202,15 @@ theorem reduceFrom_compact_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (hS 
     obtain ⟨hne, hreds⟩ := c3 reds rfl
     have hlc : c.arena.Layout := c1.arena.layout hlx
     have hcch : c.arena.chain 0 c.arena.sizeWards = x.arena.chain 0 x.arena.sizeWards := c1.arena.chain
-    have hall := Radix.radixSortArray64_allP (P := fun y : Reducible => y.ref ∈ Q ∨ y.ref = 0) (Or.inr rfl)
-      (·.rank) reds (fun y hy => Or.inl (by rw [← hQc]; exact (hreds y hy).1))
-    have hsorted : ∀ i : Nat, 0 ≤ ((Radix.radixSortArray64 (·.rank) reds)[i]!).ref →
-        ((Radix.radixSortArray64 (·.rank) reds)[i]!).ref ∈ c.arena.chain 0 c.arena.sizeWards := by
-      intro i _
-      rw [hcch, hQc]
-      rcases hall i with h | h
-      · exact h
-      · rw [h]
-        have h0 : 0 < reds.size := Nat.pos_of_ne_zero hne
-        have hm := (hreds reds[0] (Array.getElem_mem h0)).1
-        rw [hQc] at hm
-        cases Q with
-        | nil => simp at hm
-        | cons q Q' =>
-          obtain ⟨rfl, _⟩ := hQ; simp
     unfold markLessUsefulClausesAsGarbage
     dsimp only
-    generalize (min _ _ : Nat) = n
+    generalize hn : (min _ _ : Nat) = n
+    have hsorted := sorted_cands (x := x) (c := c) (start := 0) reds hQ hQc
+      (fun y hy => by rw [hcch, hQc]; exact hy)
+      hreds (fun y hy => (c1.arena.flags (show y ∈ x.arena.chain 0 x.arena.sizeWards by rw [hQc]; exact hy)).2.1)
+      (fun y hy => c2 y (by rw [hQc]; exact hy)) n (by rw [← hn]; exact Nat.min_le_right _ _)
     obtain ⟨g1, g2⟩ := markGarbageLoop_spec 0 _ n c hlc hsorted c 0 rfl (GSame.refl _ _)
-    generalize markGarbageLoop 0 (Radix.radixSortArray64 (·.rank) reds) n c 0 = v at g1 g2 ⊢
+    generalize markGarbageLoop (Radix.radixSortArray64 (·.rank) reds) n c 0 = v at g1 g2 ⊢
     obtain ⟨hpv, hmv, hbv, hclv, hflv, hdbv⟩ := gsame_colPre hpc g1 g2
     have hSv := markGarbage_searchInv hSc g1 hpv hmv hbv hclv hflv hdbv (by unfold refsL; rw [g2.chain hlc]) g2.gset
     have hufv : v.asg.unflushed = 0 := by
@@ -262,7 +244,8 @@ theorem reduce_ok (Φ : (Nat → Bool) → Prop) : ReduceOK Φ Solver.reduce := 
     cases hc : s1.compacting
     · simp only [Bool.false_eq_true, ite_false]
       split
-      · have := reduceFrom_spec hS1 hp1 s1.firstReducible rfl
+      · rename_i hne
+        have := reduceFrom_spec hS1 hp1 s1.firstReducible rfl (by simpa using hne)
         exact ⟨this.1, this.2.elim Or.inl (fun ⟨a, b⟩ => Or.inr ⟨Φ, a, (hm1.trans b).cont a.inv.core⟩)⟩
       · exact ⟨hS1.incons, Or.inr ⟨Φ, hS1, hm1.cont hS1.inv.core⟩⟩
     · simp only [ite_true]

@@ -95,7 +95,7 @@ theorem rndPre_spec {S : Solver → Prop} {t : Solver} (D : DI Φ S t.propagate 
       have D1 := FW.di hc'
       obtain ⟨D2, e2, -⟩ := D1.flushLarge
       have he : [] ++ (s1.flushLargeConnected.arena.clauseRefsFrom 0).toList = s1.flushLargeConnected.refsL := by
-        rw [Arena.clauseRefsFrom_eq]; simp; rfl
+        rw [Arena.clauseRefsFrom_eq0 D2.lay]; simp; rfl
       obtain ⟨D3, hC3, -, -, -⟩ := connectIrrLoop_spec s1.flushLargeConnected.lastIrredundant _ [] _ he D2 rfl
         (fun r hr => by simp at hr)
       have D4 := D3.rewind hC3
@@ -116,7 +116,7 @@ theorem rndPre_spec {S : Solver → Prop} {t : Solver} (D : DI Φ S t.propagate 
     refine ⟨by rw [hp]; exact D1, connectIrr_fkey t, by rw [hp, hpt]; unfold trailL; rw [ha]⟩
 
 /-- The block of a round after the block `rndPre`. -/
-def rndPost (limit : UInt64) (forward : Bool) (round : Nat) (fuel : Nat) (r : Solver ⊕ (Bool × Solver)) : Solver :=
+def rndPost (limit : UInt64) (forward : Bool) (rounds round : UInt32) (r : Solver ⊕ (Bool × Solver)) : Solver :=
   match r with
   | .inl s => s
   | .inr (complete, s) =>
@@ -127,13 +127,22 @@ def rndPost (limit : UInt64) (forward : Bool) (round : Nat) (fuel : Nat) (r : So
     if s.inconsistent then s else
     let s := { s with schedule := s.schedule.release }
     if complete then s
-    else if round == s.options.eliminaterounds then s
+    else if _h : round + 1 == rounds then s
     else if s.stats.eliminate_resolutions > limit then s
     else if s.terminationFlagged then s
-    else elimRounds limit forward round s fuel
+    else elimRounds limit forward rounds (round + 1) s
 
-theorem elimRounds_succ (limit : UInt64) (forward : Bool) (round : Nat) (s : Solver) (fuel : Nat) :
-    elimRounds limit forward round s (fuel + 1) = rndPost limit forward (round + 1) fuel (rndPre forward s) := rfl
+theorem elimRounds_succ (limit : UInt64) (forward : Bool) (rounds round : UInt32) (s : Solver) :
+    elimRounds limit forward rounds round s = rndPost limit forward rounds round (rndPre forward s) := by
+  rw [elimRounds]; rfl
+
+/-- The measure of the rounds decreases. -/
+theorem rounds_dec {rounds round : UInt32} (h : ¬ (round + 1 == rounds) = true) :
+    (rounds - (round + 1 + 1)).toNat < (rounds - (round + 1)).toNat := by
+  have h' : (round + 1).toNat ≠ rounds.toNat := fun e => h (by simp [UInt32.toNat_inj.mp e])
+  simp only [UInt32.toNat_sub, UInt32.toNat_add, UInt32.toNat_one] at h' ⊢
+  have := UInt32.toNat_lt rounds; have := UInt32.toNat_lt round
+  omega
 
 /-! ### The elimination loop ends propagated -/
 
@@ -250,14 +259,16 @@ theorem rnd_after {S0 s0 s2 u : Solver} (hE : ELInv Φ S0 s2 u) (hcu : u.inconsi
   · exact ocov_out Ds.cov (fun e => by simp only at e; rw [h7] at e; exact e)
 
 theorem elimRounds_spec {S0 s0 : Solver} (hocc : s0.options.eliminateocclim < 2 ^ 31)
-    (hsub : s0.options.subsumeocclim < MAX_SIZE_T) (limit : UInt64) (forward : Bool) :
-    ∀ (fuel round : Nat) (t : Solver), t.inconsistent = false → RInv Φ S0 s0 t →
-      RInv Φ S0 s0 (elimRounds limit forward round t fuel) := by
-  intro fuel
-  induction fuel with
-  | zero => intro round t _ hI; exact hI.notPorted
-  | succ fuel ih =>
-    intro round t hc hI
+    (hsub : s0.options.subsumeocclim < MAX_SIZE_T) (limit : UInt64) (forward : Bool) (rounds : UInt32) :
+    ∀ (round : UInt32) (t : Solver), t.inconsistent = false → RInv Φ S0 s0 t →
+      RInv Φ S0 s0 (elimRounds limit forward rounds round t) := by
+  suffices H : ∀ n (round : UInt32), (rounds - (round + 1)).toNat = n → ∀ t : Solver, t.inconsistent = false →
+      RInv Φ S0 s0 t → RInv Φ S0 s0 (elimRounds limit forward rounds round t) from
+    fun round t hc hI => H _ round rfl t hc hI
+  intro n
+  induction n using Nat.strongRecOn with
+  | _ n ih =>
+    intro round hn t hc hI
     rw [elimRounds_succ]
     have DS := (hI.di hc).recov (S' := OCov S0 t) ⟨bv t, hI.cov hc, TRel.refl _⟩
     have RP := rndPre_spec DS (hI.bin hc) (hI.clean hc) (by rw [hI.opts hc]; exact hsub) (hI.prop hc) forward
@@ -299,7 +310,7 @@ theorem elimRounds_spec {S0 s0 : Solver} (hocc : s0.options.eliminateocclim < 2 
         obtain ⟨RI, hd⟩ := rnd_after EL2 hcu hv ho hoor (EP hcu)
         rw [ite_eq_right (show ¬ (u.flushLargeConnected.denseCollect.inconsistent = true) by rw [hd]; simp)]
         repeat' split
-        all_goals first | exact RI | exact ih _ _ (by simp only; exact hd) RI
+        all_goals first | exact RI | exact ih _ (hn ▸ rounds_dec ‹_›) _ rfl _ (by simp only; exact hd) RI
       · simp only [Bool.not_true, Bool.false_eq_true, ite_false, hcu, ite_true]
         exact RInv.incons (EL2.unsat hcu) hcu
 
@@ -393,17 +404,10 @@ theorem eliminateVariables_spec {S0 s0 : Solver} (hocc : s0.options.eliminateocc
     (hsub : s0.options.subsumeocclim < MAX_SIZE_T) (t : Solver) (hc : t.inconsistent = false)
     (hI : RInv Φ S0 s0 t) : RInv Φ S0 s0 t.eliminateVariables := by
   unfold eliminateVariables
-  generalize t.effortLimit t.stats.eliminate_resolutions t.options.eliminateeffort = E
-  obtain ⟨limit, o⟩ := E
+  generalize t.effortLimit t.stats.eliminate_resolutions t.options.eliminateeffort = limit
   dsimp only
-  generalize hs1 : (if o = true then ({ t with overflowed := true } : Solver) else t) = s1
-  have hI1 : RInv Φ S0 s0 s1 := by
-    rw [← hs1]; split
-    · exact (hI.trivFrame hc).1 true
-    · exact hI
-  have hc1 : s1.inconsistent = false := by rw [← hs1]; split <;> exact hc
-  have hI2 := elimRounds_spec hocc hsub limit (s1.options.forward != 0) (s1.options.eliminaterounds + 1) 0 s1 hc1 hI1
-  generalize elimRounds limit (s1.options.forward != 0) 0 s1 (s1.options.eliminaterounds + 1) = s2 at hI2 ⊢
+  have hI2 := elimRounds_spec hocc hsub limit (t.options.forward != 0) (UInt32.ofNat t.options.eliminaterounds) 0 t hc hI
+  generalize elimRounds limit (t.options.forward != 0) (UInt32.ofNat t.options.eliminaterounds) 0 t = s2 at hI2 ⊢
   by_cases hc2t : s2.inconsistent = true
   · split
     · exact RInv.incons (hI2.unsat hc2t) (by simp only; exact hc2t)

@@ -97,7 +97,7 @@ theorem forwardSubsumeAll_spec {S : Solver → Prop} {P : Nat} {s0 : Solver} (D0
     FwdOut Φ S P s0 s0.forwardSubsumeAllClauses.2 := by
   have hnw0 : ∀ r, ¬ Watched s0 r := fun r ⟨l, w, hw, hb, _⟩ => by rw [hB l w hw] at hb; simp at hb
   have CL := candLoop_spec (S := S) (P := P) s0.lastIrredundant s0.options.subsumeclslim
-    (s0.arena.clauseRefsFrom 0).toList s0 #[] [] (by rw [Arena.clauseRefsFrom_eq]; simp; rfl) D0 hnw0 (by simp)
+    (s0.arena.clauseRefsFrom 0).toList s0 #[] [] (by rw [Arena.clauseRefsFrom_eq0 D0.lay]; simp; rfl) D0 hnw0 (by simp)
     (fun r hr => by simp at hr)
   have hfc : s0.findForwardCandidates = candLoop s0.lastIrredundant s0.options.subsumeclslim
     (s0.arena.clauseRefsFrom 0).toList s0 #[] := rfl
@@ -115,11 +115,9 @@ theorem forwardSubsumeAll_spec {S : Solver → Prop} {P : Nat} {s0 : Solver} (D0
   have hndc : cs.toList.Nodup := by rw [← hcs]; exact Radix.radixSortArray32_nodup _ _ nd1
   have hmemc : ∀ r ∈ cs.toList, r ∈ cands.toList := fun r hr => by
     rw [← hcs] at hr; exact (Radix.radixSortArray32_perm _ cands).subset hr
-  generalize s1.effortLimit s1.stats.forward_steps s1.options.forwardeffort = E
-  obtain ⟨limit, o⟩ := E
-  dsimp only
-  generalize hs2 : (if o = true then ({ s1 with overflowed := true } : Solver) else s1) = s2
-  have hs2' : s2 = { s1 with overflowed := s2.overflowed } := by rw [← hs2]; split <;> rfl
+  generalize s1.effortLimit s1.stats.forward_steps s1.options.forwardeffort = limit
+  generalize hs2 : s1 = s2
+  have hs2' : s2 = { s1 with overflowed := s2.overflowed } := by rw [← hs2]
   have D2 : DI Φ S P false s2 := by rw [hs2']; exact D1.overflowed _
   have k2 : FKey s2 = FKey s1 := by rw [hs2']; rfl
   have hl2 : ∀ r, s2.LiveRef r ↔ s1.LiveRef r := fun r => by rw [hs2']; rfl
@@ -134,8 +132,7 @@ theorem forwardSubsumeAll_spec {S : Solver → Prop} {P : Nat} {s0 : Solver} (D0
   have hm2 : ∀ j, s2.marks.get! j = 0 := by
     have := k2; simp only [FKey, Prod.mk.injEq] at this; rw [this.2.2.2.2.1]; exact hm1
   have FC := fwdCandLoop_spec (Φ := Φ) (S := S) (P := P) (s0 := s2) hndc hm2 limit hocc2 0 #[] s2 D2.incons FI
-  rw [show s2.options.subsumeocclim = s1.options.subsumeocclim by rw [hs2']] at FC
-  generalize fwdCandLoop cs limit s1.options.subsumeocclim 0 #[] s2 = R2 at FC ⊢
+  generalize fwdCandLoop cs limit s2.options.subsumeocclim 0 #[] s2 = R2 at FC ⊢
   obtain ⟨p, nb, s3⟩ := R2
   dsimp only at FC ⊢
   have FO3 : FwdOut Φ S P s0 s3 := ⟨FC.unsat, FC.di, fun e => (FC.key e).trans (k2.trans k1)⟩

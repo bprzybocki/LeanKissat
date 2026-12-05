@@ -129,21 +129,20 @@ def allocate (a : Arena) (redundant : Bool) (glue : UInt32) (lits : U32Vec) :
   let ws := ws.pushN 0 (4 * needed - (3 + size))
   (some (UInt32.ofNat res), { words := ws })
 
+/-- `while (*p++ != INVALID_LIT)` from position `p`: the position after the terminator (the end of
+  the words if there is none; C would read past the arena). -/
+def scanTerm (a : Arena) (p : Nat) : Nat :=
+  if _h : p < a.words.size then
+    if a.words.get! p == INVALID_LIT then p + 1 else a.scanTerm (p + 1)
+  else p
+termination_by a.words.size - p
+
 /-- Port of `kissat_actual_bytes_of_clause` in wards: skips the `INVALID_LIT`
   terminated tail of shrunken clauses. -/
 def actualWards (a : Arena) (ref : Ref) : Nat :=
   let start := litPos ref 0
   let stop := start + (a.size ref).toNat
-  let stop :=
-    if a.shrunken ref then
-      -- `while (*p++ != INVALID_LIT)`: position after the terminator
-      let limit := a.words.size
-      let rec go (p : Nat) (fuel : Nat) : Nat :=
-        match fuel with
-        | 0 => p
-        | fuel + 1 => if a.words.get! p == INVALID_LIT then p + 1 else go (p + 1) fuel
-      go stop (limit - stop)
-    else stop
+  let stop := if a.shrunken ref then a.scanTerm stop else stop
   (stop - base ref + 3) / 4
 
 /-- Port of `kissat_next_clause`. -/
@@ -162,32 +161,19 @@ def chain (a : Arena) (r : Ref) : Nat → List Ref
   | 0 => []
   | fuel + 1 => if r.toNat < a.sizeWards then r :: chain a (a.nextClause r) fuel else []
 
-/-- `chain` with an accumulator (tail recursive: `chain` itself would use stack space
-  proportional to the number of clauses). -/
-def chainArr (a : Arena) (r : Ref) : Nat → Array Ref → Array Ref
-  | 0, acc => acc
-  | fuel + 1, acc => if r.toNat < a.sizeWards then chainArr a (a.nextClause r) fuel (acc.push r) else acc
+/-- The loop of `all_clauses (c)` from `r`, `for (C = begin; C != end; C = next)`, with an
+  accumulator. A next clause starting at or below `r` (the reference wrapping around) would leave the
+  arena in C. -/
+def chainArr (a : Arena) (r : Ref) (acc : Array Ref) : Array Ref :=
+  if _h : r.toNat < a.sizeWards then
+    if _hn : r < a.nextClause r then chainArr a (a.nextClause r) (acc.push r) else acc.push r
+  else acc
+termination_by a.sizeWards - r.toNat
+decreasing_by rw [UInt32.lt_iff_toNat_lt] at _hn; omega
 
-theorem chainArr_eq (a : Arena) : ∀ (fuel : Nat) (r : Ref) (acc : Array Ref),
-    a.chainArr r fuel acc = acc ++ (a.chain r fuel).toArray := by
-  intro fuel
-  induction fuel with
-  | zero => intro r acc; simp [chainArr, chain]
-  | succ n ih =>
-    intro r acc
-    unfold chainArr chain
-    split
-    · rw [ih]; simp
-    · simp
-
-/-- `all_clauses (c)`: references of all clauses in arena order, from `start`.
-  -- FUEL: every clause occupies at least one ward, so `sizeWards` steps suffice. -/
+/-- `all_clauses (c)`: references of all clauses in arena order, from `start`. -/
 def clauseRefsFrom (a : Arena) (start : Ref) : Array Ref :=
-  a.chainArr start a.sizeWards #[]
-
-theorem clauseRefsFrom_eq (a : Arena) (start : Ref) :
-    a.clauseRefsFrom start = (a.chain start a.sizeWards).toArray := by
-  unfold clauseRefsFrom; rw [chainArr_eq]; simp
+  a.chainArr start #[]
 
 end Arena
 end LeanKissat

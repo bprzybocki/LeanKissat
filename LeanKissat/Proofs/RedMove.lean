@@ -13,6 +13,42 @@ of the moved part permuted.
 
 namespace LeanKissat
 namespace Solver
+
+/-- `moveIrrLoop` with a fuel bound (proof-only specification; the solver runs `moveIrrLoop`). -/
+def moveIrrLoopF (old : U32Vec) (endRef : Nat) (s : Solver) (lastIrr : Option Ref) (reds : Array Nat)
+    (p q : Nat) : Nat → Solver × Option Ref × Array Nat × Nat
+  | 0 => (s, lastIrr, reds, q)
+  | fuel + 1 =>
+    if p ≥ endRef then (s, lastIrr, reds, q) else
+    let wards := wardsOfClause (old.get! (4 * p + 2)).toNat
+    if (old.get! (4 * p) &&& ClauseHeader.redundantBit) != 0 then
+      moveIrrLoopF old endRef s lastIrr (reds.push p) (p + wards) q fuel
+    else
+      moveIrrLoopF old endRef (moveClause old s p q wards) (some (UInt32.ofNat q)) reds (p + wards) (q + wards) fuel
+
+/-- Every clause occupies at least one ward, so `endRef - p` steps suffice. -/
+theorem moveIrrLoop_eq (old : U32Vec) (endRef : Nat) : ∀ (s : Solver) (lastIrr : Option Ref) (reds : Array Nat)
+    (p q fuel : Nat), endRef - p ≤ fuel →
+    moveIrrLoop old endRef s lastIrr reds p q = moveIrrLoopF old endRef s lastIrr reds p q fuel := by
+  intro s lastIrr reds p q fuel
+  induction fuel generalizing s lastIrr reds p q with
+  | zero =>
+    intro h
+    rw [moveIrrLoop, dite_eq_right_iff.mpr (fun h' => absurd h' (by omega))]
+    rfl
+  | succ fuel ih =>
+    intro h
+    rw [moveIrrLoop, moveIrrLoopF]
+    have hw : 1 ≤ wardsOfClause (old.get! (4 * p + 2)).toNat := by unfold wardsOfClause; omega
+    by_cases hp : p < endRef
+    · rw [dite_eq_left_iff.mpr (fun h' => absurd hp h'), ite_eq_right (show ¬ p ≥ endRef by omega)]
+      dsimp only
+      by_cases hr : ((old.get! (4 * p) &&& ClauseHeader.redundantBit) != 0) = true
+      · rw [ite_eq_left hr, ite_eq_left hr]
+        exact ih _ _ _ _ _ (by omega)
+      · rw [ite_eq_right hr, ite_eq_right hr]
+        exact ih _ _ _ _ _ (by omega)
+    · rw [dite_eq_right_iff.mpr (fun h' => absurd h' hp), ite_eq_left (by omega)]
 open Arena
 
 /-! ### Words, segments and the forced literal -/
@@ -643,13 +679,13 @@ theorem moveRedLoop_np (old : U32Vec) : ∀ (L : List Nat) (s : Solver) (first :
   | cons x L ih => intro s first q h; rw [moveRedLoop]; exact ih _ _ _ (moveClause_np _ _ _ _ _ h)
 
 theorem moveIrrLoop_np (old : U32Vec) (e : Nat) : ∀ (fuel : Nat) (s : Solver) (li : Option Ref) (reds : Array Nat)
-    (p q : Nat), s.notPorted = true → (moveIrrLoop old e s li reds p q fuel).1.notPorted = true := by
+    (p q : Nat), s.notPorted = true → (moveIrrLoopF old e s li reds p q fuel).1.notPorted = true := by
   intro fuel
   induction fuel with
   | zero => intro s _ _ _ _ h; exact h
   | succ n ih =>
     intro s li reds p q h
-    rw [moveIrrLoop]
+    rw [moveIrrLoopF]
     split
     · exact h
     · dsimp only; split
@@ -729,24 +765,24 @@ theorem moveIrr_spec {w : Solver} {start : Ref} {Q : List Ref} {t : Solver} {N :
     MvI w t ref N2 s q pairs → pairs.map Prod.snd = D.filter (fun x => !t.arena.redundant x) →
     reds.toList = (D.filter (fun x => t.arena.redundant x)).map UInt32.toNat →
     q + wsum t.arena (D.filter (fun x => t.arena.redundant x)) = r.toNat → ref.toNat ≤ q → LiP li0 ref li q pairs →
-    (moveIrrLoop A.words A.sizeWards s li reds r.toNat q fuel).1.notPorted = true ∨
-    ∃ pairs', MvI w t ref N2 (moveIrrLoop A.words A.sizeWards s li reds r.toNat q fuel).1
-        (moveIrrLoop A.words A.sizeWards s li reds r.toNat q fuel).2.2.2 pairs' ∧
+    (moveIrrLoopF A.words A.sizeWards s li reds r.toNat q fuel).1.notPorted = true ∨
+    ∃ pairs', MvI w t ref N2 (moveIrrLoopF A.words A.sizeWards s li reds r.toNat q fuel).1
+        (moveIrrLoopF A.words A.sizeWards s li reds r.toNat q fuel).2.2.2 pairs' ∧
       pairs'.map Prod.snd = N2.filter (fun x => !t.arena.redundant x) ∧
-      (moveIrrLoop A.words A.sizeWards s li reds r.toNat q fuel).2.2.1.toList =
+      (moveIrrLoopF A.words A.sizeWards s li reds r.toNat q fuel).2.2.1.toList =
         (N2.filter (fun x => t.arena.redundant x)).map UInt32.toNat ∧
-      (moveIrrLoop A.words A.sizeWards s li reds r.toNat q fuel).2.2.2 +
+      (moveIrrLoopF A.words A.sizeWards s li reds r.toNat q fuel).2.2.2 +
         wsum t.arena (N2.filter (fun x => t.arena.redundant x)) = t.arena.sizeWards ∧
-      ref.toNat ≤ (moveIrrLoop A.words A.sizeWards s li reds r.toNat q fuel).2.2.2 ∧
-      LiP li0 ref (moveIrrLoop A.words A.sizeWards s li reds r.toNat q fuel).2.1
-        (moveIrrLoop A.words A.sizeWards s li reds r.toNat q fuel).2.2.2 pairs' := by
+      ref.toNat ≤ (moveIrrLoopF A.words A.sizeWards s li reds r.toNat q fuel).2.2.2 ∧
+      LiP li0 ref (moveIrrLoopF A.words A.sizeWards s li reds r.toNat q fuel).2.1
+        (moveIrrLoopF A.words A.sizeWards s li reds r.toNat q fuel).2.2.2 pairs' := by
   have hAsw : A.sizeWards = t.arena.sizeWards := by unfold sizeWards; rw [hC.same.wsize]
   have hbd := hC.out.lay.bound
   intro fuel
   induction fuel with
   | zero =>
     intro s li reds r q D rest pairs hN hL hf hI hpr hreds hq hrq hL0
-    rw [moveIrrLoop]
+    rw [moveIrrLoopF]
     have : rest = [] := List.eq_nil_of_length_eq_zero (by omega)
     subst this
     simp only [List.append_nil] at hN
@@ -755,7 +791,7 @@ theorem moveIrr_spec {w : Solver} {start : Ref} {Q : List Ref} {t : Solver} {N :
     right; exact ⟨pairs, hI, hpr, hreds, by rw [hq, hr], hrq, hL0⟩
   | succ n ih =>
     intro s li reds r q D rest pairs hN hL hf hI hpr hreds hq hrq hL0
-    rw [moveIrrLoop]
+    rw [moveIrrLoopF]
     cases rest with
     | nil =>
       have hr : r.toNat = t.arena.sizeWards := hL
@@ -1058,7 +1094,10 @@ theorem move_spec {w : Solver} {start : Ref} {Q : List Ref} {t : Solver} {N : Li
     m.arena.sizeWards m
     (if m.lastIrredundant == INVALID_REF then none else some m.lastIrredundant) #[] ref ref.toNat [] (ref :: L2) []
     (by simp) h2 (by rw [hsw]; omega) hI0 (by simp) (by simp) (by simp [wsum]) (Nat.le_refl _) (Or.inl ⟨rfl, rfl⟩)
-  generalize moveIrrLoop m.arena.words m.arena.sizeWards m
+  rw [moveIrrLoop_eq m.arena.words m.arena.sizeWards m
+    (if m.lastIrredundant == INVALID_REF then none else some m.lastIrredundant) #[] ref.toNat ref.toNat
+    m.arena.sizeWards (by omega)]
+  generalize moveIrrLoopF m.arena.words m.arena.sizeWards m
     (if m.lastIrredundant == INVALID_REF then none else some m.lastIrredundant) #[] ref.toNat ref.toNat
     m.arena.sizeWards = R1 at L1 ⊢
   obtain ⟨s1, li1, reds1, q1⟩ := R1

@@ -70,19 +70,13 @@ def collectReducibles (s : Solver) (start : Ref) : Option (Array Reducible) × S
   if k ≥ refs.size then (none, { s with firstReducible := INVALID_REF }) else
   collectFrom refs k { s with firstReducible := refs[k]! }
 
-/-- Marking loop of `mark_less_useful_clauses_as_garbage` (reduce.c). The candidates
-  are redundant clauses at or after `start` that are not reasons (checked). -/
-def markGarbageLoop (start : Ref) (reds : Array Reducible) (n : Nat) (s : Solver) (i : Nat) : Solver :=
-  if i < n then
-    let r := reds[i]!.ref
-    let s := if start ≤ r && s.arena.redundant r && !s.arena.reason r then s.markClauseAsGarbage r
-      else { s with notPorted := true }
-    markGarbageLoop start reds n s (i + 1)
-  else s
+/-- Marking loop of `mark_less_useful_clauses_as_garbage` (reduce.c). -/
+def markGarbageLoop (reds : Array Reducible) (n : Nat) (s : Solver) (i : Nat) : Solver :=
+  if i < n then markGarbageLoop reds n (s.markClauseAsGarbage reds[i]!.ref) (i + 1) else s
 termination_by n - i
 
 /-- Port of `mark_less_useful_clauses_as_garbage` (reduce.c). -/
-def markLessUsefulClausesAsGarbage (s : Solver) (start : Ref) (reds : Array Reducible) : Solver :=
+def markLessUsefulClausesAsGarbage (s : Solver) (reds : Array Reducible) : Solver :=
   let high := (UInt64.ofNat s.options.reducehigh).toFloat * 0.1
   let low := (UInt64.ofNat s.options.reducelow).toFloat * 0.1
   let percent :=
@@ -94,23 +88,7 @@ def markLessUsefulClausesAsGarbage (s : Solver) (start : Ref) (reds : Array Redu
   let size := reds.size
   let target := ((UInt64.ofNat size).toFloat * fraction).toUInt64.toNat
   -- clauses_reduced*: STATISTIC
-  markGarbageLoop start reds (min target size) s 0
-
-/-- `target` is `0` or the reference of a clause reached from `r` (checked precondition
-  of `kissat_reduce`: `first_reducible` is a clause reference). -/
-def _root_.LeanKissat.Arena.reaches (a : Arena) (target : Ref) : Ref → Nat → Bool
-  | _, 0 => false
-  | r, fuel + 1 =>
-    if r == target then true
-    else if r < target && Decidable.decide (r.toNat < a.sizeWards) then a.reaches target (a.nextClause r) fuel
-    else false
-
-/-- The watch lists of the literals `j ≥ 2 * vars` (up to the capacity) are empty: checked
-  precondition of the garbage collection (not checked in C, where `flush_all_watched_clauses`
-  only visits the lists of the variables). -/
-def unusedWatchesEmpty (s : Solver) (j : Nat) : Bool :=
-  if h : j < s.watches.size then (s.watches[j].size == 0) && s.unusedWatchesEmpty (j + 1) else true
-termination_by s.watches.size - j
+  markGarbageLoop reds (min target size) s 0
 
 /-- Body of `kissat_reduce` from `start` (reduce.c). -/
 def reduceFrom (s : Solver) (compact : Bool) (start : Ref) : Solver :=
@@ -119,12 +97,10 @@ def reduceFrom (s : Solver) (compact : Bool) (start : Ref) : Solver :=
   if !r.1 then s else
   -- a checked condition failed (the solver stops with `unknown`)
   if s.notPorted then s else
-  if !s.arena.reaches start 0 (s.arena.sizeWards + 1) || !s.unusedWatchesEmpty (2 * s.vars.toNat) then
-    { s with notPorted := true } else
   let r := s.collectReducibles start
   match r.1 with
   | some reds =>
-    (r.2.markLessUsefulClausesAsGarbage start (Radix.radixSortArray64 (·.rank) reds)).sparseCollect compact start
+    (r.2.markLessUsefulClausesAsGarbage (Radix.radixSortArray64 (·.rank) reds)).sparseCollect compact start
   | none =>
     if compact then r.2.sparseCollect compact start else r.2.markReasonClauses start false
 

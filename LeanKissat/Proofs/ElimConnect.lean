@@ -148,19 +148,6 @@ section ConnectAll
 variable {Φ : (Nat → Bool) → Prop}
 open Arena
 
-theorem LayoutTo.sorted {a : Arena} : ∀ {r : Ref} {e : Nat} {refs : List Ref}, LayoutTo a r e refs →
-    refs.Pairwise (fun x y => x.toNat < y.toNat) := by
-  intro r e refs
-  induction refs generalizing r with
-  | nil => intro _; exact List.Pairwise.nil
-  | cons c cs ih =>
-    intro h
-    obtain ⟨e, -, -, hnext, hrest⟩ := h
-    refine List.Pairwise.cons (fun x hx => ?_) (ih hrest)
-    have := (LayoutTo.mem_bounds hrest x hx).1
-    have := wardsOfClause_pos (a.ext r)
-    rw [e]; omega
-
 /-- All live irredundant clauses of `t` from the list `L` are connected. -/
 def ConnL (t : Solver) (L : List Ref) : Prop :=
   ∀ r ∈ L, t.LiveRef r → t.arena.redundant r = false → ∀ x ∈ t.clauseL r, largeWatch r ∈ (t.watchesOf x).data.toList
@@ -272,7 +259,7 @@ theorem connectIrredundant_spec {S : Solver → Prop} {P : Nat} {t : Solver} (D 
     t.connectIrredundantLargeClauses.asg = t.asg ∧ t.connectIrredundantLargeClauses.vars = t.vars := by
   unfold connectIrredundantLargeClauses
   have he : [] ++ (t.arena.clauseRefsFrom 0).toList = t.refsL := by
-    rw [Arena.clauseRefsFrom_eq]; simp; rfl
+    rw [Arena.clauseRefsFrom_eq0 D.lay]; simp; rfl
   obtain ⟨D1, hC, h1, h2, h3⟩ := connectIrrLoop_spec t.lastIrredundant _ [] t he D rfl (fun r hr => by simp at hr)
   exact ⟨D1.toConn (by rw [h1]; exact hP) hC, h1, h2, h3⟩
 

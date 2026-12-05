@@ -29,10 +29,10 @@ theorem resumeWatchStep_eq (s : Solver) (ref : Ref) : s.resumeWatchStep ref = re
   · rfl
   · rfl
 
-theorem resumeWatching_eq (s : Solver) :
+theorem resumeWatching_eq (s : Solver) (hl : s.arena.Layout) :
     s.resumeWatchingAfterElim = (s.arena.chain 0 s.arena.sizeWards).foldl resStep s := by
   unfold resumeWatchingAfterElim
-  rw [Arena.clauseRefsFrom_eq, List.foldl_toArray]
+  rw [Arena.clauseRefsFrom_eq0 hl, List.foldl_toArray]
   congr 1
 
 /-! ### Arena facts -/
@@ -414,7 +414,7 @@ theorem resumeLoop_spec {t0 : Solver} (hlay : t0.arena.Layout)
     (h2 : ∀ n ∈ t0.arena.chain 0 t0.arena.sizeWards, t0.arena.garbage n = false → 2 ≤ (t0.arena.size n).toNat)
     (hW : ∀ l, WordsOK (t0.watchesOf l).data.toList) :
     ERI t0 t0.resumeWatchingAfterElim (t0.arena.chain 0 t0.arena.sizeWards) [] := by
-  rw [resumeWatching_eq]
+  rw [resumeWatching_eq t0 hlay]
   have hN : LayoutTo t0.arena 0 t0.arena.sizeWards (t0.arena.chain 0 t0.arena.sizeWards) :=
     layoutFrom_iff.mp hlay.chain
   refine er_fold hN hlay hval h2 _ [] t0 rfl ⟨⟨t0.arena, GSet.refl _, fun n hn => by simp, ?_,

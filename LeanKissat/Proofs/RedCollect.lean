@@ -1098,8 +1098,8 @@ theorem rewatchClause_np (s : Solver) (ref : Ref) : (s.rewatchClause ref).notPor
   dsimp only [rwS]
 
 theorem rewatchClauses_np (t : Solver) (start : Ref) : (t.rewatchClauses start).notPorted = t.notPorted := by
-  rw [rewatchClauses_eq]
-  generalize t.arena.chain start t.arena.sizeWards = L
+  rw [rewatchClauses_list]
+  generalize (t.arena.clauseRefsFrom start).toList = L
   induction L generalizing t with
   | nil => rfl
   | cons x L ih => simp only [List.foldl_cons]; rw [ih, rewatchClause_np]
@@ -1131,8 +1131,11 @@ theorem move_np (s : Solver) (ref : Ref) (h : s.notPorted = true) :
           · exact ht
       | case2 t i hi => intro ht; rw [markReasonLoop, ite_eq_right hi]; exact ht
     exact this _ _ _ h
+  rw [moveIrrLoop_eq m.arena.words m.arena.sizeWards m
+    (if m.lastIrredundant == INVALID_REF then none else some m.lastIrredundant) #[] ref.toNat ref.toNat
+    m.arena.sizeWards (by omega)]
   obtain ⟨_, _, _, f4, _⟩ := sweepFinal_fields
-    (moveRedLoop m.arena.words (moveIrrLoop m.arena.words m.arena.sizeWards m
+    (moveRedLoop m.arena.words (moveIrrLoopF m.arena.words m.arena.sizeWards m
       (if m.lastIrredundant == INVALID_REF then none else some m.lastIrredundant) #[] ref.toNat ref.toNat
       m.arena.sizeWards).1 none _ _).1 (UInt32.ofNat _) _ _
   rw [f4]
@@ -1159,13 +1162,13 @@ theorem move_incons (s : Solver) (ref : Ref) :
     | nil => intro _ _ _; rfl
     | cons x L ih => intro t first q; rw [moveRedLoop, ih, moveClause_incons]
   have hI : ∀ (old : U32Vec) (e fuel : Nat) (t : Solver) (li : Option Ref) (reds : Array Nat) (p q : Nat),
-      (moveIrrLoop old e t li reds p q fuel).1.inconsistent = t.inconsistent := by
+      (moveIrrLoopF old e t li reds p q fuel).1.inconsistent = t.inconsistent := by
     intro old e fuel
     induction fuel with
     | zero => intro _ _ _ _ _; rfl
     | succ n ih =>
       intro t li reds p q
-      rw [moveIrrLoop]
+      rw [moveIrrLoopF]
       split
       · rfl
       · dsimp only; split
@@ -1185,6 +1188,9 @@ theorem move_incons (s : Solver) (ref : Ref) :
   dsimp only
   generalize hm : s.markReasonClauses ref true = m
   have hmi : m.inconsistent = s.inconsistent := by rw [← hm]; exact hM _ _ _
+  rw [moveIrrLoop_eq m.arena.words m.arena.sizeWards m
+    (if m.lastIrredundant == INVALID_REF then none else some m.lastIrredundant) #[] ref.toNat ref.toNat
+    m.arena.sizeWards (by omega)]
   rw [sweepFinal_incons, hR, hI, hmi]
 
 /-- The non-compacting garbage collection. -/

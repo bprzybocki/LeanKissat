@@ -49,6 +49,20 @@ theorem LayoutTo.mem_bounds {a : Arena} : ∀ {r : Ref} {e : Nat} {refs : List R
     · have ⟨h1, h2, h3⟩ := ih hrest x hx
       exact ⟨by omega, h2, h3⟩
 
+theorem LayoutTo.sorted {a : Arena} : ∀ {r : Ref} {e : Nat} {refs : List Ref}, LayoutTo a r e refs →
+    refs.Pairwise (fun x y => x.toNat < y.toNat) := by
+  intro r e refs
+  induction refs generalizing r with
+  | nil => intro _; exact List.Pairwise.nil
+  | cons c cs ih =>
+    intro h
+    obtain ⟨e, -, -, hnext, hrest⟩ := h
+    refine List.Pairwise.cons (fun x hx => ?_) (ih hrest)
+    have := (LayoutTo.mem_bounds hrest x hx).1
+    have := Arena.wardsOfClause_pos (a.ext r)
+    rw [e]; omega
+
+
 /-- Header words of a clause are read from `[4 x, 4 x + 3)`. -/
 theorem header_eq_of_eqOn {a b : Arena} {x : Ref} (h : EqOn a b (4 * x.toNat) (4 * x.toNat + 3)) :
     a.word0 x = b.word0 x ∧ a.searched x = b.searched x ∧ a.size x = b.size x := by
@@ -160,6 +174,22 @@ theorem LayoutTo.chain_eq {a : Arena} {r : Ref} {refs : List Ref} (h : LayoutTo 
     (fuel : Nat) (hf : refs.length ≤ fuel) : a.chain r fuel = refs :=
   LayoutFrom.chain_eq (layoutFrom_iff.mpr h) fuel hf
 
+/-- The clause loop of `all_clauses` on a segment reaching the end of the arena. -/
+theorem chainArr_layout {a : Arena} : ∀ {refs : List Ref} {r : Ref}, LayoutTo a r a.sizeWards refs →
+    ∀ acc : Array Ref, a.chainArr r acc = acc ++ refs.toArray := by
+  intro refs
+  induction refs with
+  | nil =>
+    intro r h acc
+    have : r.toNat = a.sizeWards := h
+    rw [chainArr, dite_eq_right (by omega)]; simp
+  | cons x rs ih =>
+    intro r h acc
+    obtain ⟨rfl, hlt, _, hnext, hrest⟩ := h
+    have hw := wardsOfClause_pos (a.ext x)
+    have hn : x < a.nextClause x := by rw [UInt32.lt_iff_toNat_lt, hnext]; omega
+    rw [chainArr, dite_eq_left hlt, dite_eq_left hn, ih hrest]; simp
+
 theorem LayoutTo.length_le {a : Arena} : ∀ {r : Ref} {e : Nat} {refs : List Ref}, LayoutTo a r e refs →
     r.toNat + refs.length ≤ e := by
   intro r e refs
@@ -172,5 +202,67 @@ theorem LayoutTo.length_le {a : Arena} : ∀ {r : Ref} {e : Nat} {refs : List Re
     have := wardsOfClause_pos (a.ext r)
     simp; omega
 
+/-- `all_clauses (c)` from the start `start` of a segment reaching the end of the arena. -/
+theorem clauseRefsFrom_eq {a : Arena} {start : Ref} {refs : List Ref} (h : LayoutTo a start a.sizeWards refs) :
+    a.clauseRefsFrom start = (a.chain start a.sizeWards).toArray := by
+  unfold clauseRefsFrom
+  rw [chainArr_layout h, h.chain_eq _ (by have := h.length_le; omega)]; simp
+
+/-- The references of `all_clauses (c)` are clauses of the chain (no layout needed). -/
+theorem mem_chainArr {a : Arena} : ∀ (fuel : Nat) (r : Ref) (acc : Array Ref), a.sizeWards - r.toNat ≤ fuel →
+    ∀ x ∈ (a.chainArr r acc).toList, x ∈ acc.toList ∨ x ∈ a.chain r fuel := by
+  intro fuel
+  induction fuel with
+  | zero =>
+    intro r acc h x hx
+    rw [chainArr, dite_eq_right (by omega)] at hx
+    exact Or.inl hx
+  | succ n ih =>
+    intro r acc h x hx
+    by_cases hr : r.toNat < a.sizeWards
+    · rw [chainArr, dite_eq_left hr] at hx
+      have hc : a.chain r (n + 1) = r :: a.chain (a.nextClause r) n := by
+        rw [chain, ite_eq_left hr]
+      rw [hc]
+      split at hx
+      · rename_i hn
+        rw [UInt32.lt_iff_toNat_lt] at hn
+        rcases ih _ _ (by omega) x hx with h1 | h1
+        · simp only [Array.toList_push, List.mem_append, List.mem_singleton] at h1
+          rcases h1 with h1 | h1
+          · exact Or.inl h1
+          · exact Or.inr (by rw [h1]; simp)
+        · exact Or.inr (List.mem_cons_of_mem _ h1)
+      · simp only [Array.toList_push, List.mem_append, List.mem_singleton] at hx
+        rcases hx with h1 | h1
+        · exact Or.inl h1
+        · exact Or.inr (by rw [h1]; simp)
+    · rw [chainArr, dite_eq_right hr] at hx
+      exact Or.inl hx
+
+theorem mem_clauseRefsFrom {a : Arena} {start x : Ref} (h : x ∈ (a.clauseRefsFrom start).toList) :
+    x ∈ a.chain start a.sizeWards := by
+  rcases mem_chainArr a.sizeWards start #[] (by omega) x h with h1 | h1
+  · simp at h1
+  · exact h1
+
+theorem clauseRefsFrom_eq0 {a : Arena} (hl : a.Layout) : a.clauseRefsFrom 0 = (a.chain 0 a.sizeWards).toArray :=
+  clauseRefsFrom_eq (layoutFrom_iff.mp hl.chain)
+
 end Arena
+end LeanKissat
+
+namespace LeanKissat
+namespace Solver
+
+theorem rewatchClauses_list (s : Solver) (start : Ref) :
+    s.rewatchClauses start = (s.arena.clauseRefsFrom start).toList.foldl rewatchClause s := by
+  unfold rewatchClauses; rw [Array.foldl_toList]
+
+theorem rewatchClauses_eq {s : Solver} {start : Ref} {refs : List Ref}
+    (h : Arena.LayoutTo s.arena start s.arena.sizeWards refs) :
+    s.rewatchClauses start = (s.arena.chain start s.arena.sizeWards).foldl rewatchClause s := by
+  unfold rewatchClauses; rw [Arena.clauseRefsFrom_eq h, List.foldl_toArray]
+
+end Solver
 end LeanKissat

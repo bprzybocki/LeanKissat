@@ -1229,10 +1229,11 @@ theorem resolveReason_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : Nat
       · exact Or.inl h'
       · exact Or.inr ⟨_, b4 _ (lit_mem_litsL _ _ _ hk) hne, rfl⟩
 
-/-- One round of `deduceLoop`. -/
+/-- One round of `deduceLoop` (at `t ≠ 0`). -/
 def deduceRound (s : Solver) (conflict : CRef) (otfs : Bool) (conflictSize : Nat)
-    (unresolved resolved : Nat) (t : Nat) (fuel : Nat) : Option CRef × Solver :=
-    let (uip, t) := s.findUip t
+    (unresolved resolved : Nat) (t : Nat) : Option CRef × Solver :=
+    let r := s.findUip t
+    let uip := r.1
     if unresolved == 1 then
       (none, { s with clause := s.clause.set! 0 (NOT uip) })
     else if s.reasonIdx (IDX uip) == DECISION_REASON then
@@ -1254,10 +1255,20 @@ def deduceRound (s : Solver) (conflict : CRef) (otfs : Bool) (conflictSize : Nat
             | .binConflict => s
           else s
         (some res, s)
-      else deduceLoop s conflict otfs conflictSize unresolved resolved t fuel
+      else deduceLoop s conflict otfs conflictSize unresolved resolved r.2
 
-theorem deduceLoop_succ (s : Solver) (conflict : CRef) (otfs : Bool) (cs u r t f : Nat) :
-    s.deduceLoop conflict otfs cs u r t (f + 1) = s.deduceRound conflict otfs cs u r t f := rfl
+theorem deduceLoop_pos (s : Solver) (conflict : CRef) (otfs : Bool) (cs u r t : Nat) (ht : t ≠ 0) :
+    s.deduceLoop conflict otfs cs u r t = s.deduceRound conflict otfs cs u r t := by
+  rw [deduceLoop, dite_eq_right ht]; rfl
+
+/-- At `t = 0` no analyzed literal remains below `t`. -/
+theorem DInv.t_ne {s0 : Solver} {L : Nat} {s : Solver} {t unres : Nat} (h : DInv s0 L s t unres)
+    (hu : 1 ≤ unres) : t ≠ 0 := by
+  rintro rfl
+  have := h.count
+  unfold pendCount at this
+  simp at this
+  omega
 
 /-- The outcome of the deduction loop. -/
 def DOut (s0 : Solver) (L : Nat) (s : Solver) (r : Option CRef × Solver) : Prop :=
@@ -1265,14 +1276,13 @@ def DOut (s0 : Solver) (L : Nat) (s : Solver) (r : Option CRef × Solver) : Prop
 
 theorem deduceLoop_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : Nat} (hb : DBase Φ s0 L)
     (conflict : CRef) (csize : Nat) :
-    ∀ fuel (s : Solver) (t unres resolved : Nat), DInv s0 L s t unres → 1 ≤ unres →
-    DOut s0 L s (s.deduceLoop conflict false csize unres resolved t fuel) := by
-  intro fuel
-  induction fuel with
-  | zero => intro s t unres resolved _ _; exact ⟨rfl, Or.inl rfl⟩
-  | succ fuel ih =>
-    intro s t unres resolved h hu
-    rw [deduceLoop_succ]
+    ∀ t (s : Solver) (unres resolved : Nat), DInv s0 L s t unres → 1 ≤ unres →
+    DOut s0 L s (s.deduceLoop conflict false csize unres resolved t) := by
+  intro t
+  induction t using Nat.strongRecOn with
+  | ind t ih =>
+    intro s unres resolved h hu
+    rw [deduceLoop_pos _ _ _ _ _ _ _ (h.t_ne hu)]
     unfold deduceRound
     have hfu := findUip_spec hb s h.af t h.tle (by rw [← h.count]; exact hu)
     generalize s.findUip t = r at hfu ⊢
@@ -1334,7 +1344,7 @@ theorem deduceLoop_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : Nat} (
     have hana2 : s2.isAnalyzed (IDX uip) = true := r4 _ huip.1
     have hD : DInv s0 L s2 p (u2 - 1) := r1.switch hb hpt hp r3 huip.2 hana2 hgap2
     have hD' := hD.resol (s2.resolventSize - 1)
-    obtain ⟨o1, o2⟩ := ih _ p (u2 - 1) (resolved + 1) hD' (by omega)
+    obtain ⟨o1, o2⟩ := ih p hpt _ (u2 - 1) (resolved + 1) hD' (by omega)
     refine ⟨o1, ?_⟩
     rcases o2 with o2 | ⟨o2, o3⟩
     · exact Or.inl o2
@@ -1454,7 +1464,7 @@ def dfuS1 (s : Solver) (c : CRef) : Solver :=
 
 def dfuTail (s2 : Solver) (c : CRef) : Option CRef × Solver :=
   let (unresolved, conflictSize, s) := s2.analyzeConflictLits c 0 (s2.crefSize c) 0 0
-  s.deduceLoop c (s.options.otfs != 0) conflictSize unresolved 0 s.asg.trail.size (s.asg.trail.size + 1)
+  s.deduceLoop c (s.options.otfs != 0) conflictSize unresolved 0 s.asg.trail.size
 
 /-- The marking step before the conflict loop. -/
 theorem deduce_s1 {s : Solver} {c : CRef} (hl : s.arena.Layout) (hc : ConflictOK s s c) :
@@ -1529,7 +1539,7 @@ theorem deduceFirstUip_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRe
     · apply List.countP_pos_iff.mpr
       refine ⟨_, hmem, ?_⟩
       unfold anaP; rw [IDX_NOT, ha, hb.inv.core.lvlVar, hkL]; simp
-  obtain ⟨o1, o2⟩ := deduceLoop_spec hb c cs _ s3 s.trailL.length unres 0 d1 hu
+  obtain ⟨o1, o2⟩ := deduceLoop_spec hb c cs s.trailL.length s3 unres 0 d1 hu
   refine ⟨o1, ?_⟩
   rcases o2 with o2 | ⟨o2, o3⟩
   · exact Or.inl o2

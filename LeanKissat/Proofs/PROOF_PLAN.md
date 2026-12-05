@@ -56,7 +56,14 @@ for all options, assuming `CNF.ValidVars F`.
   derivable by reasons from the cut ⇒ implied (`Proofs/Analyze`).
 
 ## Termination
-* Inner loops: structural / `termination_by`; FUEL bounds discharged by WF.
+* Inner loops: structural / `termination_by`. Loops with a C loop variable recurse on it (no
+  fuel); where C would read outside an array (`*--t` before the trail, past the end of a watch
+  list, an empty heap, the end of the arena, pointer wrap-around), the port has a boundary case
+  whose unreachability is part of the loop's specification (`findUip_spec`, `DInv.t_ne`,
+  `findShrinkable_spec`, `shrinkBlockLoop_spec`, `findSet_spec`, `largestScoreLoop_spec`). A few
+  loops whose termination in C is semantic still have fuel (`analyzeLoop`, `minimizeBinary`,
+  `randomPickLoop`, the queue walks, `vivifyDeduceLoop`, `drWork`, `warmupLoop`, `elimLoop`, the
+  probing propagation loops); they are being moved to invariant arguments.
 * Search loop: conflicts are bounded (`UInt64` overflow stop), between conflicts the
   measure (unassigned, remaining scheduled procedures per conflict count) decreases
   (see `TERMINATION.md`, §1).
@@ -86,8 +93,9 @@ Proven (no `sorry`):
 * `Deduce`: `deduceFirstUip_spec` (first-UIP clause; every conflict literal is derivable).
 Code changes for provability (behavior-preserving, difftested): recursive helpers for the
 deduction loops (`analyzeReasonLits`, `analyzeConflictLits`, `resolveReason`), fuel exhaustion in
-`deduceLoop`/`analyzeLoop` sets `overflowed` (unknown) instead of returning garbage/UNSAT,
-checked assertion "a resolved literal's reason is not a decision".
+`analyzeLoop` sets `overflowed` (unknown) instead of returning garbage/UNSAT; `deduceLoop` and
+`failedWalk` recurse on the trail pointer `t`; checked assertion "a resolved literal's reason is
+not a decision".
 * `Minimize`/`Shrink`/`SortSpec`/`Analysis`: sorting, minimization (`minimizeClause`, all
   `shrink` values) and shrinking keep the `removable` marks justified (`Good`); every deduced
   literal is derivable from the final clause (`minimizeDeduced_spec`), whose literals are false
@@ -155,13 +163,14 @@ Code changes for provability (behavior-preserving, difftested `--plain`, `--basi
   `start` also for root-fixed literals (C drops them). After flushing the trail no root-level
   literal is propagated again, so these lists are never visited; keeping them keeps every live
   clause watched twice (`WatchStruct.live` unchanged).
-  Checked conditions (`notPorted`, unknown; never fail in reachable states): `first_reducible` is a
-  clause reference (`Arena.reaches`); unused watch lists (literals ≥ 2·vars) are empty;
+  Proven, not checked: `first_reducible` is a clause reference (`XInv.fr`, `layout_split_mem`),
+  the watch lists of the literals ≥ 2·vars are empty (`WatchStruct.high`, `high_entries`), and the
+  garbage candidates are redundant, non-reason and at or after `start` (`sorted_cands`).
+  Checked conditions (`notPorted`, unknown; never fail in reachable states):
   `mark_reason_clauses` sees no level-0 trail literal (C assert); propagation after backtracking
   has no conflict (C assert); `update_large_reason` moves the reason of the forced literal from the
   old position, `forced`/`other` valid, not binary (C asserts, strengthened); swept clauses have
-  more than one literal (C assert); garbage candidates are redundant, non-reason and at or after
-  `start`.
+  more than one literal (C assert).
   `move_redundant_clauses_to_the_end` (`RedMove`, `move_spec`): runs when the sweep finds an
   irredundant clause after a redundant one (on-the-fly subsumption turns redundant reason clauses
   irredundant). The sweep output `SwOut` carries `rb` (swept clauses have no reason bit) and the
@@ -482,7 +491,8 @@ Code changes for provability (behavior-preserving, difftested `--plain`, `--basi
     well: the dense collection moves the clauses, so a stale watch there would dangle.
     Port checks and port changes (unreachable in C, or C stops): a watch list with `2 ^ 32` or more
     entries (C aborts in `enlarge_vectors`) stops `occurrencesLiteral` with `notPorted`; the
-    elimination loop and the rounds have a fuel bound (running out is a failed check); a full arena
+    elimination loop has a fuel bound (running out is a failed check), the rounds stop on C's
+    `round == eliminaterounds` (`UInt32` round counter); a full arena
     (C aborts) leaves the resolvent out and sets `outOfResources`; a conflict of the propagation at
     the start of `eliminate` (C asserts there is none) stops with `notPorted`; general definitions
     (`definition.c`) need the `kitten` sub-solver, which is not ported, so `kissat_eliminate` stops

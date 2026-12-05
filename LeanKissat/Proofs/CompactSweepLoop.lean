@@ -21,47 +21,41 @@ theorem rootT_congr' {s w : Solver} (h : s.asg = { w.asg with aReason := s.asg.a
 /-- The clause loop (`start = 0`). -/
 theorem sweepLoop_couple {w : Solver} {Q : List Ref} {m : Lit → Lit} {mv : Lit → Prop}
     (hp : SwPre w 0 Q) (hm : MapOK w Q mapLiteralNoCompact) (hH : SwMapH w Q m mv) :
-    ∀ (fuel : Nat) (a b : Solver) (st : SweepState) (src : Ref) (rest D N : List Ref),
-    rest.length ≤ fuel → SwI w 0 Q mapLiteralNoCompact a st src rest D N → SwK w 0 a st N →
+    ∀ (rest : List Ref) (a b : Solver) (st : SweepState) (src : Ref) (D N : List Ref),
+    SwI w 0 Q mapLiteralNoCompact a st src rest D N → SwK w 0 a st N →
     SwR m mv N st.dst src a b →
-    ((a.sweepLoop mapLiteralNoCompact 0 (UInt32.ofNat w.arena.sizeWards) st src fuel).1.notPorted = true ∧
-      (b.sweepLoop m 0 (UInt32.ofNat w.arena.sizeWards) st src fuel).1.notPorted = true) ∨
-    ((a.sweepLoop mapLiteralNoCompact 0 (UInt32.ofNat w.arena.sizeWards) st src fuel).2 =
-        (b.sweepLoop m 0 (UInt32.ofNat w.arena.sizeWards) st src fuel).2 ∧
+    ((a.sweepLoop mapLiteralNoCompact 0 (UInt32.ofNat w.arena.sizeWards) st src).1.notPorted = true ∧
+      (b.sweepLoop m 0 (UInt32.ofNat w.arena.sizeWards) st src).1.notPorted = true) ∨
+    ((a.sweepLoop mapLiteralNoCompact 0 (UInt32.ofNat w.arena.sizeWards) st src).2 =
+        (b.sweepLoop m 0 (UInt32.ofNat w.arena.sizeWards) st src).2 ∧
       ∃ src' N', SwI w 0 Q mapLiteralNoCompact
-          (a.sweepLoop mapLiteralNoCompact 0 (UInt32.ofNat w.arena.sizeWards) st src fuel).1
-          (a.sweepLoop mapLiteralNoCompact 0 (UInt32.ofNat w.arena.sizeWards) st src fuel).2 src' [] Q N' ∧
-        SwR m mv N' (a.sweepLoop mapLiteralNoCompact 0 (UInt32.ofNat w.arena.sizeWards) st src fuel).2.dst src'
-          (a.sweepLoop mapLiteralNoCompact 0 (UInt32.ofNat w.arena.sizeWards) st src fuel).1
-          (b.sweepLoop m 0 (UInt32.ofNat w.arena.sizeWards) st src fuel).1) := by
+          (a.sweepLoop mapLiteralNoCompact 0 (UInt32.ofNat w.arena.sizeWards) st src).1
+          (a.sweepLoop mapLiteralNoCompact 0 (UInt32.ofNat w.arena.sizeWards) st src).2 src' [] Q N' ∧
+        SwR m mv N' (a.sweepLoop mapLiteralNoCompact 0 (UInt32.ofNat w.arena.sizeWards) st src).2.dst src'
+          (a.sweepLoop mapLiteralNoCompact 0 (UInt32.ofNat w.arena.sizeWards) st src).1
+          (b.sweepLoop m 0 (UInt32.ofNat w.arena.sizeWards) st src).1) := by
   have hb := hp.lay.bound
   have hE : (UInt32.ofNat w.arena.sizeWards).toNat = w.arena.sizeWards := by
     rw [UInt32.toNat_ofNat_of_lt' (by simp [UInt32.size]; omega)]
-  intro fuel
-  induction fuel with
-  | zero =>
-    intro a b st src rest D N hf hI hK hR
-    have : rest = [] := List.eq_nil_of_length_eq_zero (by omega)
-    subst this
+  intro rest
+  induction rest with
+  | nil =>
+    intro a b st src D N hI hK hR
+    have hsrc : src.toNat = w.arena.sizeWards := hI.lrest
+    have hc : ¬ src < UInt32.ofNat w.arena.sizeWards := by rw [UInt32.lt_iff_toNat_lt, hE]; omega
+    rw [sweepLoop.eq_1 a mapLiteralNoCompact 0 (UInt32.ofNat w.arena.sizeWards) st src,
+      sweepLoop.eq_1 b m 0 (UInt32.ofNat w.arena.sizeWards) st src, dite_eq_right hc, dite_eq_right hc]
     have hq : D = Q := by have := hI.qsplit; simp at this; exact this.symm
     subst hq
     right; exact ⟨rfl, src, N, hI, hR⟩
-  | succ n ih =>
-    intro a b st src rest D N hf hI hK hR
-    unfold sweepLoop
-    cases rest with
-    | nil =>
-      have hsrc : src.toNat = w.arena.sizeWards := hI.lrest
-      rw [ite_eq_left (by rw [ge_iff_le, UInt32.le_iff_toNat_le, hE]; omega),
-        ite_eq_left (by rw [ge_iff_le, UInt32.le_iff_toNat_le, hE]; omega)]
-      have hq : D = Q := by have := hI.qsplit; simp at this; exact this.symm
-      subst hq
-      right; exact ⟨rfl, src, N, hI, hR⟩
-    | cons x rest' =>
-      obtain ⟨hxs, hlt, _⟩ := hI.lrest
+  | cons x rest' ih =>
+      intro a b st src D N hI hK hR
+      obtain ⟨hxs, hlt, _, hnx, _⟩ := hI.lrest
       subst x
-      rw [ite_eq_right (by rw [ge_iff_le, UInt32.le_iff_toNat_le, hE]; omega),
-        ite_eq_right (by rw [ge_iff_le, UInt32.le_iff_toNat_le, hE]; omega)]
+      have hwp0 := wardsOfClause_pos (w.arena.ext src)
+      have hc : src < UInt32.ofNat w.arena.sizeWards := by rw [UInt32.lt_iff_toNat_lt, hE]; omega
+      rw [sweepLoop.eq_1 a mapLiteralNoCompact 0 (UInt32.ofNat w.arena.sizeWards) st src,
+        sweepLoop.eq_1 b m 0 (UInt32.ofNat w.arena.sizeWards) st src, dite_eq_left hc, dite_eq_left hc]
       dsimp only
       obtain ⟨_, hT, hnext, hrest, e0, e2, en, ee⟩ := hI.head
       have hle := LayoutTo.le hrest
@@ -77,6 +71,9 @@ theorem sweepLoop_couple {w : Solver} {Q : List Ref} {m : Lit → Lit} {mv : Lit
         fun j h1 _ => (hR.hi j h1).symm
       obtain ⟨eb, _⟩ := ext_of_eqOn hEb hTa
       have hnb : b.arena.nextClause src = a.arena.nextClause src := nextClause_congr eb
+      have hlt' : src < a.arena.nextClause src := by rw [UInt32.lt_iff_toNat_lt, en, hnx]; omega
+      have hltb : src < b.arena.nextClause src := by rw [hnb]; exact hlt'
+      rw [dite_eq_left hlt', dite_eq_left hltb]
       rw [hnb, en]
       have hsrcQ : src ∈ Q := by rw [hI.qsplit]; simp
       have hga : a.arena.garbage src = w.arena.garbage src := by unfold Arena.garbage; rw [flag_eq_of_word0 e0]
@@ -100,7 +97,7 @@ theorem sweepLoop_couple {w : Solver} {Q : List Ref} {m : Lit → Lit} {mv : Lit
       · left
         have hnpb : (b.sweepClause m 0 st src).1.notPorted = true := by
           rcases c3 with ⟨_, h⟩ | ⟨_, h⟩ <;> rw [stripC_np h.strip]; exact hnp; exact hnp
-        exact ⟨sweepLoop_np _ _ _ _ _ _ _ hnp, sweepLoop_np _ _ _ _ _ _ _ hnpb⟩
+        exact ⟨sweepLoop_np _ _ _ _ _ _ hnp, sweepLoop_np _ _ _ _ _ _ hnpb⟩
       · -- the old new clauses keep their layout
         have hpre : LayoutTo (a.sweepClause mapLiteralNoCompact 0 st src).1.arena 0 st.dst.toNat N :=
           (newPart_congr hI.lnew (fun j _ hj => c2 j hj)).1
@@ -119,7 +116,7 @@ theorem sweepLoop_couple {w : Solver} {Q : List Ref} {m : Lit → Lit} {mv : Lit
               have e2 := hpre.end_eq
               omega
             · exact h
-        exact ih _ _ _ _ rest' (D ++ [src]) N' (by simp at hf; omega) hI' hK' hR'
+        exact ih _ _ _ _ (D ++ [src]) N' hI' hK' hR'
 
 
 /-- The relation after the sweep: the chain clauses `N` of the non-compacting result are mapped. -/
@@ -170,18 +167,18 @@ theorem sparseSweep_couple {w v : Solver} {Q : List Ref} {m : Lit → Lit} {mv :
   dsimp only
   rw [hsw, hli]
   have hlen := hp.lq.length_le
-  have L := sweepLoop_couple hp hm hH w.arena.sizeWards w v _ 0 Q [] [] (by omega) (sweep_init hp
+  have L := sweepLoop_couple hp hm hH Q w v _ 0 [] [] (sweep_init hp
     { dst := 0, lastIrredundant := if (0 : Ref) != 0 then
         (if w.lastIrredundant == INVALID_REF then none else some w.lastIrredundant) else none } rfl rfl)
     (swk_init0 w) hR0
   generalize w.sweepLoop mapLiteralNoCompact 0 (UInt32.ofNat w.arena.sizeWards)
     { dst := 0, lastIrredundant := if (0 : Ref) != 0 then
         (if w.lastIrredundant == INVALID_REF then none else some w.lastIrredundant) else none }
-    0 w.arena.sizeWards = Ra at L ⊢
+    0 = Ra at L ⊢
   generalize v.sweepLoop m 0 (UInt32.ofNat w.arena.sizeWards)
     { dst := 0, lastIrredundant := if (0 : Ref) != 0 then
         (if w.lastIrredundant == INVALID_REF then none else some w.lastIrredundant) else none }
-    0 w.arena.sizeWards = Rb at L ⊢
+    0 = Rb at L ⊢
   obtain ⟨r1, st⟩ := Ra
   obtain ⟨r1b, stb⟩ := Rb
   dsimp only at L ⊢

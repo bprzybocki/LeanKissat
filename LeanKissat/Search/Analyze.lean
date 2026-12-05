@@ -155,17 +155,25 @@ def failedStep (s : Solver) (notFailed : Lit) (p unresolved : Nat) (unit : Lit) 
     ({ s with clause := s.clause.push (NOT lit) } : Solver).failedResolve notFailed lit unresolved (NOT lit)
   else s.failedResolve notFailed lit unresolved unit
 
+theorem prevAnalyzed_lt (s : Solver) : ∀ t p, s.prevAnalyzed t = some p → p < t
+  | 0, p, h => by simp [prevAnalyzed] at h
+  | t + 1, p, h => by
+    unfold prevAnalyzed at h
+    split at h
+    · cases h; omega
+    · have := prevAnalyzed_lt s t p h; omega
+
 /-- The resolution loop of `analyze_failed_literal` (units are collected in `s.clause`).
-  -- FUEL: each round moves `t` backwards; bounded by the trail size. -/
-def failedWalk (s : Solver) (notFailed : Lit) (t unresolved : Nat) (unit : Lit) : Nat → Solver
-  | 0 => s
-  | fuel + 1 =>
-    match s.prevAnalyzed t with
-    | none => { s with overflowed := true }   -- checked assertion: an analyzed literal remains
-    | some p =>
-      match s.failedStep notFailed p unresolved unit with
-      | .inl s => s
-      | .inr (s, unresolved, unit) => s.failedWalk notFailed p unresolved unit fuel
+  It recurses on C's trail pointer `t`, which moves backwards in every round. -/
+def failedWalk (s : Solver) (notFailed : Lit) (t unresolved : Nat) (unit : Lit) : Solver :=
+  match _h : s.prevAnalyzed t with
+  | none => { s with overflowed := true }   -- checked assertion: an analyzed literal remains
+  | some p =>
+    match s.failedStep notFailed p unresolved unit with
+    | .inl s => s
+    | .inr (s', unresolved, unit) => s'.failedWalk notFailed p unresolved unit
+termination_by t
+decreasing_by exact prevAnalyzed_lt s t p _h
 
 /-- Every trail literal of `trail[i..n)` other than `failed` has a reason. -/
 def decisionsOK (s : Solver) (failed : Lit) (i n : Nat) : Bool :=
@@ -206,7 +214,7 @@ def failedFinish (s : Solver) (failed : Lit) : Solver :=
 /-- The resolution phase of `analyze_failed_literal`. -/
 def failedCollect (s : Solver) (conflict : CRef) (notFailed : Lit) : Solver :=
   let (done, unresolved, s) := s.failedInit conflict notFailed (s.crefSize conflict) 0 0
-  if done then s else s.failedWalk notFailed s.asg.trail.size unresolved INVALID_LIT s.asg.trail.size
+  if done then s else s.failedWalk notFailed s.asg.trail.size unresolved INVALID_LIT
 
 /-- Port of `analyze_failed_literal` (analyze.c). -/
 def analyzeFailedLiteral (s : Solver) (conflict : CRef) : Solver :=
@@ -238,14 +246,15 @@ def otfsHighest (s : Solver) (ref : Ref) (i n pos : Nat) (lvl : UInt32) : Nat :=
   else pos
 termination_by n - i
 
-/-- The position of the large watch of `ref` in `ws`, scanning from `p` (`ws.size` if none). -/
-def otfsFindWatch (ws : WVec) (ref : Ref) (p : Nat) : Nat → Nat
-  | 0 => ws.size
-  | fuel + 1 =>
-    if p ≥ ws.size then ws.size
-    else if watchIsBinary (ws.get! p) then otfsFindWatch ws ref (p + 1) fuel
-    else if ws.get! (p + 1) == ref then p
-    else otfsFindWatch ws ref (p + 2) fuel
+/-- The position of the large watch of `ref` in `ws`, scanning from `p` (the `for (;;)` loop of
+  `large_on_the_fly_strengthen`, strengthen.c). At `p = ws.size` C would read past the watch
+  list; this boundary is unreachable, since the clause is watched (`findSet_spec`). -/
+def otfsFindWatch (ws : WVec) (ref : Ref) (p : Nat) : Nat :=
+  if p ≥ ws.size then ws.size
+  else if watchIsBinary (ws.get! p) then otfsFindWatch ws ref (p + 1)
+  else if ws.get! (p + 1) == ref then p
+  else otfsFindWatch ws ref (p + 2)
+termination_by ws.size - p
 
 /-- Port of `large_on_the_fly_strengthen` (strengthen.c). -/
 def largeOnTheFlyStrengthen (s : Solver) (ref : Ref) (lit : Lit) : Solver :=
@@ -277,7 +286,7 @@ def largeOnTheFlyStrengthen (s : Solver) (ref : Ref) (lit : Lit) : Solver :=
   let s := s.watchBlocking l1 l0 ref
   -- update the blocking literal of the watch of `lits[0]`
   let ws := s.watchesOf l0
-  let pos := otfsFindWatch ws ref 0 ws.size
+  let pos := otfsFindWatch ws ref 0
   if pos < ws.size then s.modifyWatches l0 (·.set! pos (blockingWatch l1)) else s
 
 /-- Port of `binary_on_the_fly_strengthen` (strengthen.c). -/
@@ -392,6 +401,20 @@ def findUip (s : Solver) (t : Nat) : Lit × Nat :=
   if s.isAnalyzed idx && s.levelIdx idx == s.level then (uip, t - 1)
   else findUip s (t - 1)
 termination_by t
+
+theorem findUip_le (s : Solver) : ∀ t, (s.findUip t).2 ≤ t - 1
+  | 0 => by rw [findUip]; simp
+  | t + 1 => by
+    rw [findUip]
+    split
+    · omega
+    · dsimp only
+      split
+      · simp
+      · have := findUip_le s t; simp only [Nat.add_sub_cancel] at *; omega
+
+theorem findUip_lt (s : Solver) (t : Nat) (ht : t ≠ 0) : (s.findUip t).2 < t := by
+  have := findUip_le s t; omega
 
 /-- The literal loop over a large reason clause in `kissat_deduce_first_uip_clause`
   (`analyze_literal` on every literal except `uip`; `u` counts new current-level ones). -/
@@ -552,14 +575,15 @@ def resolveReason (s : Solver) (uip : Lit) (unresolved : Nat) : Nat × Solver :=
 
 /-- Main resolution loop of `kissat_deduce_first_uip_clause`. Returns
   `none` when the 1st UIP is reached (clause in `s.clause`) or `some c` for a new
-  conflict produced by on-the-fly strengthening.
-  -- FUEL: each round consumes a trail position (`t` decreases). -/
+  conflict produced by on-the-fly strengthening. It recurses on C's trail pointer `t`, which
+  moves backwards in every round. At `t = 0` C's `*--t` would read before the trail; this
+  boundary is unreachable, since an analyzed literal on the conflict level remains below `t`
+  (`deduceLoop_spec`). -/
 def deduceLoop (s : Solver) (conflict : CRef) (otfs : Bool) (conflictSize : Nat)
-    (unresolved resolved : Nat) (t : Nat) (fuel : Nat) : Option CRef × Solver :=
-  match fuel with
-  | 0 => (none, { s with overflowed := true })   -- unreachable (see FUEL); stop with `unknown`
-  | fuel + 1 =>
-    let (uip, t) := s.findUip t
+    (unresolved resolved : Nat) (t : Nat) : Option CRef × Solver :=
+  if ht : t = 0 then (none, s) else
+    let r := s.findUip t
+    let uip := r.1
     if unresolved == 1 then
       (none, { s with clause := s.clause.set! 0 (NOT uip) })
     else if s.reasonIdx (IDX uip) == DECISION_REASON then
@@ -582,7 +606,9 @@ def deduceLoop (s : Solver) (conflict : CRef) (otfs : Bool) (conflictSize : Nat)
             | .binConflict => s
           else s
         (some res, s)
-      else deduceLoop s conflict otfs conflictSize unresolved resolved t fuel
+      else deduceLoop s conflict otfs conflictSize unresolved resolved r.2
+termination_by t
+decreasing_by exact findUip_lt _ t ht
 
 /-- Port of `kissat_deduce_first_uip_clause` (deduce.c). -/
 def deduceFirstUipClause (s : Solver) (conflict : CRef) : Option CRef × Solver :=
@@ -595,7 +621,7 @@ def deduceFirstUipClause (s : Solver) (conflict : CRef) : Option CRef × Solver 
   let (unresolved, conflictSize, s) := s.analyzeConflictLits conflict 0 (s.crefSize conflict) 0 0
   let otfs := s.options.otfs != 0
   -- ADD (literals_deduced, ...): METRIC
-  s.deduceLoop conflict otfs conflictSize unresolved 0 s.asg.trail.size (s.asg.trail.size + 1)
+  s.deduceLoop conflict otfs conflictSize unresolved 0 s.asg.trail.size
 
 /-! ### `analyze.c` -/
 

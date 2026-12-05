@@ -1,4 +1,5 @@
 import LeanKissat.Proofs.RedCollect
+import LeanKissat.Proofs.RadixNodup
 
 /-!
 # `reduce`: marking reasons, collecting candidates, marking garbage
@@ -371,7 +372,7 @@ theorem cfr_frok {s : Solver} {start : Ref} {P Q : List Ref} (hlay : s.arena.Lay
     (hst : ∀ c, s.LiveRef c → s.arena.redundant c = true → start ≤ c) :
     FROK { s with firstReducible := cfr s start } := by
   have hQc : (s.arena.clauseRefsFrom start).toList = Q := by
-    rw [clauseRefsFrom_eq]; simp only
+    rw [clauseRefsFrom_eq hQ]; simp only
     exact hQ.chain_eq _ (by have := hQ.length_le; omega)
   have hsz : (s.arena.clauseRefsFrom start).size = Q.length := by rw [← hQc]; simp
   obtain ⟨k0, k1, k2, k3⟩ := skipIrredundant_spec s.arena (s.arena.clauseRefsFrom start) 0 (Nat.zero_le _)
@@ -424,7 +425,7 @@ theorem collectReducibles_spec (s : Solver) (start : Ref) (hlay : s.arena.Layout
   unfold collectReducibles
   dsimp only
   have hrefs : ∀ x ∈ (s.arena.clauseRefsFrom start).toList, x ∈ s.arena.chain 0 s.arena.sizeWards := by
-    intro x hx; apply hQ; simpa [clauseRefsFrom_eq] using hx
+    intro x hx; exact hQ x (mem_clauseRefsFrom hx)
   split
   · rename_i hge
     rw [show cfr s start = INVALID_REF from by unfold cfr; exact ite_eq_left hge]
@@ -438,7 +439,7 @@ theorem collectReducibles_spec (s : Solver) (start : Ref) (hlay : s.arena.Layout
       ({ s with firstReducible := (s.arena.clauseRefsFrom start)[k]! } : Solver) hlay hrefs (RF.refl _) rfl
     refine ⟨c1, c2, fun reds h => ?_⟩
     obtain ⟨k1, k2⟩ := c3 reds h
-    exact ⟨k1, fun x hx => by obtain ⟨a, b, c⟩ := k2 x hx; exact ⟨by simpa [clauseRefsFrom_eq] using a, b, c⟩⟩
+    exact ⟨k1, fun x hx => by obtain ⟨a, b, c⟩ := k2 x hx; exact ⟨mem_clauseRefsFrom a, b, c⟩⟩
 
 /-! ### Marking garbage -/
 
@@ -544,34 +545,55 @@ theorem markClauseAsGarbage_red (s : Solver) (r : Ref) (hred : s.arena.redundant
   rw [hred]
   exact ⟨rfl, rfl⟩
 
+/-- The candidates marked as garbage are redundant clauses at or after `start` that are not reasons
+  (C asserts it in `mark_less_useful_clauses_as_garbage`). -/
 theorem markGarbageLoop_spec (start : Ref) (reds : Array Reducible) (n : Nat) (s0 : Solver) (hl : s0.arena.Layout)
-    (hreds : ∀ i : Nat, start ≤ (reds[i]!).ref → (reds[i]!).ref ∈ s0.arena.chain 0 s0.arena.sizeWards) :
+    (hreds : ∀ i : Nat, i < n → start ≤ (reds[i]!).ref ∧ (reds[i]!).ref ∈ s0.arena.chain 0 s0.arena.sizeWards ∧
+      s0.arena.redundant (reds[i]!).ref = true ∧ s0.arena.reason (reds[i]!).ref = false) :
     ∀ s i, stripRFN s = stripRFN s0 → GSame s0.arena s.arena start →
-    stripRFN (markGarbageLoop start reds n s i) = stripRFN s0 ∧
-      GSame s0.arena (markGarbageLoop start reds n s i).arena start := by
+    stripRFN (markGarbageLoop reds n s i) = stripRFN s0 ∧
+      GSame s0.arena (markGarbageLoop reds n s i).arena start := by
   intro s i
-  induction s, i using markGarbageLoop.induct start reds n with
-  | case1 s i hi r s' ih =>
+  induction s, i using markGarbageLoop.induct reds n with
+  | case1 s i hi ih =>
     intro h1 h2
     rw [markGarbageLoop, ite_eq_left hi]
+    obtain ⟨k1, k2, k3, k4⟩ := hreds i hi
+    obtain ⟨f1, -, f3, -⟩ := h2.flags k2
+    have hred : s.arena.redundant (reds[i]!).ref = true := by rw [f1]; exact k3
+    have hreas : s.arena.reason (reds[i]!).ref = false := by rw [f3]; exact k4
     apply ih
-    · simp only [s']
-      split
-      · rename_i hc
-        simp only [Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true'] at hc
-        rw [(markClauseAsGarbage_red s r hc.1.2).1]; exact h1
-      · rw [← h1]; rfl
-    · simp only [s']
-      split
-      · rename_i hc
-        simp only [Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true'] at hc
-        rw [(markClauseAsGarbage_red s r hc.1.2).2]
-        have hls : s.arena.Layout := h2.layout hl
-        have hch : r ∈ s.arena.chain 0 s.arena.sizeWards := by rw [h2.chain hl]; exact hreds i hc.1.1
-        exact h2.trans (setGarbage_gsame hls hch hc.1.1 hc.1.2 hc.2) hl
-      · exact h2
+    · rw [(markClauseAsGarbage_red s _ hred).1]; exact h1
+    · rw [(markClauseAsGarbage_red s _ hred).2]
+      have hls : s.arena.Layout := h2.layout hl
+      have hch : (reds[i]!).ref ∈ s.arena.chain 0 s.arena.sizeWards := by rw [h2.chain hl]; exact k2
+      exact h2.trans (setGarbage_gsame hls hch k1 hred hreas) hl
   | case2 s i hi =>
     intro h1 h2; rw [markGarbageLoop, ite_eq_right hi]; exact ⟨h1, h2⟩
+
+/-- The sorted candidates of `collect_reducibles` meet the precondition of `markGarbageLoop_spec`. -/
+theorem sorted_cands {x c : Solver} {start : Ref} {Q : List Ref} (reds : Array Reducible)
+    (hQ : LayoutTo x.arena start x.arena.sizeWards Q) (hQc : x.arena.chain start x.arena.sizeWards = Q)
+    (hQsub : ∀ y ∈ Q, y ∈ c.arena.chain 0 c.arena.sizeWards)
+    (hreds : ∀ y ∈ reds, y.ref ∈ x.arena.chain start x.arena.sizeWards ∧ x.arena.redundant y.ref = true ∧
+      x.arena.reason y.ref = false)
+    (hred : ∀ y ∈ Q, c.arena.redundant y = x.arena.redundant y)
+    (hrea : ∀ y ∈ Q, c.arena.reason y = x.arena.reason y) (n : Nat)
+    (hn : n ≤ (Radix.radixSortArray64 (·.rank) reds).size) :
+    ∀ i : Nat, i < n → start ≤ ((Radix.radixSortArray64 (·.rank) reds)[i]!).ref ∧
+      ((Radix.radixSortArray64 (·.rank) reds)[i]!).ref ∈ c.arena.chain 0 c.arena.sizeWards ∧
+      c.arena.redundant ((Radix.radixSortArray64 (·.rank) reds)[i]!).ref = true ∧
+      c.arena.reason ((Radix.radixSortArray64 (·.rank) reds)[i]!).ref = false := by
+  intro i hi
+  have hp := Radix.radixSortArray64_perm (·.rank) reds
+  have hi' : i < (Radix.radixSortArray64 (·.rank) reds).size := by omega
+  have hmem : (Radix.radixSortArray64 (·.rank) reds)[i]! ∈ reds := by
+    rw [getElem!_pos _ i hi']
+    exact Array.mem_def.mpr (hp.subset (Array.getElem_mem_toList hi'))
+  obtain ⟨k1, k2, k3⟩ := hreds _ hmem
+  rw [hQc] at k1
+  refine ⟨UInt32.le_iff_toNat_le.mpr (hQ.mem_bounds _ k1).1, hQsub _ k1, by rw [hred _ k1]; exact k2,
+    by rw [hrea _ k1]; exact k3⟩
 
 theorem _root_.LeanKissat.Arena.LayoutTo.congr_ss {a b : Arena} : ∀ {r : Ref} {e : Nat} {refs : List Ref},
     LayoutTo a r e refs → (∀ x ∈ refs, b.ext x = a.ext x ∧ b.TermOK x) → LayoutTo b r e refs := by

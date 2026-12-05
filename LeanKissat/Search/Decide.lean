@@ -10,21 +10,24 @@ namespace Solver
 /-- `INITIAL_PHASE` (decide.h) as a C `value`. -/
 @[inline] def initialPhase (s : Solver) : Value := if s.options.phase != 0 then 1 else 0xFF
 
-/-- Pop assigned variables off the score heap (`largest_score_unassigned_variable`).
-  -- FUEL: bounded by the heap size; each iteration pops one element. -/
-def largestScoreLoop (s : Solver) (fuel : Nat) : UInt32 × Solver :=
-  match fuel with
-  | 0 => (s.scores.maxHeap, s)
-  | fuel + 1 =>
+/-- Pop assigned variables off the score heap (`largest_score_unassigned_variable`, decide.c):
+  `for (;;) { res = kissat_max_heap; if (!VALUE (LIT (res))) return res; pop }`. It recurses on
+  the heap size, which every pop decreases. On an empty heap C's `kissat_max_heap` would read
+  outside the heap; this boundary is unreachable, since an unassigned variable stays on the
+  heap (`largestScoreLoop_spec`). -/
+def largestScoreLoop (s : Solver) : UInt32 × Solver :=
+  if _h : s.scores.sizeHeap = 0 then (s.scores.maxHeap, s) else
     let res := s.scores.maxHeap
-    if s.value (LIT res) != 0 then
-      let (_, h) := s.scores.popMax
-      largestScoreLoop { s with scores := h } fuel
+    if s.value (LIT res) != 0 then largestScoreLoop { s with scores := s.scores.popMax.2 }
     else (res, s)
+termination_by s.scores.sizeHeap
+decreasing_by
+  have := Heap.size_popMax s.scores (by unfold Heap.sizeHeap at _h; omega)
+  unfold Heap.sizeHeap at *; omega
 
 /-- Port of `largest_score_unassigned_variable` (decide.c, static). -/
 def largestScoreUnassignedVariable (s : Solver) : UInt32 × Solver :=
-  largestScoreLoop s (s.scores.sizeHeap + 1)
+  largestScoreLoop s
 
 /-- Port of `kissat_start_random_sequence` (decide.c). -/
 def startRandomSequence (s : Solver) : Solver :=

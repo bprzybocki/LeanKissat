@@ -71,23 +71,16 @@ theorem sweepClause_impQ (s : Solver) (m : Lit → Lit) (first : Ref) (st : Swee
   · rfl
   · exact scTail_impQ _ _ _ _ _
 
-theorem sweepLoop_impQ (m : Lit → Lit) (first endRef : Ref) : ∀ (fuel : Nat) (s : Solver) (st : SweepState) (src : Ref),
-    impQ (s.sweepLoop m first endRef st src fuel).1 = impQ s := by
-  intro fuel
-  induction fuel with
-  | zero => intro s st src; rfl
-  | succ n ih =>
-    intro s st src
-    unfold sweepLoop
-    split
-    · rfl
-    · rw [ih, sweepClause_impQ]
+theorem sweepLoop_impQ (m : Lit → Lit) (first endRef : Ref) (s : Solver) (st : SweepState) (src : Ref) :
+    impQ (s.sweepLoop m first endRef st src).1 = impQ s :=
+  sweepLoop_gen (fun t => impQ t = impQ s) m first endRef
+    (fun t st src h => (sweepClause_impQ t m first st src).trans h) s st src rfl
 
 theorem sweep_impQ (w : Solver) (start : Ref) (m : Lit → Lit) :
     impQ (w.sparseSweepGarbageClauses start m).2 = impQ w := by
   unfold sparseSweepGarbageClauses
   dsimp only
-  generalize hR : w.sweepLoop m start (UInt32.ofNat w.arena.sizeWards) _ start w.arena.sizeWards = R
+  generalize hR : w.sweepLoop m start (UInt32.ofNat w.arena.sizeWards) _ start = R
   have hi : impQ R.1 = impQ w := by rw [← hR, sweepLoop_impQ]
   obtain ⟨r1, st⟩ := R
   dsimp only at hi ⊢
@@ -116,13 +109,13 @@ theorem moveClause_impQ (old : U32Vec) (s : Solver) (p q w : Nat) : impQ (moveCl
   · exact impQ_arena _ _
 
 theorem moveIrrLoop_impQ (old : U32Vec) (e : Nat) : ∀ (fuel : Nat) (s : Solver) (li : Option Ref) (reds : Array Nat)
-    (p q : Nat), impQ (moveIrrLoop old e s li reds p q fuel).1 = impQ s := by
+    (p q : Nat), impQ (moveIrrLoopF old e s li reds p q fuel).1 = impQ s := by
   intro fuel
   induction fuel with
   | zero => intro s _ _ _ _; rfl
   | succ n ih =>
     intro s li reds p q
-    rw [moveIrrLoop]
+    rw [moveIrrLoopF]
     split
     · rfl
     · dsimp only; split
@@ -141,7 +134,7 @@ theorem move_impQ (s : Solver) (ref : Ref) : impQ (s.moveRedundantClausesToTheEn
   dsimp only
   rw [sweepFinal_eq]
   show impQ (moveRedLoop _ _ _ _ _).1 = _
-  rw [moveRedLoop_impQ, moveIrrLoop_impQ]
+  rw [moveRedLoop_impQ, moveIrrLoop_eq _ _ _ _ _ ref.toNat ref.toNat _ (Nat.le_refl _), moveIrrLoop_impQ]
   exact markReasonLoop_impQ _ _ _ _ _
 
 theorem watchBlocking_impQ (s : Solver) (a b : Lit) (r : Ref) : impQ (s.watchBlocking a b r) = impQ s := rfl
@@ -151,8 +144,8 @@ theorem rewatchClause_impQ (s : Solver) (r : Ref) : impQ (s.rewatchClause r) = i
   exact impQ_arena s _
 
 theorem rewatch_impQ (s : Solver) (start : Ref) : impQ (s.rewatchClauses start) = impQ s := by
-  rw [rewatchClauses_eq]
-  generalize s.arena.chain start s.arena.sizeWards = L
+  rw [rewatchClauses_list]
+  generalize (s.arena.clauseRefsFrom start).toList = L
   induction L generalizing s with
   | nil => rfl
   | cons x L ih => simp only [List.foldl_cons]; rw [ih, rewatchClause_impQ]

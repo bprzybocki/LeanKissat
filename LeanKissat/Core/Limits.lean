@@ -39,7 +39,7 @@ def scaleDelta (s : Solver) (delta : UInt64) : UInt64 :=
 
 /-- `CONFLICTS + delta`, setting `overflowed` on wrap-around. -/
 def conflictsPlus (s : Solver) (delta : UInt64) : UInt64 × Solver :=
-  let (r, o) := addOverflow s.stats.conflicts delta
+  let (r, o) := addOverflow s.nConflicts delta
   if o then (UInt64.ofNat 0xFFFFFFFFFFFFFFFF, { s with overflowed := true }) else (r, s)
 
 /-- Generic `UPDATE_CONFLICT_LIMIT (NAME, COUNT, SCALE_COUNT_FUNCTION, SCALE_DELTA)`

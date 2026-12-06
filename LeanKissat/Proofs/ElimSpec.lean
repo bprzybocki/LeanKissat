@@ -164,54 +164,76 @@ theorem elimFinish_res {s0 X : Solver} (hX : EEnd Φ s0 X) :
 
 end ElimSpec
 
-/-- Elimination keeps the search invariants. -/
-theorem eliminate_ok (Φ : (Nat → Bool) → Prop) : ProbeOK Φ Solver.eliminate := by
-  intro s hS hc hp hu0
-  unfold eliminate
-  split
-  · exact ⟨fun e => by simp at e, Or.inl rfl, fun _ => Or.inl (Or.inr (Or.inr rfl))⟩
-  dsimp only
+/-- The last stages of `kissat_eliminate`. -/
+def elimTail (s2 : Solver) : UInt32 × Solver :=
+  let s := s2.classify
+  let s := s.updateEliminateLimit
+  let s := { s with last := { s.last with ticksEliminate := s.stats.search_ticks } }
+  (if s.inconsistent && !s.notPorted then 20 else 0, s)
+
+theorem eliminate_eq (s : Solver) (h : ¬ (s.options.extract != 0 && s.options.definitions != 0) = true) :
+    Solver.eliminate s = elimTail (INC! s eliminations).eliminateCore := by
+  unfold eliminate; rw [ite_eq_right h]; rfl
+
+/-- The state after `eliminateCore`. -/
+theorem elimCore_end {Φ : (Nat → Bool) → Prop} {s : Solver} (hS : SearchInv Φ s) (hc : s.inconsistent = false)
+    (hp : s.propagate = s.trailL.length) (hu0 : s.level = 0 → s.asg.unflushed = 0) :
+    EEnd Φ s (INC! s eliminations).eliminateCore := by
   have hS1 : SFr (INC! s eliminations) s := by sf_rfl
-  generalize INC! s eliminations = s1 at hS1
+  generalize INC! s eliminations = s1 at hS1 ⊢
   have hT1 := hS1.searchInv hS
   have hc1 : s1.inconsistent = false := by rw [Flg.inconsistent hS1.flg]; exact hc
   have hp1 : s1.propagate = s1.trailL.length := by
     rw [hS1.same.propagate, hp]; simp [trailL, hS1.same.asg]
   have hu1 : s1.level = 0 → s1.asg.unflushed = 0 := by rw [hS1.same.level, hS1.same.asg]; exact hu0
   have hC1 : Cont Φ s Φ s1 := hS1.imono.cont hT1.inv.core
-  -- the state after `eliminateCore`
-  have hE : EEnd Φ s s1.eliminateCore := by
-    unfold eliminateCore
-    obtain ⟨b1, b2⟩ := bpft_spec hT1 hp1
-    have bu := bpft_unflushed s1 hu1
-    have bc := bpft_consistent hT1 hc1
-    generalize s1.backtrackPropagateAndFlushTrail = b at b1 b2 bu bc
-    by_cases hn : b.notPorted = true
-    · rw [ite_eq_left hn]
-      exact ⟨b1, fun _ => Or.inl (Or.inr (Or.inr hn))⟩
-    rw [ite_eq_right hn]
-    have hn' : b.notPorted = false := by simpa using hn
-    rcases b2 with h | ⟨bS, bM, bp, bl⟩
+  unfold eliminateCore
+  obtain ⟨b1, b2⟩ := bpft_spec hT1 hp1
+  have bu := bpft_unflushed s1 hu1
+  have bc := bpft_consistent hT1 hc1
+  generalize s1.backtrackPropagateAndFlushTrail = b at b1 b2 bu bc
+  by_cases hn : b.notPorted = true
+  · rw [ite_eq_left hn]
+    exact ⟨b1, fun _ => Or.inl (Or.inr (Or.inr hn))⟩
+  rw [ite_eq_right hn]
+  have hn' : b.notPorted = false := by simpa using hn
+  rcases b2 with h | ⟨bS, bM, bp, bl⟩
+  · exact absurd h hn
+  rcases bu with h | bu
+  · exact absurd h hn
+  have hbc : b.inconsistent = false := by
+    rcases bc with h | h
     · exact absurd h hn
-    rcases bu with h | bu
-    · exact absurd h hn
-    have hbc : b.inconsistent = false := by
-      rcases bc with h | h
-      · exact absurd h hn
-      · exact h
-    obtain ⟨d1, d2⟩ := elimDense_spec bS bl bp (bu bl) hbc
-    refine ⟨d1, fun e => ?_⟩
-    rcases d2 e with g | ⟨g1, g2⟩
-    · exact Or.inl g
-    · exact Or.inr ⟨g1, hC1.trans ⟨id, (bM.cov bS.inv.core).trans g2⟩⟩
-  generalize s1.eliminateCore = s2 at hE
+    · exact h
+  obtain ⟨d1, d2⟩ := elimDense_spec bS bl bp (bu bl) hbc
+  refine ⟨d1, fun e => ?_⟩
+  rcases d2 e with g | ⟨g1, g2⟩
+  · exact Or.inl g
+  · exact Or.inr ⟨g1, hC1.trans ⟨id, (bM.cov bS.inv.core).trans g2⟩⟩
+
+theorem elimTail_spec {Φ : (Nat → Bool) → Prop} {s s2 : Solver} (hE : EEnd Φ s s2) :
+    ((elimTail s2).1 = 20 → ¬ ∃ β, Φ β) ∧ ((elimTail s2).1 = 0 ∨ (elimTail s2).1 = 20) ∧
+    ((elimTail s2).1 = 0 → Flagged (elimTail s2).2 ∨ ∃ Φ', SearchInv Φ' (elimTail s2).2 ∧
+      Cont Φ s Φ' (elimTail s2).2 ∧ (elimTail s2).2.inconsistent = false) := by
+  unfold elimTail
+  dsimp only
   have hE3 := hE.of_sfr (classify_sf s2) (classify_fm s2)
-  obtain ⟨f4, m4⟩ := updateEliminateLimit_sf s2.classify
-  have hE4 := hE3.of_sfr f4 m4
+  have hU := updateEliminateLimit_sf s2.classify
+  have hE4 := hE3.of_sfr hU.1 hU.2
   have hE5 := hE4.of_sfr (show SFr { s2.classify.updateEliminateLimit with last := { s2.classify.updateEliminateLimit.last with
     ticksEliminate := s2.classify.updateEliminateLimit.stats.search_ticks } } s2.classify.updateEliminateLimit by sf_rfl)
     (by fm_rfl)
   exact elimFinish_res hE5
+
+/-- Elimination keeps the search invariants. -/
+theorem eliminate_ok (Φ : (Nat → Bool) → Prop) : ProbeOK Φ Solver.eliminate := by
+  intro s hS hc hp hu0
+  by_cases hx : (s.options.extract != 0 && s.options.definitions != 0) = true
+  · unfold eliminate
+    rw [ite_eq_left hx]
+    exact ⟨fun e => by simp at e, Or.inl rfl, fun _ => Or.inl (Or.inr (Or.inr rfl))⟩
+  rw [eliminate_eq s hx]
+  exact elimTail_spec (elimCore_end hS hc hp hu0)
 
 end Solver
 end LeanKissat

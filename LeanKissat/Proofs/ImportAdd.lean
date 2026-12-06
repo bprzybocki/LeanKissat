@@ -737,14 +737,29 @@ def ImpStep (F : CNF Nat) (N : Nat) (s t : Solver) (c : CNF.Clause Nat) : Prop :
   (t.inconsistent = true ∧ F.Unsat) ∨ (Flagged t ∧ t.inconsistent = false) ∨
   (ImpGood F N t ∧ IrrMono s t ∧ MapExt s t ∧ CovC t c ∧ ∀ l ∈ c.literals, t.Imported (l.1 + 1))
 
+theorem foldAdd_pk (L : List (Literal Nat)) (s : Solver) :
+    PKey (L.foldl (fun s l => s.add (extLit l)) s) = PKey s := by
+  induction L generalizing s with
+  | nil => rfl
+  | cons l L ih => rw [List.foldl_cons, ih]; exact add_pk s _
+
+theorem addClause_pk (s : Solver) (c : CNF.Clause Nat) : PKey (addClause s c) = PKey s := by
+  unfold addClause; rw [add_pk, foldAdd_pk]
+
+theorem add_zero (s : Solver) (hs : s.nSearches = 0) : s.add 0 = s.addClauseEnd := by
+  unfold add; rw [ite_eq_right (by simp [hs]), ite_eq_left (by rfl)]
+
 theorem addClause_spec {F : CNF Nat} {N : Nat} {s : Solver} {c : CNF.Clause Nat} (hg : ImpGood F N s)
     (hcF : c ∈ F.clauses.toList) (hcN : ∀ l ∈ c.literals, l.1 + 1 ≤ N)
-    (hF : ∀ c ∈ F.clauses.toList, ∀ l ∈ c.literals, l.1 < 2 ^ 30) : ImpStep F N s (addClause s c) c := by
+    (hF : ∀ c ∈ F.clauses.toList, ∀ l ∈ c.literals, l.1 < 2 ^ 30) (hs0 : s.nSearches = 0) :
+    ImpStep F N s (addClause s c) c := by
   have hb0 := hg.base
-  obtain ⟨bL, hP, hB, hSL, hM, ea, ear, ew⟩ := LitPhase.fold c.literals s s [] hb0 hg.1 (LitPhase.init hb0) hcN
+  obtain ⟨bL, hP, hB, hSL, hM, ea, ear, ew⟩ := LitPhase.fold c.literals s s [] hb0 hg.1 (LitPhase.init hb0) hcN hs0
   simp only [List.append_nil] at hP
+  have hsL : (c.literals.foldl (fun s l => s.add (extLit l)) s).nSearches = 0 := by
+    rw [(PKey.searches (foldAdd_pk _ _)), hs0]
   have e : addClause s c = (c.literals.foldl (fun s l => s.add (extLit l)) s).addClauseEnd := by
-    unfold addClause add; rw [ite_eq_left (by rfl)]
+    unfold addClause; exact add_zero _ hsL
   rw [e]
   generalize c.literals.foldl (fun s l => s.add (extLit l)) s = sL at hP ⊢
   have hE : ∀ ι, Agree ι bL → EndOut (PhiF ι F) bL sL sL.addClauseEnd c := by
@@ -847,10 +862,29 @@ theorem KF.bad {s t : Solver} (h : KF t s) (hb : s.inconsistent = true ∨ Flagg
   obtain ⟨e1, e2, e3, e4⟩ := h
   unfold Flagged at *; rw [e1, e2, e3, e4]; exact hb
 
-theorem add_bad (s : Solver) (e : Int) (hb : s.inconsistent = true ∨ Flagged s) : KF (s.add e) s := by
+/-- Bad states stay bad: `inconsistent` is kept and flags are only set. -/
+def KFm (t s : Solver) : Prop := t.inconsistent = s.inconsistent ∧ (Flagged s → Flagged t)
+
+theorem KF.w {s t : Solver} (h : KF t s) : KFm t s := by
+  obtain ⟨e1, e2, e3, e4⟩ := h
+  exact ⟨e1, fun hf => by unfold Flagged at *; rw [e2, e3, e4]; exact hf⟩
+
+theorem KFm.trans {a b c : Solver} (h1 : KFm a b) (h2 : KFm b c) : KFm a c :=
+  ⟨h1.1.trans h2.1, fun h => h1.2 (h2.2 h)⟩
+
+theorem KFm.bad {s t : Solver} (h : KFm t s) (hb : s.inconsistent = true ∨ Flagged s) :
+    t.inconsistent = true ∨ Flagged t := by
+  rcases hb with hb | hb
+  · exact Or.inl (h.1.trans hb)
+  · exact Or.inr (h.2 hb)
+
+theorem add_bad (s : Solver) (e : Int) (hb : s.inconsistent = true ∨ Flagged s) : KFm (s.add e) s := by
   unfold add
   split
-  · unfold addClauseEnd
+  · exact ⟨rfl, fun _ => by unfold Flagged; simp⟩
+  split
+  · apply KF.w
+    unfold addClauseEnd
     have hbody : s.addClauseBody = s := by
       unfold addClauseBody
       rcases hb with h | h
@@ -860,7 +894,10 @@ theorem add_bad (s : Solver) (e : Int) (hb : s.inconsistent = true ∨ Flagged s
         · rw [ite_eq_right hi, ite_eq_left (by unfold Flagged at h; rcases h with h | h | h <;> simp [h])]
     rw [hbody]
     exact (show KF _ (s.clearClauseMarks 0) by kf_rfl).trans (clearClauseMarks_kf _ _)
-  · dsimp only
+  split
+  · exact ⟨rfl, fun _ => by unfold Flagged; simp⟩
+  · apply KF.w
+    dsimp only
     have h1 := importLiteral_kf s e
     generalize s.importLiteral e = R at h1
     obtain ⟨il, u⟩ := R
@@ -871,10 +908,10 @@ theorem add_bad (s : Solver) (e : Int) (hb : s.inconsistent = true ∨ Flagged s
     all_goals kf_rfl
 
 theorem addClause_bad (s : Solver) (c : CNF.Clause Nat) (hb : s.inconsistent = true ∨ Flagged s) :
-    KF (addClause s c) s := by
+    KFm (addClause s c) s := by
   unfold addClause
-  have : ∀ (L : List (Literal Nat)) (u : Solver), (u.inconsistent = true ∨ Flagged u) → KF u s →
-      KF ((L.foldl (fun s l => s.add (extLit l)) u).add 0) s := by
+  have : ∀ (L : List (Literal Nat)) (u : Solver), (u.inconsistent = true ∨ Flagged u) → KFm u s →
+      KFm ((L.foldl (fun s l => s.add (extLit l)) u).add 0) s := by
     intro L
     induction L with
     | nil => intro u hu hk; exact (add_bad u 0 hu).trans hk
@@ -882,7 +919,7 @@ theorem addClause_bad (s : Solver) (c : CNF.Clause Nat) (hb : s.inconsistent = t
       intro u hu hk
       have h1 := add_bad u (extLit l) hu
       exact ih _ (h1.bad hu) (h1.trans hk)
-  exact this _ s hb (KF.refl _)
+  exact this _ s hb (KF.refl _).w
 
 end Solver
 end LeanKissat

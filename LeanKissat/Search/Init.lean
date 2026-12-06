@@ -107,9 +107,14 @@ def addClauseEnd (s : Solver) : Solver :=
   let s := s.addClauseBody.clearClauseMarks 0
   { s with clause := s.clause.clear, clauseSatisfied := false, clauseTrivial := false, clauseShrink := false }
 
-/-- Port of `kissat_add` (internal.c). `elit = 0` terminates the clause. -/
+/-- Port of `kissat_add` (internal.c). `elit = 0` terminates the clause. C's API checks
+  `kissat_require (!GET (searches))` and `kissat_require_valid_external_internal (elit)` abort
+  also in release builds (`kissat_fatal`); here they set `outOfResources` (unknown), as for the
+  other fatal errors. -/
 def add (s : Solver) (elit : Int) : Solver :=
+  if s.nSearches != 0 then { s with outOfResources := true } else
   if elit == 0 then s.addClauseEnd else
+  if elit.natAbs > EXTERNAL_MAX_VAR then { s with outOfResources := true } else
   let (ilit, s) := s.importLiteral elit
   let mark := s.mark ilit
   if mark == 0 then

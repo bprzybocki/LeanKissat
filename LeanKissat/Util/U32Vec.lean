@@ -381,5 +381,12 @@ theorem getElem_shrink (a : U32Vec) (n : Nat) (j : Nat) (hj : j < (a.shrink n).s
     (a.shrink n)[j] = a[j]'(by rw [size_shrink] at hj; omega) := by
   unfold shrink; split <;> rfl
 
+theorem pushN_size' (a : U32Vec) (v : UInt32) : ∀ k, (pushN a v k).size = a.size + k
+  | 0 => rfl
+  | k + 1 => by rw [pushN, pushN_size' _ v k, size_push]; omega
+
+theorem replicate_size (n : Nat) (v : UInt32) : (replicate n v).size = n := by
+  unfold replicate; rw [pushN_size']; simp [emptyWithCapacity]
+
 end U32Vec
 end LeanKissat

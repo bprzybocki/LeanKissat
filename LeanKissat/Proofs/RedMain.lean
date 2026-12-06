@@ -503,7 +503,7 @@ theorem updateReduceLimit_sff (s : Solver) : SFF s.updateReduceLimit s := by
 theorem reduce_prefix_sff (s : Solver) : SFF (INC! s reductions).computeAndSetTierLimits s := by
   refine ⟨by unfold computeAndSetTierLimits; sf_rfl, id⟩
 
-theorem last_sff (s : Solver) : SFF { s with last := { s.last with conflictsReduce := s.stats.conflicts } } s :=
+theorem last_sff (s : Solver) : SFF { s with last := { s.last with conflictsReduce := s.nConflicts } } s :=
   ⟨by sf_rfl, id⟩
 
 end Solver

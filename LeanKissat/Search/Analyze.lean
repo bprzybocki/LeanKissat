@@ -794,7 +794,7 @@ def updateTierLimits (s : Solver) : Solver :=
   let s := s.computeAndSetTierLimits
   let iv : UInt64 := s.limits.glueInterval
   let iv : UInt64 := if iv < 65536 then 2 * iv else iv
-  { s with limits := { s.limits with glueInterval := iv, glueConflicts := s.stats.conflicts + iv } }
+  { s with limits := { s.limits with glueInterval := iv, glueConflicts := s.nConflicts + iv } }
 
 /-- Sorting, minimization and shrinking of a deduced clause (in `kissat_analyze`). -/
 def minimizeDeduced (s : Solver) : Solver :=
@@ -834,7 +834,7 @@ def analyzeStep (s : Solver) (conflict : CRef) : (Int ⊕ CRef) × Solver :=
     | (some c, s) =>
       let s := s.resetAnalysisButNotAnalyzedLiterals
       let s := INC! s conflicts
-      let s := if s.stats.conflicts > s.limits.glueConflicts then s.updateTierLimits else s
+      let s := if s.nConflicts > s.limits.glueConflicts then s.updateTierLimits else s
       (.inr c, s.finishAnalysis)
     | (none, s) => (.inl 1, s.learnDeduced.finishAnalysis)
 

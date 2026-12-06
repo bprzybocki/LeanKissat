@@ -10,7 +10,9 @@ The frontend (`Main.lean`, `Frontend/*`) only needs the following slice of the
 1. `init options`            — `kissat_init` followed by all `kissat_set_option` calls
                                (options are fully resolved by the frontend: command
                                line, configurations, clamping).
-2. `reserve s maxVar`        — `kissat_reserve` after the `p cnf` header (optional hint).
+2. `initReserve options maxVar` — `kissat_reserve` after the `p cnf` header, on the state
+                               created by `init` (the parser calls it once, before any
+                               literal, so it starts again from `kissat_init`).
 3. `add s lit` (repeatedly)  — `kissat_add`: external literal (`±1..EXTERNAL_MAX_VAR`),
                                `0` terminates a clause. Called in input order.
 4. `solve s limits`          — `kissat_set_conflict_limit` / `kissat_set_decision_limit`
@@ -18,7 +20,7 @@ The frontend (`Main.lean`, `Frontend/*`) only needs the following slice of the
                                Runs in `IO` so the core can print its verbose / report
                                lines (prefix `"c "`, verbosity from `options`) and read
                                the clock for the time limit.
-5. after `solve`:
+5. after `solve`, on the returned state (of type `Solved`, which offers only these queries):
    * `value s elit`          — `kissat_value`: `elit` if true, `-elit` if false, `0` if
                                unassigned / not needed (only called after `.sat`, for
                                `1 ≤ elit ≤ maxVar` of the header).
@@ -57,18 +59,21 @@ structure Limits where
 
 /-- The solver as seen by the frontend. -/
 class SolverInterface (σ : Type) where
+  /-- The state after `kissat_solve` (only queried). -/
+  Solved : Type
   /-- `kissat_init` with the given option values (`kissat_set_option` for each). -/
   init : Options → σ
-  /-- `kissat_reserve (solver, maxVar)` (hint, called once after the header). -/
-  reserve : σ → Nat → σ := fun s _ => s
+  /-- `kissat_init` with the given option values followed by `kissat_reserve (solver, maxVar)`
+    (called once after the header, before any `add`). -/
+  initReserve : Options → Nat → σ := fun o _ => init o
   /-- `kissat_add (solver, lit)`; `0` terminates the current clause. -/
   add : σ → Int32 → σ
   /-- Set limits and run `kissat_solve`. -/
-  solve : σ → Limits → IO (SolveResult × σ)
+  solve : σ → Limits → IO (SolveResult × Solved)
   /-- `kissat_value (solver, elit)`. -/
-  value : σ → Int32 → Int32
+  value : Solved → Int32 → Int32
   /-- Statistics counters (`solver->statistics`). -/
-  statistics : σ → Stats
+  statistics : Solved → Stats
 
 /-! ## Trivial stub (until the real solver core exists) -/
 
@@ -78,6 +83,7 @@ structure StubSolver where
   deriving Inhabited
 
 instance : SolverInterface StubSolver where
+  Solved := StubSolver
   init o := ⟨o⟩
   add s _ := s
   solve s _ := pure (.unknown, s)

@@ -2,18 +2,12 @@ import LeanKissat.Search.Api
 import Std.Sat.CNF
 
 /-!
-# Top-level specification
+# Definitions of the top-level specification
 
-`solveCNF opts F` is exactly what the `lkissat` binary does after parsing a DIMACS file whose
-header declares `F.maxVar` variables: create the solver with the given options (clamped to their
-ranges, as when set through `kissat_options_set_opt`; C options can never be out of range), reserve the
-variables (`kissat_reserve`), add every clause of `F` literal by literal (`kissat_add`), then
-call `kissat_solve` (with the extension of a satisfying assignment to the eliminated variables,
-`Solver.solve`). Variable `v` of `F` is the external DIMACS variable `v + 1`.
-
-The main theorems (`solveCNF_sat`, `solveCNF_unsat`, `Proofs/Main.lean`) state soundness for
-every option setting. Results other than 10 and 20 (unknown, limits hit, overflow, resources,
-not-yet-ported procedures) carry no claim.
+Clauses of a CNF formula added through `kissat_add`, the reported model, and the input
+restriction of `kissat_add`. The specification itself (`solveCNF`) and the main theorems
+(`solveCNF_unsat_sound`, `solveCNF_sat_sound`) are in `Exec/Solve.lean`, after the search loop,
+whose definition takes the search invariants as (erased) arguments.
 -/
 
 namespace LeanKissat
@@ -29,12 +23,6 @@ def addClause (s : Solver) (c : CNF.Clause Nat) : Solver :=
 /-- The number of variables of `F` (the largest DIMACS variable). -/
 def _root_.Std.Sat.CNF.maxVar (F : CNF Nat) : Nat :=
   F.clauses.foldl (fun m c => c.literals.foldl (fun m l => max m (l.1 + 1)) m) 0
-
-/-- Initialize, reserve the variables (`kissat_reserve` after the `p cnf` header), add all
-  clauses of `F`, and solve. -/
-def solveCNF (opts : Options) (F : CNF Nat) : UInt32 × Solver :=
-  let s := F.clauses.foldl addClause ((Solver.init opts.clamp).reserve F.maxVar)
-  Solver.solve Solver.procedures s
 
 /-- The model reported for variable `v` (`kissat_value (solver, v + 1) > 0`). -/
 def modelOf (s : Solver) (v : Nat) : Bool := decide (s.valueOf (v + 1) > 0)

@@ -775,7 +775,7 @@ theorem updateTierLimits_af (s : Solver) : AF s.updateTierLimits s := by
 
 /-- Updating the tier limits when due. -/
 def otfsTier (s : Solver) : Solver :=
-  if s.stats.conflicts > s.limits.glueConflicts then s.updateTierLimits else s
+  if s.nConflicts > s.limits.glueConflicts then s.updateTierLimits else s
 
 /-- The tail of `analyzeStep` after a strengthened conflict. -/
 def otfsNext (s : Solver) : Solver :=

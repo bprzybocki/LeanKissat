@@ -851,9 +851,16 @@ theorem reserveActivate_sz (n : Nat) : ∀ (s : Solver) (idx : Nat), SzMono (s.r
   | case1 s idx h ih => exact ih.trans (activateLiteral_sz _ _)
   | case2 => exact SzMono.refl _
 
+theorem EXTERNAL_MAX_VAR_eq : EXTERNAL_MAX_VAR = 2 ^ 30 - 1 := by decide
+
+theorem reserve_ok (s : Solver) (n : Nat) (hn : n < 2 ^ 30) :
+    s.reserve n = (let s := s.increaseSize (UInt32.ofNat n)
+      if s.options.tumble == 0 then (s.reserveImport 1 n).reserveActivate 0 n else s) := by
+  unfold reserve; rw [ite_eq_right (by rw [EXTERNAL_MAX_VAR_eq]; omega)]
+
 theorem init_reserve_spec (opts : Options) (n : Nat) (hn : n < 2 ^ 30) (ht : opts.tumble = 0) :
     Reserved ((Solver.init opts).reserve n) opts n ∧ CapOK n ((Solver.init opts).reserve n) := by
-  unfold reserve
+  rw [reserve_ok _ n hn]
   generalize hs0 : Solver.init opts = s0
   have i1 : s0.vars = 0 := by rw [← hs0]; rfl
   have i2 : s0.size = 0 := by rw [← hs0]; rfl
@@ -1045,7 +1052,7 @@ theorem init_reserve_spec (opts : Options) (n : Nat) (hn : n < 2 ^ 30) (ht : opt
   lazily by `kissat_add`. -/
 theorem init_reserve_lazy (opts : Options) (n : Nat) (hn : n < 2 ^ 30) (ht : opts.tumble ≠ 0) :
     Reserved ((Solver.init opts).reserve n) opts 0 ∧ CapOK n ((Solver.init opts).reserve n) := by
-  unfold reserve
+  rw [reserve_ok _ n hn]
   generalize hs0 : Solver.init opts = s0
   have i1 : s0.vars = 0 := by rw [← hs0]; rfl
   have i2 : s0.size = 0 := by rw [← hs0]; rfl

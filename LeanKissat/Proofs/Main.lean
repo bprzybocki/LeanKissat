@@ -2,11 +2,11 @@ import LeanKissat.Proofs.ImportAdd
 import LeanKissat.Proofs.ExtFinal
 
 /-!
-# Main theorems
+# The state handed to `kissat_solve` after importing a CNF formula
 
-For every option setting, `solveCNF` is sound:
-* result 20 (UNSAT) implies that `F` is unsatisfiable;
-* result 10 (SAT) implies that the reported model satisfies `F`.
+`import_spec`: after `kissat_reserve` and the clauses of `F`, the solver is inconsistent with `F`
+unsatisfiable, flagged, or satisfies the search invariants for `F`. Used by the main theorems
+(`Exec/Solve.lean`).
 -/
 
 namespace LeanKissat
@@ -78,24 +78,23 @@ def ImpAll (F : CNF Nat) (N : Nat) (L : List (CNF.Clause Nat)) (s : Solver) : Pr
 theorem importAll (F : CNF Nat) (N : Nat) (hN : ∀ c ∈ F.clauses.toList, ∀ l ∈ c.literals, l.1 + 1 ≤ N)
     (hF : ∀ c ∈ F.clauses.toList, ∀ l ∈ c.literals, l.1 < 2 ^ 30) :
     ∀ (M : List (CNF.Clause Nat)), (∀ c ∈ M, c ∈ F.clauses.toList) →
-    ∀ (L : List (CNF.Clause Nat)) (s : Solver), ImpAll F N L s → ImpAll F N (L ++ M) (M.foldl addClause s) := by
+    ∀ (L : List (CNF.Clause Nat)) (s : Solver), ImpAll F N L s → s.nSearches = 0 →
+      ImpAll F N (L ++ M) (M.foldl addClause s) := by
   intro M
   induction M with
-  | nil => intro _ L s h; simpa using h
+  | nil => intro _ L s h _; simpa using h
   | cons c cs ih =>
-    intro hM L s h
+    intro hM L s h hs0
     have hc := hM c (List.mem_cons_self ..)
     have hcs : ∀ c' ∈ cs, c' ∈ F.clauses.toList := fun c' h' => hM c' (List.mem_cons_of_mem _ h')
-    have := ih hcs (L ++ [c]) (addClause s c) ?_
+    have := ih hcs (L ++ [c]) (addClause s c) ?_ (by rw [(PKey.searches (addClause_pk s c)), hs0])
     · simpa using this
     rcases h with ⟨hi, hu⟩ | ⟨hf, hi⟩ | ⟨hg, hcov⟩
     · have k := addClause_bad s c (Or.inl hi)
       exact Or.inl ⟨by rw [k.1]; exact hi, hu⟩
     · have k := addClause_bad s c (Or.inr hf)
-      refine Or.inr (Or.inl ⟨?_, by rw [k.1]; exact hi⟩)
-      obtain ⟨e1, e2, e3, e4⟩ := k
-      unfold Flagged at *; rw [e2, e3, e4]; exact hf
-    · rcases addClause_spec hg hc (hN c hc) hF with h' | h' | ⟨hg', hm, hme, hcv, himp⟩
+      exact Or.inr (Or.inl ⟨k.2 hf, by rw [k.1]; exact hi⟩)
+    · rcases addClause_spec hg hc (hN c hc) hF hs0 with h' | h' | ⟨hg', hm, hme, hcv, himp⟩
       · exact Or.inl h'
       · exact Or.inr (Or.inl h')
       · refine Or.inr (Or.inr ⟨hg', fun c' hc' => ?_⟩)
@@ -164,7 +163,10 @@ theorem reserveActivate_units (s : Solver) (i n : Nat) : (s.reserveActivate i n)
   | case2 => rfl
 
 theorem reserve_units (s : Solver) (n : Nat) : (s.reserve n).units = s.units := by
-  unfold reserve; dsimp only
+  unfold reserve
+  split
+  · rfl
+  dsimp only
   split
   · rw [reserveActivate_units, reserveImport_units]; exact increaseSize_units _ _
   · exact increaseSize_units _ _
@@ -266,41 +268,6 @@ theorem reserved_good {F : CNF Nat} {opts : Options} {k N : Nat} {s : Solver} (h
     by rw [hr.vars, hcnt], fun ht e h1 h2 => hr.all e h1 (by rw [htum (by rw [← hr.options]; exact ht)]; exact h2)⟩,
     fun _ _ => reserved_impBase hr hu0 ho⟩
 
-theorem search_flagged {P : Procedures} (hpre : ∀ s, (P.preprocess s).1 = 0 ∧ Flagged (P.preprocess s).2)
-    {s : Solver} (hf : Flagged s) (hi : s.inconsistent = false) : (search P s).1 = 0 := by
-  unfold search
-  rw [ite_eq_right (by simp [hi])]
-  have h1 : (if s.options.luckyearly != 0 then s.lucky else (0, s)) = (0, s) := by
-    split
-    · exact lucky_flagged s hf
-    · rfl
-  rw [h1]
-  dsimp only
-  rw [ite_eq_right (by simp)]
-  have h2 : (if s.options.preprocess != 0 && s.options.probe != 0 && s.options.preprocessprobe != 0 then
-      P.preprocess s else (0, s)).1 = 0 ∧ Flagged (if s.options.preprocess != 0 && s.options.probe != 0 &&
-      s.options.preprocessprobe != 0 then P.preprocess s else (0, s)).2 := by
-    split
-    · exact hpre s
-    · exact ⟨rfl, hf⟩
-  generalize (if s.options.preprocess != 0 && s.options.probe != 0 && s.options.preprocessprobe != 0 then
-      P.preprocess s else (0, s)) = R at h2
-  obtain ⟨r, u⟩ := R
-  obtain ⟨hr, hu⟩ := h2
-  dsimp only at hr hu ⊢
-  subst hr
-  rw [ite_eq_right (by simp)]
-  have h3 : (if u.options.luckylate != 0 then u.lucky else (0, u)) = (0, u) := by
-    split
-    · exact lucky_flagged u hu
-    · rfl
-  rw [h3]
-  dsimp only
-  rw [ite_eq_right (by simp)]
-  split
-  · rw [searchLoop_flagged P (((startSearch_fm _).trans (classify_fm _)).flagged hu)]
-  · rfl
-
 theorem procedures_hyps :
     (∀ s, (procedures.preprocess s).1 = 0 ∧ Flagged (procedures.preprocess s).2) :=
   fun _s => ⟨rfl, Or.inr (Or.inr rfl)⟩
@@ -324,60 +291,36 @@ theorem import_spec {opts : Options} {F : CNF Nat} (hv : CNF.ValidVars F) :
     · obtain ⟨hr, hcap⟩ := init_reserve_lazy opts.clamp F.maxVar hn ht
       exact reserved_good hr hcap (Nat.zero_le _) (fun h => absurd h ht) hu0 ⟨opts, rfl⟩
   have := importAll F F.maxVar (fun c hc l hl => (maxVar_spec F).1 c hc l hl) hF F.clauses.toList (fun c h => h) [] _
-    (Or.inr (Or.inr ⟨hg, fun c hc => by simp at hc⟩))
+    (Or.inr (Or.inr ⟨hg, fun c hc => by simp at hc⟩)) (by rw [(PKey.searches (reserve_pk _ _))]; rfl)
   rw [← Array.foldl_toList]; simpa using this
 
-theorem solve_fst (P : Procedures) (s : Solver) : (Solver.solve P s).1 = (Solver.search P s).1 := by
-  unfold Solver.solve
-  split
-  rename_i heq
-  rw [heq]
-  split <;> rfl
+theorem addClause_pre (s : Solver) (c : CNF.Clause Nat) (hs : s.nSearches = 0) :
+    (addClause s c).clause.size = 0 ∧ (addClause s c).nSearches = 0 := by
+  refine ⟨?_, by rw [PKey.searches (addClause_pk s c), hs]⟩
+  unfold addClause
+  rw [add_zero _ (by rw [PKey.searches (foldAdd_pk _ _), hs])]
+  unfold addClauseEnd
+  simp [U32Vec.clear, U32Vec.size_shrink]
 
-/-- Soundness of UNSAT answers (assuming the reduce, rephase and probe procedures keep the invariants). -/
-theorem solveCNF_unsat {opts : Options} {F : CNF Nat} (hv : CNF.ValidVars F)
-    (hred : ∀ Φ, ReduceOK Φ Solver.reduce) (hreph : ∀ Φ, ProcOK Φ Solver.rephase rephasing)
-    (hprobe : ∀ Φ, ProbeOK Φ Solver.probe) (helim : ∀ Φ, ProbeOK Φ Solver.eliminate) :
-    (solveCNF opts F).1 = 20 → F.Unsat := by
-  intro h20
-  have hF : ∀ c ∈ F.clauses.toList, ∀ l ∈ c.literals, l.1 < 2 ^ 30 := by
-    have := (maxVar_spec F).2 hv; intro c hc l hl; have := (maxVar_spec F).1 c hc l hl; omega
-  have hp3 := procedures_hyps
-  unfold solveCNF at h20
-  dsimp only at h20
-  rw [solve_fst] at h20
-  rcases import_spec hv with ⟨_, hu⟩ | ⟨hf, hi⟩ | ⟨hg, _⟩
-  · exact hu
-  · rw [search_flagged hp3 hf hi] at h20; simp at h20
-  · have hb := hg.base
-    exact unsat_ext hg.1.imp (by have := hg.1.vars_le; have := hg.1.cap.small; omega) hF
-      ((kissatSearch_spec (P := procedures) (fun _ => procsOK (hred _) (hreph _) (hprobe _) (helim _)) hp3 hb.search).1 h20)
+theorem foldAddClause_pre (L : List (CNF.Clause Nat)) : ∀ (s : Solver), s.clause.size = 0 → s.nSearches = 0 →
+    (L.foldl addClause s).clause.size = 0 ∧ (L.foldl addClause s).nSearches = 0 := by
+  induction L with
+  | nil => intro s h1 h2; exact ⟨h1, h2⟩
+  | cons c L ih =>
+    intro s _ h2
+    have := addClause_pre s c h2
+    exact ih _ this.1 this.2
 
-/-- Soundness of SAT answers (assuming the reduce, rephase and probe procedures keep the invariants). -/
-theorem solveCNF_sat {opts : Options} {F : CNF Nat} (hv : CNF.ValidVars F)
-    (hred : ∀ Φ, ReduceOK Φ Solver.reduce) (hreph : ∀ Φ, ProcOK Φ Solver.rephase rephasing)
-    (hprobe : ∀ Φ, ProbeOK Φ Solver.probe) (helim : ∀ Φ, ProbeOK Φ Solver.eliminate) :
-    (solveCNF opts F).1 = 10 → F.Sat (modelOf (solveCNF opts F).2) := by
-  intro h10
-  have hp3 := procedures_hyps
-  unfold solveCNF at h10 ⊢
-  dsimp only at h10 ⊢
-  rw [solve_fst] at h10
-  have hsol : Solver.solve procedures (F.clauses.foldl addClause ((Solver.init opts.clamp).reserve F.maxVar)) =
-      ((Solver.search procedures (F.clauses.foldl addClause ((Solver.init opts.clamp).reserve F.maxVar))).1,
-        (Solver.search procedures (F.clauses.foldl addClause ((Solver.init opts.clamp).reserve F.maxVar))).2.extendIfNeeded) := by
-    unfold Solver.solve
-    generalize Solver.search procedures (F.clauses.foldl addClause ((Solver.init opts.clamp).reserve F.maxVar)) = R at h10 ⊢
-    obtain ⟨r, t⟩ := R
-    simp only at h10 ⊢
-    rw [h10]; rfl
-  rw [hsol]
-  rcases import_spec hv with ⟨hi, _⟩ | ⟨hf, hi⟩ | ⟨hg, hcov⟩
-  · unfold search at h10; rw [ite_eq_left hi] at h10; simp at h10
-  · rw [search_flagged hp3 hf hi] at h10; simp at h10
-  · have hb := hg.base
-    obtain ⟨Φ', hS⟩ := (kissatSearch_spec (P := procedures) (fun _ => procsOK (hred _) (hreph _) (hprobe _) (helim _)) hp3 hb.search).2 h10
-    have hcI := covS_of_coveredI hb.search.inv (fun c hc => (hcov c hc).1) (fun c hc => (hcov c hc).2)
-    exact sat_final hS (covS_of_covI hg.1.noElim hb.search.imp hcI)
+/-- The state handed to `kissat_solve` has no incomplete clause and no previous search. -/
+theorem solveCNF_pre {opts : Options} {F : CNF Nat} (hv : CNF.ValidVars F) :
+    (F.clauses.foldl addClause ((Solver.init opts.clamp).reserve F.maxVar)).clause.size = 0 ∧
+    (F.clauses.foldl addClause ((Solver.init opts.clamp).reserve F.maxVar)).nSearches = 0 := by
+  rw [← Array.foldl_toList]
+  have hn := (maxVar_spec F).2 hv
+  apply foldAddClause_pre
+  · by_cases ht : opts.clamp.tumble = 0
+    · exact (init_reserve_spec opts.clamp F.maxVar hn ht).1.clause
+    · exact (init_reserve_lazy opts.clamp F.maxVar hn ht).1.clause
+  · rw [PKey.searches (reserve_pk _ _)]; rfl
 
 end LeanKissat

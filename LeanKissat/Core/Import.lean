@@ -225,7 +225,7 @@ def freshLiteral (s : Solver) : Lit × Solver :=
   -- `INC (fresh)` is a STATISTIC (ignored in the default build)
   (res, s.activateLiteral res)
 
-/-- Port of `kissat_reserve` (internal.c), without argument checks. -/
+/-- The import loop of `kissat_reserve` (internal.c). -/
 def reserveImport (s : Solver) (idx n : Nat) : Solver :=
   if idx ≤ n then reserveImport (s.importLiteral idx).2 (idx + 1) n else s
 termination_by n + 1 - idx
@@ -234,7 +234,10 @@ def reserveActivate (s : Solver) (idx n : Nat) : Solver :=
   if idx < n then reserveActivate (s.activateLiteral (LIT (UInt32.ofNat idx))) (idx + 1) n else s
 termination_by n - idx
 
+/-- Port of `kissat_reserve` (internal.c); `max_var` is not negative (`Nat`). -/
 def reserve (s : Solver) (maxVar : Nat) : Solver :=
+  -- `kissat_require (max_var <= EXTERNAL_MAX_VAR)` aborts in C (`kissat_fatal`)
+  if maxVar > EXTERNAL_MAX_VAR then { s with outOfResources := true } else
   let s := s.increaseSize (UInt32.ofNat maxVar)
   if s.options.tumble == 0 then (s.reserveImport 1 maxVar).reserveActivate 0 maxVar else s
 

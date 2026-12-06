@@ -54,7 +54,7 @@ def initModeLimit (s : Solver) : Solver :=
   if s.options.stable == 1 then
     let (lim, s) := s.conflictsPlus (UInt64.ofNat s.options.modeinit)
     let s := { s with limits := { s.limits with modeConflicts := lim, modeTicks := 0, modeCount := 0 } }
-    { s with mode := { s.mode with ticks := s.stats.search_ticks, conflicts := s.stats.conflicts } }
+    { s with mode := { s.mode with ticks := s.stats.search_ticks, conflicts := s.nConflicts } }
   else s
 
 /-- `INIT_CONFLICT_LIMIT` for one limit (kimits.c). -/
@@ -91,7 +91,7 @@ def initLimits (s : Solver) : Solver :=
 def restarting (s : Solver) : Bool × Solver :=
   if s.options.restart == 0 then (false, s)
   else if s.level == 0 then (false, s)
-  else if s.stats.conflicts < s.limits.restartConflicts then (false, s)
+  else if s.nConflicts < s.limits.restartConflicts then (false, s)
   else if s.stable then
     let (t, r) := s.reluctant.triggered
     (t, { s with reluctant := r })
@@ -159,13 +159,13 @@ def updateModeLimit (s : Solver) (deltaTicks : UInt64) : Solver :=
       let scaled := max scaled 1
       let (lim, s) := s.conflictsPlus scaled
       { s with limits := { s.limits with modeConflicts := lim } }
-  { s with mode := { s.mode with ticks := s.stats.search_ticks, conflicts := s.stats.conflicts } }
+  { s with mode := { s.mode with ticks := s.stats.search_ticks, conflicts := s.nConflicts } }
 
 /-- Port of `kissat_switching_search_mode` (mode.c). -/
 def switchingSearchMode (s : Solver) : Bool :=
   if s.options.stable != 1 then false
   else if s.limits.modeCount &&& 1 != 0 then s.stats.search_ticks ≥ s.limits.modeTicks
-  else s.stats.conflicts ≥ s.limits.modeConflicts
+  else s.nConflicts ≥ s.limits.modeConflicts
 
 /-- Port of `kissat_switch_search_mode` (mode.c). -/
 def switchSearchMode (s : Solver) : Solver :=
@@ -222,7 +222,7 @@ def stopSearch (s : Solver) : Solver :=
 
 /-- `conflict_limit_hit` (search.c). -/
 @[inline] def conflictLimitHit (s : Solver) : Bool :=
-  s.limited.conflicts && s.limits.conflicts ≤ s.stats.conflicts
+  s.limited.conflicts && s.limits.conflicts ≤ s.nConflicts
 
 /-- `decision_limit_hit` (search.c). -/
 @[inline] def decisionLimitHit (s : Solver) : Bool :=
@@ -238,31 +238,31 @@ def searching (s : Solver) : Bool :=
 /-- Port of `kissat_reducing` (reduce.c). -/
 def reducing (s : Solver) : Bool :=
   s.options.reduce != 0 && s.stats.clauses_redundant != 0 &&
-    s.stats.conflicts ≥ s.limits.reduceConflicts
+    s.nConflicts ≥ s.limits.reduceConflicts
 
 /-- Port of `kissat_reordering` (reorder.c). -/
 def reordering (s : Solver) : Bool :=
   if s.options.reorder == 0 then false
   else if !s.stable && s.options.reorder < 2 then false
   else if s.level != 0 then false
-  else s.stats.conflicts ≥ s.limits.reorderConflicts
+  else s.nConflicts ≥ s.limits.reorderConflicts
 
 /-- Port of `kissat_rephasing` (rephase.c). -/
 def rephasing (s : Solver) : Bool :=
-  s.options.rephase != 0 && s.stable && s.stats.conflicts > s.limits.rephaseConflicts
+  s.options.rephase != 0 && s.stable && s.nConflicts > s.limits.rephaseConflicts
 
 /-- Port of `kissat_probing` (probe.c). -/
 def probingP (s : Solver) : Bool :=
   if !s.enabled.probe then false
-  else if s.last.conflictsReduce == s.stats.conflicts then false
-  else s.limits.probeConflicts < s.stats.conflicts
+  else if s.last.conflictsReduce == s.nConflicts then false
+  else s.limits.probeConflicts < s.nConflicts
 
 /-- Port of `kissat_eliminating` (eliminate.c). -/
 def eliminating (s : Solver) : Bool :=
   if !s.enabled.eliminate then false
   else if s.stats.clauses_irredundant == 0 then false
-  else if s.last.conflictsReduce == s.stats.conflicts then false
-  else if s.limits.eliminateConflicts > s.stats.conflicts then false
+  else if s.last.conflictsReduce == s.nConflicts then false
+  else if s.limits.eliminateConflicts > s.nConflicts then false
   else if s.limits.eliminateVariablesEliminate < s.stats.variables_eliminate then true
   else s.limits.eliminateVariablesSubsume < s.stats.variables_subsume
 
@@ -276,6 +276,31 @@ structure Procedures where
   eliminate : Solver → UInt32 × Solver := fun s => (0, { s with notPorted := true })
   preprocess : Solver → UInt32 × Solver := fun s => (0, { s with notPorted := true })
 
+/-- The iteration of the `while (!res)` loop in `kissat_search` after a propagation without
+  conflict. Returns `some res` to stop the loop (`res` may be 0 for `break`). -/
+def searchStepNone (P : Procedures) (s : Solver) : Option UInt32 × Solver :=
+  if s.iterating then (none, { s with iterating := false })
+  else if s.asg.unassigned == 0 then (some 10, s)
+  else if s.terminationFlagged then (some 0, s)
+  else if s.reducing then
+    let (res, s) := P.reduce s
+    if res != 0 then (some res, s) else (none, s)
+  else if s.switchingSearchMode then (none, s.switchSearchMode)
+  else
+    let (r, s) := s.restarting
+    if r then (none, s.restart)
+    else if s.reordering then (none, P.reorder s)
+    else if s.rephasing then (none, P.rephase s)
+    else if s.probingP then
+      let (res, s) := P.probe s
+      if res != 0 then (some res, s) else (none, s)
+    else if s.eliminating then
+      let (res, s) := P.eliminate s
+      if res != 0 then (some res, s) else (none, s)
+    else if s.conflictLimitHit then (some 0, s)
+    else if s.decisionLimitHit then (some 0, s)
+    else (none, s.decide)
+
 /-- One iteration of the `while (!res)` loop in `kissat_search`.
   Returns `some res` to stop the loop (`res` may be 0 for `break`). -/
 def searchStep (P : Procedures) (s : Solver) : Option UInt32 × Solver :=
@@ -284,87 +309,7 @@ def searchStep (P : Procedures) (s : Solver) : Option UInt32 × Solver :=
   | some c =>
     let (res, s) := s.analyze c
     if res != 0 then (some res, s) else (none, s)
-  | none =>
-    if s.iterating then (none, { s with iterating := false })
-    else if s.asg.unassigned == 0 then (some 10, s)
-    else if s.terminationFlagged then (some 0, s)
-    else if s.reducing then
-      let (res, s) := P.reduce s
-      if res != 0 then (some res, s) else (none, s)
-    else if s.switchingSearchMode then (none, s.switchSearchMode)
-    else
-      let (r, s) := s.restarting
-      if r then (none, s.restart)
-      else if s.reordering then (none, P.reorder s)
-      else if s.rephasing then (none, P.rephase s)
-      else if s.probingP then
-        let (res, s) := P.probe s
-        if res != 0 then (some res, s) else (none, s)
-      else if s.eliminating then
-        let (res, s) := P.eliminate s
-        if res != 0 then (some res, s) else (none, s)
-      else if s.conflictLimitHit then (some 0, s)
-      else if s.decisionLimitHit then (some 0, s)
-      else (none, s.decide)
-
-/-- Conflict cap: the search stops with `unknown` (setting `overflowed`) when the
-  conflict counter reaches `2^62` (C would eventually wrap around at `2^64`). -/
-def CONFLICT_CAP : UInt64 := 0x4000000000000000
-
-/-- Upper bound on the number of loop iterations without a new conflict.
-  Between two conflicts every scheduled procedure fires at most twice (its limit
-  moves beyond the current conflict count), and between two backtracking
-  procedures there are at most `vars` decisions. -/
-def stepBound (s : Solver) : Nat := 32 * (s.vars.toNat + 2)
-
-/-- The search loop (`while (!res)` in `kissat_search`).
-  Termination: the measure `(CONFLICT_CAP - conflicts, bound - steps)` decreases
-  lexicographically in every iteration. `steps` counts iterations since the last
-  conflict and `bound = stepBound` at that time. The two guards below (conflict
-  counter decreasing, too many steps without a conflict) are never hit by Kissat's
-  scheduling (see `Proofs/Termination.lean`); if they were, the search would stop
-  with `unknown` (flagging `overflowed`), which keeps the result sound. -/
-def searchLoop (P : Procedures) (s : Solver) (bound steps : Nat) : UInt32 × Solver :=
-  if s.overflowed || s.outOfResources || s.notPorted then (0, s) else
-  if _hc : s.stats.conflicts ≥ CONFLICT_CAP then (0, { s with overflowed := true }) else
-  match searchStep P s with
-  | (some res, s') => (res, s')
-  | (none, s') =>
-    if h1 : s'.stats.conflicts > s.stats.conflicts then
-      searchLoop P s' (stepBound s') 0
-    else if s'.stats.conflicts < s.stats.conflicts then (0, { s' with overflowed := true })
-    else if h3 : steps < bound then searchLoop P s' bound (steps + 1)
-    else (0, { s' with overflowed := true })
-termination_by (CONFLICT_CAP.toNat - s.stats.conflicts.toNat, bound - steps)
-decreasing_by
-  · apply Prod.Lex.left
-    simp only [UInt64.lt_iff_toNat_lt, UInt64.le_iff_toNat_le, Nat.not_le] at h1 _hc
-    omega
-  · simp only [UInt64.lt_iff_toNat_lt, gt_iff_lt] at *
-    have he : s'.stats.conflicts.toNat = s.stats.conflicts.toNat := by omega
-    rw [he]
-    apply Prod.Lex.right
-    omega
-
-/-- Port of `kissat_search` (search.c). -/
-def search (P : Procedures) (s : Solver) : UInt32 × Solver :=
-  if s.inconsistent then (20, s) else
-  match (if s.options.luckyearly != 0 then s.lucky else (0, s)) with
-  | (res, s) =>
-    if res != 0 then (res, s) else
-    match (if s.options.preprocess != 0 && s.options.probe != 0 && s.options.preprocessprobe != 0 then
-        P.preprocess s else (0, s)) with
-    | (res, s) =>
-      if res != 0 then (res, s) else
-      match (if s.options.luckylate != 0 then s.lucky else (0, s)) with
-      | (res, s) =>
-        if res != 0 then (res, s) else
-        let s := s.classify
-        if s.searching then
-          let s := s.startSearch
-          match searchLoop P s (stepBound s) 0 with
-          | (r, s') => (r, s'.stopSearch)
-        else (0, s)
+  | none => searchStepNone P s
 
 end Solver
 end LeanKissat

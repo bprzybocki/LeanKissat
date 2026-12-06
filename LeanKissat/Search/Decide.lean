@@ -71,7 +71,7 @@ def randomPickLoop (s : Solver) (fuel : Nat) : UInt32 × Solver :=
 def randomStart (s : Solver) : Option Solver :=
   if s.randec == 0 then
     if s.level > 1 then none
-    else if s.stats.conflicts < s.limits.randecConflicts then none
+    else if s.nConflicts < s.limits.randecConflicts then none
     else some s.startRandomSequence
   else some s
 

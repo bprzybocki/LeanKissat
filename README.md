@@ -116,7 +116,7 @@ example (h : CNF.ValidVars F) (r : (solveCNF plainOptions F).1 = 20) : F.Unsat :
   solveCNF_unsat_sound h r
 ```
 
-The main theorems are in `LeanKissat/Proofs/Soundness.lean`:
+The main theorems are in `LeanKissat/Exec/Solve.lean`:
 
 ```lean
 theorem solveCNF_unsat_sound (hv : CNF.ValidVars F) :
@@ -144,7 +144,7 @@ Not verified (part of the trusted base):
   (`LeanKissat/Frontend`, `Main.lean`). The binary runs the same search code as `solveCNF`,
   but the path from file to formula is unproven.
 * The Lean compiler, runtime and C toolchain that produce the binary.
-* That the statements of the theorems express what you want. Read `Soundness.lean` and
+* That the statements of the theorems express what you want. Read `Exec/Solve.lean` and
   `Proofs/Spec.lean`.
 
 ## Repository layout
@@ -154,6 +154,7 @@ Not verified (part of the trusted base):
 | `LeanKissat/Core`, `LeanKissat/Search`, `LeanKissat/Util` | the solver |
 | `LeanKissat/Frontend`, `Main.lean` | command-line front end (unverified) |
 | `LeanKissat/Proofs` | correctness proofs; `PROOF_PLAN.md` has status and deviations from C |
+| `LeanKissat/Exec` | the search loop, `kissat_search`/`kissat_solve` and the frontend instance (their definitions take the search invariants as erased arguments), the main theorems |
 | `LeanKissat/Util/BitTac.lean` | `bv_k`, a kernel-checked tactic for small bit-vector goals |
 | `PLAN.md`, `CONVENTIONS.md`, `TERMINATION.md` | porting plan and conventions |
 | `scripts/` | random CNF generator, differential tester, profiling helper |

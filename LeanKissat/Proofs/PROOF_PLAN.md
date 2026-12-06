@@ -64,9 +64,15 @@ for all options, assuming `CNF.ValidVars F`.
   loops whose termination in C is semantic still have fuel (`analyzeLoop`, `minimizeBinary`,
   `randomPickLoop`, the queue walks, `vivifyDeduceLoop`, `drWork`, `warmupLoop`, `elimLoop`, the
   probing propagation loops); they are being moved to invariant arguments.
-* Search loop: conflicts are bounded (`UInt64` overflow stop), between conflicts the
-  measure (unassigned, remaining scheduled procedures per conflict count) decreases
-  (see `TERMINATION.md`, §1).
+* Search loop (`Exec/Loop.lean`, 2026-12-05): no cap and no step bound. The measure is
+  `(2^64 − CONFLICTS, budget, unassigned)`, and the invariants are an erased argument
+  (`¬ Flagged s → LoopInv s`). Documented change: the loop stops with `unknown` when
+  `CONFLICTS` or a limit addition wraps past 2^64 (C would keep running with wrapped limits).
+  See `TERMINATION.md`, "Lean proof of the search loop".
+* API invariant (`Exec/Reach*.lean`, 2026-12-06): every state reachable through the
+  application's API calls (`AppReach`: init, reserve on the init state, any `kissat_add`, limits)
+  satisfies `SearchInv (fun _ => False)` once no clause is incomplete (`appReach_inv`); the
+  per-variable arrays may grow (`increaseSize` on a general state, relaxed parsing).
 
 ## Layers / files
 * `Proofs/Vec.lean`: get!/set!/push lemmas for `U32Vec`, `WVec`.
@@ -135,8 +141,8 @@ Code changes for provability (behavior-preserving, difftested `--plain`, `--basi
   `AF` now also fixes `watching`/`probing`.
 * Search level (2026-11-23): `SearchInv`, `IrrMono` (irredundant database and root literals only
   grow, up to subsumption; threaded through the analysis chain), `decide_spec`, `restart_spec`,
-  `searchStep_spec`, `searchLoop_spec`, `lucky_spec`, `kissatSearch_spec` (`Decide`, `SearchStep`,
-  `Lucky`, `SearchTop`). Import: `init_reserve_spec`, literal phase `LitPhase`, `addClauseBody_spec`,
+  `searchStep_spec`, `lucky_spec` (`Decide`, `SearchStep`, `Lucky`, `SearchTop`); since 2026-12-05
+  `searchLoopN_spec`, `kissatSearch_spec` (`Exec/Loop`, `Exec/Search`). Import: `init_reserve_spec`, literal phase `LitPhase`, `addClauseBody_spec`,
   `addClauseEnd_spec`, `importAll` (`Import`, `ImportAdd`). Final: `solveCNF_unsat`, `solveCNF_sat`
   (`Final`, `Main`) under `PlainConfig` and the hypothesis `ReduceOK (PhiF F) Solver.reduce`.
   `solveCNF` now reserves `maxVar F` variables (as the binary after the header).

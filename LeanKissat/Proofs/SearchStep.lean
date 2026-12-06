@@ -878,28 +878,8 @@ theorem restarting_spec (s : Solver) : SFr s.restarting.2 s ∧ (s.restarting.1 
 theorem searchStepNone_spec {Φ : (Nat → Bool) → Prop} {P : Procedures} (hP : ProcsOK Φ P)
     {t : Solver} (h : SearchInv Φ t) (hc0 : t.inconsistent = false) (hp : t.propagate = t.trailL.length)
     (hu0 : t.level = 0 → t.asg.unflushed = 0) :
-    StepOut Φ t
-      (if t.iterating then (none, { t with iterating := false })
-      else if t.asg.unassigned == 0 then (some 10, t)
-      else if t.terminationFlagged then (some 0, t)
-      else if t.reducing then
-        let (res, s) := P.reduce t
-        if res != 0 then (some res, s) else (none, s)
-      else if t.switchingSearchMode then (none, t.switchSearchMode)
-      else
-        let (r, s) := t.restarting
-        if r then (none, s.restart)
-        else if s.reordering then (none, P.reorder s)
-        else if s.rephasing then (none, P.rephase s)
-        else if s.probingP then
-          let (res, s) := P.probe s
-          if res != 0 then (some res, s) else (none, s)
-        else if s.eliminating then
-          let (res, s) := P.eliminate s
-          if res != 0 then (some res, s) else (none, s)
-        else if s.conflictLimitHit then (some 0, s)
-        else if s.decisionLimitHit then (some 0, s)
-        else (none, s.decide)) := by
+    StepOut Φ t (searchStepNone P t) := by
+  unfold searchStepNone
   unfold StepOut
   by_cases hi : t.iterating = true
   · rw [ite_eq_left hi]
@@ -1062,44 +1042,6 @@ theorem searchStep_spec {Φ : (Nat → Bool) → Prop} {P : Procedures} (hP : Pr
   | none =>
     obtain ⟨hs, hp⟩ := hn rfl
     exact (searchStepNone_spec hP hs (by rw [hic rfl]; exact hi) hp (huf rfl)).trans_left m hs.inv.core
-
-theorem searchLoop_flagged (P : Procedures) {s : Solver} (h : Flagged s) (b st : Nat) :
-    searchLoop P s b st = (0, s) := by
-  rw [searchLoop]
-  rw [ite_eq_left (by rcases h with h | h | h <;> simp [h])]
-
-/-- The search loop: 20 refutes `Φ`, 10 ends in a satisfying state. -/
-theorem searchLoop_spec {P : Procedures} (hP : ∀ Φ, ProcsOK Φ P) :
-    ∀ (s : Solver) (bound steps : Nat) (Φ : (Nat → Bool) → Prop), SearchInv Φ s → s.inconsistent = false →
-      ((searchLoop P s bound steps).1 = 20 → ¬ ∃ β, Φ β) ∧
-      ((searchLoop P s bound steps).1 = 10 → ∃ Φ', SATState Φ' s (searchLoop P s bound steps).2) := by
-  intro s bound steps
-  fun_induction searchLoop P s bound steps with
-  | case1 s bound steps hf => intro _ _ _; exact ⟨fun e => by simp at e, fun e => by simp at e⟩
-  | case2 s bound steps hf hc => intro _ _ _; exact ⟨fun e => by simp at e, fun e => by simp at e⟩
-  | case3 s bound steps hf hc res s' hst =>
-    intro Φ h hi
-    have := searchStep_spec (hP Φ) h hi
-    rw [hst] at this
-    exact ⟨fun e => this.1 (by simp at e; simp [e]), fun e => ⟨Φ, this.2.1 (by simp at e; simp [e])⟩⟩
-  | case4 s bound steps hf hc s' hst h1 ih =>
-    intro Φ h hi
-    have := searchStep_spec (hP Φ) h hi
-    rw [hst] at this
-    rcases this.2.2 rfl with hfl | ⟨Φ', h', m, hc'⟩
-    · rw [searchLoop_flagged P hfl]; exact ⟨fun e => by simp at e, fun e => by simp at e⟩
-    · obtain ⟨i1, i2⟩ := ih Φ' h' hc'
-      exact ⟨fun e => m.unsat (i1 e), fun e => by obtain ⟨Φ'', hS⟩ := i2 e; exact ⟨Φ'', hS.trans_left m.cov⟩⟩
-  | case5 => intro _ _ _; exact ⟨fun e => by simp at e, fun e => by simp at e⟩
-  | case6 s bound steps hf hc s' hst h1 h2 h3 ih =>
-    intro Φ h hi
-    have := searchStep_spec (hP Φ) h hi
-    rw [hst] at this
-    rcases this.2.2 rfl with hfl | ⟨Φ', h', m, hc'⟩
-    · rw [searchLoop_flagged P hfl]; exact ⟨fun e => by simp at e, fun e => by simp at e⟩
-    · obtain ⟨i1, i2⟩ := ih Φ' h' hc'
-      exact ⟨fun e => m.unsat (i1 e), fun e => by obtain ⟨Φ'', hS⟩ := i2 e; exact ⟨Φ'', hS.trans_left m.cov⟩⟩
-  | case7 => intro _ _ _; exact ⟨fun e => by simp at e, fun e => by simp at e⟩
 
 end Solver
 end LeanKissat

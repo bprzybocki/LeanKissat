@@ -120,7 +120,7 @@ def reduce (s : Solver) : UInt32 × Solver :=
   let s := if start != INVALID_REF then s.reduceFrom compact start else s
   let s := s.classify
   let s := if !s.inconsistent then s.updateReduceLimit else s
-  let s := { s with last := { s.last with conflictsReduce := s.stats.conflicts } }
+  let s := { s with last := { s.last with conflictsReduce := s.nConflicts } }
   (if s.inconsistent then 20 else 0, s)
 
 end Solver

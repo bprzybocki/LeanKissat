@@ -1,4 +1,5 @@
 import LeanKissat.Proofs.ImportCap
+import LeanKissat.Proofs.ImportPKey
 
 /-!
 # The add-phase invariants
@@ -346,11 +347,11 @@ theorem LitPhase.rebase {base base1 s s1 : Solver} {P : List (Literal Nat)} (h :
   · obtain ⟨l, hl, r⟩ := h.sat e; exact ⟨l, hl, by rw [eRT, ec l hl]; exact r⟩
   · rw [ec l hl, eRF]; exact h.cover l hl
 
-theorem natAbs_extLit (l : Literal Nat) : (extLit l).natAbs = l.1 + 1 := by
-  unfold extLit; split <;> omega
-
 theorem extLit_neg (l : Literal Nat) : Decidable.decide (extLit l < 0) = !l.2 := by
   unfold extLit; cases l.2 <;> (simp; try omega)
+
+theorem natAbs_extLit (l : Literal Nat) : (extLit l).natAbs = l.1 + 1 := by
+  unfold extLit; split <;> omega
 
 /-- Importing the literal `l` (`kissat_import_literal`). -/
 theorem import_step {N : Nat} {base s : Solver} {P : List (Literal Nat)}
@@ -412,9 +413,11 @@ def addMark (s : Solver) (ilit : Lit) : Solver :=
 
 theorem extLit_ne (l : Literal Nat) : extLit l ≠ 0 := by unfold extLit; split <;> omega
 
-theorem add_eq (s : Solver) (elit : Int) (h : elit ≠ 0) :
+theorem add_eq (s : Solver) (elit : Int) (hs : s.nSearches = 0) (h : elit ≠ 0)
+    (hv : elit.natAbs ≤ EXTERNAL_MAX_VAR) :
     s.add elit = (s.importLiteral elit).2.addMark (s.importLiteral elit).1 := by
-  unfold add; rw [ite_eq_right (by simpa using h)]; rfl
+  unfold add
+  rw [ite_eq_right (by simp [hs]), ite_eq_right (by simpa using h), ite_eq_right (by omega)]; rfl
 
 /-- Marking an imported literal of the clause. -/
 theorem LitPhase.markStep {Φ : (Nat → Bool) → Prop} {N : Nat} {base s : Solver} {P : List (Literal Nat)}
@@ -587,29 +590,31 @@ theorem LitPhase.markStep {Φ : (Nat → Bool) → Prop} {N : Nat} {base s : Sol
         (Or.inl (by rw [hx, hxy]; exact hy))
 
 theorem LitPhase.step {Φ : (Nat → Bool) → Prop} {N : Nat} {base s : Solver} {P : List (Literal Nat)}
-    (hb : ImpBase Φ base) (hs : ImpStruct N base) (h : LitPhase base s P) (l : Literal Nat) (hl : l.1 + 1 ≤ N) :
+    (hb : ImpBase Φ base) (hs : ImpStruct N base) (h : LitPhase base s P) (l : Literal Nat) (hl : l.1 + 1 ≤ N)
+    (hs0 : s.nSearches = 0) :
     ∃ base1, LitPhase base1 (s.add (extLit l)) (l :: P) ∧ (∀ Ψ : (Nat → Bool) → Prop, ImpBase Ψ base → ImpBase Ψ base1) ∧
       ImpStruct N base1 ∧ MapExt base base1 ∧ base1.asg = base.asg ∧ base1.arena = base.arena ∧
       base1.watches = base.watches := by
   obtain ⟨base1, e1, e2, hi, hB, hS, hM, ea, ear, ew, em⟩ := import_step hs h l hl
   have h1 : LitPhase base1 (s.importLiteral (extLit l)).2 P := h.rebase hM (by rw [ea]) (by rw [ea]) (by rw [em]) e2
-  rw [add_eq s _ (extLit_ne l), e1]
+  have hN := hs.cap.small
+  rw [add_eq s _ hs0 (extLit_ne l) (by rw [natAbs_extLit, EXTERNAL_MAX_VAR_eq]; omega), e1]
   exact ⟨base1, LitPhase.markStep (hB Φ hb) hS h1 l hi, hB, hS, hM, ea, ear, ew⟩
 
 theorem LitPhase.fold {Φ : (Nat → Bool) → Prop} {N : Nat} :
     ∀ (L : List (Literal Nat)) (base s : Solver) (P : List (Literal Nat)), ImpBase Φ base → ImpStruct N base →
-      LitPhase base s P → (∀ l ∈ L, l.1 + 1 ≤ N) →
+      LitPhase base s P → (∀ l ∈ L, l.1 + 1 ≤ N) → s.nSearches = 0 →
       ∃ base', LitPhase base' (L.foldl (fun s l => s.add (extLit l)) s) (L.reverse ++ P) ∧
         (∀ Ψ : (Nat → Bool) → Prop, ImpBase Ψ base → ImpBase Ψ base') ∧ ImpStruct N base' ∧ MapExt base base' ∧
         base'.asg = base.asg ∧ base'.arena = base.arena ∧ base'.watches = base.watches := by
   intro L
   induction L with
-  | nil => intro base s P hb hs h _; exact ⟨base, by simpa using h, fun _ h => h, hs, MapExt.refl _, rfl, rfl, rfl⟩
+  | nil => intro base s P hb hs h _ _; exact ⟨base, by simpa using h, fun _ h => h, hs, MapExt.refl _, rfl, rfl, rfl⟩
   | cons l L ih =>
-    intro base s P hb hs h hL
-    obtain ⟨b1, h1, hB1, hS1, hM1, a1, r1, w1⟩ := h.step hb hs l (hL l (List.mem_cons_self ..))
+    intro base s P hb hs h hL hs0
+    obtain ⟨b1, h1, hB1, hS1, hM1, a1, r1, w1⟩ := h.step hb hs l (hL l (List.mem_cons_self ..)) hs0
     obtain ⟨b2, h2, hB2, hS2, hM2, a2, r2, w2⟩ := ih b1 _ (l :: P) (hB1 Φ hb) hS1 h1
-      (fun l' hl' => hL l' (List.mem_cons_of_mem _ hl'))
+      (fun l' hl' => hL l' (List.mem_cons_of_mem _ hl')) (by rw [(PKey.searches (add_pk s _)), hs0])
     exact ⟨b2, by simpa using h2, fun Ψ h => hB2 Ψ (hB1 Ψ h), hS2, hM1.trans hM2, a2.trans a1, r2.trans r1, w2.trans w1⟩
 
 end Solver

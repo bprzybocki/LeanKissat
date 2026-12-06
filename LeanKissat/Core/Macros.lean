@@ -13,6 +13,8 @@ syntax "SUB!" term:max ident term:max : term
 syntax "GET!" term:max ident : term
 
 macro_rules
+  | `(INC! $s conflicts) => `({ $s with nConflicts := ($s).nConflicts + 1 })
+  | `(INC! $s searches) => `({ $s with nSearches := ($s).nSearches + 1 })
   | `(INC! $s $f) => do
       let ix := mkIdent (`LeanKissat.Counters ++ (Name.mkSimple ("idx_" ++ f.getId.toString)))
       `({ $s with stats := ($s).stats.add $ix 1 })

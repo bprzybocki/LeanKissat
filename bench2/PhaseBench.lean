@@ -5,7 +5,7 @@ import LeanKissat.Search.Api
 
 /-! Native phase timings for the plain search path. Run with a CNF and conflict limit.
 The extra clock calls make these diagnostic timings unsuitable for end-to-end comparisons.
-The driver below mirrors `Solver.search`; keep the two in step (compare the printed counters
+The driver below mirrors `Solver.search` (`Exec/Search.lean`, `Exec/Loop.lean`); keep the two in step (compare the printed counters
 with `lkissat --statistics`). -/
 
 open LeanKissat LeanKissat.Frontend
@@ -109,8 +109,7 @@ def step (s : Solver) (t : Times) : IO (Option UInt32 × Solver × Times) := do
 def loop (s : Solver) (t : Times) : Nat → IO (UInt32 × Solver × Times)
   | 0 => return (0, s, t)
   | fuel + 1 => do
-    if s.overflowed || s.outOfResources || s.notPorted ||
-        s.stats.conflicts ≥ Solver.CONFLICT_CAP then return (0, s, t)
+    if s.overflowed || s.outOfResources || s.notPorted then return (0, s, t)
     let (res, s, t) ← step s t
     match res with
     | some r => return (r, s, t)

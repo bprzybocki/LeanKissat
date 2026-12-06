@@ -2,7 +2,7 @@ import LeanKissat.Frontend.Parse
 import LeanKissat.Frontend.Options
 import LeanKissat.Frontend.Output
 import LeanKissat.Frontend.SolverInterface
-import LeanKissat.Search.Api
+import LeanKissat.Exec.Solve
 
 /-!
 # `lkissat` — port of `application.c` (`kissat_application`, `run_application`)
@@ -60,7 +60,9 @@ def waitUntil {α} (t : Task (Except IO.Error α)) (deadline : Nat) : Nat → IO
   p.message s!"  {path}"
   p.line
   let sink : DimacsSink σ :=
-    { header := fun s vars _ => SolverInterface.reserve s vars.toNat
+    -- the parser calls `header` once, before any literal (`headerDone`), so the state is still
+    -- the one of `SolverInterface.init o`: start again from `kissat_init` and reserve
+    { header := fun _ vars _ => SolverInterface.initReserve o vars.toNat
       add := SolverInterface.add }
   let outcome ← parseStream stream app.strict sink (SolverInterface.init o)
   let printHeader (h : DimacsHeader) : IO Unit :=
@@ -106,7 +108,7 @@ def waitUntil {α} (t : Task (Except IO.Error α)) (deadline : Nat) : Nat → IO
   return res.code.toUInt32
 
 def main (args : List String) : IO UInt32 := do
-  let code ← runApplication LeanKissat.Solver args
+  let code ← runApplication LeanKissat.ISolver args
   -- exit explicitly: with `--time`, a solver thread may still be running
   (← IO.getStdout).flush
   IO.Process.exit code.toUInt8

@@ -102,3 +102,24 @@ OTFS increments inside `kissat_analyze`), and (2) the conflict counter cannot ex
 "does idealized Kissat terminate", not as part of the Lean proof.
 Corrections after reviewing Codex's notes: OTFS increments `CONFLICTS` without finishing
 a conflict (bounded by clause shrinkage); arena/variable exhaustion is a separate outcome.
+
+## Lean proof of the search loop (2026-12-05)
+`searchLoopN` (`Exec/Loop.lean`) has no conflict cap and no step bound. It recurses on the
+lexicographic measure `(2^64 − CONFLICTS, budget, unassigned)`:
+* **A conflict increases `CONFLICTS`.** Documented change: when the counter wraps past 2^64
+  the loop stops with `unknown` (`overflowed`), and a limit addition that would wrap does the
+  same (`conflictsPlus`). C keeps running with wrapped limits and can then loop forever
+  without a conflict (see the audit).
+* **`budget` counts the events that can still fire before the next conflict:** iterate,
+  reduce, mode switches (two in focused mode), restart, reorder, rephase, probe and
+  eliminate. A scheduled procedure moves its own limit past `CONFLICTS` (`delta ≥ 1` from the
+  option minima and the documented clamps) and keeps every other field the budget reads.
+  The frame lemmas are `SKey` (`Exec/Frame*.lean`, `Proofs/SchedFrame.lean`). It may set
+  `iterating`, which weighs less than one event (`budget = iterating + 4·rest`).
+* **`unassigned` counts the unassigned variables.** A decision assigns one.
+
+The step lemmas need the search invariants. The loop therefore takes
+`¬ Flagged s → LoopInv s` as an erased argument and passes it on (`inv_after_analyze`,
+`inv_after_none`). `search` (`Exec/Search.lean`) derives it from `SearchPre` of the state
+handed to `kissat_search`, and `solve` (`Exec/Solve.lean`) derives `SearchPre` from the API
+calls (`Reach`).

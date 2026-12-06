@@ -1,0 +1,174 @@
+import LeanKissat.Exec.Search
+import LeanKissat.Exec.ReachInv
+import LeanKissat.Frontend.SolverInterface
+
+/-!
+# `kissat_solve`, the solver interface of the application, and the main theorems
+
+`solve` runs `kissat_search` on a state reached through the API of the application
+(`AppReach`); the invariants of the search come from `reach_pre` (`appReach_inv`).
+
+`solveCNF opts F` is exactly what the `lkissat` binary does after parsing a DIMACS file whose
+header declares `F.maxVar` variables: create the solver with the given options (clamped to their
+ranges, as when set through `kissat_options_set_opt`; C options can never be out of range),
+reserve the variables (`kissat_reserve`), add every clause of `F` literal by literal
+(`kissat_add`), then call `kissat_solve` (with the extension of a satisfying assignment to the
+eliminated variables). Variable `v` of `F` is the external DIMACS variable `v + 1`.
+
+The main theorems `solveCNF_unsat_sound` and `solveCNF_sat_sound` state soundness for every
+option setting. Results other than 10 and 20 (unknown, limits hit, overflow, resources,
+not-yet-ported procedures) carry no claim.
+-/
+
+namespace LeanKissat
+open Std.Sat
+
+namespace Solver
+
+theorem procedures_ok : ∀ Φ, ProcsOK Φ procedures :=
+  fun Φ => procsOK (reduce_ok Φ) (rephase_ok (walk_ok Φ) walk_np) (probe_ok Φ) (eliminate_ok Φ)
+
+theorem procedures_prog : ProcsProg procedures :=
+  ⟨reduce_prog, reorder_prog, rephase_prog, probe_prog, eliminate_prog⟩
+
+theorem reach_options {s : Solver} (h : AppReach s) : ∃ o : Options, s.options = o.clamp := by
+  induction h with
+  | init o => exact ⟨o, rfl⟩
+  | initReserve o n =>
+    refine ⟨o, ?_⟩
+    have := reserve_pk (Solver.init o.clamp) n; simp only [PKey, Prod.mk.injEq] at this; rw [this.1]; rfl
+  | @add t lit _ ih =>
+    obtain ⟨o, ho⟩ := ih
+    refine ⟨o, ?_⟩
+    have := add_pk t lit; simp only [PKey, Prod.mk.injEq] at this; rw [this.1, ho]
+  | conflictLimit n _ ih => exact ih
+  | decisionLimit n _ ih => exact ih
+
+/-- The states reached through the API satisfy the invariants of the search once no clause is
+  incomplete. -/
+theorem reach_pre {s : Solver} (h : AppReach s) (hc : s.clause.size = 0) : SearchPre s :=
+  fun hnf hi => ⟨⟨_, (appReach_inv h).2 hc hnf hi⟩, reach_options h⟩
+
+/-- `kissat_solve` (internal.c) followed by the extension of a satisfying assignment to the
+  eliminated variables (C extends lazily in `kissat_value`, see `extendIfNeeded`). -/
+def solve (s : Solver) (h : AppReach s) : UInt32 × Solver :=
+  -- `kissat_require (EMPTY_STACK (solver->clause))` and `kissat_require (!GET (searches))` abort
+  -- in C (`kissat_fatal`)
+  if hc : s.clause.size != 0 || s.nSearches != 0 then (0, { s with outOfResources := true }) else
+  let (res, s) := search procedures procedures_ok procedures_prog procedures_hyps s
+    (reach_pre h (by simp at hc; exact hc.1))
+  if res == 10 then (res, s.extendIfNeeded) else (res, s)
+
+end Solver
+
+/-- A solver state handed to the frontend before `kissat_solve`, with the proof that it is
+  reachable through the API calls of the application (erased at runtime). -/
+abbrev ISolver := { s : Solver // AppReach s }
+
+open Frontend in
+/-- The frontend's options are already clamped (`kissat_set_option`), so `o.clamp = o`. -/
+instance : SolverInterface ISolver where
+  Solved := Solver
+  init o := ⟨Solver.init o.clamp, .init o⟩
+  initReserve o n := ⟨(Solver.init o.clamp).reserve n, .initReserve o n⟩
+  add s lit := ⟨s.1.add lit.toInt, .add lit.toInt s.2⟩
+  solve s lim := do
+    let s : ISolver := match lim.conflicts with
+      | some n => ⟨s.1.setConflictLimit n, .conflictLimit n s.2⟩ | none => s
+    let s : ISolver := match lim.decisions with
+      | some n => ⟨s.1.setDecisionLimit n, .decisionLimit n s.2⟩ | none => s
+    let (res, s) := Solver.solve s.1 s.2
+    let r : SolveResult := if res == 10 then .sat else if res == 20 then .unsat else .unknown
+    if s.notPorted then
+      IO.eprintln "c [lkissat] stopped: reached a procedure that is not ported yet"
+    pure (r, s)
+  value s lit := Int32.ofInt (s.valueOf lit.toInt)
+  statistics s := s.statsOut.toStats
+
+/-! ### The main theorems -/
+
+theorem reach_addClause {s : Solver} (h : AppReach s) (c : CNF.Clause Nat) : AppReach (addClause s c) := by
+  unfold addClause
+  refine .add 0 ?_
+  generalize c.literals = L
+  induction L generalizing s with
+  | nil => exact h
+  | cons l L ih => exact ih (.add _ h)
+
+theorem reach_foldAddClause (L : List (CNF.Clause Nat)) : ∀ {s : Solver}, AppReach s →
+    AppReach (L.foldl addClause s) := by
+  induction L with
+  | nil => intro s h; exact h
+  | cons c L ih => intro s h; exact ih (reach_addClause h c)
+
+theorem reach_cnf (opts : Options) (F : CNF Nat) :
+    AppReach (F.clauses.foldl addClause ((Solver.init opts.clamp).reserve F.maxVar)) := by
+  rw [← Array.foldl_toList]
+  exact reach_foldAddClause _ (.initReserve opts _)
+
+/-- Initialize, reserve the variables (`kissat_reserve` after the `p cnf` header), add all
+  clauses of `F`, and solve. -/
+def solveCNF (opts : Options) (F : CNF Nat) : UInt32 × Solver :=
+  Solver.solve (F.clauses.foldl addClause ((Solver.init opts.clamp).reserve F.maxVar)) (reach_cnf opts F)
+
+open Solver in
+theorem solve_eq {s : Solver} (h : AppReach s) (hc : s.clause.size = 0) (hs : s.nSearches = 0) :
+    solve s h = (let r := search procedures procedures_ok procedures_prog procedures_hyps s (reach_pre h hc)
+      if r.1 == 10 then (r.1, r.2.extendIfNeeded) else r) := by
+  unfold solve
+  split
+  · rename_i h'; simp [hc, hs] at h'
+  · rfl
+
+open Solver in
+/-- Soundness of UNSAT answers. -/
+theorem solveCNF_unsat_sound {opts : Options} {F : CNF Nat} (hv : CNF.ValidVars F) :
+    (solveCNF opts F).1 = 20 → F.Unsat := by
+  intro h20
+  have hF : ∀ c ∈ F.clauses.toList, ∀ l ∈ c.literals, l.1 < 2 ^ 30 := by
+    have := (maxVar_spec F).2 hv; intro c hc l hl; have := (maxVar_spec F).1 c hc l hl; omega
+  unfold solveCNF at h20
+  rw [solve_eq _ (solveCNF_pre hv).1 (solveCNF_pre hv).2] at h20
+  dsimp only at h20
+  have h20' : (search procedures procedures_ok procedures_prog procedures_hyps _
+      (reach_pre (reach_cnf opts F) (solveCNF_pre hv).1)).1 = 20 := by
+    revert h20; split <;> simp
+  rcases import_spec hv with ⟨_, hu⟩ | ⟨hf, hi⟩ | ⟨hg, _⟩
+  · exact hu
+  · rw [search_flagged _ _ _ _ hf hi] at h20'; simp at h20'
+  · have hb := hg.base
+    exact unsat_ext hg.1.imp (by have := hg.1.vars_le; have := hg.1.cap.small; omega) hF
+      ((kissatSearch_spec procedures_ok procedures_prog procedures_hyps _ hb.search).1 h20')
+
+open Solver in
+/-- Soundness of SAT answers: the reported model satisfies `F`. -/
+theorem solveCNF_sat_sound {opts : Options} {F : CNF Nat} (hv : CNF.ValidVars F) :
+    (solveCNF opts F).1 = 10 → F.Sat (modelOf (solveCNF opts F).2) := by
+  intro h10
+  unfold solveCNF at h10 ⊢
+  rw [solve_eq _ (solveCNF_pre hv).1 (solveCNF_pre hv).2] at h10 ⊢
+  dsimp only at h10 ⊢
+  generalize hR : search procedures procedures_ok procedures_prog procedures_hyps _
+      (reach_pre (reach_cnf opts F) (solveCNF_pre hv).1) = R at h10 ⊢
+  obtain ⟨r, t⟩ := R
+  have hr : r = 10 := by revert h10; dsimp only; split <;> simp_all
+  subst hr
+  simp only [beq_self_eq_true, ite_true]
+  have h10' : (search procedures procedures_ok procedures_prog procedures_hyps _
+      (reach_pre (reach_cnf opts F) (solveCNF_pre hv).1)).1 = 10 := by rw [hR]
+  rcases import_spec hv with ⟨hi, _⟩ | ⟨hf, hi⟩ | ⟨hg, hcov⟩
+  · unfold search at h10'; rw [dite_eq_left hi] at h10'; simp at h10'
+  · rw [search_flagged _ _ _ _ hf hi] at h10'; simp at h10'
+  · have hb := hg.base
+    obtain ⟨Φ', hS⟩ := (kissatSearch_spec procedures_ok procedures_prog procedures_hyps _ hb.search).2 h10'
+    rw [hR] at hS
+    have hcI := covS_of_coveredI hb.search.inv (fun c hc => (hcov c hc).1) (fun c hc => (hcov c hc).2)
+    exact sat_final hS (covS_of_covI hg.1.noElim hb.search.imp hcI)
+
+/-- The `--plain` configuration (`setPlainOptions` applied to the defaults). -/
+def plainOptions : Options :=
+  { bumpreasons := 0, chrono := 0, compact := 0, eagersubsume := 0, jumpreasons := 0, otfs := 0,
+    preprocess := 0, reorder := 0, rephase := 0, restartreusetrail := 0, simplify := 0, stable := 2,
+    tumble := 0 }
+
+end LeanKissat

@@ -226,33 +226,43 @@ theorem ROutC.sff {Φ : (Nat → Bool) → Prop} {s0 t u : Solver} (h : ROutC Φ
   · have hS' := hf.sf.searchInv hS
     exact Or.inr ⟨Φ', hS', hc.trans (hf.sf.imono.cont hS'.inv.core)⟩
 
-/-- `reduce` keeps the search invariants, up to renaming when compacting. -/
-theorem reduce_ok (Φ : (Nat → Bool) → Prop) : ReduceOK Φ Solver.reduce := by
-  intro s hS hp huf _
-  unfold Solver.reduce
-  dsimp only
-  have h1 := reduce_prefix_sff s
-  generalize (INC! s reductions).computeAndSetTierLimits = s1 at h1 ⊢
-  have hS1 := h1.sf.searchInv hS
-  have hp1 : s1.propagate = s1.trailL.length := by
-    rw [h1.sf.same.propagate, hp]; simp [trailL, h1.sf.same.asg]
-  have huf1 : s1.level = 0 → s1.asg.unflushed = 0 := by
-    rw [h1.sf.same.level, h1.sf.same.asg]; exact huf
-  have hm1 := h1.sf.imono
-  have h2 : ROutC Φ s (if (if s1.compacting then (0 : Ref) else s1.firstReducible) != INVALID_REF then
+/-- The middle part of `reduce` (`reduceFrom`, compacting or not). -/
+theorem reduce_mid {Φ : (Nat → Bool) → Prop} {s s1 : Solver} (hS1 : SearchInv Φ s1)
+    (hp1 : s1.propagate = s1.trailL.length) (huf1 : s1.level = 0 → s1.asg.unflushed = 0) (hm1 : IMono s s1) :
+    ROutC Φ s (if (if s1.compacting then (0 : Ref) else s1.firstReducible) != INVALID_REF then
       s1.reduceFrom s1.compacting (if s1.compacting then 0 else s1.firstReducible) else s1) := by
-    cases hc : s1.compacting
-    · simp only [Bool.false_eq_true, ite_false]
-      split
-      · rename_i hne
-        have := reduceFrom_spec hS1 hp1 s1.firstReducible rfl (by simpa using hne)
-        exact ⟨this.1, this.2.elim Or.inl (fun ⟨a, b⟩ => Or.inr ⟨Φ, a, (hm1.trans b).cont a.inv.core⟩)⟩
-      · exact ⟨hS1.incons, Or.inr ⟨Φ, hS1, hm1.cont hS1.inv.core⟩⟩
-    · simp only [ite_true]
-      rw [ite_eq_left (by decide)]
-      exact (reduceFrom_compact_spec hS1 hp1 huf1).pre hm1 hS1.inv.core
-  generalize (if (if s1.compacting then (0 : Ref) else s1.firstReducible) != INVALID_REF then
-      s1.reduceFrom s1.compacting (if s1.compacting then 0 else s1.firstReducible) else s1) = s2 at h2 ⊢
+  cases hc : s1.compacting
+  · simp only [Bool.false_eq_true, ite_false]
+    split
+    · rename_i hne
+      have := reduceFrom_spec hS1 hp1 s1.firstReducible rfl (by simpa using hne)
+      exact ⟨this.1, this.2.elim Or.inl (fun ⟨a, b⟩ => Or.inr ⟨Φ, a, (hm1.trans b).cont a.inv.core⟩)⟩
+    · exact ⟨hS1.incons, Or.inr ⟨Φ, hS1, hm1.cont hS1.inv.core⟩⟩
+  · simp only [ite_true]
+    rw [ite_eq_left (by decide)]
+    exact (reduceFrom_compact_spec hS1 hp1 huf1).pre hm1 hS1.inv.core
+
+/-- The conclusion of `ReduceOK` for the result `r` of reducing `s`. -/
+def RTail (Φ : (Nat → Bool) → Prop) (s : Solver) (r : UInt32 × Solver) : Prop :=
+  (r.1 = 20 → ¬ ∃ β, Φ β) ∧ (r.1 = 0 ∨ r.1 = 20) ∧
+    (r.1 = 0 → Flagged r.2 ∨ ∃ Φ', SearchInv Φ' r.2 ∧ Cont Φ s Φ' r.2 ∧ r.2.inconsistent = false)
+
+/-- The last stages of `reduce`. -/
+def reduceTail (s2 : Solver) : UInt32 × Solver :=
+  let s := s2.classify
+  let s := if !s.inconsistent then s.updateReduceLimit else s
+  let s := { s with last := { s.last with conflictsReduce := s.nConflicts } }
+  (if s.inconsistent then 20 else 0, s)
+
+theorem reduce_eq_tail (s : Solver) :
+    Solver.reduce s = reduceTail (let s1 := (INC! s reductions).computeAndSetTierLimits
+      if (if s1.compacting then (0 : Ref) else s1.firstReducible) != INVALID_REF then
+        s1.reduceFrom s1.compacting (if s1.compacting then 0 else s1.firstReducible) else s1) := rfl
+
+theorem reduceTail_spec {Φ : (Nat → Bool) → Prop} {s s2 : Solver} (h2 : ROutC Φ s s2) :
+    RTail Φ s (reduceTail s2) := by
+  unfold reduceTail RTail
+  dsimp only
   have h3 := h2.sff (classify_sff s2)
   generalize s2.classify = s3 at h3 ⊢
   have h4 : ROutC Φ s (if !s3.inconsistent then s3.updateReduceLimit else s3) := by
@@ -273,6 +283,21 @@ theorem reduce_ok (Φ : (Nat → Bool) → Prop) : ReduceOK Φ Solver.reduce := 
     rcases h5.2 with hf | ⟨Φ', a, b⟩
     · exact Or.inl hf
     · exact Or.inr ⟨Φ', a, b, hc⟩
+
+/-- `reduce` keeps the search invariants, up to renaming when compacting. -/
+theorem reduce_ok (Φ : (Nat → Bool) → Prop) : ReduceOK Φ Solver.reduce := by
+  intro s hS hp huf _
+  show RTail Φ s (Solver.reduce s)
+  rw [reduce_eq_tail]
+  apply reduceTail_spec
+  have h1 := reduce_prefix_sff s
+  generalize (INC! s reductions).computeAndSetTierLimits = s1 at h1 ⊢
+  have hS1 := h1.sf.searchInv hS
+  have hp1 : s1.propagate = s1.trailL.length := by
+    rw [h1.sf.same.propagate, hp]; simp [trailL, h1.sf.same.asg]
+  have huf1 : s1.level = 0 → s1.asg.unflushed = 0 := by
+    rw [h1.sf.same.level, h1.sf.same.asg]; exact huf
+  exact reduce_mid hS1 hp1 huf1 h1.sf.imono
 
 end Solver
 end LeanKissat

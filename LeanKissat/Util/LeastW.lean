@@ -36,6 +36,9 @@ theorem leastW_congr {P Q : Nat → Prop} [DecidablePred P] [DecidablePred Q] (h
   have ⟨a, b⟩ := leastW_spec hQ
   exact leastW_unique hP _ ((hPQ _).mpr a) (fun j hj hp => b j hj ((hPQ j).mp hp))
 
+theorem leastW_le {P : Nat → Prop} [DecidablePred P] (h : ∃ k, P k) {k : Nat} (hk : P k) : leastW h ≤ k :=
+  Nat.le_of_not_lt fun hl => (leastW_spec h).2 k hl hk
+
 /-- Shifting the search by one step. -/
 theorem leastW_succ {P : Nat → Prop} [DecidablePred P] (h : ∃ k, P k) (h0 : ¬ P 0)
     (h' : ∃ k, P (k + 1)) : leastW h' + 1 = leastW h := by
@@ -60,6 +63,13 @@ theorem repeat_succ_start {α : Type} (f : α → α) (n : Nat) (x : α) :
   induction n generalizing x with
   | zero => rfl
   | succ n ih => show f (Nat.repeat f (n + 1) x) = f (Nat.repeat f n (f x)); rw [ih]
+
+/-- `f` repeated `a + b` times. -/
+theorem repeat_add_start {α : Type} (f : α → α) (a b : Nat) (x : α) :
+    Nat.repeat f (a + b) x = Nat.repeat f a (Nat.repeat f b x) := by
+  induction a with
+  | zero => rw [Nat.zero_add]; rfl
+  | succ a ih => rw [Nat.succ_add]; show f (Nat.repeat f (a + b) x) = f (Nat.repeat f a (Nat.repeat f b x)); rw [ih]
 
 /-- The measure decreases when the search moves one step: the least witness for the state after
   one step of `f` is one less. -/

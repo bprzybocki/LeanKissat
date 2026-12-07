@@ -619,7 +619,7 @@ theorem largestScoreLoop_spec {f : U32Vec} {n : Nat} (hn : n < 2 ^ 31) : ∀ (s 
         fun hst w hw h1 h2 => by
           rw [p7]; simp only [Bool.and_eq_true, bne_iff_ne, ne_eq]
           refine ⟨hd.complete hst w hw h1 h2, fun e => ?_⟩
-          rw [e, hres, hasg] at h2; exact absurd h2 (by decide), hd.ql⟩
+          rw [e, hres, hasg] at h2; exact absurd h2 (by decide), hd.vq, hd.ssize⟩
     have hex' : ∃ v, ph.cont v = true ∧ asgF s.asg v = false := ⟨v, by
       rw [p7]; simp only [Bool.and_eq_true, bne_iff_ne, ne_eq]
       refine ⟨hv, fun e => ?_⟩
@@ -662,12 +662,17 @@ theorem nextRandomDecision_sf (s : Solver) (h : s.warming = false → s.RandomPr
     | (rename_i hs; exact (randomPickLoop_sf _ _).trans (randomStart_sf s _ hs))
 
 /-- The focused-mode decision walk keeps the queue invariant. -/
-theorem queueDecision_sf (s : Solver) (hv : s.asg.values.get! (LIT DISCONNECT).toNat = 0) (hw) :
+theorem queueDecision_sf (s : Solver) (hv : s.asg.values.get! (LIT DISCONNECT).toNat = 0)
+    (hst : s.stable = false) (hu : s.asg.unassigned ≠ 0) (hw) :
     SFr { s with queue := (s.queue.lastEnqueuedUnassigned s.asg.values hw).2 } s := by
-  refine ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun _ hD => ?_, rfl, rfl⟩
+  refine ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun hA hD => ?_, rfl, rfl⟩
   obtain ⟨e1, e2⟩ := Queue.lastEnqueued_links s.queue s.asg.values hw
+  have hvq : Queue.QVA (actF s.flags) s.vars.toNat (asgF s.asg) false s.queue := by rw [← hst]; exact hD.vq
+  obtain ⟨w, hw1, hw2, hw3⟩ := hA.exists_active hu
+  have hl := Queue.QVA.lastEnqueued hvq ⟨w, hw1, hw2, by simpa [asgF] using hw3⟩ s.vars.toNat_lt hw
   exact ⟨(Queue.lastEnqueued_ok hD.queue s.asg.values hw hv).2, by rw [e1, e2]; exact hD.qsize, hD.wf, hD.hsize,
-    hD.hvars, hD.sound, hD.complete, hD.ql.lastEnqueued s.asg.values hw hv⟩
+    hD.hvars, hD.sound, hD.complete, by rw [hst]; exact hl.2,
+    by rw [Queue.lastEnqueued_stamps, e1]; exact hD.ssize⟩
 
 theorem nextDecisionVariable_sf (s : Solver) (hd : DecPre s) (hu : s.asg.unassigned ≠ 0)
     (hsm : s.vars.toNat < 2 ^ 31) (hv : s.asg.values.get! (LIT DISCONNECT).toNat = 0) :
@@ -684,7 +689,7 @@ theorem nextDecisionVariable_sf (s : Solver) (hd : DecPre s) (hu : s.asg.unassig
   split
   · split
     · rename_i hst; exact (largestScore_sf s1 hu1 hst hsm1).trans h1
-    · exact (queueDecision_sf s1 hv1 _).trans h1
+    · rename_i hst; exact (queueDecision_sf s1 hv1 (by simpa using hst) hu1 _).trans h1
   · exact h1
 
 /-! ### The decision variable is not never-activated -/

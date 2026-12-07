@@ -1,5 +1,6 @@
 import LeanKissat.Proofs.LearnAdd
 import LeanKissat.Proofs.AnaBits
+import LeanKissat.Proofs.ImportPKey
 
 /-!
 # `learnReference`, `learnBinary`, `learnUnit`
@@ -242,6 +243,31 @@ namespace Solver
 open Arena
 
 /-- The facts established by learning. -/
+theorem stable_of_pk {s t : Solver} (h : PKey t = PKey s) : t.stable = s.stable := by
+  simp only [PKey, Prod.mk.injEq] at h; exact h.2.1
+
+theorem assign_stable (s : Solver) (p : Bool) (k : UInt32) (b : Bool) (x : Lit) (r : UInt32) :
+    (s.assign p k b x r).stable = s.stable := stable_of_pk (assign_pk s p k b x r)
+
+theorem assignReference_stable (s : Solver) (x : Lit) (ref : Ref) : (s.assignReference x ref).stable = s.stable := by
+  unfold assignReference; exact assign_stable _ _ _ _ _ _
+
+theorem updateTargetAndBestPhases_stable (t : Solver) : t.updateTargetAndBestPhases.stable = t.stable := by
+  unfold updateTargetAndBestPhases
+  split
+  · rfl
+  · dsimp only
+    repeat' split
+    all_goals rfl
+
+theorem backtrackAfterConflict_stable (s : Solver) (nl : UInt32) :
+    (s.backtrackAfterConflict nl).stable = s.stable := by
+  unfold backtrackAfterConflict
+  rw [stable_of_pk (backtrackWithoutUpdatingPhases_pk _ _), updateTargetAndBestPhases_stable]
+  split
+  · exact stable_of_pk (backtrackWithoutUpdatingPhases_pk _ _)
+  · rfl
+
 structure LOut (Φ : (Nat → Bool) → Prop) (s t : Solver) : Prop where
   inv : SInv Φ t
   invS : ∀ c, t.InDB c → t.InvS c
@@ -253,6 +279,7 @@ structure LOut (Φ : (Nat → Bool) → Prop) (s t : Solver) : Prop where
   refs : ∀ r ∈ s.refsL, r ∈ t.refsL
   act : (∀ y ∈ s.clause.view, actF s.flags (IDX y).toNat = true) → ActInv s → ActInv t
   x : XInv s → XInv t
+  stable : t.stable = s.stable
 
 /-- Preconditions of learning the clause in `s.clause`. -/
 structure LPre (Φ : (Nat → Bool) → Prop) (s : Solver) (P : Nat) : Prop where
@@ -429,7 +456,8 @@ theorem largeTail_out {Φ : (Nat → Bool) → Prop} {s : Solver} (h : ClauseOK 
   obtain ⟨a1, a2, a3, a4, _⟩ := assignReference_spec hu1 huL (by rw [huC]; exact hmem02) hval0 hun0
     (fun y hy hne => (eF y).mpr (h.otherFalse y (by rw [huC] at hy; exact hy) hne))
   refine ⟨a1, ?_, ?_, ?_, (n12.trans hu.irrMono).trans (assign_irrMono hu1.core hval0 hun0), ?mk, ?ll, ?refs, ?act,
-    ?xx⟩
+    ?xx, ?st⟩
+  case st => exact (assign_stable _ _ _ _ _ _).trans (by unfold withUsed; exact nQ.2.2)
   case act => exact largeTail_act ref nF nX nK n5 n10 nQ n4 hu hu1.core hval0 hun0 hmem0
   case xx =>
     intro hx
@@ -546,7 +574,7 @@ theorem LOut.trans_quiet {Φ : (Nat → Bool) → Prop} {s t u : Solver} (h : LO
    fun hl => h.ll (hl.congr hq.ll (by unfold refsL; rw [hq.same.arena])),
    fun r hr => h.refs r (by unfold refsL at *; rw [hq.same.arena]; exact hr),
    fun hcl ha => h.act (fun y hy => by rw [hq.act]; rw [hq.clause] at hy; exact hcl y hy) (ActInv.of_key hq.actKey ha),
-   fun hx => h.x (hq.xinv hx)⟩
+   fun hx => h.x (hq.xinv hx), h.stable.trans hq.hq.2.2.1⟩
 
 /-- After learning: the first literal of the learned clause is true, assigned at the root, by a
   binary reason, or by the new large clause `ref` (whose size is the clause size); the clause has no
@@ -709,7 +737,8 @@ theorem learnReference_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {P : Nat
     ((IrrMono.of_eq hS1.asg hS1.arena hS1.watches).trans
       (IrrMono.of_eq d1.same.asg d1.same.arena d1.same.watches)).trans
       (IrrMono.of_keep b6 b7 b10 (fun l h1 h2 => b11 l h1 (by rw [h2]; exact Nat.zero_le _)))
-  generalize s2.backtrackAfterConflict nl = s3 at b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 ok2 hm3 ax3 bact bfl ⊢
+  have hst3 := backtrackAfterConflict_stable s2 nl
+  generalize s2.backtrackAfterConflict nl = s3 at b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 ok2 hm3 ax3 bact bfl hst3 ⊢
   obtain ⟨q1, q2⟩ := ok2
   generalize s3.learnedClauseOK = Q at q1 q2 ⊢
   obtain ⟨ok, s4⟩ := Q
@@ -758,7 +787,8 @@ theorem learnReference_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {P : Nat
           (by unfold refsL; rw [hS4.arena, auxSide_arena ax3, d1.same.arena, hS1.arena])),
         fun r hr => h'.refs r ?_, learnRef_act q1 bact bfl d1 hk1 hf1 hperm4 h'.act,
         fun hx => h'.x (q1.xinv (((hx.congr hS1.arena hS1.watches (by rw [← hs1])).congr d1.same.arena
-          d1.same.watches (anaSide_li d1.ana)).congr b6 b7 (anaSide_li b4)))⟩, hU⟩)
+          d1.same.watches (anaSide_li d1.ana)).congr b6 b7 (anaSide_li b4))),
+        h'.stable.trans (q1.hq.2.2.1.trans (hst3.trans (d1.hq.2.2.1.trans (by rw [← hs1]))))⟩, hU⟩)
       · have := h'.bits i c hc hb
         rw [q1.abit] at this
         have e3 : s3.abit i c = s2.abit i c := by unfold Solver.abit Solver.abits; rw [b9]
@@ -805,7 +835,8 @@ theorem learnPrefix_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {P : Nat} (
   have hm3 : IrrMono s (s2.backtrackAfterConflict nl) :=
     (IrrMono.of_eq d1.same.asg d1.same.arena d1.same.watches).trans
       (IrrMono.of_keep b6 b7 b10 (fun l h1 h2 => b11 l h1 (by rw [h2]; exact Nat.zero_le _)))
-  generalize s2.backtrackAfterConflict nl = s3 at b1 b3 b4 b6 b7 b8 b9 ok2 hm3 ax3 bact bfl ⊢
+  have hst3 := backtrackAfterConflict_stable s2 nl
+  generalize s2.backtrackAfterConflict nl = s3 at b1 b3 b4 b6 b7 b8 b9 ok2 hm3 ax3 bact bfl hst3 ⊢
   obtain ⟨q1, q2⟩ := ok2
   generalize s3.learnedClauseOK = Q at q1 q2 ⊢
   obtain ⟨ok, s4⟩ := Q
@@ -847,7 +878,8 @@ theorem learnPrefix_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {P : Nat} (
       fun r hr => h'.refs r ?_, fun hcl ha => h'.act (fun y hy => by
         rw [q1.act, bfl, d1.act]; rw [hcl4] at hy; exact hcl y hy)
         (ActInv.of_key q1.actKey (bact (ActInv.of_key d1.actKey ha))),
-      fun hx => h'.x (q1.xinv ((d1.xinv hx).congr b6 b7 (anaSide_li b4)))⟩, hT2⟩)
+      fun hx => h'.x (q1.xinv ((d1.xinv hx).congr b6 b7 (anaSide_li b4))),
+      h'.stable.trans (q1.hq.2.2.1.trans (hst3.trans d1.hq.2.2.1))⟩, hT2⟩)
     · rw [h'.rest, anaRest_of_ana hana4]
     · unfold refsL at hr ⊢; rw [hS4.arena, auxSide_arena ax3, d1.same.arena]; exact hr
 
@@ -915,7 +947,7 @@ theorem learnUnitTail_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (h : Clau
     fun hcl ha => ActInv.of_key hq.actKey (ha.assign h.inv.core (h.valid _ hmem0) hfirst
       (by unfold nvF; rw [hcl _ hmem0]; rfl) _ _ _ _),
     fun hx => hq.xinv (hx.congr (s := s) (assign_arena _ _ _ _ _ _) (assign_watches _ _ _ _ _ _)
-      (assign_lkey _ _ _ _ _ _))⟩
+      (assign_lkey _ _ _ _ _ _)), hq.hq.2.2.1.trans (assign_stable _ _ _ _ _ _)⟩
   · have hc' := (hS.inDB c).mp hc
     have hc'' : s.InDB c := by
       have e := inDB_congr (t := s.assign s.probing 0 false (s.clause.get! 0) UNIT_REASON) (s := s)
@@ -997,7 +1029,7 @@ theorem learnBinaryTail_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (h : Cl
           · exact Or.inr hnt
           · exact Or.inr (hnt.perm (List.Perm.swap a b [])))
       exact xt.congr (s := t) (assign_arena _ _ _ _ _ _) (assign_watches _ _ _ _ _ _)
-        (assign_lkey _ _ _ _ _ _)⟩
+        (assign_lkey _ _ _ _ _ _), (assign_stable _ _ _ _ _ _).trans nQ.2.2⟩
   · have hc' : t.InDB c := (inDB_congr (by rw [a3.watches]; rfl) (by rw [a3.arena]; rfl) c).mp hc
     unfold InvS; rw [a4]
     rcases (n2 c).mp hc' with hold | rfl | rfl

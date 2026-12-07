@@ -188,7 +188,7 @@ theorem actInv_newVar {Φ : (Nat → Bool) → Prop} {s : Solver} (IL : U32Vec) 
   · show DecF s.flags s.asg (newVar s IL IB ST EM).vars.toNat s.queue s.scores s.stable
     rw [hv]
     refine ⟨hd.queue.congr hgood, ⟨hr.qprev, hr.qnext⟩, hd.wf, hr.hpos, by have := hd.hvars; omega,
-      fun v hv' => ?_, fun hst v hv' h1 h2 => ?_, hd.ql.succ hF0 ⟨hr.qprev, hr.qnext⟩⟩
+      fun v hv' => ?_, fun hst v hv' h1 h2 => ?_, hd.vq.succ hF0 ⟨hr.qprev, hr.qnext⟩, hd.ssize⟩
     · obtain ⟨a, b⟩ := hd.sound v hv'; exact ⟨by omega, b⟩
     · exact hd.complete hst v (by have := ha.core.bound v h1; omega) h1 h2
 

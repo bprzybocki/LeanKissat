@@ -248,7 +248,17 @@ Code changes for provability (behavior-preserving, difftested `--plain`, `--basi
       * `DecF`: the VMTF queue's search pointer, last element and the links of good (not
         never-activated) variables are `DISCONNECT` or good (`QueueSpec`). The score heap is
         consistent (`HeapSpec`), contains only good variables, and in stable mode contains every
-        active unassigned variable.
+        active unassigned variable. The queue links exactly the active variables and satisfies
+        the search invariant `QVA` (`QueueVA`, 2026-12-07): the stamps increase along the list,
+        are positive and bounded by `queue.stamp`, the search stamp is the cursor's stamp (0 for a
+        disconnected cursor), and in focused mode every active variable after the cursor is
+        assigned (`kissat_update_queue`). The stamps are allocated with the links. Every queue
+        operation keeps `QVA` (dequeue, enqueue, move to front with stamp reassignment, putting
+        back unassigned variables, the decision walk, compaction renumbering the stamps, growing).
+        Mode switches: stable → focused resets the cursor (`toFocusedSwitch_sf`, needs an active
+        variable); the search starts in focused mode only from `stable = false` (the API states,
+        `reach_stable`; `lucky` and the analysis keep `stable`, `LuckyOut`, `CleanOut`);
+        `kissat_stop_search` clears `stable` only with every variable assigned (SAT).
     * Decisions: C has no assertion that the decision variable is active. The proof derives it:
       in stable mode from heap completeness and `unassigned ≠ 0` (the heap loop pops assigned
       variables only); in focused mode from the queue invariant; random decisions draw until an

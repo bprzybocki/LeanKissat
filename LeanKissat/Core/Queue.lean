@@ -1,6 +1,7 @@
 import LeanKissat.Core.Basic
 import LeanKissat.Util.U32Vec
 import LeanKissat.Util.LeastW
+import LeanKissat.Proofs.Vec
 
 /-
 VMTF queue (`queue.c/h`, `inlinequeue.h`, plus the queue walks of `decide.c` and
@@ -220,6 +221,120 @@ def lastEnqueuedUnassigned (q : Queue) (values : ByteArray)
 /-- Port of `add_unassigned_variable_back_to_queue` (backtrack.c, static; focused mode). -/
 @[inline] def addUnassignedBack (q : Queue) (idx : UInt32) : Queue :=
   if q.stamps.get! idx.toNat > q.searchStamp then q.updateQueue idx else q
+
+/-! ### Chains of links
+
+C walks the `next` links from `queue.first` until `DISCONNECT` (`compact_queue`, the stamp
+reassignment); it relies on the links being acyclic. The Lean loops take `ChainPre` (the chain
+reaches `DISCONNECT`) and recurse on the number of steps to it (`leastW`). -/
+
+theorem prevIter_succ (link : U32Vec) (n : Nat) (x : UInt32) :
+    prevIter link (n + 1) x = link.get! (prevIter link n x).toNat := rfl
+
+theorem prevIter_zero (link : U32Vec) (x : UInt32) : prevIter link 0 x = x := rfl
+
+/-- The `link` chain from `x` reaches `DISCONNECT`. -/
+def ChainPre (link : U32Vec) (x : UInt32) : Prop := ∃ n, prevIter link n x = DISCONNECT
+
+theorem chain_pos {link : U32Vec} {x : UInt32} (h : ChainPre link x) (hx : x ≠ DISCONNECT) : 0 < leastW h := by
+  rcases Nat.eq_zero_or_pos (leastW h) with e | e
+  · exfalso; have := (leastW_spec h).1; rw [e] at this; exact hx this
+  · exact e
+
+/-- A position whose link points to the start of the chain is not on the chain (before
+  `DISCONNECT`): otherwise the chain would cycle. -/
+theorem chain_avoid {link : U32Vec} {x j : UInt32} (h : ChainPre link x) (hj : link.get! j.toNat = x) :
+    ∀ i < leastW h, prevIter link i x ≠ j := by
+  intro i hi e
+  have hper : prevIter link (i + 1) x = x := by rw [prevIter_succ, e, hj]
+  have hne : ∀ n, prevIter link n x ≠ DISCONNECT := by
+    intro n
+    induction n using Nat.strongRecOn with
+    | _ n ih =>
+      by_cases hn : n ≤ i
+      · exact (leastW_spec h).2 n (by omega)
+      · obtain ⟨m, rfl⟩ : ∃ m, n = m + (i + 1) := ⟨n - (i + 1), by omega⟩
+        have e2 : prevIter link (m + (i + 1)) x = prevIter link m x := by
+          unfold prevIter at hper ⊢
+          rw [repeat_add_start, hper]
+        rw [e2]; exact ih m (by omega)
+  exact hne _ (leastW_spec h).1
+
+/-- Writing at a position that points to the start of the chain keeps the rest of the chain. -/
+theorem chain_set (v : UInt32) {link : U32Vec} {x j : UInt32} (h : ChainPre link x)
+    (hj : link.get! j.toNat = x) :
+    ∀ i, i + 1 ≤ leastW h → prevIter (link.set! j.toNat v) i (link.get! x.toNat) = prevIter link (i + 1) x := by
+  intro i
+  induction i with
+  | zero => intro _; rw [prevIter_zero, prevIter_succ, prevIter_zero]
+  | succ i ih =>
+    intro hi
+    rw [prevIter_succ, prevIter_succ (n := i + 1), ih (by omega)]
+    exact U32Vec.get!_set!_ne link j.toNat _ v
+      (fun e => chain_avoid h hj (i + 1) (by omega) (UInt32.toNat_inj.mp e).symm)
+
+theorem chainPre_set (v : UInt32) {link : U32Vec} {x j : UInt32} (h : ChainPre link x) (hx : x ≠ DISCONNECT)
+    (hj : link.get! j.toNat = x) : ChainPre (link.set! j.toNat v) (link.get! x.toNat) := by
+  have h1 := chain_pos h hx
+  refine ⟨leastW h - 1, ?_⟩
+  rw [chain_set v h hj _ (by omega), show leastW h - 1 + 1 = leastW h by omega]
+  exact (leastW_spec h).1
+
+theorem leastW_chainPre_set (v : UInt32) {link : U32Vec} {x j : UInt32} (h : ChainPre link x)
+    (hx : x ≠ DISCONNECT) (hj : link.get! j.toNat = x) :
+    ∀ h' : ChainPre (link.set! j.toNat v) (link.get! x.toNat), leastW h' < leastW h := by
+  intro h'
+  have h1 := chain_pos h hx
+  have := leastW_le h' (k := leastW h - 1) (by
+    rw [chain_set v h hj _ (by omega), show leastW h - 1 + 1 = leastW h by omega]
+    exact (leastW_spec h).1)
+  omega
+
+theorem chainPre_next {link : U32Vec} {x : UInt32} (h : ChainPre link x) (hx : x ≠ DISCONNECT) :
+    ChainPre link (link.get! x.toNat) := by
+  obtain ⟨k, hk⟩ := exists_succ_of h hx
+  exact ⟨k, by unfold prevIter at hk ⊢; rw [← repeat_succ_start]; exact hk⟩
+
+theorem leastW_chainPre_next {link : U32Vec} {x : UInt32} (h : ChainPre link x) (hx : x ≠ DISCONNECT) :
+    ∀ h' : ChainPre link (link.get! x.toNat), leastW h' < leastW h :=
+  fun h' => leastW_step (fun y => link.get! y.toNat) (fun y => y = DISCONNECT) x h hx h'
+
+/-- The write `*p = v` of `compact_queue`, where `p` is `&queue.first` (`pOld = none`) or
+  `&links[pOld].next`. -/
+@[inline] def cqWrite (q : Queue) (pOld : Option UInt32) (v : UInt32) : Queue :=
+  match pOld with
+  | none => { q with first := v }
+  | some j => { q with next := q.next.set! j.toNat v }
+
+/-- The visit of `idx` in the first loop of `compact_queue`: `l->prev = prev`,
+  `l->stamp = ++queue.stamp`, and the search cursor moved to `midx`. -/
+@[inline] def cqVisit (q : Queue) (idx midx prev : UInt32) : Queue :=
+  let stamp := q.stamp + 1
+  let q := { q with prev := q.prev.set! idx.toNat prev, stamps := q.stamps.set! idx.toNat stamp, stamp := stamp }
+  if idx == q.searchIdx then { q with searchIdx := midx, searchStamp := stamp } else q
+
+theorem cqVisit_next (q : Queue) (idx midx prev : UInt32) : (q.cqVisit idx midx prev).next = q.next := by
+  unfold cqVisit; dsimp only; split <;> rfl
+
+/-- After the write of `compact_queue`, the chain from the next variable is the rest of the chain. -/
+theorem cqWrite_pre {q : Queue} {pOld : Option UInt32} {idx : UInt32} (v : UInt32) (h : ChainPre q.next idx)
+    (hx : idx ≠ DISCONNECT) (hj : ∀ j, pOld = some j → q.next.get! j.toNat = idx) :
+    ChainPre (q.cqWrite pOld v).next ((q.cqWrite pOld v).next.get! idx.toNat) ∧
+    ∀ h' : ChainPre (q.cqWrite pOld v).next ((q.cqWrite pOld v).next.get! idx.toNat), leastW h' < leastW h := by
+  cases pOld with
+  | none => exact ⟨chainPre_next h hx, leastW_chainPre_next h hx⟩
+  | some j =>
+    have hj' := hj j rfl
+    have hne : j.toNat ≠ idx.toNat := fun e =>
+      chain_avoid h hj' 0 (chain_pos h hx) (UInt32.toNat_inj.mp e).symm
+    have e : (q.next.set! j.toNat v).get! idx.toNat = q.next.get! idx.toNat := U32Vec.get!_set!_ne _ _ _ _ hne
+    show ChainPre (q.next.set! j.toNat v) ((q.next.set! j.toNat v).get! idx.toNat) ∧
+      ∀ h' : ChainPre (q.next.set! j.toNat v) ((q.next.set! j.toNat v).get! idx.toNat), leastW h' < leastW h
+    rw [e]
+    exact ⟨chainPre_set v h hx hj', leastW_chainPre_set v h hx hj'⟩
+
+theorem disconnect_of_not {x : UInt32} (h : ¬ DISCONNECTED x = true) : x ≠ DISCONNECT := by
+  intro e; subst e; exact h (by decide)
 
 /-! ### Basic lemmas -/
 

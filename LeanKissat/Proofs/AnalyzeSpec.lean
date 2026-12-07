@@ -133,9 +133,11 @@ theorem foldl_mtf_ok {G : UInt32 → Prop} (act : UInt32 → Bool) (val : UInt32
       exact ⟨k1, k2.trans m1, k3.trans m2⟩
     · rw [ite_eq_right hx]; exact ih q h
 
-theorem foldl_mtf_ql {A : Nat → Bool} {n : Nat} (act : UInt32 → Bool) (val : UInt32 → Bool)
-    (hG : ∀ x, act x = true → x.toNat < n ∧ A x.toNat = true) : ∀ (L : List (UInt32 × UInt32)) (q : Queue),
-    Queue.QL A n q → Queue.QL A n (L.foldl (fun q x => if act x.1 then q.moveToFront x.1 (val x.1) else q) q) := by
+theorem foldl_mtf_qva {A : Nat → Bool} {n : Nat} {S : Nat → Bool} {stb : Bool} (act : UInt32 → Bool)
+    (val : UInt32 → Bool) (hG : ∀ x, act x = true → x.toNat < n ∧ A x.toNat = true)
+    (hval : ∀ x, act x = true → x.toNat < 2 ^ 31 → val x = S x.toNat) : ∀ (L : List (UInt32 × UInt32)) (q : Queue),
+    Queue.QVA A n S stb q →
+      Queue.QVA A n S stb (L.foldl (fun q x => if act x.1 then q.moveToFront x.1 (val x.1) else q) q) := by
   intro L
   induction L with
   | nil => intro q h; exact h
@@ -143,13 +145,33 @@ theorem foldl_mtf_ql {A : Nat → Bool} {n : Nat} (act : UInt32 → Bool) (val :
     intro q h
     simp only [List.foldl]
     by_cases hx : act x.1 = true
-    · rw [ite_eq_left hx]; exact ih _ (h.moveToFront (hG _ hx).1 (hG _ hx).2 _)
+    · rw [ite_eq_left hx]
+      exact ih _ (h.moveToFront (hG _ hx).1 (hG _ hx).2 (hval _ hx (h.small (hG _ hx).1 (hG _ hx).2)))
     · rw [ite_eq_right hx]; exact ih q h
+
+theorem foldl_mtf_ssize (act : UInt32 → Bool) (val : UInt32 → Bool) : ∀ (L : List (UInt32 × UInt32)) (q : Queue),
+    (L.foldl (fun q x => if act x.1 then q.moveToFront x.1 (val x.1) else q) q).stamps.size = q.stamps.size := by
+  intro L
+  induction L with
+  | nil => intro q; rfl
+  | cons x L ih =>
+    intro q
+    simp only [List.foldl]
+    by_cases hx : act x.1 = true
+    · rw [ite_eq_left hx, ih, Queue.moveToFront_ssize]
+    · rw [ite_eq_right hx]; exact ih q
 
 theorem dec_of_queue {f : U32Vec} {a : Asg} {n : Nat} {q q' : Queue} {h : Heap} {st : Bool}
     (hd : DecF f a n q h st) (hq : Queue.QOK (goodV f a n) q') (hp : q'.prev.size = q.prev.size)
-    (hn : q'.next.size = q.next.size) (hl : Queue.QL (actF f) n q') : DecF f a n q' h st :=
-  ⟨hq, by rw [hp, hn]; exact hd.qsize, hd.wf, hd.hsize, hd.hvars, hd.sound, hd.complete, hl⟩
+    (hn : q'.next.size = q.next.size) (hl : Queue.QVA (actF f) n (asgF a) st q')
+    (hs : q'.stamps.size = q.stamps.size) : DecF f a n q' h st :=
+  ⟨hq, by rw [hp, hn]; exact hd.qsize, hd.wf, hd.hsize, hd.hvars, hd.sound, hd.complete, hl,
+    by rw [hs, hp]; exact hd.ssize⟩
+
+/-- `value (LIT i) != 0` is `asgF` on a variable index below `2^31`. -/
+theorem value_asgF (s : Solver) (x : UInt32) (h : x.toNat < 2 ^ 31) :
+    (s.value (LIT x) != 0) = asgF s.asg x.toNat := by
+  unfold value asgF; rw [Queue.lit_toNat x h]
 
 /-- The heap facts kept by score bumping. -/
 def HOK (n : Nat) (h0 h : Heap) : Prop := Heap.WF h ∧ n ≤ h.pos.size ∧ h.vars ≤ n ∧ h.cont = h0.cont
@@ -213,11 +235,13 @@ theorem bumpAnalyzed_dec {s : Solver} {n : Nat} (hA : ActF s.flags s.asg n)
     unfold moveAnalyzedToFront
     dsimp only
     rw [← Array.foldl_toList]
-    refine dec_of_queue hd ?_ ?_ ?_ ?_
+    refine dec_of_queue hd ?_ ?_ ?_ ?_ ?_
     · exact (foldl_mtf_ok s.isActive (fun i => s.value (LIT i) != 0) hG _ _ hd.queue).1
     · exact (foldl_mtf_ok s.isActive (fun i => s.value (LIT i) != 0) hG _ _ hd.queue).2.1
     · exact (foldl_mtf_ok s.isActive (fun i => s.value (LIT i) != 0) hG _ _ hd.queue).2.2
-    · exact foldl_mtf_ql s.isActive (fun i => s.value (LIT i) != 0) (fun x hx => ⟨hb x hx, hx⟩) _ _ hd.ql
+    · exact foldl_mtf_qva s.isActive (fun i => s.value (LIT i) != 0) (fun x hx => ⟨hb x hx, hx⟩)
+        (fun x _ h31 => value_asgF s x h31) _ _ hd.vq
+    · exact foldl_mtf_ssize s.isActive (fun i => s.value (LIT i) != 0) _ _
   · unfold bumpAnalyzedVariableScores
     dsimp only
     have h1 := bumpScoresLoop_hok { s with scores := {} } hb s.scores s.analyzed.size _ 0 s.scores s.scinc rfl
@@ -228,7 +252,7 @@ theorem bumpAnalyzed_dec {s : Solver} {n : Nat} (hA : ActF s.flags s.asg n)
       s.analyzed.size).1 ({ s with scores := {} }.bumpScoresLoop s.scores s.scinc 0 s.analyzed.size).2).1 = H at h2
     obtain ⟨w1, w2, w3, w4⟩ := h2
     refine ⟨hd.queue, hd.qsize, w1, w2, w3, fun v hv => hd.sound v (by rw [← w4]; exact hv),
-      fun hst v hv ha hu => by rw [w4]; exact hd.complete hst v hv ha hu, hd.ql⟩
+      fun hst v hv ha hu => by rw [w4]; exact hd.complete hst v hv ha hu, hd.vq, hd.ssize⟩
 
 theorem bumpAnalyzed_cases (s : Solver) :
     (∃ q, s.bumpAnalyzed = { s with queue := q }) ∨ (∃ h f, s.bumpAnalyzed = { s with scores := h, scinc := f }) := by
@@ -319,6 +343,7 @@ structure AOut (Φ : (Nat → Bool) → Prop) (s0 t : Solver) : Prop where
   refs : ∀ r ∈ s0.refsL, r ∈ t.refsL
   act : ActInv s0 → ActInv t
   x : XInv s0 → XInv t
+  stable : t.stable = s0.stable
 
 /-- Resetting after learning. -/
 theorem resetAnalysis_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInv Φ s) (hinv : ∀ c, s.InDB c → s.InvS c)
@@ -344,7 +369,8 @@ theorem resetAnalysis_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SIn
     intro i b hb hne; rw [hab, r3 i b hne hb]
   have hrem : ∀ i, s2.abit i ABits.removable = false := by intro i; rw [hab]; exact r2 i
   refine ⟨⟨hAF.sinv hs, fun c hc => ?_, ?_, fun i b hb' => ?_, hcl2, hAF.flg, hAF.irrMono, hAF.marks, fun hl => hl.congr hAF.ll hAF.refsL,
-    fun r hr => by rw [hAF.refsL]; exact hr, ActInv.of_key hAF.actKey, XInv.of_af hAF⟩, fun i => hbit i _ anaBit_analyzed (by decide),
+    fun r hr => by rw [hAF.refsL]; exact hr, ActInv.of_key hAF.actKey, XInv.of_af hAF, hAF.stable⟩,
+    fun i => hbit i _ anaBit_analyzed (by decide),
     by rw [hana2, r5], hAF⟩
   · unfold InvS; rw [hAF.invSAt, hAF.propagate]; exact hinv c ((hAF.inDB c).mp hc)
   · intro b hb i hi
@@ -629,7 +655,8 @@ theorem learnDeduced_of {Φ : (Nat → Bool) → Prop} {s0 : Solver} {c : CRef} 
       fun ha => r.act (lo.act (fun y hy => by
         have hy' := M.lits y hy
         rw [M.af.act]; exact act_of_false ha.core hb.inv.core (hb.valid_false hy'.1) hy'.1 hy'.2)
-        (ActInv.of_key M.af.actKey ha)), fun hx => r.x (lo.x (XInv.of_af M.af hx))⟩
+        (ActInv.of_key M.af.actKey ha)), fun hx => r.x (lo.x (XInv.of_af M.af hx)),
+      r.stable.trans (lo.stable.trans M.af.stable)⟩
 
 theorem learnDeduced_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {c : CRef} {L : Nat} (hA : APre Φ s0 c L)
     (hS0 : SInvA Φ s0) (hst0 : StaleOK s0) (hP : ∀ d, s0.InDB d → s0.InvSAt (s0.framesL[L - 1]!) d) (hw : s0.watching = true)
@@ -667,6 +694,7 @@ structure CleanOut (Φ : (Nat → Bool) → Prop) (s0 t : Solver) : Prop where
   refs : ∀ r ∈ s0.refsL, r ∈ t.refsL
   act : ActInv s0 → ActInv t
   x : XInv s0 → XInv t
+  stable : t.stable = s0.stable
 
 theorem finish_flags (s : Solver) :
     s.finishAnalysis.overflowed = s.overflowed ∧ s.finishAnalysis.outOfResources = s.outOfResources := by
@@ -706,7 +734,8 @@ theorem finish_clean {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (h : AOut Φ
     f1.flg.trans (hflg.trans h.incons), h.mono.trans ((IrrMono.of_eq hS.asg hS.arena hS.watches).trans f1.irrMono),
     f1.marks.trans (hmk.trans h.marks), fun hl => (h.ll hl).congr (f1.ll.trans hll) (f1.refsL.trans hrf),
     fun r hr => by rw [f1.refsL, hrf]; exact h.refs r hr, fun ha => ActInv.of_key f1.actKey (hact (h.act ha)),
-    fun hx => XInv.of_af f1 ((h.x hx).congr (s := t) hS.arena hS.watches (by rw [← hm]))⟩
+    fun hx => XInv.of_af f1 ((h.x hx).congr (s := t) hS.arena hS.watches (by rw [← hm])),
+    f1.stable.trans ((show m.stable = t.stable by rw [← hm]).trans h.stable)⟩
   · unfold InvS; rw [f1.invSAt, f6, hS.invSAt]
     exact h.invS c ((hS.inDB c).mp ((f1.inDB c).mp hc))
   · by_cases e : b = ABits.analyzed
@@ -790,25 +819,28 @@ structure CRel (s t : Solver) : Prop where
   refs : ∀ r ∈ s.refsL, r ∈ t.refsL
   act : ActInv s → ActInv t
   x : XInv s → XInv t
+  stable : t.stable = s.stable
 
 theorem CRel.trans {a b c : Solver} (h1 : CRel a b) (h2 : CRel b c) : CRel a c :=
   ⟨h2.incons.trans h1.incons, h1.mono.trans h2.mono, h2.marks.trans h1.marks, fun h => h2.ll (h1.ll h),
-   fun r hr => h2.refs r (h1.refs r hr), fun h => h2.act (h1.act h), fun h => h2.x (h1.x h)⟩
+   fun r hr => h2.refs r (h1.refs r hr), fun h => h2.act (h1.act h), fun h => h2.x (h1.x h),
+   h2.stable.trans h1.stable⟩
 
 theorem CRel.cleanOut {Φ : (Nat → Bool) → Prop} {s t u : Solver} (h1 : CRel s t) (h2 : CleanOut Φ t u) : CleanOut Φ s u :=
   ⟨h2.inv, h2.invS, h2.clean, h2.clauseEmpty, h2.incons.trans h1.incons, h1.mono.trans h2.mono,
    h2.marks.trans h1.marks, fun h => h2.ll (h1.ll h), fun r hr => h2.refs r (h1.refs r hr), fun h => h2.act (h1.act h),
-   fun h => h2.x (h1.x h)⟩
+   fun h => h2.x (h1.x h), h2.stable.trans h1.stable⟩
 
 theorem AF.crel {t s : Solver} (h : AF t s) : CRel s t :=
   ⟨h.flg, h.irrMono, h.marks, fun hl => hl.congr h.ll h.refsL, fun r hr => by rw [h.refsL]; exact hr,
-   fun ha => ActInv.of_key h.actKey ha, XInv.of_af h⟩
+   fun ha => ActInv.of_key h.actKey ha, XInv.of_af h, h.stable⟩
 
 theorem ONext.crel {Φ : (Nat → Bool) → Prop} {s t : Solver} {c : CRef} {L : Nat} (h : ONext Φ s t c L) : CRel s t := by
   have hflg : Flg t = Flg s := by
     unfold Flg; rw [h.fr.options, h.fr.inconsistent, h.fr.watching, h.fr.probing, h.fr.importLit, h.fr.importBits,
       h.fr.vars, h.fr.exportMap, h.fr.extend, h.fr.extended, h.fr.eliminated, h.fr.etrail]
-  exact ⟨hflg, h.mono, h.fr.marks, fun hl => hl.congr h.fr.ll h.refs, fun r hr => by rw [h.refs]; exact hr, h.act, h.x⟩
+  exact ⟨hflg, h.mono, h.fr.marks, fun hl => hl.congr h.fr.ll h.refs, fun r hr => by rw [h.refs]; exact hr, h.act, h.x,
+    h.fr.stable⟩
 
 /-- The next analysis round after on-the-fly strengthening. -/
 theorem otfs_finish {Φ : (Nat → Bool) → Prop} {s3 t : Solver} {c : CRef} {L : Nat} (N : ONext Φ s3 t c L)
@@ -876,7 +908,8 @@ theorem otfs_finish {Φ : (Nat → Bool) → Prop} {s3 t : Solver} {c : CRef} {L
   have hinvm := hS.sinvA hinv7
   have hcr1 : CRel t7 m := by
     refine ⟨by rw [← hm]; rfl, IrrMono.of_eq hS.asg hS.arena hS.watches, by rw [← hm], fun hl => by rw [← hm]; exact hl,
-      fun r hr => by rw [← hm]; exact hr, fun ha => ?_, fun hx => by rw [← hm]; exact hx.congr (s := t7) rfl rfl rfl⟩
+      fun r hr => by rw [← hm]; exact hr, fun ha => ?_, fun hx => by rw [← hm]; exact hx.congr (s := t7) rfl rfl rfl,
+      by rw [← hm]⟩
     rw [← hm]; exact ⟨ha.core, ha.db, finishAnalysis_dec ha.core ha.dec, ha.units.congr rfl rfl rfl rfl rfl rfl (fun _ => rfl), ha.ext⟩
   have hcr : CRel t t7.finishAnalysis := A7.crel.trans (hcr1.trans f1.crel)
   have hlevu : t7.finishAnalysis.level.toNat = L := by rw [f1.level, hS.level, A7.level, hlev]
@@ -943,7 +976,7 @@ theorem analyzeStep_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} 
         (by rcases hb with rfl | rfl | rfl <;> simp [AnaBit]), by rw [hcl]; exact h.clauseEmpty, hinc, lo.mono,
         lo.marks, lo.ll, lo.refs, lo.act (fun y hy => by
           rw [show s.clause.view = [] from List.eq_nil_of_length_eq_zero (by simp [h.clauseEmpty])] at hy
-          simp at hy), lo.x⟩
+          simp at hy), lo.x, lo.stable⟩
     · have : forced = false := h1; rw [this] at hf; exact absurd hf (by simp)
   rename_i hf
   have hff : forced = false := by simpa using hf
@@ -995,7 +1028,8 @@ theorem analyzeStep_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} 
       exact finish_clean ⟨fo.inv, fo.invS, fo.listed, fo.others, fo.clauseEmpty, fo.incons.trans hinc,
         hap.mono.trans fo.mono, fo.marks.trans hap.marks,
         fun hl => hl.congr (fo.ll.trans hap.ll) (by rw [fo.refs, hap.refs]),
-        fun r hr => by rw [fo.refs, hap.refs]; exact hr, fun ha => fo.act (hap.act ha), fun hx => fo.x (hap.x hx)⟩
+        fun r hr => by rw [fo.refs, hap.refs]; exact hr, fun ha => fo.act (hap.act ha), fun hx => fo.x (hap.x hx),
+        fo.stable.trans hap.stable⟩
   · -- first-UIP deduction
     rename_i h1
     have hL2 : 2 ≤ cl.toNat := by
@@ -1005,7 +1039,7 @@ theorem analyzeStep_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} 
     have hA : APreO Φ s1 c cl.toNat := ⟨⟨hap.inv, by rw [hap.level], hpos⟩, hap.conflict, hclean1,
       by rw [hcl1]; exact h.clauseEmpty, hap.hasL, hap.stp⟩
     have hcr1 : CRel s s1 := ⟨flg_of_anaSide hap.ana, hap.mono, hap.marks, fun hl => hl.congr hap.ll hap.refs,
-      fun r hr => by rw [hap.refs]; exact hr, hap.act, hap.x⟩
+      fun r hr => by rw [hap.refs]; exact hr, hap.act, hap.x, hap.stable⟩
     obtain ⟨P, hP, hD⟩ := deduceFirstUip_specO hA
     generalize s1.deduceFirstUipClause c = D at hD ⊢
     obtain ⟨o, s2⟩ := D
@@ -1113,7 +1147,8 @@ theorem analyze_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} (h :
   -- the analysis loop: each round either finishes or continues with a strengthened conflict
   have hcr0 : CRel s s1 := ⟨hinc1, IrrMono.of_eq hq.same.asg hq.same.arena hq.same.watches, hq.marks,
     fun hl => hl.congr hq.ll (by unfold refsL; rw [hq.same.arena]),
-    fun r hr => by unfold refsL at *; rw [hq.same.arena]; exact hr, fun ha => ActInv.of_key hq.actKey ha, hq.xinv⟩
+    fun r hr => by unfold refsL at *; rw [hq.same.arena]; exact hr, fun ha => ActInv.of_key hq.actKey ha, hq.xinv,
+    hq.hq.2.2.1⟩
   have hloop : ∀ (t : Solver) (c : CRef), AStepPre Φ t c → CRel s t →
       ((t.analyzeLoop c).1 = -1 → ¬ ∃ β, Φ β) ∧ ((t.analyzeLoop c).1 = 1 ∨ (t.analyzeLoop c).1 = -1) ∧
       ((t.analyzeLoop c).1 = 1 → (t.analyzeLoop c).2.overflowed = true ∨

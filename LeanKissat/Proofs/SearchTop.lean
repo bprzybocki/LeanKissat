@@ -56,7 +56,7 @@ theorem initTiers_sf (u : Solver) : SFr u.initTiers u := (initTier_sf _ _).trans
 
 /-- The initial mode of `start_search` (stable iff `stable = 2`), with `kissat_update_scores`
   in stable mode. -/
-theorem startMode_sf (s : Solver) (hn : s.vars.toNat < 2 ^ 30) :
+theorem startMode_sf (s : Solver) (hn : s.vars.toNat < 2 ^ 30) (hs0 : s.stable = false) :
     SFr s.searchesInc.initAverages.classify.stableInit s := by
   have hF : SFrF s.searchesInc.initAverages.classify s :=
     (classify_sf _).fields.trans ((initAverages_sf _).fields.trans (searchesInc_fields s))
@@ -71,15 +71,18 @@ theorem startMode_sf (s : Solver) (hn : s.vars.toNat < 2 ^ 30) :
   · rename_i hst
     exact stableScores_sf s _ ((initReluctant_sf _).fields.trans hF) hq hh hf hv hst hn
   · rename_i hst
-    exact toFocused_sf hF hq hh (by simpa using hst)
+    exact toFocused_sf hF hq hh (by simpa using hst) hs0
 
-theorem startSearch_sf (s : Solver) (hn : s.vars.toNat < 2 ^ 30) : SFr s.startSearch s := by
+theorem startSearch_sf (s : Solver) (hn : s.vars.toNat < 2 ^ 30) (hs0 : s.stable = false) :
+    SFr s.startSearch s := by
   unfold startSearch
-  exact (setSeed_sf _).trans ((initLimits_sf _).trans ((initTiers_sf _).trans (startMode_sf s hn)))
+  exact (setSeed_sf _).trans ((initLimits_sf _).trans ((initTiers_sf _).trans (startMode_sf s hn hs0)))
 
-theorem stopSearch_sf (s : Solver) : SFr s.stopSearch s := by
+/-- Leaving the search with every variable assigned (`kissat_stop_search` clears `stable`). -/
+theorem stopSearch_sf (s : Solver) (hall : s.asg.unassigned = 0) : SFr s.stopSearch s := by
   unfold stopSearch
-  exact toFocused_sf ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ rfl rfl rfl
+  exact SFrF.sfr ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    (fun hA hD => hD.toFocused (hD.vq.focus_of_all (hA.all_assigned hall)))
 
 end Solver
 end LeanKissat

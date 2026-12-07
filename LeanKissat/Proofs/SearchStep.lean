@@ -232,7 +232,7 @@ theorem updateScoresLoop_spec {f : U32Vec} {a : Asg} {n : Nat} {q : Queue} (hn :
         obtain ⟨u1, u2, _, _, _, u6, u7⟩ := Heap.push_spec s.scores hw.wf idx
           (by rw [hidx]; have := hw.hsize; omega) hcond.2 (by omega)
         rw [hidx] at u7
-        refine ⟨rfl, hf, ⟨hw.queue, hw.qsize, u1, by rw [u2]; exact hw.hsize, by show (s.scores.push idx).vars ≤ n; omega, fun v hv' => ?_, hw.ql⟩, ?_⟩
+        refine ⟨rfl, hf, ⟨hw.queue, hw.qsize, u1, by rw [u2]; exact hw.hsize, by show (s.scores.push idx).vars ≤ n; omega, fun v hv' => ?_, hw.ql, hw.ssize⟩, ?_⟩
         · rw [u6] at hv'
           simp only [Bool.or_eq_true, beq_iff_eq] at hv'
           rcases hv' with hv' | rfl
@@ -269,11 +269,11 @@ theorem updateScoresLoop_spec {f : U32Vec} {a : Asg} {n : Nat} {q : Queue} (hn :
 /-- `kissat_update_scores` puts every active variable on the heap. -/
 theorem updateScores_spec (s : Solver) (hn : s.vars.toNat < 2 ^ 30) {f : U32Vec} {a : Asg} {q : Queue}
     (hf : actF s.flags = actF f) (hb : ∀ v, actF f v = true → v < s.vars.toNat)
-    (hw : DecW f a s.vars.toNat q s.scores) (st : Bool) :
+    (hw : DecW f a s.vars.toNat q s.scores) (st : Bool) (hv : Queue.QVA (actF f) s.vars.toNat (asgF a) st q) :
     s.updateScores = { s with scores := s.updateScores.scores } ∧
     DecF f a s.vars.toNat q s.updateScores.scores st := by
   obtain ⟨r1, r2, r3⟩ := updateScoresLoop_spec hn hb s 0 hf hw (fun v hv => absurd hv (by omega))
-  exact ⟨r1, r2.toF st (fun _ v hv ha _ => r3 v hv ha)⟩
+  exact ⟨r1, r2.toF st (fun _ v hv ha _ => r3 v hv ha) hv⟩
 
 theorem updateScoresLoop_eq (n : Nat) : ∀ (s : Solver) (i : Nat),
     updateScoresLoop n s i = { s with scores := (updateScoresLoop n s i).scores } := by
@@ -289,7 +289,7 @@ theorem updateScoresLoop_eq (n : Nat) : ∀ (s : Solver) (i : Nat),
 theorem updateScores_sf (s : Solver) (hn : s.vars.toNat < 2 ^ 30) : SFr s.updateScores s := by
   have e : s.updateScores = { s with scores := s.updateScores.scores } := updateScoresLoop_eq _ s 0
   have hd : DecStep s.updateScores s := fun hA hD => by
-    have := (updateScores_spec s hn rfl hA.bound hD.toW s.stable).2
+    have := (updateScores_spec s hn rfl hA.bound hD.toW s.stable hD.vq).2
     rw [e]; exact this
   have hf : SFrF s.updateScores s := by
     rw [e]; exact ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
@@ -328,15 +328,17 @@ theorem updateModeLimit_q (s : Solver) (d : UInt64) :
       conflictsPlus_stable]
     exact hu
 
-theorem resetSearch_sf (s : Solver) : SFr { s with queue := s.queue.resetSearch } s :=
-  ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun _ hD =>
-    ⟨Queue.resetSearch_ok hD.queue, hD.qsize, hD.wf, hD.hsize, hD.hvars, hD.sound, hD.complete,
-      hD.ql.resetSearch⟩, rfl, rfl⟩
+/-- Resetting the search cursor (`kissat_reset_search_of_queue`, on a non-empty queue). -/
+theorem resetSearch_sf (s : Solver) (hu : s.asg.unassigned ≠ 0) : SFr { s with queue := s.queue.resetSearch } s :=
+  ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun hA hD => by
+    obtain ⟨v, hv, h1, _⟩ := hA.exists_active hu
+    exact ⟨Queue.resetSearch_ok hD.queue, hD.qsize, hD.wf, hD.hsize, hD.hvars, hD.sound, hD.complete,
+      hD.vq.resetSearch ⟨v, hv, h1⟩ s.vars.toNat_lt, hD.ssize⟩, rfl, rfl⟩
 
-/-- Switching to focused mode drops the heap completeness requirement. -/
+/-- Staying in focused mode. -/
 theorem toFocused_sf {s t : Solver} (h : SFrF t s) (hq : t.queue = s.queue) (hh : t.scores = s.scores)
-    (hs : t.stable = false) : SFr t s :=
-  h.sfr (fun _ hD => by rw [hq, hh, hs]; exact hD.toW.toF false (fun e => by simp at e))
+    (hs : t.stable = false) (hs0 : s.stable = false) : SFr t s :=
+  h.sfr (fun _ hD => by rw [hq, hh, hs]; rw [hs0] at hD; exact hD)
 
 /-- `kissat_update_scores` on a stable-mode state re-establishes the heap completeness. -/
 theorem stableScores_sf (s0 Y : Solver) (hY : SFrF Y s0) (yq : Y.queue = s0.queue)
@@ -346,7 +348,7 @@ theorem stableScores_sf (s0 Y : Solver) (hY : SFrF Y s0) (yq : Y.queue = s0.queu
   refine ((updateScores_sf _ hnY).fields.trans hY).sfr (fun hA hD => ?_)
   have e := updateScoresLoop_eq Y.vars.toNat Y 0
   obtain ⟨_, hd⟩ := updateScores_spec Y hnY (f := s0.flags) (a := s0.asg) (q := s0.queue) (by rw [yf])
-    (fun v hv => by rw [yv]; exact hA.bound v hv) (by rw [yv, yh]; exact hD.toW) true
+    (fun v hv => by rw [yv]; exact hA.bound v hv) (by rw [yv, yh]; exact hD.toW) true (by rw [yv]; exact hD.vq.stable)
   have eq' : Y.updateScores.queue = s0.queue := by unfold updateScores; rw [e]; exact yq
   have es : Y.updateScores.stable = true := by unfold updateScores; rw [e]; exact ys
   rw [eq', es]; rw [yv] at hd; exact hd
@@ -360,18 +362,63 @@ theorem toStable_sf (s0 Z : Solver) (d : UInt64) (hZ : SFrF Z s0) (hZq : Z.queue
   exact stableScores_sf s0 _ ((initReluctant_sf _).fields.trans ((updateModeLimit_sf _ _).fields.trans hZ))
     (q1.trans hZq) (q2.trans hZh) (q3.trans hZf) (q5.trans hZv) (q6.trans hZs) hn
 
-theorem switchSearchMode_sf (s : Solver) (hn : s.vars.toNat < 2 ^ 30) : SFr s.switchSearchMode s := by
-  unfold switchSearchMode
-  dsimp only
-  refine (startRandomSequence_sf _).trans ?_
-  refine (modifyAverages_sf _ _).trans ?_
+/-- The mode-dependent part of `kissat_switch_search_mode`. -/
+def switchTail (s : Solver) (δ : UInt64) : Solver :=
+  if s.stable then
+    let u := { s with stable := false }.updateModeLimit δ
+    ({ u with queue := u.queue.resetSearch } : Solver).updateFocusedRestartLimit
+  else ({ s with stable := true }.updateModeLimit δ).initReluctant.updateScores
+
+/-- The start of `kissat_switch_search_mode`. -/
+def switchPre (t : Solver) : Solver :=
+  { INC! t switched with
+    limits := { (INC! t switched).limits with modeCount := (INC! t switched).limits.modeCount + 1 } }
+
+/-- The end of `kissat_switch_search_mode`. -/
+def switchFinish (g : Solver) : Solver :=
+  (g.modifyAverages fun a => { a with savedDecisions := g.stats.decisions }).startRandomSequence
+
+theorem switchSearchMode_eq (t : Solver) :
+    t.switchSearchMode =
+      switchFinish (switchTail (switchPre t) ((switchPre t).stats.search_ticks - (switchPre t).mode.ticks)) := by
+  unfold switchSearchMode switchTail switchPre switchFinish; rfl
+
+/-- Switching from stable to focused mode resets the search cursor (`kissat_reset_search_of_queue`). -/
+theorem toFocusedSwitch_sf (s : Solver) (d : UInt64) (hu : s.asg.unassigned ≠ 0) :
+    SFr ({ (({ s with stable := false } : Solver).updateModeLimit d) with
+      queue := (({ s with stable := false } : Solver).updateModeLimit d).queue.resetSearch } : Solver) s := by
+  obtain ⟨q1, q2, -, -, -, q6⟩ := updateModeLimit_q ({ s with stable := false } : Solver) d
+  have h1 : SFrF ({ s with stable := false } : Solver) s :=
+    ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  have h2 : SFrF (({ s with stable := false } : Solver).updateModeLimit d) s := (updateModeLimit_sf _ d).fields.trans h1
+  have h3 : SFrF ({ (({ s with stable := false } : Solver).updateModeLimit d) with
+      queue := (({ s with stable := false } : Solver).updateModeLimit d).queue.resetSearch } : Solver)
+      (({ s with stable := false } : Solver).updateModeLimit d) :=
+    ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  have hF := h3.trans h2
+  refine hF.sfr (fun hA hD => ?_)
+  change DecF s.flags s.asg s.vars.toNat ((({ s with stable := false } : Solver).updateModeLimit d).queue.resetSearch)
+    (({ s with stable := false } : Solver).updateModeLimit d).scores
+    (({ s with stable := false } : Solver).updateModeLimit d).stable
+  rw [q1, q2, q6]
+  obtain ⟨v, hv, h1, _⟩ := hA.exists_active hu
+  exact ⟨Queue.resetSearch_ok hD.queue, hD.qsize, hD.wf, hD.hsize, hD.hvars, hD.sound, fun e => by simp at e,
+    hD.vq.resetSearch ⟨v, hv, h1⟩ s.vars.toNat_lt, hD.ssize⟩
+
+theorem switchPre_sf (s : Solver) : SFr (switchPre s) s :=
+  ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, rfl, rfl, DecStep.of_eq rfl rfl rfl,
+    rfl, rfl⟩
+
+theorem switchSearchMode_sf (s : Solver) (hn : s.vars.toNat < 2 ^ 30) (hu : s.asg.unassigned ≠ 0) :
+    SFr s.switchSearchMode s := by
+  rw [switchSearchMode_eq]
+  unfold switchFinish
+  refine (startRandomSequence_sf _).trans ((modifyAverages_sf _ _).trans ?_)
+  unfold switchTail
   split
-  · refine (updateFocusedRestartLimit_sf _).trans ?_
-    refine (resetSearch_sf _).trans ?_
-    refine (updateModeLimit_sf _ _).trans ?_
-    exact toFocused_sf ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ rfl rfl rfl
+  · exact (updateFocusedRestartLimit_sf _).trans ((toFocusedSwitch_sf (switchPre s) _ hu).trans (switchPre_sf s))
   · -- to stable mode: `kissat_update_scores` puts every active variable on the heap
-    refine toStable_sf _ _ _ ?_ ?_ ?_ ?_ ?_ ?_ hn
+    refine toStable_sf s _ _ ?_ ?_ ?_ ?_ ?_ ?_ hn
     · exact ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
     all_goals rfl
 
@@ -417,9 +464,9 @@ theorem sortActive_act (s : Solver) (w : FloatArray) :
 theorem dec_of_queue2 {f : U32Vec} {a : Asg} {n : Nat} {q q' : Queue} {h : Heap} {st : Bool}
     (hd : DecF f a n q h st)
     (hq : Queue.QOK (goodV f a n) q' ∧ q'.prev.size = q.prev.size ∧ q'.next.size = q.next.size ∧
-      Queue.QL (actF f) n q') :
+      Queue.QVA (actF f) n (asgF a) st q' ∧ q'.stamps.size = q.stamps.size) :
     DecF f a n q' h st :=
-  dec_of_queue hd hq.1 hq.2.1 hq.2.2.1 hq.2.2.2
+  dec_of_queue hd hq.1 hq.2.1 hq.2.2.1 hq.2.2.2.1 hq.2.2.2.2
 
 theorem reorderFocused_sf (s : Solver) : SFr s.reorderFocused s := by
   have hact := sortActive_act s s.computeWeights
@@ -428,7 +475,8 @@ theorem reorderFocused_sf (s : Solver) : SFr s.reorderFocused s := by
   refine ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun hA hD => ?_, rfl, rfl⟩
   refine dec_of_queue2 hD ?_
   apply forIn_range_inv' (fun q : Queue => Queue.QOK (goodV s.flags s.asg s.vars.toNat) q ∧
-    q.prev.size = s.queue.prev.size ∧ q.next.size = s.queue.next.size ∧ Queue.QL (actF s.flags) s.vars.toNat q)
+    q.prev.size = s.queue.prev.size ∧ q.next.size = s.queue.next.size ∧
+    Queue.QVA (actF s.flags) s.vars.toNat (asgF s.asg) s.stable q ∧ q.stamps.size = s.queue.stamps.size)
   · intro i q hi hq
     try dsimp only
     have hg : goodV s.flags s.asg s.vars.toNat ((s.sortActiveVariablesByWeight s.computeWeights).get! i) := by
@@ -437,8 +485,9 @@ theorem reorderFocused_sf (s : Solver) : SFr s.reorderFocused s := by
     obtain ⟨m1, m2⟩ := Queue.moveToFront_sizes q ((s.sortActiveVariablesByWeight s.computeWeights).get! i)
       (({ s with queue := {} } : Solver).value (LIT ((s.sortActiveVariablesByWeight s.computeWeights).get! i)) != 0)
     exact ⟨Queue.moveToFront_ok hq.1 hg _, m1.trans hq.2.1, m2.trans hq.2.2.1,
-      hq.2.2.2.moveToFront hg.1 (hact i hi) _⟩
-  · exact ⟨hD.queue, rfl, rfl, hD.ql⟩
+      hq.2.2.2.1.moveToFront hg.1 (hact i hi) (value_asgF _ _ (hq.2.2.2.1.small hg.1 (hact i hi))),
+      (Queue.moveToFront_ssize _ _ _).trans hq.2.2.2.2⟩
+  · exact ⟨hD.queue, rfl, rfl, hD.vq, rfl⟩
 
 theorem update_hok {n : Nat} {h0 h : Heap} (hh : HOK n h0 h) {idx : UInt32} (hi : idx.toNat < n) (sc : Float) :
     HOK n h0 (h.update idx sc) := by
@@ -448,7 +497,7 @@ theorem update_hok {n : Nat} {h0 h : Heap} (hh : HOK n h0 h) {idx : UInt32} (hi 
 theorem dec_of_heap {f : U32Vec} {a : Asg} {n : Nat} {q : Queue} {h h' : Heap} {st : Bool}
     (hd : DecF f a n q h st) (hh : HOK n h h') : DecF f a n q h' st :=
   ⟨hd.queue, hd.qsize, hh.1, hh.2.1, hh.2.2.1, fun v hv => hd.sound v (by rw [← hh.2.2.2]; exact hv),
-    fun hst v hv h1 h2 => by rw [hh.2.2.2]; exact hd.complete hst v hv h1 h2, hd.ql⟩
+    fun hst v hv h1 h2 => by rw [hh.2.2.2]; exact hd.complete hst v hv h1 h2, hd.vq, hd.ssize⟩
 
 theorem reorderStable_sf (s : Solver) : SFr s.reorderStable s := by
   unfold reorderStable rescaleScores
@@ -921,7 +970,7 @@ theorem searchStepNone_spec {Φ : (Nat → Bool) → Prop} {I : Solver → Prop}
   rw [dite_eq_right_of_eq_false (eq_false hrd)]
   by_cases hsw : t.switchingSearchMode = true
   · rw [ite_eq_left hsw]
-    have := switchSearchMode_sf t (by have := h.inv.ws.varsBound; omega)
+    have := switchSearchMode_sf t (by have := h.inv.ws.varsBound; omega) hun
     exact ⟨fun e => by simp at e, fun e => by simp at e, fun _ => Or.inr ⟨Φ, this.searchInv h,
       this.imono.cont (this.searchInv h).inv.core, by rw [Flg.inconsistent this.flg]; exact hc0⟩⟩
   rw [ite_eq_right hsw]

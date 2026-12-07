@@ -887,7 +887,7 @@ theorem LOut.trans_eout {Φ : (Nat → Bool) → Prop} {s t u : Solver} (h : LOu
    fun hc ha => (h.act hc ha).of_db (by rw [e.fq.flags]) e.asg (by
      have := e.ana; simp only [anaSide, Prod.mk.injEq] at this; exact this.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1)
      e.fq.queue e.fq.scores e.fq.stable (by rw [e.fq.flags]) e.fq.ukey (fun c hc => Or.inl (e.db c hc)),
-   fun hx => e.x (h.x hx)⟩
+   fun hx => e.x (h.x hx), e.fq.stable.trans h.stable⟩
 
 theorem LOut.insertLL {Φ : (Nat → Bool) → Prop} {s t : Solver} {r : Ref} (h : LOut Φ s t)
     (hr : r ∈ t.refsL) (hl : LLOK t) : LOut Φ s (t.insertLastLearned r) := by

@@ -123,3 +123,20 @@ The step lemmas need the search invariants. The loop therefore takes
 `inv_after_none`). `search` (`Exec/Search.lean`) derives it from `SearchPre` of the state
 handed to `kissat_search`, and `solve` (`Exec/Solve.lean`) derives `SearchPre` from the API
 calls (`Reach`).
+
+## Inner loops with semantic termination (2026-12-06)
+Loops whose termination in C rests on a solver invariant take that invariant as an erased
+precondition and recurse on a measure, without fuel:
+* `analyzeLoop` (OTFS): on `2^64 − CONFLICTS`, stopping at the wrap like the search loop.
+* `randomPickLoop` (`next_random_decision`): `RandomPre` says some future draw hits an active
+  unassigned variable. The measure is the index of the first such draw (`leastW`). The
+  precondition comes from `unassigned ≠ 0` (an active unassigned variable exists, `ActF`) and
+  the full period of the generator (`Util/RandomPeriod.lean`).
+* `walkPrevAssigned` (`last_enqueued_unassigned_variable`): `WalkPre` says the `prev` chain
+  reaches a literal of value 0. The measure is the number of steps to it. The queue links the
+  active variables back to `DISCONNECT` (`QL`), whose literal is out of range (value 0).
+
+The decision procedures take these preconditions as `DecPre`. `Procedures (I)` has a `decPre`
+hook and passes the trigger proofs to the procedures. Rephasing passes `WarmKeep` (warm-up
+decisions and propagations keep `warming` and `stable`) down to the walk and the warm-up.
+`Exec/Hooks.lean` proves the hooks for the search loop.

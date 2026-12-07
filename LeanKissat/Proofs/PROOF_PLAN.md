@@ -60,10 +60,16 @@ for all options, assuming `CNF.ValidVars F`.
   fuel); where C would read outside an array (`*--t` before the trail, past the end of a watch
   list, an empty heap, the end of the arena, pointer wrap-around), the port has a boundary case
   whose unreachability is part of the loop's specification (`findUip_spec`, `DInv.t_ne`,
-  `findShrinkable_spec`, `shrinkBlockLoop_spec`, `findSet_spec`, `largestScoreLoop_spec`). A few
-  loops whose termination in C is semantic still have fuel (`analyzeLoop`, `minimizeBinary`,
-  `randomPickLoop`, the queue walks, `vivifyDeduceLoop`, `drWork`, `warmupLoop`, `elimLoop`, the
-  probing propagation loops); they are being moved to invariant arguments.
+  `findShrinkable_spec`, `shrinkBlockLoop_spec`, `findSet_spec`, `largestScoreLoop_spec`).
+  Loops whose termination in C is semantic take an erased precondition and recurse on a measure
+  (no fuel): `analyzeLoop` (2^64 − CONFLICTS), `randomPickLoop` (`RandomPre`: some future draw
+  hits an active unassigned variable; measure = least such draw, `leastW`; by the full period
+  of the generator, `Util/RandomPeriod`), `walkPrevAssigned` (`WalkPre`: the `prev` chain reaches
+  a literal of value 0; measure = least such step). Their callers take the preconditions as
+  arguments (`DecPre`, `Procedures (I)` with a `decPre` hook, `RephaseHooks`/`WarmKeep`), proved
+  for the search loop in `Exec/Hooks.lean`. A few loops still have fuel (`minimizeBinary`,
+  `reassignLoop`, `vivifyDeduceLoop`, `drWork`, `warmupLoop`, `elimLoop`, the probing
+  propagation loops); they are being moved to invariant arguments.
 * Search loop (`Exec/Loop.lean`, 2026-12-05): no cap and no step bound. The measure is
   `(2^64 − CONFLICTS, budget, unassigned)`, and the invariants are an erased argument
   (`¬ Flagged s → LoopInv s`). Documented change: the loop stops with `unknown` when
@@ -245,8 +251,8 @@ Code changes for provability (behavior-preserving, difftested `--plain`, `--basi
         active unassigned variable.
     * Decisions: C has no assertion that the decision variable is active. The proof derives it:
       in stable mode from heap completeness and `unassigned ≠ 0` (the heap loop pops assigned
-      variables only); in focused mode from the queue invariant; random decisions check
-      `isActive` (`decide_parts`, `Decide`).
+      variables only); in focused mode from the queue invariant; random decisions draw until an
+      active unassigned variable (`randomPickLoop_act`, `decide_parts`, `Decide`).
     * Heuristic steps: `SFr` carries `dec : DecStep` (heuristic changes keep `DecF`). `SFrF` drops it
       for steps through intermediate states, e.g. switching to stable mode before
       `kissat_update_scores` restores completeness (`toStable_sf`, `startMode_sf` for `stable = 2`).

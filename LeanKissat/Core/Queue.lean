@@ -1,5 +1,6 @@
 import LeanKissat.Core.Basic
 import LeanKissat.Util.U32Vec
+import LeanKissat.Util.LeastW
 
 /-
 VMTF queue (`queue.c/h`, `inlinequeue.h`, plus the queue walks of `decide.c` and
@@ -176,27 +177,43 @@ def moveToFront (q : Queue) (idx : UInt32) (assigned : Bool) : Queue :=
     let q := (q.dequeueLinks idx).enqueueLinks idx
     if !assigned then q.updateQueue idx else q
 
-/-- Walk of `last_enqueued_unassigned_variable` (decide.c) along `prev` while the
-  variable is assigned (`values` is the literal-indexed value array).
-  -- FUEL: bounded by vars (`prev.size`), needs invariant "some variable on the `prev`
-  chain from `search.idx` is unassigned (C asserts `solver->unassigned`) and the chain
-  is acyclic" to never run out. Out of fuel returns the current index. -/
-def walkPrevAssigned (prev : U32Vec) (values : ByteArray) (res : UInt32) (fuel : Nat) :
+/-- `prev` followed `n` times from `x`. -/
+def prevIter (prev : U32Vec) (n : Nat) (x : UInt32) : UInt32 :=
+  Nat.repeat (fun y => prev.get! y.toNat) n x
+
+/-- Some variable on the `prev` chain from `res` is unassigned (`values` literal-indexed): the
+  precondition of the walk of `last_enqueued_unassigned_variable` (C asserts
+  `solver->unassigned`, and the search cursor is at or after the last unassigned variable). -/
+def WalkPre (prev : U32Vec) (values : ByteArray) (res : UInt32) : Prop :=
+  ∃ n, values.get! (LIT (prevIter prev n res)).toNat = 0
+
+/-- Walk of `last_enqueued_unassigned_variable` (decide.c) along `prev` while the variable is
+  assigned. It recurses on the number of steps to the first unassigned variable (`WalkPre`). -/
+def walkPrevAssigned (prev : U32Vec) (values : ByteArray) (res : UInt32) (h : WalkPre prev values res) :
     UInt32 :=
-  match fuel with
-  | 0 => res
-  | fuel + 1 =>
-    if values.get! (LIT res).toNat != 0 then
-      walkPrevAssigned prev values (prev.get! res.toNat) fuel
-    else res
+  if hv : values.get! (LIT res).toNat != 0 then
+    walkPrevAssigned prev values (prev.get! res.toNat) (by
+      have h0 : ¬ values.get! (LIT (prevIter prev 0 res)).toNat = 0 := by
+        show ¬ values.get! (LIT res).toNat = 0; simpa using hv
+      obtain ⟨n, hn⟩ := exists_succ_of h h0
+      exact ⟨n, by unfold prevIter at hn ⊢; rw [← repeat_succ_start]; exact hn⟩)
+  else res
+termination_by leastW h
+decreasing_by
+  have h0 : ¬ values.get! (LIT res).toNat = 0 := by simpa using hv
+  have key : ∀ q : WalkPre prev values (prev.get! res.toNat), leastW q < leastW h :=
+    fun q => leastW_step (fun y => prev.get! y.toNat) (fun y => values.get! (LIT y).toNat = 0) res h h0 q
+  exact key _
 
 /-- Port of `last_enqueued_unassigned_variable` (decide.c, static). Returns the
   variable and the queue (search cursor updated if it moved). Requires at least one
-  unassigned variable. -/
-def lastEnqueuedUnassigned (q : Queue) (values : ByteArray) : UInt32 × Queue :=
+  unassigned variable at or before the search cursor (`WalkPre`). -/
+def lastEnqueuedUnassigned (q : Queue) (values : ByteArray)
+    (h : values.get! (LIT q.searchIdx).toNat != 0 → WalkPre q.prev values (q.prev.get! q.searchIdx.toNat)) :
+    UInt32 × Queue :=
   let res := q.searchIdx
-  if values.get! (LIT res).toNat != 0 then
-    let res := walkPrevAssigned q.prev values (q.prev.get! res.toNat) q.prev.size
+  if hv : values.get! (LIT res).toNat != 0 then
+    let res := walkPrevAssigned q.prev values (q.prev.get! res.toNat) (h hv)
     (res, q.updateQueue res)
   else (res, q)
 

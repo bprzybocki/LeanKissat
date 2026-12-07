@@ -1,7 +1,7 @@
 import LeanKissat.Frontend.Parse
 import LeanKissat.Frontend.Options
 import LeanKissat.Frontend.Output
-import LeanKissat.Search.Api
+import LeanKissat.Exec.Hooks
 
 /-! Native phase timings for the plain search path. Run with a CNF and conflict limit.
 The extra clock calls make these diagnostic timings unsuitable for end-to-end comparisons.
@@ -31,7 +31,7 @@ structure Times where
   failedLiteral : Cost := {}
   steps : Nat := 0
 
-@[specialize] def timed {α : Type} (f : Solver → α) (s : Solver) (total : Cost) :
+@[specialize] def timed {β α : Type} (f : β → α) (s : β) (total : Cost) :
     IO (α × Cost) := do
   let before ← IO.getNumHeartbeats
   let start ← IO.monoNanosNow
@@ -40,6 +40,15 @@ structure Times where
   let after ← IO.getNumHeartbeats
   return (result, { nanos := total.nanos + UInt64.ofNat (stop - start),
                     allocations := total.allocations + after - before })
+
+/-- The bench carries no invariant proofs: it checks the hypotheses of the decision heuristics
+  at runtime, outside the timings (the solver proves them, `Solver.decPreLoop`). -/
+def decPre (s : Solver) : IO (PLift (Solver.DecPre s)) := do
+  if hs : s.stable = false then throw (IO.userError "phasebench requires stable mode") else
+  if hsm : s.vars.toNat < 2 ^ 31 then
+    if he : ∃ v, v < s.vars.toNat ∧ Solver.actF s.flags v = true ∧ Solver.asgF s.asg v = false then
+      return ⟨⟨fun _ => Solver.randomPre_of_exists hsm he, fun e => absurd e hs⟩⟩
+  throw (IO.userError "phasebench: no active unassigned variable")
 
 def finishAnalysis (s : Solver) (t : Times) : IO (Solver × Times) := do
   let (s, ns) ← timed Solver.finishAnalysis s t.bumpCleanup
@@ -99,11 +108,12 @@ def step (s : Solver) (t : Times) : IO (Option UInt32 × Solver × Times) := do
       return (if res != 0 then some res else none, s, { t with reduction := ns })
     let ((r, s), ns) ← timed Solver.restarting s t.other
     let t := { t with other := ns }
+    let ⟨hd⟩ ← decPre s
     if r then
-      let (s, ns) ← timed Solver.restart s t.restart
+      let (s, ns) ← timed (fun x : { s : Solver // Solver.DecPre s } => Solver.restart x.1 x.2) ⟨s, hd⟩ t.restart
       return (none, s, { t with restart := ns })
     if s.conflictLimitHit || s.decisionLimitHit then return (some 0, s, t)
-    let (s, ns) ← timed Solver.decide s t.decisions
+    let (s, ns) ← timed (fun x : { s : Solver // Solver.DecPre s } => Solver.decide x.1 x.2) ⟨s, hd⟩ t.decisions
     return (none, s, { t with decisions := ns })
 
 def loop (s : Solver) (t : Times) : Nat → IO (UInt32 × Solver × Times)

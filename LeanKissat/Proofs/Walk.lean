@@ -1227,23 +1227,6 @@ theorem backtrack_np (s : Solver) (L : UInt32) : (s.backtrackWithoutUpdatingPhas
   simp only [anaSide, Prod.mk.injEq] at this
   exact this.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
 
-theorem randomPickLoop_np : ∀ (fuel : Nat) (s : Solver), (s.randomPickLoop fuel).2.notPorted = s.notPorted := by
-  intro fuel
-  induction fuel with
-  | zero => intro s; rfl
-  | succ n ih =>
-    intro s
-    unfold randomPickLoop
-    have hd : s.randomDraw.2.notPorted = s.notPorted := by unfold randomDraw; split; rfl
-    generalize s.randomDraw = D at hd ⊢
-    obtain ⟨r, u⟩ := D
-    dsimp only at hd ⊢
-    split
-    · exact (ih _).trans hd
-    · split
-      · exact (ih _).trans hd
-      · exact hd
-
 theorem largestScoreLoop_np (s : Solver) : s.largestScoreLoop.2.notPorted = s.notPorted := by
   rw [largestScoreLoop_eq]
 
@@ -1258,39 +1241,17 @@ theorem startRandomSequence_np (s : Solver) : s.startRandomSequence.notPorted = 
   · rfl
   · exact (conflictsPlus_fm _ _).2.2
 
-theorem nextDecisionVariable_np (s : Solver) : s.nextDecisionVariable.2.notPorted = s.notPorted := by
-  unfold nextDecisionVariable
-  have hr : s.nextRandomDecision.2.notPorted = s.notPorted := by
-    unfold nextRandomDecision
-    repeat' split
-    all_goals first
-      | rfl
-      | skip
-    rename_i heq
-    unfold randomStart at heq
-    rw [randomPickLoop_np]
-    split at heq
-    · split at heq
-      · cases heq
-      · split at heq
-        · cases heq
-        · cases heq; exact startRandomSequence_np _
-    · cases heq; rfl
-  generalize s.nextRandomDecision = R at hr
-  obtain ⟨res, u⟩ := R
-  dsimp only at hr ⊢
-  split
-  · split
-    · unfold largestScoreUnassignedVariable; rw [largestScoreLoop_np]; exact hr
-    · exact hr
-  · exact hr
+theorem nextDecisionVariable_np (s : Solver) (h : DecPre s) :
+    (s.nextDecisionVariable h).2.notPorted = s.notPorted :=
+  nextDecisionVariable_key (fun t => t.notPorted) (fun _ _ => rfl) startRandomSequence_np largestScoreLoop_np
+    (fun _ _ => rfl) s h
 
-theorem decide_np (s : Solver) (h : s.notPorted = true) : s.decide.notPorted = true := by
+theorem decide_np (s : Solver) (hd : DecPre s) (h : s.notPorted = true) : (s.decide hd).notPorted = true := by
   rw [decide_eq]
-  have h1 : s.decideStart.nextDecisionVariable.2.notPorted = true := by
+  have h1 : (s.decideStart.nextDecisionVariable (decPre_decideStart hd)).2.notPorted = true := by
     rw [nextDecisionVariable_np]
     unfold decideStart; split <;> exact h
-  generalize s.decideStart.nextDecisionVariable = R at h1
+  generalize s.decideStart.nextDecisionVariable (decPre_decideStart hd) = R at h1
   obtain ⟨idx, u⟩ := R
   dsimp only at h1 ⊢
   unfold decideOn
@@ -1301,22 +1262,24 @@ theorem decide_np (s : Solver) (h : s.notPorted = true) : s.decide.notPorted = t
     rw [(assign_nf _ _ _ _ _ _).2.2]
     exact h1
 
-theorem warmupLoop_np : ∀ (fuel : Nat) (s : Solver), s.notPorted = true → (s.warmupLoop fuel).notPorted = true := by
+theorem warmupLoop_np (hk : WarmKeep) : ∀ (fuel : Nat) (s : Solver) (hw : s.warming = true) (hs : s.stable = true),
+    s.notPorted = true → (warmupLoop hk s hw hs fuel).notPorted = true := by
   intro fuel
   induction fuel with
-  | zero => intro s h; exact h
+  | zero => intro s _ _ h; exact h
   | succ n ih =>
-    intro s h
+    intro s hw hs h
     unfold warmupLoop
     split
     · exact h
-    · exact ih _ (by rw [propagateBeyondConflicts_np]; exact decide_np s h)
+    · exact ih _ _ _ (by rw [propagateBeyondConflicts_np]; exact decide_np s _ h)
 
-theorem warmup_np (s : Solver) (h : s.notPorted = true) : s.warmup.notPorted = true := by
+theorem warmup_np (hk : WarmKeep) (s : Solver) (hs : s.stable = true) (h : s.notPorted = true) :
+    (s.warmup hk hs).notPorted = true := by
   unfold warmup
   dsimp only
   rw [backtrack_np]
-  exact warmupLoop_np _ _ h
+  exact warmupLoop_np hk _ _ _ _ h
 
 theorem deleteBinary_np (s : Solver) (a b : Lit) : (s.deleteBinary a b).notPorted = s.notPorted := by
   have := congrArg Solver.notPorted (strip_deleteBinary s a b); exact this
@@ -1601,13 +1564,14 @@ theorem watchLargeClauses_fx (s : Solver) : fxS s.watchLargeClauses.flags = fxS 
 
 end FxWalk
 
-theorem walk_np (s : Solver) (h : s.notPorted = true) : s.walk.notPorted = true := by
+theorem walk_np (hk : WarmKeep) (s : Solver) (hs : s.stable = true) (h : s.notPorted = true) :
+    (s.walk hk hs).notPorted = true := by
   unfold walk
   split
   · exact h
   · rw [walkingPhase_np]
     split
-    · exact warmup_np s h
+    · exact warmup_np hk s hs h
     · exact h
 
 /-! ### Rebuilding the search invariant after the dense mode -/

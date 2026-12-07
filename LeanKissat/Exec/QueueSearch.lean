@@ -34,16 +34,4 @@ structure QV (s : Solver) : Prop where
 
 end Solver
 
-namespace Queue
-
-/-- `prev` followed `n` times from `x`. -/
-def prevIter (prev : U32Vec) (n : Nat) (x : UInt32) : UInt32 :=
-  Nat.repeat (fun y => prev.get! y.toNat) n x
-
-/-- Some variable on the `prev` chain from `res` is unassigned (`values` literal-indexed): the
-  precondition of the fuel-free walk of `last_enqueued_unassigned_variable`. -/
-def WalkPre (prev : U32Vec) (values : ByteArray) (res : UInt32) : Prop :=
-  ∃ n, values.get! (LIT (prevIter prev n res)).toNat = 0
-
-end Queue
 end LeanKissat

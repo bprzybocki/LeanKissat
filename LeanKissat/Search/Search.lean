@@ -103,9 +103,9 @@ def restarting (s : Solver) : Bool × Solver :=
     (limit ≤ fast, s)
 
 /-- `reuse_stable_trail` / `reuse_focused_trail` (restart.c). -/
-def reuseTrail (s : Solver) : UInt32 × Solver := Id.run do
+def reuseTrail (s : Solver) (h : DecPre s) : UInt32 × Solver := Id.run do
   if s.options.restartreusetrail == 0 then return (0, s)
-  let (nextIdx, s) := s.nextDecisionVariable
+  let (nextIdx, s) := s.nextDecisionVariable h
   let level := s.level
   let mut res : UInt32 := 0
   if s.stable then
@@ -124,10 +124,10 @@ def reuseTrail (s : Solver) : UInt32 × Solver := Id.run do
   return (res, s)
 
 /-- Port of `kissat_restart` (restart.c). -/
-def restart (s : Solver) : Solver :=
-  let s := INC! s restarts
+def restart (s : Solver) (h : DecPre s) : Solver :=
+  let t := INC! s restarts
   -- restarts_levels: METRIC; {stable,focused}_restarts: COUNTER?
-  let (level, s) := s.reuseTrail
+  let (level, s) := t.reuseTrail (decPre_key (s := s) rfl h)
   let s := s.backtrackInConsistentState level
   if !s.stable then s.updateFocusedRestartLimit else s
 
@@ -266,50 +266,88 @@ def eliminating (s : Solver) : Bool :=
   else if s.limits.eliminateVariablesEliminate < s.stats.variables_eliminate then true
   else s.limits.eliminateVariablesSubsume < s.stats.variables_subsume
 
-/-- Hooks for procedures ported in later phases. They are set by modules that
-  are imported after this one; until then the search stops with `unknown`. -/
-structure Procedures where
-  reduce : Solver → UInt32 × Solver := fun s => (0, { s with notPorted := true })
-  reorder : Solver → Solver := fun s => { s with notPorted := true }
-  rephase : Solver → Solver := fun s => { s with notPorted := true }
-  probe : Solver → UInt32 × Solver := fun s => (0, { s with notPorted := true })
-  eliminate : Solver → UInt32 × Solver := fun s => (0, { s with notPorted := true })
+/-- The procedures scheduled by the search loop. They take the invariant `I` of the search loop
+  (erased at runtime): procedures whose loops terminate only because of the search invariants
+  need it. The defaults stop the search with `unknown`. -/
+structure Procedures (I : Solver → Prop) where
+  reduce : (s : Solver) → I s → s.reducing = true → UInt32 × Solver
+  reorder : (s : Solver) → I s → s.reordering = true → Solver
+  rephase : (s : Solver) → I s → s.rephasing = true → Solver
+  probe : (s : Solver) → I s → s.probingP = true → UInt32 × Solver
+  eliminate : (s : Solver) → I s → s.eliminating = true → UInt32 × Solver
   preprocess : Solver → UInt32 × Solver := fun s => (0, { s with notPorted := true })
+  /-- the invariant gives the precondition of the decision heuristics -/
+  decPre : ∀ s, I s → s.asg.unassigned ≠ 0 → DecPre s
+
+/-- `kissat_restarting` without a restart keeps the state. -/
+theorem restarting_false {t t' : Solver} (h : t.restarting = (false, t')) : t' = t := by
+  unfold restarting at h
+  split at h
+  · cases h; rfl
+  split at h
+  · cases h; rfl
+  split at h
+  · cases h; rfl
+  split at h
+  · generalize hT : t.reluctant.triggered = T at h
+    obtain ⟨b, r⟩ := T
+    simp only [Prod.mk.injEq] at h
+    obtain ⟨hb, rfl⟩ := h
+    subst hb
+    unfold Reluctant.triggered at hT
+    split at hT
+    · simp only [Prod.mk.injEq] at hT; rw [← hT.2]
+    · simp at hT
+  · simp only [Prod.mk.injEq] at h; exact h.2.symm
+
+theorem restarting_inv {I : Solver → Prop} {s s' : Solver} {r : Bool} (hr : s.restarting = (r, s'))
+    (hf : ¬ r = true) (h : I s) : I s' := by
+  have e : r = false := by simpa using hf
+  subst e
+  rw [restarting_false hr]; exact h
+
+theorem restarting_decPre {s s' : Solver} {r : Bool} (hr : s.restarting = (r, s')) (h : DecPre s) :
+    DecPre s' := by
+  apply decPre_key _ h
+  unfold restarting at hr
+  split at hr
+  · cases hr; rfl
+  split at hr
+  · cases hr; rfl
+  split at hr
+  · cases hr; rfl
+  split at hr
+  · simp only [Prod.mk.injEq] at hr; obtain ⟨-, rfl⟩ := hr; rfl
+  · simp only [Prod.mk.injEq] at hr; obtain ⟨-, rfl⟩ := hr; rfl
 
 /-- The iteration of the `while (!res)` loop in `kissat_search` after a propagation without
   conflict. Returns `some res` to stop the loop (`res` may be 0 for `break`). -/
-def searchStepNone (P : Procedures) (s : Solver) : Option UInt32 × Solver :=
+def searchStepNone {I : Solver → Prop} (P : Procedures I) (s : Solver) (h : I s) : Option UInt32 × Solver :=
   if s.iterating then (none, { s with iterating := false })
-  else if s.asg.unassigned == 0 then (some 10, s)
+  else if hu : s.asg.unassigned == 0 then (some 10, s)
   else if s.terminationFlagged then (some 0, s)
-  else if s.reducing then
-    let (res, s) := P.reduce s
+  else if hrd : s.reducing then
+    let (res, s) := P.reduce s h hrd
     if res != 0 then (some res, s) else (none, s)
   else if s.switchingSearchMode then (none, s.switchSearchMode)
   else
-    let (r, s) := s.restarting
-    if r then (none, s.restart)
-    else if s.reordering then (none, P.reorder s)
-    else if s.rephasing then (none, P.rephase s)
-    else if s.probingP then
-      let (res, s) := P.probe s
-      if res != 0 then (some res, s) else (none, s)
-    else if s.eliminating then
-      let (res, s) := P.eliminate s
-      if res != 0 then (some res, s) else (none, s)
-    else if s.conflictLimitHit then (some 0, s)
-    else if s.decisionLimitHit then (some 0, s)
-    else (none, s.decide)
-
-/-- One iteration of the `while (!res)` loop in `kissat_search`.
-  Returns `some res` to stop the loop (`res` may be 0 for `break`). -/
-def searchStep (P : Procedures) (s : Solver) : Option UInt32 × Solver :=
-  let (s, conflict) := s.searchPropagate
-  match conflict with
-  | some c =>
-    let (res, s) := s.analyze c
-    if res != 0 then (some res, s) else (none, s)
-  | none => searchStepNone P s
+    have hd : DecPre s := P.decPre s h (by simpa using hu)
+    match hr : s.restarting with
+    | (r, s') =>
+    if hrr : r then (none, s'.restart (restarting_decPre hr hd))
+    else
+      have h' : I s' := restarting_inv hr hrr h
+      if hro : s'.reordering then (none, P.reorder s' h' hro)
+      else if hrp : s'.rephasing then (none, P.rephase s' h' hrp)
+      else if hpb : s'.probingP then
+        let (res, s) := P.probe s' h' hpb
+        if res != 0 then (some res, s) else (none, s)
+      else if hel : s'.eliminating then
+        let (res, s) := P.eliminate s' h' hel
+        if res != 0 then (some res, s) else (none, s)
+      else if s'.conflictLimitHit then (some 0, s')
+      else if s'.decisionLimitHit then (some 0, s')
+      else (none, s'.decide (restarting_decPre hr hd))
 
 end Solver
 end LeanKissat

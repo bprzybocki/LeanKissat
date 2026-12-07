@@ -217,29 +217,26 @@ theorem enqueue_sizes (q : Queue) (i : UInt32) (b : Bool) :
 /-- The decision walk stays on good variables. -/
 theorem walkPrevAssigned_ok {G : UInt32 → Prop} (prev : U32Vec) (values : ByteArray) (hl : LinksOK G prev)
     (hv : values.get! (LIT DISCONNECT).toNat = 0) :
-    ∀ (fuel : Nat) (res : UInt32), GoodD G res → GoodD G (walkPrevAssigned prev values res fuel) := by
-  intro fuel
-  induction fuel with
-  | zero => intro res h; exact h
-  | succ n ih =>
-    intro res h
-    unfold walkPrevAssigned
-    split
-    · rename_i hne
-      rcases h with hd | hg
-      · rw [hd, hv] at hne; exact absurd hne (by decide)
-      · exact ih _ (hl res hg)
-    · exact h
+    ∀ (res : UInt32) (hw : WalkPre prev values res), GoodD G res →
+      GoodD G (walkPrevAssigned prev values res hw) := by
+  intro res hw
+  fun_induction walkPrevAssigned prev values res hw with
+  | case1 res hw hne ih =>
+    intro h
+    rcases h with hd | hg
+    · rw [hd, hv] at hne; exact absurd hne (by decide)
+    · exact ih (hl res hg)
+  | case2 res hw hne => intro h; exact h
 
-theorem lastEnqueued_links (q : Queue) (values : ByteArray) :
-    (q.lastEnqueuedUnassigned values).2.prev = q.prev ∧ (q.lastEnqueuedUnassigned values).2.next = q.next := by
+theorem lastEnqueued_links (q : Queue) (values : ByteArray) (hw) :
+    (q.lastEnqueuedUnassigned values hw).2.prev = q.prev ∧ (q.lastEnqueuedUnassigned values hw).2.next = q.next := by
   unfold lastEnqueuedUnassigned
   dsimp only
   split <;> exact ⟨rfl, rfl⟩
 
-theorem lastEnqueued_ok {G : UInt32 → Prop} {q : Queue} (h : QOK G q) (values : ByteArray)
+theorem lastEnqueued_ok {G : UInt32 → Prop} {q : Queue} (h : QOK G q) (values : ByteArray) (hw)
     (hv : values.get! (LIT DISCONNECT).toNat = 0) :
-    GoodD G (q.lastEnqueuedUnassigned values).1 ∧ QOK G (q.lastEnqueuedUnassigned values).2 := by
+    GoodD G (q.lastEnqueuedUnassigned values hw).1 ∧ QOK G (q.lastEnqueuedUnassigned values hw).2 := by
   unfold lastEnqueuedUnassigned
   dsimp only
   split
@@ -248,8 +245,8 @@ theorem lastEnqueued_ok {G : UInt32 → Prop} {q : Queue} (h : QOK G q) (values 
       rcases h.search with hd | hg
       · rw [hd, hv] at hne; exact absurd hne (by decide)
       · exact hg
-    have hw := walkPrevAssigned_ok q.prev values h.prev hv q.prev.size _ (h.prev _ hs)
-    exact ⟨hw, updateQueue_ok h hw⟩
+    have hw' := walkPrevAssigned_ok q.prev values h.prev hv _ (hw hne) (h.prev _ hs)
+    exact ⟨hw', updateQueue_ok h hw'⟩
   · exact ⟨h.search, h⟩
 
 theorem resizeVec_size (a : U32Vec) (n : Nat) (v : UInt32) : (resizeVec a n v).size = n := by

@@ -119,11 +119,11 @@ theorem decideOnW_spec {Φ : (Nat → Bool) → Prop} {u s W : Solver} (h : WS �
     rw [hS.same.arena]; exact h.refs
 
 theorem decideW_spec {Φ : (Nat → Bool) → Prop} {u s : Solver} (h : WS Φ u s)
-    (hp : s.propagate = s.trailL.length) (hu : s.asg.unassigned ≠ 0) :
-    s.decide.notPorted = true ∨ WS Φ u s.decide := by
+    (hp : s.propagate = s.trailL.length) (hu : s.asg.unassigned ≠ 0) (hd : DecPre s) :
+    (s.decide hd).notPorted = true ∨ WS Φ u (s.decide hd) := by
   rw [decide_eq]
   have hS0 : SFr s.decideStart { s with level := s.level + 1 } := by unfold decideStart; split <;> sf_rfl
-  obtain ⟨d1, d2⟩ := decide_parts h.inv h.act hu hS0
+  obtain ⟨d1, d2⟩ := decide_parts h.inv h.act hu hS0 (decPre_decideStart hd)
   exact decideOnW_spec h hp d1 _ d2
 
 theorem frame_flg {s t : Solver} (h : Frame t s) : Flg t = Flg s := by
@@ -153,23 +153,25 @@ theorem pbc_spec {Φ : (Nat → Bool) → Prop} {u s : Solver} (h : WS Φ u s) :
         rw [hR] at this; exact this)).congr (s := r) rfl rfl rfl⟩
   exact ⟨hW.sfr (by sf_rfl), l8⟩
 
-theorem warmupLoop_spec {Φ : (Nat → Bool) → Prop} {u : Solver} : ∀ (fuel : Nat) (s : Solver), WS Φ u s →
+theorem warmupLoop_spec {Φ : (Nat → Bool) → Prop} {u : Solver} (hk : WarmKeep) :
+    ∀ (fuel : Nat) (s : Solver) (hw : s.warming = true) (hs : s.stable = true), WS Φ u s →
     s.propagate = s.trailL.length →
-    (s.warmupLoop fuel).notPorted = true ∨
-      (WS Φ u (s.warmupLoop fuel) ∧ (s.warmupLoop fuel).propagate = (s.warmupLoop fuel).trailL.length) := by
+    (warmupLoop hk s hw hs fuel).notPorted = true ∨
+      (WS Φ u (warmupLoop hk s hw hs fuel) ∧
+        (warmupLoop hk s hw hs fuel).propagate = (warmupLoop hk s hw hs fuel).trailL.length) := by
   intro fuel
   induction fuel with
-  | zero => intro s h hp; exact Or.inr ⟨h, hp⟩
+  | zero => intro s _ _ h hp; exact Or.inr ⟨h, hp⟩
   | succ n ih =>
-    intro s h hp
+    intro s hw hs h hp
     unfold warmupLoop
     split
     · exact Or.inr ⟨h, hp⟩
     · rename_i hne
-      rcases decideW_spec h hp (by intro e; apply hne; simp [e]) with np | h1
-      · exact Or.inl (warmupLoop_np _ _ (by rw [propagateBeyondConflicts_np]; exact np))
+      rcases decideW_spec h hp (by intro e; apply hne; simp [e]) (DecPre.ofWarm hw hs) with np | h1
+      · exact Or.inl (warmupLoop_np hk _ _ _ _ (by rw [propagateBeyondConflicts_np]; exact np))
       · obtain ⟨h2, hp2⟩ := pbc_spec h1
-        exact ih _ h2 hp2
+        exact ih _ _ _ h2 hp2
 
 theorem WS.searchInv {Φ : (Nat → Bool) → Prop} {u t : Solver} (h : WS Φ u t) (hS : SearchInv Φ u)
     (hinv : ∀ c, t.InDB c → t.InvS c) : SearchInv Φ t :=
@@ -208,11 +210,11 @@ theorem frames0_zero {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInv Φ s
   exact trail_lvl_pos hs hu (List.mem_of_getElem? hl) (by omega)
 
 /-- `kissat_warmup` from the root level with an empty trail. -/
-theorem warmup_spec {Φ : (Nat → Bool) → Prop} {u : Solver} (hS : SearchInv Φ u) (hc : u.inconsistent = false)
-    (ht : u.trailL = []) (hp : u.propagate = 0) :
-    u.warmup.notPorted = true ∨
-    (SearchInv Φ u.warmup ∧ IMono u u.warmup ∧ u.warmup.inconsistent = false ∧ u.warmup.level = 0 ∧
-      u.warmup.trailL = [] ∧ u.warmup.propagate = 0) := by
+theorem warmup_spec {Φ : (Nat → Bool) → Prop} {u : Solver} (hk : WarmKeep) (hst : u.stable = true)
+    (hS : SearchInv Φ u) (hc : u.inconsistent = false) (ht : u.trailL = []) (hp : u.propagate = 0) :
+    (u.warmup hk hst).notPorted = true ∨
+    (SearchInv Φ (u.warmup hk hst) ∧ IMono u (u.warmup hk hst) ∧ (u.warmup hk hst).inconsistent = false ∧
+      (u.warmup hk hst).level = 0 ∧ (u.warmup hk hst).trailL = [] ∧ (u.warmup hk hst).propagate = 0) := by
   have hu0 : u.asg.unflushed = 0 := by
     have hcnt := (ufCount_iff u).mp hS.inv.rsizes.ufc
     rw [ht] at hcnt
@@ -227,11 +229,12 @@ theorem warmup_spec {Φ : (Nat → Bool) → Prop} {u : Solver} (hS : SearchInv 
   have hp1 : (INC! ({ u with warming := true } : Solver) warmups).propagate =
       (INC! ({ u with warming := true } : Solver) warmups).trailL.length := by
     rw [hs1.same.propagate, hp]; unfold trailL; rw [hs1.same.asg]; rw [← trailL, ht]; rfl
-  rcases warmupLoop_spec _ _ hW1 hp1 with np | ⟨hw, hpw⟩
+  rcases warmupLoop_spec hk _ (INC! ({ u with warming := true } : Solver) warmups) rfl hst hW1 hp1 with
+    np | ⟨hw, hpw⟩
   · left
     show (backtrackWithoutUpdatingPhases _ 0).notPorted = true
     rw [backtrack_np]; exact np
-  generalize (INC! ({ u with warming := true } : Solver) warmups).warmupLoop
+  generalize warmupLoop hk (INC! ({ u with warming := true } : Solver) warmups) rfl hst
     ((INC! ({ u with warming := true } : Solver) warmups).asg.unassigned.toNat + 1) = w at hw hpw ⊢
   right
   have hfin : ∀ t : Solver, SearchInv Φ t → IMono u t → t.inconsistent = false → t.level = 0 →
@@ -276,13 +279,13 @@ theorem warmup_spec {Φ : (Nat → Bool) → Prop} {u : Solver} (hS : SearchInv 
     exact hfin t (hWt.searchInv hS b4) (IMono.of hWt.mono hWt.flg) (by rw [Flg.inconsistent hWt.flg]; exact hc) b2 htt hp0
 
 /-- `kissat_walk` (with or without warming up). -/
-theorem walk_ok (Φ : (Nat → Bool) → Prop) : WalkOK Φ := by
-  intro t hS hc h0 ht hp
+theorem walk_ok (Φ : (Nat → Bool) → Prop) (hk : WarmKeep) : WalkOK Φ hk := by
+  intro t hst hS hc h0 ht hp
   unfold walk
   split
   · exact Or.inr ⟨hS, IMono.refl _, hc⟩
   · split
-    · rcases warmup_spec hS hc ht hp with np | ⟨w1, w2, w3, w4, w5, w6⟩
+    · rcases warmup_spec hk hst hS hc ht hp with np | ⟨w1, w2, w3, w4, w5, w6⟩
       · exact Or.inl (Or.inr (Or.inr (by rw [walkingPhase_np]; exact np)))
       · obtain ⟨a1, a2, a3⟩ := walkingPhase_spec w1 w3 w4 w5 w6
         exact Or.inr ⟨a1, w2.trans a2, a3⟩

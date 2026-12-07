@@ -432,27 +432,23 @@ theorem QL.reassignStamps {A : Nat → Bool} {n : Nat} {q : Queue} (h : QL A n q
 
 theorem walkPrev_mem {A : Nat → Bool} {n : Nat} {q : Queue} {L : List UInt32} (h : QLL A n q L)
     (values : ByteArray) (hv : values.get! (LIT DISCONNECT).toNat = 0) :
-    ∀ (fuel : Nat) (res : UInt32), (res = DISCONNECT ∨ res ∈ L) →
-      walkPrevAssigned q.prev values res fuel = DISCONNECT ∨ walkPrevAssigned q.prev values res fuel ∈ L := by
-  intro fuel
-  induction fuel with
-  | zero => intro res hr; exact hr
-  | succ k ih =>
-    intro res hr
-    unfold walkPrevAssigned
-    split
-    · rename_i hne
-      apply ih
-      rcases hr with rfl | hr
-      · rw [hv] at hne; simp at hne
-      · have := h.bwd.link_mem (List.mem_reverse.mpr hr)
-        rcases this with h' | h'
-        · exact Or.inl h'
-        · exact Or.inr (List.mem_reverse.mp h')
-    · exact hr
+    ∀ (res : UInt32) (hw : WalkPre q.prev values res), (res = DISCONNECT ∨ res ∈ L) →
+      walkPrevAssigned q.prev values res hw = DISCONNECT ∨ walkPrevAssigned q.prev values res hw ∈ L := by
+  intro res hw
+  fun_induction walkPrevAssigned q.prev values res hw with
+  | case1 res hw hne ih =>
+    intro hr
+    apply ih
+    rcases hr with rfl | hr
+    · rw [hv] at hne; simp at hne
+    · have := h.bwd.link_mem (List.mem_reverse.mpr hr)
+      rcases this with h' | h'
+      · exact Or.inl h'
+      · exact Or.inr (List.mem_reverse.mp h')
+  | case2 res hw hne => intro hr; exact hr
 
-theorem QL.lastEnqueued {A : Nat → Bool} {n : Nat} {q : Queue} (h : QL A n q) (values : ByteArray)
-    (hv : values.get! (LIT DISCONNECT).toNat = 0) : QL A n (q.lastEnqueuedUnassigned values).2 := by
+theorem QL.lastEnqueued {A : Nat → Bool} {n : Nat} {q : Queue} (h : QL A n q) (values : ByteArray) (hw)
+    (hv : values.get! (LIT DISCONNECT).toNat = 0) : QL A n (q.lastEnqueuedUnassigned values hw).2 := by
   obtain ⟨L, hL, hs⟩ := h
   unfold lastEnqueuedUnassigned
   dsimp only

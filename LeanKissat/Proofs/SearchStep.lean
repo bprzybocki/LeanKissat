@@ -137,15 +137,15 @@ theorem backtrack_incons (s : Solver) (L : UInt32) :
     (s.backtrackWithoutUpdatingPhases L).inconsistent = s.inconsistent :=
   Flg.inconsistent (flg_of_anaSide (backtrack_anaSide s L))
 
-theorem reuseTrail_spec (s : Solver) (hl : s.level.toNat < 2 ^ 32) (hu : s.asg.unassigned ≠ 0)
+theorem reuseTrail_spec (s : Solver) (hd : DecPre s) (hl : s.level.toNat < 2 ^ 32) (hu : s.asg.unassigned ≠ 0)
     (hsm : s.vars.toNat < 2 ^ 31) (hv : s.asg.values.get! (LIT DISCONNECT).toNat = 0) :
-    SFr s.reuseTrail.2 s ∧ s.reuseTrail.1.toNat ≤ s.level.toNat := by
+    SFr (s.reuseTrail hd).2 s ∧ (s.reuseTrail hd).1.toNat ≤ s.level.toNat := by
   unfold reuseTrail
   dsimp only [Id.run]
   split
   · exact ⟨SFr.refl _, Nat.zero_le _⟩
-  · have h1 := nextDecisionVariable_sf s hu hsm hv
-    generalize s.nextDecisionVariable = R at h1 ⊢
+  · have h1 := nextDecisionVariable_sf s hd hu hsm hv
+    generalize s.nextDecisionVariable hd = R at h1 ⊢
     obtain ⟨nx, s1⟩ := R
     have hl1 : s1.level = s.level := h1.same.level
     dsimp only at h1 ⊢
@@ -180,16 +180,17 @@ theorem backtrackLe_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (h : Search
     h.x.congr (auxSide_arena bx) (xSide_watches by') (xSide_li by')⟩, b5.irrMono⟩
   unfold abit abits; rw [b5.aBits]; exact h.clean i b hb
 
-theorem restart_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (h : SearchInv Φ s) (hu : s.asg.unassigned ≠ 0) :
-    SearchInv Φ s.restart ∧ IMono s s.restart ∧ s.restart.inconsistent = s.inconsistent := by
+theorem restart_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (h : SearchInv Φ s) (hu : s.asg.unassigned ≠ 0)
+    (hd : DecPre s) :
+    SearchInv Φ (s.restart hd) ∧ IMono s (s.restart hd) ∧ (s.restart hd).inconsistent = s.inconsistent := by
   unfold restart
   have h1 : SFr (INC! s restarts) s := by sf_rfl
-  generalize (INC! s restarts) = s1 at h1 ⊢
+  have hd1 : DecPre (INC! s restarts) := decPre_key (s := s) rfl hd
   dsimp only
   have hs1 := h1.searchInv h
-  obtain ⟨r1, r2⟩ := reuseTrail_spec s1 (by have := hs1.inv.level_small; omega)
+  obtain ⟨r1, r2⟩ := reuseTrail_spec (INC! s restarts) hd1 (by have := hs1.inv.level_small; omega)
     (by rw [h1.same.asg]; exact hu) (by have := hs1.inv.ws.varsBound; omega) (values_disconnect hs1.inv)
-  generalize s1.reuseTrail = R at r1 r2 ⊢
+  generalize (INC! s restarts).reuseTrail hd1 = R at r1 r2 ⊢
   obtain ⟨L, s2⟩ := R
   dsimp only at r1 r2 ⊢
   have h2 := (updateTargetAndBestPhases_sf s2).trans r1
@@ -748,13 +749,15 @@ structure SATState (Φ : (Nat → Bool) → Prop) (s0 t : Solver) : Prop where
 theorem SATState.trans_left {Φ : (Nat → Bool) → Prop} {a b t : Solver} (h1 : CovRel a b) (h2 : SATState Φ b t) :
     SATState Φ a t := ⟨h2.inv, h2.invS, h2.prop, h2.unassigned, h1.trans h2.cov, h2.imp, h2.act⟩
 
-/-- The specification required from the `reduce` procedure (compaction renames the internal
-  variables, so the formula may change). -/
+/-- The specification required from the result `r` of the `reduce` procedure on `s` (compaction
+  renames the internal variables, so the formula may change). -/
+def ReduceAt (Φ : (Nat → Bool) → Prop) (s : Solver) (r : UInt32 × Solver) : Prop :=
+  SearchInv Φ s → s.propagate = s.trailL.length → (s.level = 0 → s.asg.unflushed = 0) →
+    s.reducing = true → (r.1 = 20 → ¬ ∃ β, Φ β) ∧ (r.1 = 0 ∨ r.1 = 20) ∧
+    (r.1 = 0 → Flagged r.2 ∨ ∃ Φ', SearchInv Φ' r.2 ∧ Cont Φ s Φ' r.2 ∧ r.2.inconsistent = false)
+
 def ReduceOK (Φ : (Nat → Bool) → Prop) (red : Solver → UInt32 × Solver) : Prop :=
-  ∀ s, SearchInv Φ s → s.propagate = s.trailL.length → (s.level = 0 → s.asg.unflushed = 0) →
-    s.reducing = true → ((red s).1 = 20 → ¬ ∃ β, Φ β) ∧ ((red s).1 = 0 ∨ (red s).1 = 20) ∧
-    ((red s).1 = 0 → Flagged (red s).2 ∨ ∃ Φ', SearchInv Φ' (red s).2 ∧ Cont Φ s Φ' (red s).2 ∧
-      (red s).2.inconsistent = false)
+  ∀ s, ReduceAt Φ s (red s)
 
 theorem updateConflictsAndTrail_unflushed (s : Solver) (f cc : Bool) (hf : f = true) (hl : s.level = 0) :
     (s.updateConflictsAndTrail none f cc).asg.unflushed = 0 := by
@@ -831,26 +834,31 @@ theorem bpft_unflushed (s : Solver) (hu : s.level = 0 → s.asg.unflushed = 0) :
 
 /-- The specification required from a scheduled procedure without a result value
   (`reorder`, `rephase`), called when its scheduling condition `g` holds. -/
-def ProcOK (Φ : (Nat → Bool) → Prop) (f : Solver → Solver) (g : Solver → Bool) : Prop :=
-  ∀ s, SearchInv Φ s → s.inconsistent = false → s.propagate = s.trailL.length →
+def ProcAt (Φ : (Nat → Bool) → Prop) (s : Solver) (t : Solver) (g : Solver → Bool) : Prop :=
+  SearchInv Φ s → s.inconsistent = false → s.propagate = s.trailL.length →
     (s.level = 0 → s.asg.unflushed = 0) → g s = true →
-    Flagged (f s) ∨ (SearchInv Φ (f s) ∧ IMono s (f s) ∧ (f s).inconsistent = false)
+    Flagged t ∨ (SearchInv Φ t ∧ IMono s t ∧ t.inconsistent = false)
+
+def ProcOK (Φ : (Nat → Bool) → Prop) (f : Solver → Solver) (g : Solver → Bool) : Prop :=
+  ∀ s, ProcAt Φ s (f s) g
 
 /-- The specification of the probing procedure (`kissat_probe`), called when `probingP` holds. -/
-def ProbeOK (Φ : (Nat → Bool) → Prop) (pr : Solver → UInt32 × Solver) : Prop :=
-  ∀ s, SearchInv Φ s → s.inconsistent = false → s.propagate = s.trailL.length →
+def ProbeAt (Φ : (Nat → Bool) → Prop) (s : Solver) (r : UInt32 × Solver) : Prop :=
+  SearchInv Φ s → s.inconsistent = false → s.propagate = s.trailL.length →
     (s.level = 0 → s.asg.unflushed = 0) →
-    ((pr s).1 = 20 → ¬ ∃ β, Φ β) ∧ ((pr s).1 = 0 ∨ (pr s).1 = 20) ∧
-    ((pr s).1 = 0 → Flagged (pr s).2 ∨ ∃ Φ', SearchInv Φ' (pr s).2 ∧ Cont Φ s Φ' (pr s).2 ∧
-      (pr s).2.inconsistent = false)
+    (r.1 = 20 → ¬ ∃ β, Φ β) ∧ (r.1 = 0 ∨ r.1 = 20) ∧
+    (r.1 = 0 → Flagged r.2 ∨ ∃ Φ', SearchInv Φ' r.2 ∧ Cont Φ s Φ' r.2 ∧ r.2.inconsistent = false)
+
+def ProbeOK (Φ : (Nat → Bool) → Prop) (pr : Solver → UInt32 × Solver) : Prop :=
+  ∀ s, ProbeAt Φ s (pr s)
 
 /-- The specifications of the procedures scheduled by the search loop. -/
-structure ProcsOK (Φ : (Nat → Bool) → Prop) (P : Procedures) : Prop where
-  reduce : ReduceOK Φ P.reduce
-  reorder : ProcOK Φ P.reorder reordering
-  rephase : ProcOK Φ P.rephase rephasing
-  probe : ProbeOK Φ P.probe
-  eliminate : ProbeOK Φ P.eliminate
+structure ProcsOK (Φ : (Nat → Bool) → Prop) {I : Solver → Prop} (P : Procedures I) : Prop where
+  reduce : ∀ s (h : I s) (hr : s.reducing = true), ReduceAt Φ s (P.reduce s h hr)
+  reorder : ∀ s (h : I s) (hr : s.reordering = true), ProcAt Φ s (P.reorder s h hr) reordering
+  rephase : ∀ s (h : I s) (hr : s.rephasing = true), ProcAt Φ s (P.rephase s h hr) rephasing
+  probe : ∀ s (h : I s) (hr : s.probingP = true), ProbeAt Φ s (P.probe s h hr)
+  eliminate : ∀ s (h : I s) (hr : s.eliminating = true), ProbeAt Φ s (P.eliminate s h hr)
 
 theorem reorder_ok (Φ : (Nat → Bool) → Prop) : ProcOK Φ Solver.reorder reordering :=
   fun s h hc _ _ _ => Or.inr ⟨(reorder_sf s).searchInv h, (reorder_sf s).imono,
@@ -875,10 +883,10 @@ theorem restarting_spec (s : Solver) : SFr s.restarting.2 s ∧ (s.restarting.1 
         · exact ⟨SFr.refl _, fun _ => by simpa using h0⟩
 
 /-- The steps after a conflict-free propagation. -/
-theorem searchStepNone_spec {Φ : (Nat → Bool) → Prop} {P : Procedures} (hP : ProcsOK Φ P)
-    {t : Solver} (h : SearchInv Φ t) (hc0 : t.inconsistent = false) (hp : t.propagate = t.trailL.length)
-    (hu0 : t.level = 0 → t.asg.unflushed = 0) :
-    StepOut Φ t (searchStepNone P t) := by
+theorem searchStepNone_spec {Φ : (Nat → Bool) → Prop} {I : Solver → Prop} {P : Procedures I}
+    (hP : ProcsOK Φ P) {t : Solver} (ht : I t) (h : SearchInv Φ t) (hc0 : t.inconsistent = false)
+    (hp : t.propagate = t.trailL.length) (hu0 : t.level = 0 → t.asg.unflushed = 0) :
+    StepOut Φ t (searchStepNone P t ht) := by
   unfold searchStepNone
   unfold StepOut
   by_cases hi : t.iterating = true
@@ -888,19 +896,19 @@ theorem searchStepNone_spec {Φ : (Nat → Bool) → Prop} {P : Procedures} (hP 
       this.imono.cont (this.searchInv h).inv.core, by rw [Flg.inconsistent this.flg]; exact hc0⟩⟩
   rw [ite_eq_right hi]
   by_cases hu : (t.asg.unassigned == 0) = true
-  · rw [ite_eq_left hu]
+  · rw [dite_eq_left_of_eq_true (eq_true hu)]
     exact ⟨fun e => by simp at e, fun _ => ⟨h.inv, h.invS, hp, by simpa using hu, CovRel.refl _, h.imp, h.act⟩,
       fun e => by simp at e⟩
-  rw [ite_eq_right hu]
+  rw [dite_eq_right_of_eq_false (eq_false hu)]
   have hun : t.asg.unassigned ≠ 0 := by simpa using hu
   by_cases htf : t.terminationFlagged = true
   · rw [ite_eq_left htf]
     exact ⟨fun e => by simp at e, fun e => by simp at e, fun e => by simp at e⟩
   rw [ite_eq_right htf]
   by_cases hrd : t.reducing = true
-  · rw [ite_eq_left hrd]
-    obtain ⟨r1, r2, r3⟩ := hP.reduce t h hp hu0 hrd
-    generalize P.reduce t = R at r1 r2 r3 ⊢
+  · rw [dite_eq_left_of_eq_true (eq_true hrd)]
+    obtain ⟨r1, r2, r3⟩ := hP.reduce t ht hrd h hp hu0 hrd
+    generalize P.reduce t ht hrd = R at r1 r2 r3 ⊢
     obtain ⟨res, u⟩ := R
     dsimp only at r1 r2 r3 ⊢
     by_cases hz : res = 0
@@ -910,16 +918,19 @@ theorem searchStepNone_spec {Φ : (Nat → Bool) → Prop} {P : Procedures} (hP 
       refine ⟨fun e => r1 (by simpa using e), fun e => ?_, fun e => by simp at e⟩
       have : res = 10 := by simpa using e
       rcases r2 with r | r <;> rw [r] at this <;> simp at this
-  rw [ite_eq_right hrd]
+  rw [dite_eq_right_of_eq_false (eq_false hrd)]
   by_cases hsw : t.switchingSearchMode = true
   · rw [ite_eq_left hsw]
     have := switchSearchMode_sf t (by have := h.inv.ws.varsBound; omega)
     exact ⟨fun e => by simp at e, fun e => by simp at e, fun _ => Or.inr ⟨Φ, this.searchInv h,
       this.imono.cont (this.searchInv h).inv.core, by rw [Flg.inconsistent this.flg]; exact hc0⟩⟩
   rw [ite_eq_right hsw]
+  generalize P.decPre t ht (by simpa using hu) = hd
+  dsimp (config := { etaStruct := .none }) only
   have q1 := (restarting_spec t).1
-  generalize t.restarting = R at q1 ⊢
-  obtain ⟨r, u⟩ := R
+  split
+  rename_i r u heq
+  rw [heq] at q1
   dsimp only at q1 ⊢
   have hu := q1.searchInv h
   have hpu : u.propagate = u.trailL.length := by
@@ -928,29 +939,30 @@ theorem searchStepNone_spec {Φ : (Nat → Bool) → Prop} {P : Procedures} (hP 
     rw [q1.same.level, q1.same.asg]; exact hu0
   have huc : u.inconsistent = false := by rw [Flg.inconsistent q1.flg]; exact hc0
   by_cases hr : r = true
-  · rw [ite_eq_left hr]
-    obtain ⟨g1, g2, g3⟩ := restart_spec hu (by rw [q1.same.asg]; exact hun)
+  · rw [dite_eq_left_of_eq_true (by simpa using hr)]
+    obtain ⟨g1, g2, g3⟩ := restart_spec hu (by rw [q1.same.asg]; exact hun) (restarting_decPre heq hd)
     exact ⟨fun e => by simp at e, fun e => by simp at e, fun _ => Or.inr ⟨Φ, g1, (q1.imono.trans g2).cont g1.inv.core,
       by rw [g3]; exact huc⟩⟩
-  rw [ite_eq_right hr]
+  rw [dite_eq_right_of_eq_false (by simpa using hr)]
+  generalize restarting_inv heq hr ht = hu'
   by_cases hro : u.reordering = true
-  · rw [ite_eq_left hro]
+  · rw [dite_eq_left_of_eq_true (eq_true hro)]
     refine ⟨fun e => by simp at e, fun e => by simp at e, fun _ => ?_⟩
-    rcases hP.reorder u hu huc hpu huu hro with f | ⟨g1, g2, g3⟩
+    rcases hP.reorder u hu' hro hu huc hpu huu hro with f | ⟨g1, g2, g3⟩
     · exact Or.inl f
     · exact Or.inr ⟨Φ, g1, (q1.imono.trans g2).cont g1.inv.core, g3⟩
-  rw [ite_eq_right hro]
+  rw [dite_eq_right_of_eq_false (eq_false hro)]
   by_cases hrp : u.rephasing = true
-  · rw [ite_eq_left hrp]
+  · rw [dite_eq_left_of_eq_true (eq_true hrp)]
     refine ⟨fun e => by simp at e, fun e => by simp at e, fun _ => ?_⟩
-    rcases hP.rephase u hu huc hpu huu hrp with f | ⟨g1, g2, g3⟩
+    rcases hP.rephase u hu' hrp hu huc hpu huu hrp with f | ⟨g1, g2, g3⟩
     · exact Or.inl f
     · exact Or.inr ⟨Φ, g1, (q1.imono.trans g2).cont g1.inv.core, g3⟩
-  rw [ite_eq_right hrp]
+  rw [dite_eq_right_of_eq_false (eq_false hrp)]
   by_cases hpb : u.probingP = true
-  · rw [ite_eq_left hpb]
-    obtain ⟨r1, r2, r3⟩ := hP.probe u hu huc hpu huu
-    suffices key : ∀ R : UInt32 × Solver, R = P.probe u →
+  · rw [dite_eq_left_of_eq_true (eq_true hpb)]
+    obtain ⟨r1, r2, r3⟩ := hP.probe u hu' hpb hu huc hpu huu
+    suffices key : ∀ R : UInt32 × Solver, R = P.probe u hu' hpb →
         StepOut Φ t (if (R.1 != 0) = true then (some R.1, R.2) else (none, R.2)) from key _ rfl
     intro R hR
     rw [← hR] at r1 r2 r3
@@ -967,11 +979,11 @@ theorem searchStepNone_spec {Φ : (Nat → Bool) → Prop} {P : Procedures} (hP 
         fun e => by simp at e⟩
       have : res = 10 := by simpa using e
       rcases r2 with r | r <;> rw [r] at this <;> simp at this
-  rw [ite_eq_right hpb]
+  rw [dite_eq_right_of_eq_false (eq_false hpb)]
   by_cases hel : u.eliminating = true
-  · rw [ite_eq_left hel]
-    obtain ⟨r1, r2, r3⟩ := hP.eliminate u hu huc hpu huu
-    suffices key : ∀ R : UInt32 × Solver, R = P.eliminate u →
+  · rw [dite_eq_left_of_eq_true (eq_true hel)]
+    obtain ⟨r1, r2, r3⟩ := hP.eliminate u hu' hel hu huc hpu huu
+    suffices key : ∀ R : UInt32 × Solver, R = P.eliminate u hu' hel →
         StepOut Φ t (if (R.1 != 0) = true then (some R.1, R.2) else (none, R.2)) from key _ rfl
     intro R hR
     rw [← hR] at r1 r2 r3
@@ -988,7 +1000,7 @@ theorem searchStepNone_spec {Φ : (Nat → Bool) → Prop} {P : Procedures} (hP 
         fun e => by simp at e⟩
       have : res = 10 := by simpa using e
       rcases r2 with r | r <;> rw [r] at this <;> simp at this
-  rw [ite_eq_right hel]
+  rw [dite_eq_right_of_eq_false (eq_false hel)]
   by_cases hcl : u.conflictLimitHit = true
   · rw [ite_eq_left hcl]; exact ⟨fun e => by simp at e, fun e => by simp at e, fun e => by simp at e⟩
   rw [ite_eq_right hcl]
@@ -996,7 +1008,7 @@ theorem searchStepNone_spec {Φ : (Nat → Bool) → Prop} {P : Procedures} (hP 
   · rw [ite_eq_left hdl]; exact ⟨fun e => by simp at e, fun e => by simp at e, fun e => by simp at e⟩
   rw [ite_eq_right hdl]
   · refine ⟨fun e => by simp at e, fun e => by simp at e, fun _ => ?_⟩
-    rcases decide_spec hu hpu (by rw [q1.same.asg]; exact hun) with d | ⟨d1, d2, d3⟩
+    rcases decide_spec hu hpu (by rw [q1.same.asg]; exact hun) (restarting_decPre heq hd) with d | ⟨d1, d2, d3⟩
     · exact Or.inl (Or.inr (Or.inr d))
     · exact Or.inr ⟨Φ, d1, (q1.imono.trans d2).cont d1.inv.core, by rw [d3]; exact huc⟩
 
@@ -1013,35 +1025,37 @@ theorem StepOut.trans_left {Φ : (Nat → Bool) → Prop} {s t : Solver} {r : Op
     · exact Or.inl h'
     · exact Or.inr ⟨Φ', h1, (m.cont ht).trans h2, h3⟩⟩
 
-theorem searchStep_spec {Φ : (Nat → Bool) → Prop} {P : Procedures} (hP : ProcsOK Φ P)
-    {s : Solver} (h : SearchInv Φ s) (hi : s.inconsistent = false) : StepOut Φ s (searchStep P s) := by
-  unfold searchStep
-  obtain ⟨m, hn, hc⟩ := searchProp_spec h
+/-- A search step with a propagation conflict: the analysis. -/
+theorem stepSome_spec {Φ : (Nat → Bool) → Prop} {s t : Solver} {c : CRef} (h : SearchInv Φ s)
+    (hp : s.searchPropagate = (t, some c)) :
+    StepOut Φ s (if ((t.analyze c).fst != 0) = true then (some (t.analyze c).fst, (t.analyze c).snd)
+      else (none, (t.analyze c).snd)) := by
+  obtain ⟨m, _, hc⟩ := searchProp_spec h
+  rw [hp] at m hc
+  obtain ⟨a, hinc, himp, hmk, hll, hact, hx⟩ := hc c rfl
+  obtain ⟨a1, a2, a3⟩ := searchAnalyze_spec a hinc himp hmk hll hact hx
+  unfold StepOut
+  by_cases hz : (t.analyze c).1 = 0
+  · rw [ite_eq_right (by simp [hz])]
+    refine ⟨fun e => by simp at e, fun e => by simp at e, fun _ => ?_⟩
+    rcases a3 hz with h' | ⟨h1, h2, h3⟩
+    · exact Or.inl h'
+    · exact Or.inr ⟨Φ, h1, (m.trans h2).cont h1.inv.core, h3⟩
+  · rw [ite_eq_left (by simpa using hz)]
+    refine ⟨fun e => a1 (by simpa using e), fun e => ?_, fun e => by simp at e⟩
+    have : (t.analyze c).1 = 10 := by simpa using e
+    rcases a2 with r | r <;> rw [r] at this <;> simp at this
+
+/-- A search step without a propagation conflict. -/
+theorem stepNone_spec {Φ : (Nat → Bool) → Prop} {I : Solver → Prop} {P : Procedures I} (hP : ProcsOK Φ P)
+    {s t : Solver} (h : SearchInv Φ s) (hi : s.inconsistent = false) (hp : s.searchPropagate = (t, none))
+    (ht : I t) : StepOut Φ s (searchStepNone P t ht) := by
+  obtain ⟨m, hn, _⟩ := searchProp_spec h
   have huf := searchPropagate_unflushed s
   have hic := searchProp_incons h
-  generalize s.searchPropagate = R at m hn hc huf hic ⊢
-  obtain ⟨t, res⟩ := R
-  dsimp only at m hn hc huf hic ⊢
-  cases res with
-  | some c =>
-    obtain ⟨a, hinc, himp, hmk, hll, hact, hx⟩ := hc c rfl
-    obtain ⟨a1, a2, a3⟩ := searchAnalyze_spec a hinc himp hmk hll hact hx
-    show StepOut Φ s (if ((t.analyze c).fst != 0) = true then (some (t.analyze c).fst, (t.analyze c).snd)
-      else (none, (t.analyze c).snd))
-    unfold StepOut
-    by_cases hz : (t.analyze c).1 = 0
-    · rw [ite_eq_right (by simp [hz])]
-      refine ⟨fun e => by simp at e, fun e => by simp at e, fun _ => ?_⟩
-      rcases a3 hz with h' | ⟨h1, h2, h3⟩
-      · exact Or.inl h'
-      · exact Or.inr ⟨Φ, h1, (m.trans h2).cont h1.inv.core, h3⟩
-    · rw [ite_eq_left (by simpa using hz)]
-      refine ⟨fun e => a1 (by simpa using e), fun e => ?_, fun e => by simp at e⟩
-      have : (t.analyze c).1 = 10 := by simpa using e
-      rcases a2 with r | r <;> rw [r] at this <;> simp at this
-  | none =>
-    obtain ⟨hs, hp⟩ := hn rfl
-    exact (searchStepNone_spec hP hs (by rw [hic rfl]; exact hi) hp (huf rfl)).trans_left m hs.inv.core
+  rw [hp] at m hn huf hic
+  obtain ⟨hs, hp'⟩ := hn rfl
+  exact (searchStepNone_spec hP ht hs (by rw [hic rfl]; exact hi) hp' (huf rfl)).trans_left m hs.inv.core
 
 end Solver
 end LeanKissat

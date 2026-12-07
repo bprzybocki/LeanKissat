@@ -54,18 +54,6 @@ def moveHighest (s : Solver) (conflict : CRef) (size : Nat) (conflictLevel : UIn
   let s := s.setCrefLit conflict i highestLit
   if highestPos > 1 then s.watchBlocking (s.crefLit conflict i) (s.crefLit conflict (1 - i)) ref else s
 
-/-- `lit` is unassigned and every other literal of `conflict[i..size)` is false. -/
-def forcedOKFrom (s : Solver) (conflict : CRef) (size : Nat) (lit : Lit) (i : Nat) : Bool :=
-  if _h : i < size then
-    let other := s.crefLit conflict i
-    (other == lit || vFalse (s.value other)) && s.forcedOKFrom conflict size lit (i + 1)
-  else true
-termination_by size - i
-
-/-- Checked assertion before assigning the forced literal of a conflict. -/
-def forcedOK (s : Solver) (conflict : CRef) (size : Nat) (lit : Lit) : Bool :=
-  s.value lit == 0 && s.forcedOKFrom conflict size lit 0
-
 /-- Port of `one_literal_on_conflict_level` (analyze.c). Returns
   `(forced, conflictLevel)`. -/
 def oneLiteralOnConflictLevel (s : Solver) (conflict : CRef) : Bool × UInt32 × Solver :=
@@ -76,16 +64,13 @@ def oneLiteralOnConflictLevel (s : Solver) (conflict : CRef) : Bool × UInt32 ×
   let s := if conflictLevel < s.level then s.backtrackAfterConflict conflictLevel else s
   let s := if size > 2 then (s.moveHighest conflict size conflictLevel 0).moveHighest conflict size conflictLevel 1
     else s
-  -- checked assertion: the first watch is on the conflict level
-  if size > 2 && s.level' (s.crefLit conflict 0) != conflictLevel then
-    (true, conflictLevel, { s with overflowed := true }) else
+  -- the first watch is now on the conflict level (C relies on it, `moveHighest01_level`)
   if onLevel > 1 then (false, conflictLevel, s) else
+  -- the new level is below the conflict level (C asserts it, `conflictLevelLoop_jump`)
   let (newLevel, s1) := s.determineNewLevel jumpLevel
-  -- checked assertion: the jump level is below the conflict level
-  if newLevel ≥ s1.level then (true, conflictLevel, { s1 with overflowed := true }) else
   let s := s1.backtrackAfterConflict newLevel
-  -- checked assertion: the forced literal is unassigned and the other literals are false
-  if !s.forcedOK conflict size forcedLit then (true, conflictLevel, { s with overflowed := true }) else
+  -- the forced literal is unassigned and the other literals are false (C asserts it in
+  -- `kissat_assign`, `oneLiteralOnConflictLevel_spec`)
   match conflict with
   | .binConflict =>
     let other := s.conflictLit0 ^^^ s.conflictLit1 ^^^ forcedLit
@@ -138,8 +123,7 @@ def failedResolve (s : Solver) (notFailed lit : Lit) (unresolved : Nat) (unit : 
     if other == notFailed then .inl s
     else
       let oidx := IDX other
-      -- checked assertion: a binary reason literal is on the same level
-      if s.levelIdx oidx == 0 then .inl { s with overflowed := true } else
+      -- a binary reason literal is not on the root level (C asserts it, `ReasonAt`)
       if !s.isAnalyzed oidx then .inr (s.pushAnalyzed oidx, unresolved + 1 - 1, unit)
       else .inr (s, unresolved - 1, unit)
   else

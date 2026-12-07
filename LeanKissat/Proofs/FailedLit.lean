@@ -632,18 +632,12 @@ theorem failedResolve_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {c : CRe
   · -- binary reason
     rename_i hbin
     rw [eB] at hbin
-    rcases hreas with ⟨_, e⟩ | ⟨b1, b3, _⟩ | ⟨b1, _⟩
+    rcases hreas with ⟨_, e⟩ | ⟨b1, b3, b5⟩ | ⟨b1, _⟩
     · exact absurd e hnd
     · rw [eR]
       split
       · exact h.post
-      split
-      · exact h.post.overflow
-      rename_i _ hl0
-      have hl0' : s0.lvl (s0.reasonOf lit) ≠ 0 := by
-        intro e; apply hl0
-        have := (levelIdx_eq_zero s (s0.reasonOf lit)).mpr (by rw [h.af.lvl]; exact e)
-        simpa using this
+      have hl0' : s0.lvl (s0.reasonOf lit) ≠ 0 := by omega
       have hl1 := h.lvl_one hb b3.1 hl0'
       obtain ⟨q, hq, hqx⟩ := hb.ante_before hp b3 (by omega)
       have hres : ∀ (s' : Solver), s'.isAnalyzed (IDX (s0.reasonOf lit)) = true → Resolved s0 s' lit :=

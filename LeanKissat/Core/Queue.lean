@@ -336,6 +336,24 @@ theorem cqWrite_pre {q : Queue} {pOld : Option UInt32} {idx : UInt32} (v : UInt3
 theorem disconnect_of_not {x : UInt32} (h : ¬ DISCONNECTED x = true) : x ≠ DISCONNECT := by
   intro e; subst e; exact h (by decide)
 
+theorem leastW_link_congr {l1 l2 : U32Vec} (e : l1 = l2) {x : UInt32} (h1 : ChainPre l1 x)
+    (h2 : ChainPre l2 x) : leastW h1 = leastW h2 := by
+  subst e; rfl
+
+/-- One iteration of the first loop of `compact_queue`: after the visit and the write, the chain
+  from the next variable is the rest of the chain, which is shorter. -/
+theorem cqStep_pre {q : Queue} {pOld : Option UInt32} {idx : UInt32} (midx prev : UInt32)
+    (h : ChainPre q.next idx) (hx : idx ≠ DISCONNECT) (hj : ∀ j, pOld = some j → q.next.get! j.toNat = idx) :
+    ChainPre ((q.cqVisit idx midx prev).cqWrite pOld midx).next
+        (((q.cqVisit idx midx prev).cqWrite pOld midx).next.get! idx.toNat) ∧
+    ∀ h' : ChainPre ((q.cqVisit idx midx prev).cqWrite pOld midx).next
+        (((q.cqVisit idx midx prev).cqWrite pOld midx).next.get! idx.toNat), leastW h' < leastW h := by
+  have e := cqVisit_next q idx midx prev
+  have h1 : ChainPre (q.cqVisit idx midx prev).next idx := by rw [e]; exact h
+  obtain ⟨a, b⟩ := cqWrite_pre (q := q.cqVisit idx midx prev) (pOld := pOld) midx h1 hx
+    (fun j hj' => by rw [e]; exact hj j hj')
+  exact ⟨a, fun h' => by rw [← leastW_link_congr e h1 h]; exact b h'⟩
+
 /-! ### Basic lemmas -/
 
 theorem size_reassignLoop (next stamps : U32Vec) (idx stamp : UInt32) (fuel : Nat) :

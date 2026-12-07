@@ -38,11 +38,12 @@ def valueOf (s : Solver) (elit : Int) : Int :=
 theorem rephasing_stable {s : Solver} (h : s.rephasing = true) : s.stable = true := by
   unfold rephasing at h; simp only [Bool.and_eq_true] at h; exact h.1.2
 
-/-- The scheduled procedures, given the hooks of the rephasing chain and the precondition of the
-  decision heuristics for the invariant `I` (all erased). -/
-def mkProcedures {I : Solver → Prop} (hk : RephaseHooks) (hd : ∀ s, I s → s.asg.unassigned ≠ 0 → DecPre s) :
-    Procedures I :=
-  { reduce := fun s _ _ => s.reduce, reorder := fun s _ _ => s.reorder,
+/-- The scheduled procedures, given the hooks of the rephasing chain and of `kissat_reduce`, and
+  the preconditions of `kissat_reduce` and of the decision heuristics for the invariant `I` (all
+  erased). -/
+def mkProcedures {I : Solver → Prop} (hk : RephaseHooks) (hrk : ReduceHooks) (hr : ∀ s, I s → ReducePre s)
+    (hd : ∀ s, I s → s.asg.unassigned ≠ 0 → DecPre s) : Procedures I :=
+  { reduce := fun s h _ => s.reduce hrk (hr s h), reorder := fun s _ _ => s.reorder,
     rephase := fun s _ hr => s.rephase hk (rephasing_stable hr),
     probe := fun s _ _ => s.probe, eliminate := fun s _ _ => s.eliminate, decPre := hd }
 

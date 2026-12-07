@@ -371,18 +371,41 @@ def compacting (s : Solver) : Bool :=
       (UInt64.ofNat s.vars.toNat).toFloat).toUInt32
     inactive > limit
 
-/-- Port of `kissat_sparse_collect` (collect.c), compacting path. -/
-def sparseCollectCompact (s : Solver) (start : Ref) : Solver :=
-  let (vars, mfixed, s) := s.compactLiterals
-  let s := s.flushAllWatchedClausesMap start
-  let (move, s) := s.sparseSweepGarbageClauses start s.mapLiteral
-  let s := s.finalizeCompacting vars mfixed
+/-- The steps of the compacting collection before `compact_queue` keep the queue (erased hooks,
+  proved in `Exec`). -/
+structure CollectHooks : Prop where
+  flush : ∀ (s : Solver) (start : Ref), (s.flushAllWatchedClausesMap start).queue = s.queue
+  sweep : ∀ (s : Solver) (start : Ref) (m : Lit → Lit), (s.sparseSweepGarbageClauses start m).2.queue = s.queue
+
+theorem chainPre_of_queue {s t : Solver} (e : t.queue = s.queue) (h : Queue.ChainPre s.queue.next s.queue.first) :
+    Queue.ChainPre t.queue.next t.queue.first := by
+  rw [e]; exact h
+
+theorem compactLiterals_queue (s : Solver) : s.compactLiterals.2.2.queue = s.queue := by
+  unfold compactLiterals; rfl
+
+/-- Port of `kissat_sparse_collect` (collect.c), compacting path, after the sweep. -/
+def sparseCollectTail (s : Solver) (start : Ref) (vars : UInt32) (mfixed : Lit) (move : Ref)
+    (h : Queue.ChainPre s.queue.next s.queue.first) : Solver :=
+  let s := s.finalizeCompacting vars mfixed h
   let s := if move != INVALID_REF then s.moveRedundantClausesToTheEnd move else s
   s.rewatchClauses start
 
-/-- Port of `kissat_sparse_collect` (collect.c). -/
-def sparseCollect (s : Solver) (compact : Bool) (start : Ref) : Solver :=
-  if compact then s.sparseCollectCompact start else
+/-- Port of `kissat_sparse_collect` (collect.c), compacting path. The queue is a chain from
+  `first` (for `compact_queue`). -/
+def sparseCollectCompact (s : Solver) (start : Ref) (hk : CollectHooks)
+    (h : Queue.ChainPre s.queue.next s.queue.first) : Solver :=
+  let r := s.compactLiterals
+  let s1 := r.2.2.flushAllWatchedClausesMap start
+  let r2 := s1.sparseSweepGarbageClauses start s1.mapLiteral
+  r2.2.sparseCollectTail start r.1 r.2.1 r2.1 (chainPre_of_queue
+    ((hk.sweep s1 start s1.mapLiteral).trans ((hk.flush r.2.2 start).trans (compactLiterals_queue s))) h)
+
+/-- Port of `kissat_sparse_collect` (collect.c). When compacting, the queue is a chain from
+  `first`. -/
+def sparseCollect (s : Solver) (compact : Bool) (start : Ref) (hk : CollectHooks)
+    (h : compact = true → Queue.ChainPre s.queue.next s.queue.first) : Solver :=
+  if hc : compact then s.sparseCollectCompact start hk (h hc) else
   -- INC (garbage_collections), INC (sparse_gcs): METRIC
   let s := s.flushAllWatchedClauses start
   let r := s.sparseSweepGarbageClauses start mapLiteralNoCompact

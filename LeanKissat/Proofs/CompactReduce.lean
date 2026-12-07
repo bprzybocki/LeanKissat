@@ -1,3 +1,4 @@
+import LeanKissat.Proofs.CompactP
 import LeanKissat.Proofs.RedMain
 import LeanKissat.Proofs.CompactDec
 
@@ -21,7 +22,7 @@ theorem ROut.toC {Φ : (Nat → Bool) → Prop} {s t : Solver} (h : ROut Φ s t)
   ⟨h.1, h.2.imp id (fun ⟨a, b⟩ => ⟨Φ, a, b.cont a.inv.core⟩)⟩
 
 theorem finalize_incons (X : Solver) (v : UInt32) (m : Lit) :
-    (X.finalizeCompacting v m).inconsistent = X.inconsistent := by
+    (X.finalizeCompactingP v m).inconsistent = X.inconsistent := by
   by_cases hne : v = X.vars
   · rw [hne, finalize_eq_self]
   · rw [finalize_eq _ _ _ hne]
@@ -29,9 +30,9 @@ theorem finalize_incons (X : Solver) (v : UInt32) (m : Lit) :
     exact this
 
 theorem compact_incons {Φ : (Nat → Bool) → Prop} {u : Solver} (h : CmpPre Φ u) :
-    (u.sparseCollect true 0).inconsistent = u.inconsistent := by
+    (u.sparseCollectP true 0).inconsistent = u.inconsistent := by
   obtain ⟨st, hI, hcl⟩ := compactLiterals_spec u h.em
-  unfold sparseCollect
+  unfold sparseCollectP
   simp only [ite_true]
   rw [sparseCollectCompact_eq]
   have e1 : u.compactLiterals.2.2 = cu1 u st := by rw [hcl]
@@ -57,11 +58,11 @@ theorem Ren.flagged {R : RenMap} {a b : Solver} (hR : Ren R a b) (h : Flagged a)
 
 /-- The compacting collection. -/
 theorem compact_out {Φ : (Nat → Bool) → Prop} {u : Solver} {Q : List Ref} (hS : SearchInv Φ u)
-    (hC : ColPre Φ u 0 [] Q) (huf : u.asg.unflushed = 0) : ROutC Φ u (u.sparseCollect true 0) := by
+    (hC : ColPre Φ u 0 [] Q) (huf : u.asg.unflushed = 0) : ROutC Φ u (u.sparseCollectP true 0) := by
   have hP : CmpPre Φ u :=
     ⟨hS.inv, hS.invS, hS.act.core, fun v _ h => hS.act.core.fna v h, hS.act.db, hS.imp, huf, hC.empty,
       hS.act.units.2.2.2.2.2, hS.act.ext⟩
-  have hinc : (u.sparseCollect true 0).inconsistent = true → ¬ ∃ β, Φ β := by
+  have hinc : (u.sparseCollectP true 0).inconsistent = true → ¬ ∃ β, Φ β := by
     rw [compact_incons hP]; exact hS.incons
   refine ⟨hinc, ?_⟩
   rcases collect_ren hP hC with hnp | ⟨M, hM, hR⟩
@@ -70,21 +71,21 @@ theorem compact_out {Φ : (Nat → Bool) → Prop} {u : Solver} {Q : List Ref} (
   rcases a2 with hfa | ⟨hSa, hma, hfa, hfx, hvA, haV, haQ, haH, haS, Na, hNa, hNs⟩
   · exact Or.inl (hR.flagged hfa)
   right
-  have hshr : ∀ r ∈ (u.sparseCollect false 0).refsL, (u.sparseCollect false 0).arena.shrunken r = false := by
+  have hshr : ∀ r ∈ (u.sparseCollectP false 0).refsL, (u.sparseCollectP false 0).arena.shrunken r = false := by
     intro r hr; rw [hNa, List.nil_append] at hr; exact hNs r hr
-  have hKA : ∀ x, (u.sparseCollect false 0).IsTrue x → 0 < (u.sparseCollect false 0).lvl x →
+  have hKA : ∀ x, (u.sparseCollectP false 0).IsTrue x → 0 < (u.sparseCollectP false 0).lvl x →
       (compactRen u.flags u.vars.toNat hP.sinv.ws.varsBound M).KA x := by
     intro x ht hl
     have hc := hSa.inv.core
-    have hxv : (IDX x).toNat < (u.sparseCollect false 0).vars.toNat := by
+    have hxv : (IDX x).toNat < (u.sparseCollectP false 0).vars.toNat := by
       apply Classical.byContradiction; intro hge
       have h0 := hSa.inv.rsizes.2.2.1 x.toNat (by rw [IDX_toNat] at hge; omega)
       unfold IsTrue at ht; rw [h0] at ht; simp [VAL_TRUE] at ht
     have hasg := asgF_of_true hc ht
-    have hact : actF (u.sparseCollect false 0).flags (IDX x).toNat = true :=
+    have hact : actF (u.sparseCollectP false 0).flags (IDX x).toNat = true :=
       hSa.act.core.shape _ hxv hasg (fun e => by unfold lvl at hl; rw [e] at hl; simp at hl)
-    have hfix : fixF (u.sparseCollect false 0).flags (IDX x).toNat = false := by
-      cases e : fixF (u.sparseCollect false 0).flags (IDX x).toNat
+    have hfix : fixF (u.sparseCollectP false 0).flags (IDX x).toNat = false := by
+      cases e : fixF (u.sparseCollectP false 0).flags (IDX x).toNat
       · rfl
       · have := hSa.act.core.fna _ e; rw [hact] at this; simp at this
     rw [ka_iff]
@@ -97,25 +98,25 @@ theorem compact_out {Φ : (Nat → Bool) → Prop} {u : Solver} {Q : List Ref} (
     have hk := hx.1
     show M x = _
     rw [hM x hk.1, ite_eq_left hk.2, rL_compact _ _ _ _ hk.1]
-  have H : CmpCtx Φ u (u.sparseCollect false 0) (u.sparseCollect true 0) M :=
+  have H : CmpCtx Φ u (u.sparseCollectP false 0) (u.sparseCollectP true 0) M :=
     ⟨hP, hS.act.units, collect_bmaps hP hS.act.units, hR, hma.imap.1, hma.imap.2.1, hfx, hfa, hvA, hSa.inv.core,
       hma.mono.roots, hSa.act.core, hma.imap.2.2, hSa.imp.2.2.1, hSa.imp.2.2.2.1, hSa.imp.2.2.2.2⟩
-  have himp : ImportOK (u.sparseCollect true 0) := H.importOK
-  have hvb : (u.sparseCollect true 0).vars.toNat = cntK u.flags u.vars.toNat := hR.vars.2
-  have hmk : MarksClean (u.sparseCollect true 0) := by
+  have himp : ImportOK (u.sparseCollectP true 0) := H.importOK
+  have hvb : (u.sparseCollectP true 0).vars.toNat = cntK u.flags u.vars.toNat := hR.vars.2
+  have hmk : MarksClean (u.sparseCollectP true 0) := by
     have := collect_marks hP hC hS.marks; exact ⟨this.1, by rw [hvb]; exact this.2⟩
-  have hun : UnitsOK (u.sparseCollect true 0) := H.unitsOK
-  have hcore : ActF (u.sparseCollect true 0).flags (u.sparseCollect true 0).asg (u.sparseCollect true 0).vars.toNat := by
+  have hun : UnitsOK (u.sparseCollectP true 0) := H.unitsOK
+  have hcore : ActF (u.sparseCollectP true 0).flags (u.sparseCollectP true 0).asg (u.sparseCollectP true 0).vars.toNat := by
     rw [hvb]
     have hA := hSa.act.core
     rw [hvA] at hA
     exact hR.actFInv hA hfa hfx
-  have hdec : DecF (u.sparseCollect true 0).flags (u.sparseCollect true 0).asg (u.sparseCollect true 0).vars.toNat
-      (u.sparseCollect true 0).queue (u.sparseCollect true 0).scores (u.sparseCollect true 0).stable :=
+  have hdec : DecF (u.sparseCollectP true 0).flags (u.sparseCollectP true 0).asg (u.sparseCollectP true 0).vars.toNat
+      (u.sparseCollectP true 0).queue (u.sparseCollectP true 0).scores (u.sparseCollectP true 0).stable :=
     compact_dec hP hS.act.dec hR himp H.maps hfa hfx haV haS hcore
   -- every variable of the compacted state is active or fixed
-  have hnv : ∀ v < (u.sparseCollect true 0).vars.toNat,
-      nvF (u.sparseCollect true 0).flags (u.sparseCollect true 0).asg v = false := by
+  have hnv : ∀ v < (u.sparseCollectP true 0).vars.toNat,
+      nvF (u.sparseCollectP true 0).flags (u.sparseCollectP true 0).asg v = false := by
     intro v hv
     have hv' : v < (compactRen u.flags u.vars.toNat hP.sinv.ws.varsBound M).n' := by rw [← hR.vars.2]; exact hv
     unfold nvF
@@ -126,14 +127,14 @@ theorem compact_out {Φ : (Nat → Bool) → Prop} {u : Solver} {Q : List Ref} (
     unfold keepV at g2
     rcases Bool.or_eq_true_iff.mp g2 with h1 | h1
     · have hfj : fixF u.flags j = true := by unfold firstF at h1; simp at h1; exact h1.1
-      have hfa' : fixF (u.sparseCollect false 0).flags j = true := by
+      have hfa' : fixF (u.sparseCollectP false 0).flags j = true := by
         rw [fxK_fix (congrArg Prod.fst hfx)]; exact hfj
       have := ((hSa.act.core.fixd j (by rw [hvA]; exact g1)).mp hfa').1
       rw [this]; simp
     · simp at h1; rw [hfa, h1.2]; rfl
-  have hact : ActInv (u.sparseCollect true 0) :=
+  have hact : ActInv (u.sparseCollectP true 0) :=
     ⟨hcore, hR.dbAct hSa.act.db, hdec, hun, fun x _ _ hlt => hnv _ hlt⟩
-  have hcov : CovRel u (u.sparseCollect true 0) := fun F hF => H.cov hKA F ((hma.cov hSa.inv.core) F hF)
+  have hcov : CovRel u (u.sparseCollectP true 0) := fun F hF => H.cov hKA F ((hma.cov hSa.inv.core) F hF)
   exact ⟨_, hR.searchInv hSa hshr hKA hMK himp hmk hact, ⟨phiR_unsat, hcov⟩⟩
 
 theorem fm_unflushed {Φ : (Nat → Bool) → Prop} {s : Solver} (hS : SearchInv Φ s) (hp : s.propagate = s.trailL.length)
@@ -158,10 +159,10 @@ theorem ROutC.pre {Φ : (Nat → Bool) → Prop} {s c t : Solver} (hm : IMono s 
 /-- `kissat_reduce` from the start of the arena when compacting. -/
 theorem reduceFrom_compact_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (hS : SearchInv Φ s)
     (hp : s.propagate = s.trailL.length) (huf : s.level = 0 → s.asg.unflushed = 0) :
-    ROutC Φ s (s.reduceFrom true 0) := by
+    ROutC Φ s (s.reduceFromP true 0) := by
   obtain ⟨a1, a2, a3⟩ := flushAndMark_spec hS hp 0
   have a4 := fm_unflushed hS hp huf 0
-  unfold reduceFrom
+  unfold reduceFromP
   dsimp only
   generalize s.flushAndMarkReasonClauses 0 = R at a1 a2 a3 a4 ⊢
   obtain ⟨ok, x⟩ := R
@@ -226,11 +227,11 @@ theorem ROutC.sff {Φ : (Nat → Bool) → Prop} {s0 t u : Solver} (h : ROutC Φ
   · have hS' := hf.sf.searchInv hS
     exact Or.inr ⟨Φ', hS', hc.trans (hf.sf.imono.cont hS'.inv.core)⟩
 
-/-- The middle part of `reduce` (`reduceFrom`, compacting or not). -/
+/-- The middle part of `reduce` (`reduceFromP`, compacting or not). -/
 theorem reduce_mid {Φ : (Nat → Bool) → Prop} {s s1 : Solver} (hS1 : SearchInv Φ s1)
     (hp1 : s1.propagate = s1.trailL.length) (huf1 : s1.level = 0 → s1.asg.unflushed = 0) (hm1 : IMono s s1) :
     ROutC Φ s (if (if s1.compacting then (0 : Ref) else s1.firstReducible) != INVALID_REF then
-      s1.reduceFrom s1.compacting (if s1.compacting then 0 else s1.firstReducible) else s1) := by
+      s1.reduceFromP s1.compacting (if s1.compacting then 0 else s1.firstReducible) else s1) := by
   cases hc : s1.compacting
   · simp only [Bool.false_eq_true, ite_false]
     split
@@ -255,9 +256,9 @@ def reduceTail (s2 : Solver) : UInt32 × Solver :=
   (if s.inconsistent then 20 else 0, s)
 
 theorem reduce_eq_tail (s : Solver) :
-    Solver.reduce s = reduceTail (let s1 := (INC! s reductions).computeAndSetTierLimits
+    Solver.reduceP s = reduceTail (let s1 := (INC! s reductions).computeAndSetTierLimits
       if (if s1.compacting then (0 : Ref) else s1.firstReducible) != INVALID_REF then
-        s1.reduceFrom s1.compacting (if s1.compacting then 0 else s1.firstReducible) else s1) := rfl
+        s1.reduceFromP s1.compacting (if s1.compacting then 0 else s1.firstReducible) else s1) := rfl
 
 theorem reduceTail_spec {Φ : (Nat → Bool) → Prop} {s s2 : Solver} (h2 : ROutC Φ s s2) :
     RTail Φ s (reduceTail s2) := by
@@ -285,9 +286,9 @@ theorem reduceTail_spec {Φ : (Nat → Bool) → Prop} {s s2 : Solver} (h2 : ROu
     · exact Or.inr ⟨Φ', a, b, hc⟩
 
 /-- `reduce` keeps the search invariants, up to renaming when compacting. -/
-theorem reduce_ok (Φ : (Nat → Bool) → Prop) : ReduceOK Φ Solver.reduce := by
+theorem reduce_ok (Φ : (Nat → Bool) → Prop) : ReduceOK Φ Solver.reduceP := by
   intro s hS hp huf _
-  show RTail Φ s (Solver.reduce s)
+  show RTail Φ s (Solver.reduceP s)
   rw [reduce_eq_tail]
   apply reduceTail_spec
   have h1 := reduce_prefix_sff s

@@ -1,3 +1,4 @@
+import LeanKissat.Proofs.CompactP
 import LeanKissat.Proofs.RedRewatch
 import LeanKissat.Proofs.RedMove
 
@@ -1196,14 +1197,14 @@ theorem move_incons (s : Solver) (ref : Ref) :
 /-- The non-compacting garbage collection. -/
 theorem sparseCollect_spec {Φ : (Nat → Bool) → Prop} {u : Solver} {start : Ref} {P Q : List Ref}
     (h : ColPre Φ u start P Q) (hli : LIOK u) :
-    (u.sparseCollect false start).notPorted = true ∨ ∃ N, CollOut u start P Q N (u.sparseCollect false start) := by
+    (u.sparseCollectP false start).notPorted = true ∨ ∃ N, CollOut u start P Q N (u.sparseCollectP false start) := by
   have hp := swPre_of h
   have hW := h.sinv.ws
   obtain ⟨f1, f2, f3, f4⟩ := flush_entries u start hW.varsBound hW.words
   have hsw := sweep_spec hp (Or.inr (by
     obtain ⟨e1, -, -, -, -⟩ := stripW_fields f1
     exact hli.congr e1 (by have := congrArg Solver.lastIrredundant f1; exact this)))
-  unfold sparseCollect
+  unfold sparseCollectP
   simp only [Bool.false_eq_true, ite_false]
   have hll := sparseSweep_lastLearned (u.flushAllWatchedClauses start) start mapLiteralNoCompact
   generalize (u.flushAllWatchedClauses start).sparseSweepGarbageClauses start mapLiteralNoCompact = R at hsw hll ⊢

@@ -1,16 +1,17 @@
+import LeanKissat.Proofs.CompactP
 import LeanKissat.Proofs.CompactSweepLoop
 
 /-!
 # `kissat_finalize_compacting`
 
-Specifications of the parts of `finalizeCompacting`.
+Specifications of the parts of `finalizeCompactingP`.
 -/
 
 namespace LeanKissat
 namespace Solver
 open Arena
 
-/-- The export map after the first loop of `finalizeCompacting`. -/
+/-- The export map after the first loop of `finalizeCompactingP`. -/
 def clearExport (s : Solver) : U32Vec := Id.run do
   let mut ex := s.exportMap
   let mut first := true
@@ -21,12 +22,12 @@ def clearExport (s : Solver) : U32Vec := Id.run do
       ex := ex.set! i 0
   return ex
 
-/-- `finalizeCompacting` after the first loop. -/
-def finTail (s : Solver) (vars : UInt32) (mfixed : Lit) : Solver :=
+/-- `finalizeCompactingP` after the first loop. -/
+noncomputable def finTail (s : Solver) (vars : UInt32) (mfixed : Lit) : Solver :=
   let s := s.compactTrail
   let s := s.compactLiteralsLoop
   let s := if mfixed != INVALID_LIT then s.compactUnits mfixed else s
-  let s := s.compactQueue
+  let s := s.compactQueueP
   let s := s.compactScores vars
   let s := s.compactFrames
   let s := s.compactExport vars
@@ -35,13 +36,13 @@ def finTail (s : Solver) (vars : UInt32) (mfixed : Lit) : Solver :=
   s.decreaseSize
 
 theorem finalize_eq (s : Solver) (vars : UInt32) (mfixed : Lit) (h : vars ≠ s.vars) :
-    s.finalizeCompacting vars mfixed = finTail { s with exportMap := clearExport s } vars mfixed := by
-  unfold finalizeCompacting finTail clearExport
+    s.finalizeCompactingP vars mfixed = finTail { s with exportMap := clearExport s } vars mfixed := by
+  unfold finalizeCompactingP finTail clearExport
   simp only [beq_iff_eq, h, ite_false, Id.run]
   split <;> rfl
 
-theorem finalize_eq_self (s : Solver) (mfixed : Lit) : s.finalizeCompacting s.vars mfixed = s := by
-  unfold finalizeCompacting; simp [Id.run]; rfl
+theorem finalize_eq_self (s : Solver) (mfixed : Lit) : s.finalizeCompactingP s.vars mfixed = s := by
+  unfold finalizeCompactingP; simp [Id.run]; rfl
 
 
 /-! ### The first loop: clearing the exports of the dropped variables -/

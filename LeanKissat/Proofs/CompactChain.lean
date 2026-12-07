@@ -1,3 +1,4 @@
+import LeanKissat.Proofs.CompactP
 import LeanKissat.Proofs.CompactFinRen
 
 /-!
@@ -764,19 +765,19 @@ theorem CmpPre.swout_rw {Φ : (Nat → Bool) → Prop} {u : Solver} {Q : List Re
 
 /-- The compacting collection with projections instead of tuple patterns. -/
 theorem sparseCollectCompact_eq (s : Solver) (start : Ref) :
-    s.sparseCollectCompact start =
+    s.sparseCollectCompactP start =
       ((if ((s.compactLiterals.2.2.flushAllWatchedClausesMap start).sparseSweepGarbageClauses start
             (s.compactLiterals.2.2.flushAllWatchedClausesMap start).mapLiteral).1 != INVALID_REF then
           (((s.compactLiterals.2.2.flushAllWatchedClausesMap start).sparseSweepGarbageClauses start
-            (s.compactLiterals.2.2.flushAllWatchedClausesMap start).mapLiteral).2.finalizeCompacting
+            (s.compactLiterals.2.2.flushAllWatchedClausesMap start).mapLiteral).2.finalizeCompactingP
             s.compactLiterals.1 s.compactLiterals.2.1).moveRedundantClausesToTheEnd
             ((s.compactLiterals.2.2.flushAllWatchedClausesMap start).sparseSweepGarbageClauses start
               (s.compactLiterals.2.2.flushAllWatchedClausesMap start).mapLiteral).1
         else (((s.compactLiterals.2.2.flushAllWatchedClausesMap start).sparseSweepGarbageClauses start
-            (s.compactLiterals.2.2.flushAllWatchedClausesMap start).mapLiteral).2.finalizeCompacting
+            (s.compactLiterals.2.2.flushAllWatchedClausesMap start).mapLiteral).2.finalizeCompactingP
             s.compactLiterals.1 s.compactLiterals.2.1)).rewatchClauses start) := rfl
 
-theorem finalize_np (X : Solver) (v : UInt32) (m : Lit) : (X.finalizeCompacting v m).notPorted = X.notPorted := by
+theorem finalize_np (X : Solver) (v : UInt32) (m : Lit) : (X.finalizeCompactingP v m).notPorted = X.notPorted := by
   by_cases hne : v = X.vars
   · rw [hne, finalize_eq_self]
   · rw [finalize_eq _ _ _ hne]
@@ -785,14 +786,14 @@ theorem finalize_np (X : Solver) (v : UInt32) (m : Lit) : (X.finalizeCompacting 
 
 theorem collect_ren {Φ : (Nat → Bool) → Prop} {u : Solver} {Q : List Ref} (h : CmpPre Φ u)
     (hC : ColPre Φ u 0 [] Q) :
-    (u.sparseCollect true 0).notPorted = true ∨
+    (u.sparseCollectP true 0).notPorted = true ∨
     ∃ M : Lit → Lit, (∀ x, (IDX x).toNat < u.vars.toNat →
         M x = if keepV u.flags (IDX x).toNat then newLit u.flags x else INVALID_LIT) ∧
-      Ren (compactRen u.flags u.vars.toNat h.sinv.ws.varsBound M) (u.sparseCollect false 0) (u.sparseCollect true 0) := by
+      Ren (compactRen u.flags u.vars.toNat h.sinv.ws.varsBound M) (u.sparseCollectP false 0) (u.sparseCollectP true 0) := by
   have hn := h.sinv.ws.varsBound
   have hp := swPre_of hC
   obtain ⟨st, hI, hcl⟩ := compactLiterals_spec u h.em
-  unfold sparseCollect
+  unfold sparseCollectP
   simp only [Bool.false_eq_true, ite_false, ite_true]
   rw [sparseCollectCompact_eq]
   have e1 : u.compactLiterals.2.2 = cu1 u st := by rw [hcl]
@@ -827,8 +828,8 @@ theorem collect_ren {Φ : (Nat → Bool) → Prop} {u : Solver} {Q : List Ref} (
     · exact move_np _ _ ht
     · exact ht
   have hnpLb : ∀ X : Solver, X.notPorted = true → ((if (resb != INVALID_REF) = true then
-      (X.finalizeCompacting st.2.2.2.2 st.2.2.2.1).moveRedundantClausesToTheEnd resb
-      else X.finalizeCompacting st.2.2.2.2 st.2.2.2.1).rewatchClauses 0).notPorted = true := by
+      (X.finalizeCompactingP st.2.2.2.2 st.2.2.2.1).moveRedundantClausesToTheEnd resb
+      else X.finalizeCompactingP st.2.2.2.2 st.2.2.2.1).rewatchClauses 0).notPorted = true := by
     intro X hX; rw [rewatchClauses_np]; split
     · exact move_np _ _ (by rw [finalize_np]; exact hX)
     · rw [finalize_np]; exact hX
@@ -855,7 +856,7 @@ theorem collect_ren {Φ : (Nat → Bool) → Prop} {u : Solver} {Q : List Ref} (
     intro v hv; obtain ⟨e1, e2⟩ := h.act.hi v hv; unfold fxK; rw [e1, e2]
   -- the finalization
   have hRen4 : Ren (compactRen u.flags u.vars.toNat hn ({ u3 with exportMap := clearExport u3 } : Solver).mapLiteral)
-      a2 (u3.finalizeCompacting st.2.2.2.2 st.2.2.2.1) := by
+      a2 (u3.finalizeCompactingP st.2.2.2.2 st.2.2.2.1) := by
     by_cases hall : cntK u.flags u.vars.toNat = u.vars.toNat
     · exact finalize_ren_same hI h.em rfl h.el h.fna hik1 hik2 hik3 hfa hfx hPost' sV sA sX sCh hO.shr sTr sSz hfs sWs
         sV0 (h.swout_br hO) hhi h.act.bound hall

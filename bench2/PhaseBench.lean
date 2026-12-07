@@ -50,6 +50,40 @@ def decPre (s : Solver) : IO (PLift (Solver.DecPre s)) := do
       return ⟨⟨fun _ => Solver.randomPre_of_exists hsm he, fun e => absurd e hs⟩⟩
   throw (IO.userError "phasebench: no active unassigned variable")
 
+/-- Steps from `x` along `link` to `DISCONNECT` (at most `fuel`, bench only). -/
+def chainSteps (link : U32Vec) (x : UInt32) : Nat → Option Nat
+  | 0 => none
+  | fuel + 1 => if x = DISCONNECT then some 0 else (chainSteps link (link.get! x.toNat) fuel).map (· + 1)
+
+theorem chainSteps_sound (link : U32Vec) : ∀ (fuel : Nat) (x : UInt32) (n : Nat),
+    chainSteps link x fuel = some n → Queue.prevIter link n x = DISCONNECT := by
+  intro fuel
+  induction fuel with
+  | zero => intro x n h; simp [chainSteps] at h
+  | succ f ih =>
+    intro x n h
+    unfold chainSteps at h
+    split at h
+    · rename_i hx; simp at h; subst h; exact hx
+    · obtain ⟨m, hm, rfl⟩ := Option.map_eq_some_iff.mp h
+      exact (repeat_succ_start (fun y : UInt32 => link.get! y.toNat) m x).trans (ih _ _ hm)
+
+/-- The bench checks the precondition of `kissat_reduce` at runtime, outside the timings (the
+  solver proves it, `Solver.reducePreLoop`). -/
+def reduceStartPre (t : Solver) : IO (PLift (Solver.ReduceStartPre t)) := do
+  if hc : t.compacting = true then
+    let u := (t.flushAndMarkReasonClauses 0).2
+    if hn : u.notPorted = false then
+      match he : chainSteps u.queue.next u.queue.first (u.queue.next.size + 2) with
+      | some n => return ⟨fun _ _ => ⟨n, chainSteps_sound _ _ _ _ he⟩⟩
+      | none => throw (IO.userError "phasebench: the queue is not a chain")
+    else return ⟨fun _ e => absurd e hn⟩
+  else return ⟨fun e => absurd e hc⟩
+
+def reducePre (s : Solver) : IO (PLift (Solver.ReducePre s)) := do
+  let ⟨h⟩ ← reduceStartPre (Solver.computeAndSetTierLimits (INC! s reductions))
+  return ⟨h⟩
+
 def finishAnalysis (s : Solver) (t : Times) : IO (Solver × Times) := do
   let (s, ns) ← timed Solver.finishAnalysis s t.bumpCleanup
   return (s, { t with bumpCleanup := ns })
@@ -104,7 +138,9 @@ def step (s : Solver) (t : Times) : IO (Option UInt32 × Solver × Times) := do
     if s.asg.unassigned == 0 then return (some 10, s, t)
     if s.terminationFlagged then return (some 0, s, t)
     if s.reducing then
-      let ((res, s), ns) ← timed Solver.reduce s t.reduction
+      let ⟨hr⟩ ← reducePre s
+      let ((res, s), ns) ← timed (fun x : { s : Solver // Solver.ReducePre s } =>
+        Solver.reduce x.1 Solver.reduceHooks x.2) ⟨s, hr⟩ t.reduction
       return (if res != 0 then some res else none, s, { t with reduction := ns })
     let ((r, s), ns) ← timed Solver.restarting s t.other
     let t := { t with other := ns }

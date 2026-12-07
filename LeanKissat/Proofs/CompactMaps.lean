@@ -1,3 +1,4 @@
+import LeanKissat.Proofs.CompactP
 import LeanKissat.Proofs.CompactFields
 
 /-!
@@ -156,8 +157,8 @@ theorem compactFrames_m (s : Solver) : impD s.compactFrames = impD s ∧ s.compa
 theorem compactScores_m (s : Solver) (v : UInt32) :
     impD (s.compactScores v) = impD s ∧ (s.compactScores v).exportMap = s.exportMap := by
   unfold compactScores; dsimp only [Id.run]; split <;> exact ⟨rfl, rfl⟩
-theorem compactQueue_m (s : Solver) : impD s.compactQueue = impD s ∧ s.compactQueue.exportMap = s.exportMap :=
-  ⟨rfl, rfl⟩
+theorem compactQueue_m (s : Solver) : impD s.compactQueueP = impD s ∧ s.compactQueueP.exportMap = s.exportMap := by
+  rw [compactQueueP_with]; exact ⟨rfl, rfl⟩
 theorem withVars_m (s : Solver) (v : UInt32) :
     impD ({ s with vars := v } : Solver) = impD s ∧ ({ s with vars := v } : Solver).exportMap = s.exportMap := ⟨rfl, rfl⟩
 
@@ -179,9 +180,9 @@ theorem finTail_maps (S : Solver) (vars : UInt32) (mf : Lit) :
     · exact ⟨rfl, rfl⟩
     · exact ⟨rfl, rfl⟩
   obtain ⟨q1, q2⟩ := compactQueue_m U
-  obtain ⟨c1, c2⟩ := compactScores_m U.compactQueue vars
-  obtain ⟨f1, f2⟩ := compactFrames_m (U.compactQueue.compactScores vars)
-  generalize (U.compactQueue.compactScores vars).compactFrames = T at f1 f2 ⊢
+  obtain ⟨c1, c2⟩ := compactScores_m U.compactQueueP vars
+  obtain ⟨f1, f2⟩ := compactFrames_m (U.compactQueueP.compactScores vars)
+  generalize (U.compactQueueP.compactScores vars).compactFrames = T at f1 f2 ⊢
   have tD : impD T = impD U := f1.trans (c1.trans q1)
   have tE : T.exportMap = U.exportMap := f2.trans (c2.trans q2)
   have x1 := compactExport_m T vars
@@ -201,9 +202,9 @@ theorem collect_chain {Φ : (Nat → Bool) → Prop} {u : Solver} (h : CmpPre Φ
     ∃ (st : U32Vec × ByteArray × U32Vec × Lit × UInt32) (X : Solver), CLInv u u.vars.toNat st ∧ X.importLit = st.1 ∧ X.importBits = st.2.1 ∧ X.exportMap = st.2.2.1 ∧
       X.units = u.units ∧ X.vars = u.vars ∧ actF X.flags = actF u.flags ∧ fxS X.flags = fxS u.flags ∧
       X.queue = u.queue ∧ X.scores = u.scores ∧
-      impQ (u.sparseCollect true 0) = impQ (X.finalizeCompacting st.2.2.2.2 st.2.2.2.1) := by
+      impQ (u.sparseCollectP true 0) = impQ (X.finalizeCompactingP st.2.2.2.2 st.2.2.2.1) := by
   obtain ⟨st, hI, hcl⟩ := compactLiterals_spec u h.em
-  unfold sparseCollect
+  unfold sparseCollectP
   simp only [ite_true]
   rw [sparseCollectCompact_eq]
   have e1 : u.compactLiterals.2.2 = cu1 u st := by rw [hcl]
@@ -637,7 +638,7 @@ theorem bmaps_diff {Φ : (Nat → Bool) → Prop} {u : Solver} (h : CmpPre Φ u)
     {st : U32Vec × ByteArray × U32Vec × Lit × UInt32} {X : Solver} (hI : CLInv u u.vars.toNat st)
     (x1 : X.importLit = st.1) (x2 : X.importBits = st.2.1) (x3 : X.exportMap = st.2.2.1) (x4 : X.units = u.units)
     (x5 : X.vars = u.vars) (x6 : actF X.flags = actF u.flags) (x7 : fxS X.flags = fxS u.flags)
-    (hne : st.2.2.2.2 ≠ X.vars) : BMaps u (X.finalizeCompacting st.2.2.2.2 st.2.2.2.1) := by
+    (hne : st.2.2.2.2 ≠ X.vars) : BMaps u (X.finalizeCompactingP st.2.2.2.2 st.2.2.2.1) := by
   have hsm := h.sinv.ws.varsBound
   have hEM := h.em
   rw [finalize_eq _ _ _ hne]
@@ -704,7 +705,7 @@ theorem bmaps_diff {Φ : (Nat → Bool) → Prop} {u : Solver} (h : CmpPre Φ u)
 theorem bmaps_same {Φ : (Nat → Bool) → Prop} {u : Solver} (h : CmpPre Φ u) (hU : UnitsOK u)
     {st : U32Vec × ByteArray × U32Vec × Lit × UInt32} {X : Solver} (hI : CLInv u u.vars.toNat st)
     (x1 : X.importLit = st.1) (x2 : X.importBits = st.2.1) (x3 : X.exportMap = st.2.2.1) (x4 : X.units = u.units)
-    (x5 : X.vars = u.vars) (heq : st.2.2.2.2 = X.vars) : BMaps u (X.finalizeCompacting st.2.2.2.2 st.2.2.2.1) := by
+    (x5 : X.vars = u.vars) (heq : st.2.2.2.2 = X.vars) : BMaps u (X.finalizeCompactingP st.2.2.2.2 st.2.2.2.1) := by
   have hsm := h.sinv.ws.varsBound
   have hEM := h.em
   rw [heq, finalize_eq_self]
@@ -782,7 +783,7 @@ theorem BMaps.congr {u F b : Solver} (h : BMaps u F) (hq : impQ b = impQ F) : BM
     fun e he => by rw [e5]; exact h.eil e he⟩
 
 theorem collect_bmaps {Φ : (Nat → Bool) → Prop} {u : Solver} (h : CmpPre Φ u) (hU : UnitsOK u) :
-    BMaps u (u.sparseCollect true 0) := by
+    BMaps u (u.sparseCollectP true 0) := by
   obtain ⟨st, X, hI, x1, x2, x3, x4, x5, x6, x7, -, -, hQ⟩ := collect_chain h
   refine BMaps.congr ?_ hQ
   by_cases heq : st.2.2.2.2 = X.vars

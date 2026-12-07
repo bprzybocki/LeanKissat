@@ -1,3 +1,4 @@
+import LeanKissat.Proofs.CompactP
 import LeanKissat.Exec.Progress
 
 /-!
@@ -157,7 +158,7 @@ theorem rewatchClauses_sk (s : Solver) (st : Ref) : SKey (s.rewatchClauses st) =
 theorem compactTrail_sk (s : Solver) : SKey s.compactTrail = SKey s := by unfold compactTrail; rfl
 theorem compactLiteralsLoop_sk (s : Solver) : SKey s.compactLiteralsLoop = SKey s := by
   unfold compactLiteralsLoop; rfl
-theorem compactQueue_sk (s : Solver) : SKey s.compactQueue = SKey s := by unfold compactQueue; rfl
+theorem compactQueue_sk (s : Solver) : SKey s.compactQueueP = SKey s := by rw [compactQueueP_with]; rfl
 theorem compactScores_sk (s : Solver) (v : UInt32) : SKey (s.compactScores v) = SKey s := by
   unfold compactScores; simp only [Id.run, bind, pure]; split <;> rfl
 theorem compactFrames_sk (s : Solver) : SKey s.compactFrames = SKey s := by unfold compactFrames; rfl
@@ -170,9 +171,9 @@ theorem decreaseSize_sk (s : Solver) : SKey s.decreaseSize = SKey s := by unfold
 theorem compactLiterals_sk (s : Solver) : SKey s.compactLiterals.2.2 = SKey s := by unfold compactLiterals; rfl
 
 theorem finalizeCompacting_sk (s : Solver) (v : UInt32) (m : Lit) :
-    SKey (s.finalizeCompacting v m) = SKey s := by
+    SKey (s.finalizeCompactingP v m) = SKey s := by
   cases h : (v == s.vars)
-  · unfold finalizeCompacting
+  · unfold finalizeCompactingP
     rw [ite_eq_right (by simp [h])]
     dsimp only
     refine id_bind_inv (Q := fun _ => True) (P := fun r => SKey (Id.run r) = SKey s) trivial ?_
@@ -185,7 +186,7 @@ theorem finalizeCompacting_sk (s : Solver) (v : UInt32) (m : Lit) :
     · show SKey (decreaseSize _) = _
       rw [decreaseSize_sk, hv, compactBestAndTargetValues_sk, compactExport_sk, compactFrames_sk,
         compactScores_sk, compactQueue_sk, compactLiteralsLoop_sk, compactTrail_sk]; rfl
-  · unfold finalizeCompacting; rw [ite_eq_left h]; rfl
+  · unfold finalizeCompactingP; rw [ite_eq_left h]; rfl
 
 theorem fwmLoop_sk (lit : Lit) (lf : Value) (st : Ref) (ws : WVec) : ∀ (p : Nat) (s : Solver) (out : WVec),
     SKey (fwmLoop lit lf st ws p s out).1 = SKey s := by
@@ -215,10 +216,10 @@ theorem flushAllWatchedClausesMap_sk (s : Solver) (st : Ref) :
   show SKey (flushWatchedClausesByLiteralMap (flushWatchedClausesByLiteralMap t _ st) _ st) = _
   rw [flushWatchedClausesByLiteralMap_sk, flushWatchedClausesByLiteralMap_sk]; exact ht
 
-theorem sparseCollect_sk (s : Solver) (c : Bool) (st : Ref) : SKey (s.sparseCollect c st) = SKey s := by
-  unfold sparseCollect
+theorem sparseCollect_sk (s : Solver) (c : Bool) (st : Ref) : SKey (s.sparseCollectP c st) = SKey s := by
+  unfold sparseCollectP
   split
-  · unfold sparseCollectCompact
+  · unfold sparseCollectCompactP
     have h0 := compactLiterals_sk s
     generalize s.compactLiterals = C at h0 ⊢
     obtain ⟨vars, mfixed, u⟩ := C
@@ -263,8 +264,8 @@ theorem markGarbageLoop_sk (reds : Array Reducible) (n : Nat) : ∀ (s : Solver)
   | case1 s i h ih => rw [ih, markClauseAsGarbage_sk]
   | case2 => rfl
 
-theorem reduceFrom_sk (s : Solver) (c : Bool) (st : Ref) : SKey (s.reduceFrom c st) = SKey s := by
-  unfold reduceFrom flushAndMarkReasonClauses
+theorem reduceFrom_sk (s : Solver) (c : Bool) (st : Ref) : SKey (s.reduceFromP c st) = SKey s := by
+  unfold reduceFromP flushAndMarkReasonClauses
   have h1 : SKey (if s.asg.unflushed != 0 then (true, s.backtrackPropagateAndFlushTrail)
       else (true, s.markReasonClauses st true)).2 = SKey s := by
     split
@@ -304,17 +305,17 @@ theorem SKey.fields {s t : Solver} (h : SKey t = SKey s) :
 theorem budget_lt_of_rest {s t : Solver} (h : budgetRest t < budgetRest s) : budget t < budget s := by
   unfold budget ind; split <;> split <;> omega
 
-theorem reduce_prog (s : Solver) (h : LoopInv s) (hr : s.reducing = true) (_h0 : s.reduce.1 = 0)
-    (hf : ¬ Flagged s.reduce.2) (hc : s.reduce.2.inconsistent = false) : Prog s s.reduce.2 := by
+theorem reduce_prog (s : Solver) (h : LoopInv s) (hr : s.reducing = true) (_h0 : s.reduceP.1 = 0)
+    (hf : ¬ Flagged s.reduceP.2) (hc : s.reduceP.2.inconsistent = false) : Prog s s.reduceP.2 := by
   obtain ⟨_, _, o, ho⟩ := h
   have hle : s.limits.reduceConflicts ≤ s.nConflicts := by
     unfold reducing at hr; simp only [Bool.and_eq_true, decide_eq_true_eq] at hr; exact hr.2
   rw [reduce_eq_tail] at hf hc ⊢
   have h2 : SKey (let s1 := (INC! s reductions).computeAndSetTierLimits
       if (if s1.compacting then (0 : Ref) else s1.firstReducible) != INVALID_REF then
-        s1.reduceFrom s1.compacting (if s1.compacting then 0 else s1.firstReducible) else s1) = SKey s := by
+        s1.reduceFromP s1.compacting (if s1.compacting then 0 else s1.firstReducible) else s1) = SKey s := by
     have key : ∀ s1 : Solver, SKey (if (if s1.compacting then (0 : Ref) else s1.firstReducible) != INVALID_REF then
-        s1.reduceFrom s1.compacting (if s1.compacting then 0 else s1.firstReducible) else s1) = SKey s1 := by
+        s1.reduceFromP s1.compacting (if s1.compacting then 0 else s1.firstReducible) else s1) = SKey s1 := by
       intro s1
       generalize (if s1.compacting then (0 : Ref) else s1.firstReducible) = st
       split
@@ -323,7 +324,7 @@ theorem reduce_prog (s : Solver) (h : LoopInv s) (hr : s.reducing = true) (_h0 :
     exact (key _).trans rfl
   generalize (let s1 := (INC! s reductions).computeAndSetTierLimits
       if (if s1.compacting then (0 : Ref) else s1.firstReducible) != INVALID_REF then
-        s1.reduceFrom s1.compacting (if s1.compacting then 0 else s1.firstReducible) else s1) = s2 at h2 hf hc ⊢
+        s1.reduceFromP s1.compacting (if s1.compacting then 0 else s1.firstReducible) else s1) = s2 at h2 hf hc ⊢
   have h3 : SKey s2.classify = SKey s := by unfold classify; dsimp only; split <;> exact h2
   unfold reduceTail at hf hc ⊢
   generalize s2.classify = s3 at h3 hf hc ⊢

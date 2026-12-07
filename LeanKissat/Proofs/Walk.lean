@@ -1255,12 +1255,10 @@ theorem decide_np (s : Solver) (hd : DecPre s) (h : s.notPorted = true) : (s.dec
   obtain ⟨idx, u⟩ := R
   dsimp only at h1 ⊢
   unfold decideOn
-  split
-  · rfl
-  · dsimp only
-    unfold assignDecision
-    rw [(assign_nf _ _ _ _ _ _).2.2]
-    exact h1
+  dsimp only
+  unfold assignDecision
+  rw [(assign_nf _ _ _ _ _ _).2.2]
+  exact h1
 
 theorem warmupLoop_np (hk : WarmKeep) : ∀ (fuel : Nat) (s : Solver) (hw : s.warming = true) (hs : s.stable = true),
     s.notPorted = true → (warmupLoop hk s hw hs fuel).notPorted = true := by

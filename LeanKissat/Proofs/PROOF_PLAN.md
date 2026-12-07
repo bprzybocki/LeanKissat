@@ -262,7 +262,9 @@ Code changes for provability (behavior-preserving, difftested `--plain`, `--basi
     * Decisions: C has no assertion that the decision variable is active. The proof derives it:
       in stable mode from heap completeness and `unassigned ≠ 0` (the heap loop pops assigned
       variables only); in focused mode from the queue invariant; random decisions draw until an
-      active unassigned variable (`randomPickLoop_act`, `decide_parts`, `Decide`).
+      active unassigned variable (`randomPickLoop_act`, `decide_parts`, `Decide`). The same
+      proof gives C's assertion in `kissat_assign` that the decision variable is unassigned and
+      below `vars` (`nextDecisionVariable_good`), so `decideOn` has no check.
     * Heuristic steps: `SFr` carries `dec : DecStep` (heuristic changes keep `DecF`). `SFrF` drops it
       for steps through intermediate states, e.g. switching to stable mode before
       `kissat_update_scores` restores completeness (`toStable_sf`, `startMode_sf` for `stable = 2`).

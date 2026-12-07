@@ -255,7 +255,8 @@ theorem assign_facts (s : Solver) (probing : Bool) (k : UInt32) (b : Bool) (lit 
       (markFixedLiteral_fields s lit).2⟩
   · exact ⟨rfl, rfl, rfl, rfl, rfl⟩
 
-theorem decide_prog (t : Solver) (h : LoopInv t) (hdp : DecPre t) (hf : ¬ Flagged (t.decide hdp)) :
+theorem decide_prog (t : Solver) (h : LoopInv t) (hu : t.asg.unassigned ≠ 0) (hdp : DecPre t)
+    (hf : ¬ Flagged (t.decide hdp)) :
     (t.decide hdp).nConflicts = t.nConflicts ∧ (t.decide hdp).options = t.options ∧
       budget (t.decide hdp) = budget t ∧ unasg (t.decide hdp) < unasg t := by
   obtain ⟨⟨Φ, hS⟩, _, _⟩ := h
@@ -264,22 +265,18 @@ theorem decide_prog (t : Solver) (h : LoopInv t) (hdp : DecPre t) (hf : ¬ Flagg
   rw [decide_eq] at hf hsk ⊢
   have h0 : DKey t.decideStart = DKey t := by unfold decideStart; split <;> rfl
   have hd := nextDecisionVariable_dk t.decideStart (decPre_decideStart hdp)
-  generalize t.decideStart.nextDecisionVariable (decPre_decideStart hdp) = R at hf hsk hd ⊢
+  have hS0 : SFr t.decideStart { t with level := t.level + 1 } := by unfold decideStart; split <;> sf_rfl
+  have hg := (decide_parts hS.inv hS.act hu hS0 (decPre_decideStart hdp)).2
+  generalize t.decideStart.nextDecisionVariable (decPre_decideStart hdp) = R at hf hsk hd hg ⊢
   obtain ⟨idx, u⟩ := R
-  dsimp only at hf hsk hd ⊢
+  dsimp only at hf hsk hd hg ⊢
+  obtain ⟨hidx, hc2, -⟩ := hg
   unfold decideOn at hf hsk ⊢
-  by_cases hc : (idx ≥ u.vars || u.value (LIT idx) != 0) = true
-  · rw [ite_eq_left hc] at hf; exact absurd (Or.inr (Or.inr rfl)) hf
-  rw [ite_eq_right hc] at hf hsk ⊢
   dsimp only at hf hsk ⊢
   rcases hd with hd | hd
   · rw [h0] at hd
     simp only [DKey, Prod.mk.injEq] at hd
     obtain ⟨d1, d2, d3, d4, _⟩ := hd
-    simp only [Bool.or_eq_true, decide_eq_true_eq, bne_iff_ne, ne_eq, not_or, Decidable.not_not] at hc
-    obtain ⟨hc1, hc2⟩ := hc
-    have hc1' : idx.toNat < u.vars.toNat := by
-      simp only [ge_iff_le, UInt32.le_iff_toNat_le, Nat.not_le] at hc1; exact hc1
     generalize hl : (if u.decidePhase idx then LIT idx else NOT (LIT idx)) = lit at hf hsk ⊢
     unfold assignDecision at hf hsk ⊢
     obtain ⟨a1, a2, a3, a4, _⟩ := assign_facts (u.pushFrame lit) (u.pushFrame lit).probing
@@ -293,7 +290,6 @@ theorem decide_prog (t : Solver) (h : LoopInv t) (hdp : DecPre t) (hf : ¬ Flagg
     have hvars : (u.pushFrame lit |>.assign (u.pushFrame lit).probing (u.pushFrame lit).level false lit
         DECISION_REASON).vars = t.vars := by rw [a2, ← d4]; rfl
     have hvb := hS.inv.ws.varsBound
-    have hidx : idx.toNat < t.vars.toNat := by rw [← d4]; exact hc1'
     have hL : (LIT idx).toNat = 2 * idx.toNat := LIT_toNat' idx (by omega)
     have hN : (NOT (LIT idx)).toNat = 2 * idx.toNat + 1 := by
       rw [NOT_toNat_of, hL]; simp
@@ -307,10 +303,7 @@ theorem decide_prog (t : Solver) (h : LoopInv t) (hdp : DecPre t) (hf : ¬ Flagg
     rw [hvars, a1, hval]
     apply filter_len_lt _ _ _ _ idx.toNat (List.mem_range.mpr hidx) List.nodup_range
     · simp only [beq_iff_eq]
-      have : t.asg.values.get! (LIT idx).toNat = 0 := by
-        have e : u.asg = t.asg := d3
-        unfold value at hc2; rw [e] at hc2; exact hc2
-      rw [hL] at this; exact this
+      rw [hL] at hc2; exact hc2
     · simp only [beq_eq_false_iff_ne, ne_eq]
       unfold Asg.assign; dsimp only
       rcases hlit with ⟨e1, e2⟩ | ⟨e1, e2⟩
@@ -597,7 +590,7 @@ theorem stepNone_prog {P : Procedures LoopInv} (hP : ∀ Φ, ProcsOK Φ P) (hG :
   · rw [ite_eq_left hd] at hn; cases hn
   rw [ite_eq_right hd] at hn
   cases hn
-  obtain ⟨_, d2, d3, d4⟩ := decide_prog t' h' hd' hf
+  obtain ⟨_, d2, d3, d4⟩ := decide_prog t' h' (by simpa using hu) hd' hf
   exact ⟨d2, fun _ => Or.inr ⟨d3, d4⟩⟩
 
 theorem filter_len_mono (L : List Nat) (p q : Nat → Bool) (h : ∀ x, p x = true → q x = true) :

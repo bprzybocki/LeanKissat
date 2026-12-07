@@ -97,9 +97,7 @@ theorem decide_wk (s : Solver) (h : DecPre s) : WKey (s.decide h) = WKey s := by
   obtain ⟨idx, u⟩ := R
   dsimp only at h1 ⊢
   unfold decideOn
-  split
-  · exact h1
-  · dsimp only; unfold assignDecision; rw [assign_wk]; exact h1
+  dsimp only; unfold assignDecision; rw [assign_wk]; exact h1
 
 theorem warmKeep : WarmKeep := fun s h => by
   have e := (propagateBeyondConflicts_wk (s.decide h)).trans (decide_wk s h)

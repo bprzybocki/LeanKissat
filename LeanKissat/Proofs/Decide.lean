@@ -591,7 +591,8 @@ theorem largestScoreLoop_eq (t : Solver) :
 theorem largestScoreLoop_spec {f : U32Vec} {n : Nat} (hn : n < 2 ^ 31) : ∀ (s : Solver),
     DecF f s.asg n s.queue s.scores s.stable → (∃ v, s.scores.cont v = true ∧ asgF s.asg v = false) →
     DecF f s.asg n s.queue s.largestScoreLoop.2.scores s.stable ∧
-    s.largestScoreLoop.2.scores.cont s.largestScoreLoop.1.toNat = true := by
+    s.largestScoreLoop.2.scores.cont s.largestScoreLoop.1.toNat = true ∧
+    s.asg.values.get! (LIT s.largestScoreLoop.1).toNat = 0 := by
   intro s
   fun_induction largestScoreLoop s with
   | case1 s h0 =>
@@ -625,12 +626,13 @@ theorem largestScoreLoop_spec {f : U32Vec} {n : Nat} (hn : n < 2 ^ 31) : ∀ (s 
       refine ⟨hv, fun e => ?_⟩
       rw [e, hres, hasg] at hva; exact absurd hva (by decide), hva⟩
     exact ih hd' hex'
-  | case3 s _ res _ =>
+  | case3 s _ res hval =>
     intro hd hex
     obtain ⟨v, hv, _⟩ := hex
     have hmc := Heap.maxHeap_mem _ hd.wf (Heap.stack_pos_of_cont hd.wf hv)
-    refine ⟨hd, ?_⟩
-    rw [← Heap.contains_eq]; exact hmc
+    refine ⟨hd, ?_, ?_⟩
+    · rw [← Heap.contains_eq]; exact hmc
+    · unfold value at hval; simpa using hval
 
 /-- In stable mode with unassigned variables left, an unassigned variable is on the heap. -/
 theorem heap_exists {s : Solver} (hA : ActF s.flags s.asg s.vars.toNat)
@@ -703,11 +705,26 @@ theorem randomPickLoop_act (s : Solver) (h : s.RandomPre) :
     exact ⟨by simpa [actF] using g1, g2⟩
   | case2 s h hg ih => exact ih
 
-theorem nextRandomDecision_act (s : Solver) (h : s.warming = false → s.RandomPre) :
-    (s.nextRandomDecision h).1 = INVALID_IDX ∨ actF s.flags (s.nextRandomDecision h).1.toNat = true := by
+/-- The random decision loop draws below `vars`. -/
+theorem randomPickLoop_lt (s : Solver) (h : s.RandomPre) :
+    s.vars ≠ 0 → (s.randomPickLoop h).1.toNat < s.vars.toNat := by
+  fun_induction randomPickLoop s h with
+  | case1 s h hg =>
+    intro hn
+    have : s.vars.toNat ≠ 0 := fun e => hn (UInt32.toNat_inj.mp (by simpa using e))
+    show (drawIdx s.vars s.random).toNat < s.vars.toNat
+    unfold drawIdx; rw [UInt32.toNat_mod]; exact Nat.mod_lt _ (by omega)
+  | case2 s h hg ih => exact ih
+
+/-- A random decision (if any) is an active unassigned variable below `vars`. -/
+theorem nextRandomDecision_valid (s : Solver) (h : s.warming = false → s.RandomPre) :
+    (s.nextRandomDecision h).1 = INVALID_IDX ∨ (actF s.flags (s.nextRandomDecision h).1.toNat = true ∧
+      (s.nextRandomDecision h).1.toNat < s.vars.toNat ∧
+      s.asg.values.get! (LIT (s.nextRandomDecision h).1).toNat = 0) := by
   unfold nextRandomDecision
   split
   · exact Or.inl rfl
+  rename_i hv0
   split
   · exact Or.inl rfl
   split
@@ -719,19 +736,43 @@ theorem nextRandomDecision_act (s : Solver) (h : s.warming = false → s.RandomP
   split
   · exact Or.inl rfl
   · rename_i x hs
-    right; rw [← (randomStart_sf s x hs).act]; exact (randomPickLoop_act x _).1
+    right
+    have hk := randomStart_rkey hs
+    simp only [RKey, Prod.mk.injEq] at hk
+    obtain ⟨k1, k2, k3, -⟩ := hk
+    refine ⟨?_, ?_, ?_⟩
+    · rw [← k1]; exact (randomPickLoop_act x _).1
+    · rw [← k3]; exact randomPickLoop_lt x _ (by rw [k3]; simpa using hv0)
+    · rw [← k2]; exact (randomPickLoop_act x _).2
 
-/-- The decision variable (if valid) is not never-activated. -/
+/-- The focused-mode decision is an active unassigned variable below `vars`. -/
+theorem lastEnqueued_valid {f : U32Vec} {a : Asg} {n : Nat} {q : Queue} {hp : Heap}
+    (hD : DecF f a n q hp false) (hA : ActF f a n) (hu : a.unassigned ≠ 0) (hn : n < 2 ^ 31) (hw) :
+    (q.lastEnqueuedUnassigned a.values hw).1.toNat < n ∧
+      a.values.get! (LIT (q.lastEnqueuedUnassigned a.values hw).1).toNat = 0 ∧
+      nvF f a (q.lastEnqueuedUnassigned a.values hw).1.toNat = false := by
+  obtain ⟨w, hw1, hw2, hw3⟩ := hA.exists_active hu
+  obtain ⟨⟨l1, l2, l3⟩, -⟩ := Queue.QVA.lastEnqueued (values := a.values) hD.vq
+    ⟨w, hw1, hw2, by simpa [asgF] using hw3⟩ (by omega) hw
+  refine ⟨l1, ?_, ?_⟩
+  · rw [LIT_toNat' _ (by omega)]; exact l3
+  · unfold nvF; rw [l2]; rfl
+
+/-- The decision variable is an active unassigned variable below `vars` (C's assertion in
+  `kissat_assign`): the random decision draws one, the score heap contains every unassigned
+  active variable in stable mode (`DecF.complete`), and in focused mode the queue walk finds one
+  (`QVA.lastEnqueued`). -/
 theorem nextDecisionVariable_good (s : Solver) (hd : DecPre s) (hA : ActF s.flags s.asg s.vars.toNat)
     (hD : DecF s.flags s.asg s.vars.toNat s.queue s.scores s.stable) (hu : s.asg.unassigned ≠ 0)
-    (hsm : s.vars.toNat < 2 ^ 31) (hv : s.asg.values.get! (LIT DISCONNECT).toNat = 0) :
-    (s.nextDecisionVariable hd).1.toNat < s.vars.toNat →
+    (hsm : s.vars.toNat < 2 ^ 31) :
+    (s.nextDecisionVariable hd).1.toNat < s.vars.toNat ∧
+      s.asg.values.get! (LIT (s.nextDecisionVariable hd).1).toNat = 0 ∧
       nvF s.flags s.asg (s.nextDecisionVariable hd).1.toNat = false := by
   unfold nextDecisionVariable
   split
   rename_i res s1 hn
   have h1 := nextRandomDecision_sf s hd.random
-  have hr := nextRandomDecision_act s hd.random
+  have hr := nextRandomDecision_valid s hd.random
   rw [hn] at h1 hr
   dsimp only at h1 hr ⊢
   have hD1 : DecF s.flags s.asg s.vars.toNat s1.queue s1.scores s1.stable := h1.dec hA hD
@@ -739,25 +780,26 @@ theorem nextDecisionVariable_good (s : Solver) (hd : DecPre s) (hA : ActF s.flag
   split
   · split
     · rename_i hst
-      intro hlt
       have hD1' : DecF s.flags s1.asg s.vars.toNat s1.queue s1.scores s1.stable := by rw [ha1]; exact hD1
       obtain ⟨w, hw, hw1, hw2⟩ := hA.exists_active hu
       have hex : ∃ v, s1.scores.cont v = true ∧ asgF s1.asg v = false :=
         ⟨w, hD1.complete hst w hw hw1 hw2, by rw [ha1]; exact hw2⟩
-      obtain ⟨r1, r2⟩ := largestScoreLoop_spec hsm s1 hD1' hex
-      have := (r1.sound _ r2).2
-      rw [ha1] at this; exact this
-    · intro hlt
-      rcases (Queue.lastEnqueued_ok hD1.queue s1.asg.values _ (by rw [ha1]; exact hv)).1 with e | e
-      · exfalso; rw [e] at hlt
-        have : (DISCONNECT).toNat = 4294967295 := rfl
-        omega
-      · exact e.2
+      obtain ⟨r1, r2, r3⟩ := largestScoreLoop_spec hsm s1 hD1' hex
+      have h4 := r1.sound _ r2
+      rw [ha1] at h4 r3
+      exact ⟨h4.1, r3, h4.2⟩
+    · rename_i hst
+      have hst' : s1.stable = false := by simpa using hst
+      have hD2 : DecF s.flags s1.asg s.vars.toNat s1.queue s1.scores false := by
+        have := hD1; rw [hst'] at this; rw [ha1]; exact this
+      have hA1 : ActF s.flags s1.asg s.vars.toNat := by rw [ha1]; exact hA
+      have hu1 : s1.asg.unassigned ≠ 0 := by rw [ha1]; exact hu
+      rw [← ha1]
+      exact lastEnqueued_valid hD2 hA1 hu1 hsm _
   · rename_i hne
-    intro _
-    rcases hr with e | e
+    rcases hr with e | ⟨e1, e2, e3⟩
     · exact absurd e (by simpa using hne)
-    · unfold nvF; rw [e]; rfl
+    · exact ⟨e2, e3, by unfold nvF; rw [e1]; rfl⟩
 
 theorem IDX_LIT_toNat (idx : UInt32) (h : idx.toNat < 2 ^ 31) : (IDX (LIT idx)).toNat = idx.toNat := by
   rw [IDX_toNat]; unfold LIT
@@ -777,16 +819,12 @@ theorem unassigned_of_value {s : Solver} (hc : s.Core) {x : Lit} (hv : s.value x
 
 theorem decideOn_spec {Φ : (Nat → Bool) → Prop} {s W : Solver} (h : SearchInv Φ s)
     (hp : s.propagate = s.trailL.length) (hS : SFr W { s with level := s.level + 1 }) (idx : UInt32)
-    (hg : idx.toNat < s.vars.toNat → nvF s.flags s.asg idx.toNat = false) :
-    (W.decideOn idx).notPorted = true ∨ (SearchInv Φ (W.decideOn idx) ∧ IMono s (W.decideOn idx) ∧
-      (W.decideOn idx).inconsistent = s.inconsistent) := by
+    (hg : idx.toNat < s.vars.toNat ∧ s.asg.values.get! (LIT idx).toNat = 0 ∧
+      nvF s.flags s.asg idx.toNat = false) :
+    SearchInv Φ (W.decideOn idx) ∧ IMono s (W.decideOn idx) ∧
+      (W.decideOn idx).inconsistent = s.inconsistent := by
+  obtain ⟨hidx', hval', hg⟩ := hg
   unfold decideOn
-  split
-  · left; rfl
-  rename_i hchk
-  simp only [Bool.or_eq_true, decide_eq_true_eq, bne_iff_ne, ne_eq, not_or, Decidable.not_not] at hchk
-  obtain ⟨hidx, hval⟩ := hchk
-  right
   show SearchInv Φ ((W.pushFrame (if W.decidePhase idx then LIT idx else NOT (LIT idx))).assign W.probing W.level
       false (if W.decidePhase idx then LIT idx else NOT (LIT idx)) DECISION_REASON) ∧
     IMono s ((W.pushFrame (if W.decidePhase idx then LIT idx else NOT (LIT idx))).assign W.probing W.level
@@ -795,14 +833,11 @@ theorem decideOn_spec {Φ : (Nat → Bool) → Prop} {s W : Solver} (h : SearchI
       false (if W.decidePhase idx then LIT idx else NOT (LIT idx)) DECISION_REASON).inconsistent = s.inconsistent
   have ha : W.asg = s.asg := hS.same.asg
   have hv : W.vars = s.vars := hS.same.vars
-  have hidx' : idx.toNat < s.vars.toNat := by
-    rw [← hv]; exact UInt32.lt_iff_toNat_lt.mp (by simpa using hidx)
   have hsmall := h.inv.ws.varsBound
   have hvalid : ∀ b : Bool, s.ValidLit (if b then LIT idx else NOT (LIT idx)) := by
     intro b; unfold ValidLit; cases b
     · simp only [Bool.false_eq_true, ite_false]; rw [IDX_NOT, IDX_LIT_toNat _ (by omega)]; exact hidx'
     · simp only [ite_true]; rw [IDX_LIT_toNat _ (by omega)]; exact hidx'
-  have hval' : s.value (LIT idx) = 0 := by unfold value at *; rw [← ha]; simpa using hval
   have hun := unassigned_of_value h.inv.core hval' (W.decidePhase idx)
   obtain ⟨p1, p2', p3, p4, _, p6, p7, p8, p9, p10⟩ := pushAssign_spec (W := W) h.inv (Nat.le_refl _) h.invS hp ha hS.same.arena
     hS.same.watches hS.same.delayed hv hS.same.options hS.same.propagate hS.same.frameTrail hS.same.level
@@ -839,7 +874,7 @@ theorem decideOn_spec {Φ : (Nat → Bool) → Prop} {s W : Solver} (h : SearchI
   have hPv : (W.pushFrame L).vars = s.vars := hv
   have hN : nvF (W.pushFrame L).flags (W.pushFrame L).asg (IDX L).toNat = false := by
     rw [hIL, hPa]
-    have := hg hidx'
+    have := hg
     unfold nvF at this ⊢
     rw [show (W.pushFrame L).flags = W.flags from rfl, hWf]; exact this
   refine hP.assign (core_congr hPa hPv h.inv.core) (by unfold ValidLit; rw [hPv]; exact hvL)
@@ -861,7 +896,8 @@ theorem values_disconnect {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInv
 theorem decide_parts {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInv Φ s) (hact : ActInv s)
     (hu : s.asg.unassigned ≠ 0) {W : Solver} (hS0 : SFr W { s with level := s.level + 1 }) (hW' : DecPre W) :
     SFr (W.nextDecisionVariable hW').2 { s with level := s.level + 1 } ∧
-    ((W.nextDecisionVariable hW').1.toNat < s.vars.toNat →
+    ((W.nextDecisionVariable hW').1.toNat < s.vars.toNat ∧
+      s.asg.values.get! (LIT (W.nextDecisionVariable hW').1).toNat = 0 ∧
       nvF s.flags s.asg (W.nextDecisionVariable hW').1.toNat = false) := by
   have ha : W.asg = s.asg := hS0.same.asg
   have hv : W.vars = s.vars := hS0.same.vars
@@ -871,15 +907,16 @@ theorem decide_parts {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInv Φ s
   have hs1 : ActInv ({ s with level := s.level + 1 } : Solver) :=
     ActInv.of_key (s := s) (actKey_eq rfl rfl rfl rfl rfl rfl rfl rfl (fun _ => Iff.rfl) rfl rfl) hact
   have hW : ActInv W := hs1.of_dec hS0.act hS0.same.asg hS0.same.vars hS0.same.inDB hS0.dec hS0.fx hS0.ukey
-  refine ⟨(nextDecisionVariable_sf W hW' hu0 hsm hv0).trans hS0, fun hlt => ?_⟩
-  have := nextDecisionVariable_good W hW' hW.core hW.dec hu0 hsm hv0 (by rw [hv]; exact hlt)
-  unfold nvF at this ⊢
-  rw [hS0.act, ha] at this; exact this
+  refine ⟨(nextDecisionVariable_sf W hW' hu0 hsm hv0).trans hS0, ?_⟩
+  obtain ⟨g1, g2, g3⟩ := nextDecisionVariable_good W hW' hW.core hW.dec hu0 hsm
+  rw [hv] at g1; rw [ha] at g2
+  refine ⟨g1, g2, ?_⟩
+  unfold nvF at g3 ⊢
+  rw [hS0.act, ha] at g3; exact g3
 
 theorem decide_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (h : SearchInv Φ s)
     (hp : s.propagate = s.trailL.length) (hu : s.asg.unassigned ≠ 0) (hd : DecPre s) :
-    (s.decide hd).notPorted = true ∨
-      (SearchInv Φ (s.decide hd) ∧ IMono s (s.decide hd) ∧ (s.decide hd).inconsistent = s.inconsistent) := by
+    SearchInv Φ (s.decide hd) ∧ IMono s (s.decide hd) ∧ (s.decide hd).inconsistent = s.inconsistent := by
   rw [decide_eq]
   have hS0 : SFr s.decideStart { s with level := s.level + 1 } := by unfold decideStart; split <;> sf_rfl
   obtain ⟨d1, d2⟩ := decide_parts h.inv h.act hu hS0 (decPre_decideStart hd)

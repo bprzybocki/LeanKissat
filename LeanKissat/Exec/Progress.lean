@@ -156,9 +156,7 @@ theorem decide_tk (s : Solver) (hd : DecPre s) : TKey (s.decide hd) = TKey s := 
     obtain ⟨idx, u⟩ := R
     dsimp only at h1 ⊢
     unfold decideOn
-    split
-    · exact h1
-    · dsimp only; unfold assignDecision; rw [(assign_facts _ _ _ _ _ _).2.2.2.1]; exact h1
+    dsimp only; unfold assignDecision; rw [(assign_facts _ _ _ _ _ _).2.2.2.1]; exact h1
   simp only [TKey, hs, hi]
 
 theorem propagateBeyondLoop_pk (bound : Nat) : ∀ (s : Solver) (i : Nat),

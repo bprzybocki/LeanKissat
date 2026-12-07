@@ -1057,9 +1057,8 @@ theorem searchStepNone_spec {Φ : (Nat → Bool) → Prop} {I : Solver → Prop}
   · rw [ite_eq_left hdl]; exact ⟨fun e => by simp at e, fun e => by simp at e, fun e => by simp at e⟩
   rw [ite_eq_right hdl]
   · refine ⟨fun e => by simp at e, fun e => by simp at e, fun _ => ?_⟩
-    rcases decide_spec hu hpu (by rw [q1.same.asg]; exact hun) (restarting_decPre heq hd) with d | ⟨d1, d2, d3⟩
-    · exact Or.inl (Or.inr (Or.inr d))
-    · exact Or.inr ⟨Φ, d1, (q1.imono.trans d2).cont d1.inv.core, by rw [d3]; exact huc⟩
+    obtain ⟨d1, d2, d3⟩ := decide_spec hu hpu (by rw [q1.same.asg]; exact hun) (restarting_decPre heq hd)
+    exact Or.inr ⟨Φ, d1, (q1.imono.trans d2).cont d1.inv.core, by rw [d3]; exact huc⟩
 
 end Solver
 end LeanKissat

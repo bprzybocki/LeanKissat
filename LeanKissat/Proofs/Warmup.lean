@@ -51,27 +51,20 @@ theorem solver_assign_unflushed (s : Solver) (probing : Bool) (k : UInt32) (bb :
 
 theorem decideOnW_spec {Φ : (Nat → Bool) → Prop} {u s W : Solver} (h : WS Φ u s)
     (hp : s.propagate = s.trailL.length) (hS : SFr W { s with level := s.level + 1 }) (idx : UInt32)
-    (hg : idx.toNat < s.vars.toNat → nvF s.flags s.asg idx.toNat = false) :
-    (W.decideOn idx).notPorted = true ∨ WS Φ u (W.decideOn idx) := by
+    (hg : idx.toNat < s.vars.toNat ∧ s.asg.values.get! (LIT idx).toNat = 0 ∧
+      nvF s.flags s.asg idx.toNat = false) :
+    WS Φ u (W.decideOn idx) := by
+  obtain ⟨hidx', hval', hg⟩ := hg
   unfold decideOn
-  split
-  · left; rfl
-  rename_i hchk
-  simp only [Bool.or_eq_true, decide_eq_true_eq, bne_iff_ne, ne_eq, not_or, Decidable.not_not] at hchk
-  obtain ⟨hidx, hval⟩ := hchk
-  right
   show WS Φ u ((W.pushFrame (if W.decidePhase idx then LIT idx else NOT (LIT idx))).assign W.probing W.level
       false (if W.decidePhase idx then LIT idx else NOT (LIT idx)) DECISION_REASON)
   have ha : W.asg = s.asg := hS.same.asg
   have hv : W.vars = s.vars := hS.same.vars
-  have hidx' : idx.toNat < s.vars.toNat := by
-    rw [← hv]; exact UInt32.lt_iff_toNat_lt.mp (by simpa using hidx)
   have hsmall := h.inv.ws.varsBound
   have hvalid : ∀ b : Bool, s.ValidLit (if b then LIT idx else NOT (LIT idx)) := by
     intro b; unfold ValidLit; cases b
     · simp only [Bool.false_eq_true, ite_false]; rw [IDX_NOT, IDX_LIT_toNat _ (by omega)]; exact hidx'
     · simp only [ite_true]; rw [IDX_LIT_toNat _ (by omega)]; exact hidx'
-  have hval' : s.value (LIT idx) = 0 := by unfold value at *; rw [← ha]; simpa using hval
   have hun := unassigned_of_value h.inv.core hval' (W.decidePhase idx)
   obtain ⟨p1, p2, p3, p4, _, p6, p7, _, _, _⟩ := pushAssign_spec (W := W) h.inv (Nat.zero_le _) h.inv0 hp ha
     hS.same.arena hS.same.watches hS.same.delayed hv hS.same.options hS.same.propagate hS.same.frameTrail
@@ -102,7 +95,7 @@ theorem decideOnW_spec {Φ : (Nat → Bool) → Prop} {u s W : Solver} (h : WS �
     have hPv : (W.pushFrame L).vars = s.vars := hv
     have hN : nvF (W.pushFrame L).flags (W.pushFrame L).asg (IDX L).toNat = false := by
       rw [hIL, hPa]
-      have := hg hidx'
+      have := hg
       unfold nvF at this ⊢
       rw [show (W.pushFrame L).flags = W.flags from rfl, hWf]; exact this
     exact hP.assign (core_congr hPa hPv h.inv.core) (by unfold ValidLit; rw [hPv]; exact hvL)
@@ -120,7 +113,7 @@ theorem decideOnW_spec {Φ : (Nat → Bool) → Prop} {u s W : Solver} (h : WS �
 
 theorem decideW_spec {Φ : (Nat → Bool) → Prop} {u s : Solver} (h : WS Φ u s)
     (hp : s.propagate = s.trailL.length) (hu : s.asg.unassigned ≠ 0) (hd : DecPre s) :
-    (s.decide hd).notPorted = true ∨ WS Φ u (s.decide hd) := by
+    WS Φ u (s.decide hd) := by
   rw [decide_eq]
   have hS0 : SFr s.decideStart { s with level := s.level + 1 } := by unfold decideStart; split <;> sf_rfl
   obtain ⟨d1, d2⟩ := decide_parts h.inv h.act hu hS0 (decPre_decideStart hd)
@@ -168,10 +161,8 @@ theorem warmupLoop_spec {Φ : (Nat → Bool) → Prop} {u : Solver} (hk : WarmKe
     split
     · exact Or.inr ⟨h, hp⟩
     · rename_i hne
-      rcases decideW_spec h hp (by intro e; apply hne; simp [e]) (DecPre.ofWarm hw hs) with np | h1
-      · exact Or.inl (warmupLoop_np hk _ _ _ _ (by rw [propagateBeyondConflicts_np]; exact np))
-      · obtain ⟨h2, hp2⟩ := pbc_spec h1
-        exact ih _ _ _ h2 hp2
+      obtain ⟨h2, hp2⟩ := pbc_spec (decideW_spec h hp (by intro e; apply hne; simp [e]) (DecPre.ofWarm hw hs))
+      exact ih _ _ _ h2 hp2
 
 theorem WS.searchInv {Φ : (Nat → Bool) → Prop} {u t : Solver} (h : WS Φ u t) (hS : SearchInv Φ u)
     (hinv : ∀ c, t.InDB c → t.InvS c) : SearchInv Φ t :=

@@ -62,11 +62,9 @@ theorem decide_sk (s : Solver) (h : DecPre s) : SKey (s.decide h) = SKey s := by
   obtain ⟨idx, u⟩ := R
   dsimp only at h1 ⊢
   unfold decideOn
-  split
-  · exact h1
-  · dsimp only
-    unfold assignDecision
-    exact (PKey.sk (assign_pk _ _ _ _ _ _)).trans h1
+  dsimp only
+  unfold assignDecision
+  exact (PKey.sk (assign_pk _ _ _ _ _ _)).trans h1
 
 /-! ### `CONFLICTS` along propagation -/
 

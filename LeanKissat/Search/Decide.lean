@@ -257,11 +257,10 @@ def decideStart (s : Solver) : Solver :=
     else INC! s decisions  -- {stable,focused}_decisions: METRIC
   { s with level := s.level + 1 }
 
-/-- The decision on variable `idx` in `kissat_decide`. -/
+/-- The decision on variable `idx` in `kissat_decide`. C asserts that the decision variable is
+  unassigned (`kissat_assign`); `nextDecisionVariable_good` proves that it is an active
+  unassigned variable. -/
 def decideOn (s : Solver) (idx : UInt32) : Solver :=
-  -- ASSERT (checked): C asserts that the decision variable is unassigned
-  -- (`kissat_assign`); if it is not, stop with `unknown`.
-  if idx ≥ s.vars || s.value (LIT idx) != 0 then { s with notPorted := true } else
   let lit := LIT idx
   let lit := if s.decidePhase idx then lit else NOT lit
   let s := s.pushFrame lit

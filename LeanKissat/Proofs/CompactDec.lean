@@ -518,7 +518,8 @@ theorem cqOut_ql {q0 q2 : Queue} {m : UInt32 → UInt32} {L : List UInt32} {ρ :
     (hρ : ∀ j < n, k j = true → ρ j < n') (hinj : ∀ i j, k i = true → k j = true → ρ i = ρ j → i = j)
     (hsurj : ∀ p < n', ∃ j < n, k j = true ∧ ρ j = p) (hA' : ∀ j < n, k j = true → A' (ρ j) = A j)
     (hn' : n' ≤ n) (hn : n < 2 ^ 31) :
-    QL A' n' (q2.resizeLinks n') := by
+    QLL A' n' (q2.resizeLinks n') (L.map m) ∧
+      ((q2.resizeLinks n').searchIdx = DISCONNECT ∨ (q2.resizeLinks n').searchIdx ∈ L.map m) := by
   obtain ⟨f1, f2, f3, f4, f5⟩ := resizeLinks_fields q2 n'
   have hkL : ∀ y ∈ L, k y.toNat = true := fun y hy => hAk _ (hL.lt hy) ((hL.mem y).mp hy).2
   have hρL : ∀ y ∈ L, ρ y.toNat < n' := fun y hy => hρ _ (hL.lt hy) (hkL y hy)
@@ -542,7 +543,7 @@ theorem cqOut_ql {q0 q2 : Queue} {m : UInt32 → UInt32} {L : List UInt32} {ρ :
     rw [gP _ hi, gN _ hi, o1, o2]
     exact ⟨hL.outP j (by have := hL.size.1; omega) (by rw [hAj]; simp),
       hL.outN j (by have := hL.size.2; omega) (by rw [hAj]; simp)⟩
-  refine ⟨L.map m, ⟨?_, ?_, ?_, fun x => ?_, fun i hi hnA => ?_, fun i hi hnA => ?_, ?_⟩, ?_⟩
+  refine ⟨⟨?_, ?_, ?_, fun x => ?_, fun i hi hnA => ?_, fun i hi hnA => ?_, ?_⟩, ?_⟩
   · rw [f3, h.first]
     exact hL.fwd.map hs31 (fun y hy => by rw [hmT y hy, gN _ (hρL y hy)]; exact h.nin y hy)
   · rw [f4, h.last, ← List.map_reverse]
@@ -845,6 +846,413 @@ theorem mapIdx_compact {Φ : (Nat → Bool) → Prop} {u b W X : Solver} {st : U
       · rw [hB.fixedT _ hIb (by rw [hidx]; exact hfx) hrt, m1, hff]
       · rw [hB.fixedF _ hIb (by rw [hidx]; exact hfx) hrt, m2, hff]
 
+/-! ### The stamps of the compacted queue
+
+The first loop of `compact_queue` stamps the variables `1, 2, …` in list order and moves the
+search cursor to the new index; the second loop copies the stamps to the new indices. -/
+
+theorem nodup_idx_unique {L : List UInt32} (hnd : L.Nodup) {i j : Nat} {x : UInt32}
+    (hi : L[i]? = some x) (hj : L[j]? = some x) : i = j := by
+  obtain ⟨hi1, hi2⟩ := List.getElem?_eq_some_iff.mp hi
+  obtain ⟨hj1, hj2⟩ := List.getElem?_eq_some_iff.mp hj
+  exact (List.Nodup.getElem_inj hnd).mp (hi2.trans hj2.symm)
+
+/-- The stamps and the search cursor in the first loop of `compact_queue` after `P` of `P ++ R`. -/
+structure J1 (q0 : Queue) (m : UInt32 → UInt32) (P R : List UInt32) (b : Queue × Option UInt32 × UInt32) : Prop where
+  stamp : b.1.stamp.toNat = P.length
+  sin : ∀ k (hk : k < P.length), (b.1.stamps.get! (P[k]).toNat).toNat = k + 1
+  sout : ∀ p, (∀ x ∈ P, x.toNat ≠ p) → b.1.stamps.get! p = q0.stamps.get! p
+  ssz : b.1.stamps.size = q0.stamps.size
+  sD : q0.searchIdx = DISCONNECT → b.1.searchIdx = DISCONNECT ∧ b.1.searchStamp = q0.searchStamp
+  sR : ∀ i, (P ++ R)[i]? = some q0.searchIdx →
+    (P.length ≤ i → b.1.searchIdx = q0.searchIdx ∧ b.1.searchStamp = q0.searchStamp) ∧
+    (i < P.length → ∃ k, i ≤ k ∧ ∃ hk : k < P.length, b.1.searchIdx = m (P[k]) ∧ b.1.searchStamp.toNat = k + 1)
+
+theorem J1.init (q0 : Queue) (m : UInt32 → UInt32) (L : List UInt32) (q : Queue) (hst : q.stamp = 0)
+    (hs : q.stamps = q0.stamps) (hsi : q.searchIdx = q0.searchIdx) (hss : q.searchStamp = q0.searchStamp) :
+    J1 q0 m [] L (q, none, DISCONNECT) :=
+  ⟨by show q.stamp.toNat = 0; rw [hst]; rfl, fun k hk => absurd hk (Nat.not_lt_zero _),
+    fun p _ => by show q.stamps.get! p = _; rw [hs], by show q.stamps.size = _; rw [hs],
+    fun e => ⟨by show q.searchIdx = _; rw [hsi, e], hss⟩,
+    fun _ _ => ⟨fun _ => ⟨hsi, hss⟩, fun hi => absurd hi (Nat.not_lt_zero _)⟩⟩
+
+theorem J1.step {q0 : Queue} {m : UInt32 → UInt32} {L P R : List UInt32} {y : UInt32}
+    {b : Queue × Option UInt32 × UInt32} (h : J1 q0 m P (y :: R) b) (hLe : L = P ++ y :: R) (hnd : L.Nodup)
+    (hy31 : y.toNat < 2 ^ 31) (hysz : y.toNat < q0.stamps.size) (hlen : L.length < 2 ^ 32) (q' : Queue)
+    (e5 : q'.searchIdx = if y = b.1.searchIdx then m y else b.1.searchIdx)
+    (e6 : q'.stamps = b.1.stamps.set! y.toNat (b.1.stamp + 1)) (e7 : q'.stamp = b.1.stamp + 1)
+    (e8 : q'.searchStamp = if y = b.1.searchIdx then b.1.stamp + 1 else b.1.searchStamp) :
+    J1 q0 m (P ++ [y]) R (q', some y, m y) := by
+  subst hLe
+  have hyP : y ∉ P := fun hy => (List.nodup_append.mp hnd).2.2 y hy y (List.mem_cons_self ..) rfl
+  have hyn : ∀ x ∈ P, x.toNat ≠ y.toNat := fun x hx e => hyP (by rw [← UInt32.toNat_inj.mp e]; exact hx)
+  have hlenP : P.length + 1 < 2 ^ 32 := by simp at hlen; omega
+  have hs1 : (b.1.stamp + 1).toNat = P.length + 1 := by
+    rw [UInt32.toNat_add, h.stamp]; simp; omega
+  have hysz' : y.toNat < b.1.stamps.size := by rw [h.ssz]; exact hysz
+  have hyD : y ≠ DISCONNECT := disc_ne_of_lt hy31
+  have hyi : (P ++ y :: R)[P.length]? = some y := by simp
+  refine ⟨?_, fun k hk => ?_, fun p hp => ?_, by show q'.stamps.size = _; rw [e6, U32Vec.size_set!, h.ssz],
+    fun hd => ?_, fun i hi => ?_⟩
+  · show q'.stamp.toNat = (P ++ [y]).length; rw [e7, hs1]; simp
+  · show (q'.stamps.get! ((P ++ [y])[k]).toNat).toNat = k + 1
+    rw [e6]
+    by_cases hkP : k < P.length
+    · rw [List.getElem_append_left hkP, U32Vec.get!_set!_ne _ _ _ _ (Ne.symm (hyn _ (List.getElem_mem hkP)))]
+      exact h.sin k hkP
+    · have hk' : k = P.length := by simp at hk; omega
+      subst hk'
+      have e : (P ++ [y])[P.length]'hk = y := by simp
+      rw [e, U32Vec.get!_set!_self _ _ _ hysz', hs1]
+  · show q'.stamps.get! p = _
+    rw [e6, U32Vec.get!_set!_ne _ _ _ _ (fun e => hp y (by simp) e)]
+    exact h.sout p (fun x hx => hp x (List.mem_append_left _ hx))
+  · obtain ⟨h1, h2⟩ := h.sD hd
+    have hne : ¬ y = b.1.searchIdx := by rw [h1]; exact hyD
+    exact ⟨by show q'.searchIdx = _; rw [e5, ite_eq_right hne, h1], by show q'.searchStamp = _; rw [e8, ite_eq_right hne, h2]⟩
+  · have hi' : (P ++ y :: R)[i]? = some q0.searchIdx := by simpa using hi
+    obtain ⟨g1, g2⟩ := h.sR i hi'
+    refine ⟨fun hle => ?_, fun hlt => ?_⟩
+    · have hle' : P.length ≤ i := by simp at hle; omega
+      obtain ⟨c1, c2⟩ := g1 hle'
+      have hne : ¬ y = b.1.searchIdx := by
+        intro e
+        rw [c1] at e
+        rw [← e] at hi'
+        have := nodup_idx_unique hnd hyi hi'
+        simp at hle; omega
+      exact ⟨by show q'.searchIdx = _; rw [e5, ite_eq_right hne, c1],
+        by show q'.searchStamp = _; rw [e8, ite_eq_right hne, c2]⟩
+    · by_cases hiP : i < P.length
+      · obtain ⟨k, hik, hk, c1, c2⟩ := g2 hiP
+        by_cases he : y = b.1.searchIdx
+        · refine ⟨P.length, by omega, by simp, ?_, ?_⟩
+          · show q'.searchIdx = _; rw [e5, ite_eq_left he]; simp
+          · show q'.searchStamp.toNat = _; rw [e8, ite_eq_left he, hs1]
+        · refine ⟨k, hik, by simp; omega, ?_, ?_⟩
+          · show q'.searchIdx = _; rw [e5, ite_eq_right he, c1, List.getElem_append_left hk]
+          · show q'.searchStamp.toNat = _; rw [e8, ite_eq_right he]; exact c2
+      · have hiE : i = P.length := by simp at hlt; omega
+        subst hiE
+        obtain ⟨c1, c2⟩ := g1 (Nat.le_refl _)
+        have hy0 : y = q0.searchIdx := by rw [hyi] at hi'; simpa using hi'
+        have he : y = b.1.searchIdx := by rw [c1]; exact hy0
+        refine ⟨P.length, Nat.le_refl _, by simp, ?_, ?_⟩
+        · show q'.searchIdx = _; rw [e5, ite_eq_left he]; simp
+        · show q'.searchStamp.toNat = _; rw [e8, ite_eq_left he, hs1]
+
+
+/-- The stamps and the search cursor after the first loop and the terminating link. -/
+structure JQ1 (q0 : Queue) (m : UInt32 → UInt32) (L : List UInt32) (q : Queue) : Prop where
+  stamp : q.stamp.toNat = L.length
+  sin : ∀ k (hk : k < L.length), (q.stamps.get! (L[k]).toNat).toNat = k + 1
+  ssz : q.stamps.size = q0.stamps.size
+  sD : q0.searchIdx = DISCONNECT → q.searchIdx = DISCONNECT ∧ q.searchStamp = q0.searchStamp
+  sR : ∀ i, L[i]? = some q0.searchIdx →
+    ∃ k, i ≤ k ∧ ∃ hk : k < L.length, q.searchIdx = m (L[k]) ∧ q.searchStamp.toNat = k + 1
+
+theorem J1.fin {q0 : Queue} {m : UInt32 → UInt32} {L : List UInt32} {b : Queue × Option UInt32 × UInt32}
+    (h : J1 q0 m L [] b) (q : Queue) (hs : q.stamps = b.1.stamps) (hst : q.stamp = b.1.stamp)
+    (hsi : q.searchIdx = b.1.searchIdx) (hss : q.searchStamp = b.1.searchStamp) : JQ1 q0 m L q :=
+  ⟨by rw [hst]; exact h.stamp, fun k hk => by rw [hs]; exact h.sin k hk, by rw [hs]; exact h.ssz,
+   fun e => by rw [hsi, hss]; exact h.sD e,
+   fun i hi => by
+     have hi' : (L ++ [])[i]? = some q0.searchIdx := by simpa using hi
+     have hlt : i < L.length := (List.getElem?_eq_some_iff.mp hi).1
+     obtain ⟨k, hik, hk, c1, c2⟩ := (h.sR i hi').2 hlt
+     exact ⟨k, hik, hk, by rw [hsi]; exact c1, by rw [hss]; exact c2⟩⟩
+
+/-- The stamps in the second loop of `compact_queue` after the variables below `t`. -/
+structure J2 (q1 : Queue) (k : Nat → Bool) (ρ : Nat → Nat) (t : Nat) (q : Queue) : Prop where
+  moved : ∀ i < t, k i = true → q.stamps.get! (ρ i) = q1.stamps.get! i
+  rest : ∀ p, t ≤ p → q.stamps.get! p = q1.stamps.get! p
+  stamp : q.stamp = q1.stamp
+  srch : q.searchIdx = q1.searchIdx
+  sst : q.searchStamp = q1.searchStamp
+  ssz : q.stamps.size = q1.stamps.size
+
+theorem cqLoop2s (m : UInt32 → UInt32) (k : Nat → Bool) (ρ : Nat → Nat) (n : Nat) (q1 : Queue)
+    (hm : ∀ j < n, m (UInt32.ofNat j) = if k j then UInt32.ofNat (ρ j) else INVALID_IDX)
+    (hinv : ∀ j < n, k j = true → (UInt32.ofNat (ρ j) == INVALID_IDX) = false ∧ (UInt32.ofNat (ρ j)).toNat = ρ j)
+    (hle : ∀ j, k j = true → ρ j ≤ j) (hinj : ∀ i j, k i = true → k j = true → ρ i = ρ j → i = j)
+    (hsz : n ≤ q1.stamps.size) :
+    J2 q1 k ρ n (forIn (m := Id) [:n] q1 (fun i (q : Queue) =>
+      if (m (UInt32.ofNat i) == INVALID_IDX) = true then pure (ForInStep.yield q)
+      else pure (ForInStep.yield
+        { prev := q.prev.set! (m (UInt32.ofNat i)).toNat (q.prev.get! i),
+          next := q.next.set! (m (UInt32.ofNat i)).toNat (q.next.get! i),
+          stamps := q.stamps.set! (m (UInt32.ofNat i)).toNat (q.stamps.get! i),
+          first := q.first, last := q.last, stamp := q.stamp, searchIdx := q.searchIdx,
+          searchStamp := q.searchStamp }))) := by
+  refine forIn_range_yield (fun t q => J2 q1 k ρ t q) _ _ (fun t q ht hq => ?_) q1
+    ⟨fun i hi _ => absurd hi (Nat.not_lt_zero _), fun p _ => rfl, rfl, rfl, rfl, rfl⟩
+  rw [hm t ht]
+  cases hk : k t
+  · refine ⟨_, ?_, ⟨fun i hi hki => hq.moved i (by
+        by_cases hit : i = t
+        · subst hit; rw [hk] at hki; exact absurd hki (by simp)
+        · omega) hki, fun p hp => hq.rest p (by omega), hq.stamp, hq.srch, hq.sst, hq.ssz⟩⟩
+    simp only [Bool.false_eq_true, ite_false, beq_self_eq_true, ite_true]; rfl
+  · obtain ⟨e1, e2⟩ := hinv t ht hk
+    simp only [ite_true, e1, Bool.false_eq_true, ite_false]
+    refine ⟨_, rfl, ?_⟩
+    have hρt := hle t hk
+    have hs : ρ t < q.stamps.size := by rw [hq.ssz]; omega
+    refine ⟨fun i hi hki => ?_, fun p hp => ?_, hq.stamp, hq.srch, hq.sst, ?_⟩
+    · show (q.stamps.set! (UInt32.ofNat (ρ t)).toNat (q.stamps.get! t)).get! (ρ i) = _
+      rw [e2]
+      by_cases hit : i = t
+      · subst hit
+        rw [U32Vec.get!_set!_self _ _ _ hs]
+        exact hq.rest i (Nat.le_refl _)
+      · have hne : ρ t ≠ ρ i := fun e => hit (hinj i t hki hk e.symm)
+        rw [U32Vec.get!_set!_ne _ _ _ _ hne]
+        exact hq.moved i (by omega) hki
+    · show (q.stamps.set! (UInt32.ofNat (ρ t)).toNat (q.stamps.get! t)).get! p = _
+      rw [e2, U32Vec.get!_set!_ne _ _ _ _ (by omega)]
+      exact hq.rest p (by omega)
+    · show (q.stamps.set! (UInt32.ofNat (ρ t)).toNat (q.stamps.get! t)).size = _
+      rw [U32Vec.size_set!, hq.ssz]
+
+/-- The stamps and the search cursor after `compact_queue`. -/
+structure CQS (q0 : Queue) (m : UInt32 → UInt32) (L : List UInt32) (ρ : Nat → Nat) (q : Queue) : Prop where
+  sin : ∀ k (hk : k < L.length), (q.stamps.get! (ρ (L[k]).toNat)).toNat = k + 1
+  stamp : q.stamp.toNat = L.length
+  ssz : q.stamps.size = q0.stamps.size
+  sD : q0.searchIdx = DISCONNECT → q.searchIdx = DISCONNECT ∧ q.searchStamp = q0.searchStamp
+  sR : ∀ i, L[i]? = some q0.searchIdx →
+    ∃ k, i ≤ k ∧ ∃ hk : k < L.length, q.searchIdx = m (L[k]) ∧ q.searchStamp.toNat = k + 1
+
+theorem cqs_final {q0 : Queue} {m : UInt32 → UInt32} {L : List UInt32} {k : Nat → Bool} {ρ : Nat → Nat} {n : Nat}
+    (hkL : ∀ y ∈ L, k y.toNat = true) (hlt : ∀ y ∈ L, y.toNat < n) {q1 q2 : Queue}
+    (h1 : JQ1 q0 m L q1) (h2 : J2 q1 k ρ n q2) : CQS q0 m L ρ q2 :=
+  ⟨fun j hj => by
+      rw [h2.moved _ (hlt _ (List.getElem_mem hj)) (hkL _ (List.getElem_mem hj))]; exact h1.sin j hj,
+    by rw [h2.stamp]; exact h1.stamp, by rw [h2.ssz, h1.ssz],
+    fun e => by rw [h2.srch, h2.sst]; exact h1.sD e,
+    fun i hi => by
+      obtain ⟨j, hij, hj, c1, c2⟩ := h1.sR i hi
+      exact ⟨j, hij, hj, by rw [h2.srch]; exact c1, by rw [h2.sst]; exact c2⟩⟩
+
+/-- `compact_queue` stamps the list in order and moves the search cursor forward along it. -/
+theorem compactQueue_stamps (s : Solver) {A : Nat → Bool} {n : Nat} (L : List UInt32) (hL : QLL A n s.queue L)
+    (hv : s.vars.toNat = n) (hsr : s.queue.searchIdx = DISCONNECT ∨ s.queue.searchIdx ∈ L)
+    (k : Nat → Bool) (ρ : Nat → Nat)
+    (hm : ∀ j < n, s.mapIdx (UInt32.ofNat j) = if k j then UInt32.ofNat (ρ j) else INVALID_IDX)
+    (hkL : ∀ y ∈ L, k y.toNat = true) (hle : ∀ j, k j = true → ρ j ≤ j)
+    (hinj : ∀ i j, k i = true → k j = true → ρ i = ρ j → i = j) (hn : n < 2 ^ 31)
+    (hss : s.queue.stamps.size = s.queue.prev.size) :
+    CQS s.queue s.mapIdx L ρ s.compactQueue.queue := by
+  subst hv
+  have hmi : ∀ x, ({ s with queue := {} } : Solver).mapIdx x = s.mapIdx x := fun _ => rfl
+  have hlen : L.length ≤ s.vars.toNat := len_le_of_lt hL.nodup (fun x hx => hL.lt hx)
+  have hszL : ∀ x ∈ L, x.toNat < s.queue.prev.size ∧ x.toNat < s.queue.next.size :=
+    fun x hx => ⟨hL.prev_lt hx, hL.next_lt hx⟩
+  have hinv : ∀ j < s.vars.toNat, k j = true →
+      (UInt32.ofNat (ρ j) == INVALID_IDX) = false ∧ (UInt32.ofNat (ρ j)).toNat = ρ j := by
+    intro j hjn hj
+    have := hle j hj
+    have e : (UInt32.ofNat (ρ j)).toNat = ρ j := UInt32.toNat_ofNat_of_lt' (by simp [UInt32.size]; omega)
+    refine ⟨?_, e⟩
+    simp only [beq_eq_false_iff_ne]; intro h'
+    have := congrArg UInt32.toNat h'; rw [e] at this; simp [INVALID_IDX] at this; omega
+  unfold compactQueue
+  dsimp only [Id.run]
+  simp only [hmi]
+  refine id_bind_inv (Q := fun b => I1 s.queue s.mapIdx L [] b ∧ J1 s.queue s.mapIdx L [] b)
+    (P := fun r : Solver => CQS s.queue s.mapIdx L ρ r.queue) ?_ ?_
+  · refine forIn_range_idx_done (fun j b => j ≤ L.length ∧ I1 s.queue s.mapIdx (L.take j) (L.drop j) b ∧
+        J1 s.queue s.mapIdx (L.take j) (L.drop j) b)
+      (fun b => I1 s.queue s.mapIdx L [] b ∧ J1 s.queue s.mapIdx L [] b) _ _ ?_ ?_ _ ⟨Nat.zero_le _, by
+        simp only [List.take_zero, List.drop_zero]
+        exact ⟨I1.init s.queue s.mapIdx L hsr _ rfl rfl rfl rfl rfl, J1.init s.queue s.mapIdx L _ rfl rfl rfl rfl⟩⟩
+    · intro j ⟨q, pOld, prev⟩ hj ⟨hjl, hb, hc⟩
+      have hptr := hb.ptr (by rw [List.take_append_drop]; exact hL.fwd)
+      cases hR : L.drop j with
+      | nil =>
+        have hjL : j = L.length := by
+          have := List.drop_eq_nil_iff.mp hR; omega
+        right
+        refine ⟨(q, pOld, prev), ?_, by rw [hjL, List.take_length, List.drop_length] at hb hc; exact ⟨hb, hc⟩⟩
+        rw [hR] at hptr
+        simp only [List.head?_nil, Option.getD_none] at hptr
+        cases pOld with
+        | none =>
+          dsimp only at hptr ⊢
+          rw [hptr, ite_eq_left disconnected_disc]; rfl
+        | some x =>
+          dsimp only at hptr ⊢
+          simp only [hptr, disconnected_disc, ite_true]; rfl
+      | cons y R' =>
+        left
+        rw [hR] at hptr hb hc
+        simp only [List.head?_cons, Option.getD_some] at hptr
+        obtain ⟨t1, t2⟩ := take_drop_succ hR
+        have hLe : L = L.take j ++ y :: R' := by rw [← hR, List.take_append_drop]
+        have hy31 : y.toNat < 2 ^ 31 := hL.fwd.small (by rw [hLe]; simp)
+        have hysz : y.toNat < s.queue.stamps.size := by
+          rw [hss]; exact (hszL y (by rw [hLe]; simp)).1
+        have hlen32 : L.length < 2 ^ 32 := by omega
+        have hjl' : j + 1 ≤ L.length := by
+          have := congrArg List.length hR; simp at this; omega
+        cases pOld with
+        | none =>
+          dsimp only at hptr ⊢
+          rw [hptr, ite_eq_right (by rw [disconnected_of_lt hy31]; simp)]
+          split
+          · rename_i hs
+            refine ⟨_, rfl, hjl', ?_⟩
+            rw [t1, t2]
+            exact ⟨hb.step hLe hL.fwd hL.bwd hL.nodup hszL _ rfl rfl rfl rfl
+              (by rw [ite_eq_left (by simpa using hs)]),
+              hc.step hLe hL.nodup hy31 hysz hlen32 _ (by rw [ite_eq_left (by simpa using hs)]) rfl rfl
+                (by rw [ite_eq_left (by simpa using hs)])⟩
+          · rename_i hs
+            refine ⟨_, rfl, hjl', ?_⟩
+            rw [t1, t2]
+            exact ⟨hb.step hLe hL.fwd hL.bwd hL.nodup hszL _ rfl rfl rfl rfl
+              (by rw [ite_eq_right (by simpa using hs)]),
+              hc.step hLe hL.nodup hy31 hysz hlen32 _ (by rw [ite_eq_right (by simpa using hs)]) rfl rfl
+                (by rw [ite_eq_right (by simpa using hs)])⟩
+        | some x =>
+          dsimp only at hptr ⊢
+          simp only [hptr, disconnected_of_lt hy31, Bool.false_eq_true, ite_false]
+          split
+          · rename_i hs
+            refine ⟨_, rfl, hjl', ?_⟩
+            rw [t1, t2]
+            exact ⟨hb.step hLe hL.fwd hL.bwd hL.nodup hszL _ rfl rfl rfl rfl
+              (by rw [ite_eq_left (by simpa using hs)]),
+              hc.step hLe hL.nodup hy31 hysz hlen32 _ (by rw [ite_eq_left (by simpa using hs)]) rfl rfl
+                (by rw [ite_eq_left (by simpa using hs)])⟩
+          · rename_i hs
+            refine ⟨_, rfl, hjl', ?_⟩
+            rw [t1, t2]
+            exact ⟨hb.step hLe hL.fwd hL.bwd hL.nodup hszL _ rfl rfl rfl rfl
+              (by rw [ite_eq_right (by simpa using hs)]),
+              hc.step hLe hL.nodup hy31 hysz hlen32 _ (by rw [ite_eq_right (by simpa using hs)]) rfl rfl
+                (by rw [ite_eq_right (by simpa using hs)])⟩
+    · intro b ⟨h1, _⟩; omega
+  · intro b hb
+    obtain ⟨q, pOld, prev⟩ := b
+    dsimp only
+    refine id_bind_inv (Q := fun q2 => ∃ q1, JQ1 s.queue s.mapIdx L q1 ∧ J2 q1 k ρ s.vars.toNat q2)
+      (P := fun r : Solver => CQS s.queue s.mapIdx L ρ r.queue) ?_
+      (fun q2 ⟨q1, h1, h2⟩ => cqs_final hkL (fun y hy => hL.lt hy) h1 h2)
+    have hsz : s.vars.toNat ≤ q.stamps.size := by
+      rw [hb.2.ssz, hss]; exact hL.size.1
+    cases pOld with
+    | none =>
+      refine ⟨_, ?_, cqLoop2s s.mapIdx k ρ s.vars.toNat _ hm hinv hle hinj ?_⟩
+      · exact hb.2.fin _ rfl rfl rfl rfl
+      · exact hsz
+    | some x =>
+      refine ⟨_, ?_, cqLoop2s s.mapIdx k ρ s.vars.toNat _ hm hinv hle hinj ?_⟩
+      · exact hb.2.fin _ rfl rfl rfl rfl
+      · exact hsz
+
+
+theorem prec_of_idx : ∀ {L : List UInt32} {i j : Nat} {x y : UInt32}, i < j → L[i]? = some x → L[j]? = some y →
+    Queue.Prec L x y
+  | [], _, _, _, _, _, h, _ => by simp at h
+  | _ :: _, _, 0, _, _, hij, _, _ => absurd hij (Nat.not_lt_zero _)
+  | _ :: L, 0, j + 1, _, _, _, hx, hy => by
+    simp at hx hy; exact Or.inl ⟨hx, List.mem_of_getElem? hy⟩
+  | _ :: _, i + 1, j + 1, _, _, hij, hx, hy => by
+    simp at hx hy; exact Or.inr (prec_of_idx (by omega) hx hy)
+
+theorem idx_of_prec : ∀ {L : List UInt32} {x y : UInt32}, Queue.Prec L x y →
+    ∃ i j : Nat, i < j ∧ L[i]? = some x ∧ L[j]? = some y
+  | [], _, _, h => absurd h id
+  | _ :: L, x, y, h => by
+    rcases h with ⟨rfl, hy⟩ | h
+    · obtain ⟨j, hj⟩ := List.mem_iff_getElem?.mp hy
+      exact ⟨0, j + 1, by omega, by simp, by simpa using hj⟩
+    · obtain ⟨i, j, hij, h1, h2⟩ := idx_of_prec h
+      exact ⟨i + 1, j + 1, by omega, by simpa using h1, by simpa using h2⟩
+
+/-- The search invariant of the compacted queue (on the renamed list). -/
+theorem cq_qva {q0 q2 : Queue} {m : UInt32 → UInt32} {L : List UInt32} {ρ : Nat → Nat} {n n' : Nat}
+    {A A' S S' : Nat → Bool} {stb : Bool}
+    (hL : QLL A n q0 L) (hsr : q0.searchIdx = DISCONNECT ∨ q0.searchIdx ∈ L) (hq : QVL S stb q0 L)
+    (hcs : CQS q0 m L ρ q2) (hQ : QLL A' n' (q2.resizeLinks n') (L.map m))
+    (hsr' : (q2.resizeLinks n').searchIdx = DISCONNECT ∨ (q2.resizeLinks n').searchIdx ∈ L.map m)
+    (hmL : ∀ y ∈ L, m y = UInt32.ofNat (ρ y.toNat)) (hρL : ∀ y ∈ L, ρ y.toNat < n')
+    (hinjL : ∀ y ∈ L, ∀ z ∈ L, ρ y.toNat = ρ z.toNat → y = z)
+    (hS : ∀ y ∈ L, S' (ρ y.toNat) = S y.toNat) (hn' : n' < 2 ^ 31) (hsz2 : n' ≤ q2.stamps.size) :
+    QVA A' n' S' stb (q2.resizeLinks n') := by
+  have hmT : ∀ y ∈ L, (m y).toNat = ρ y.toNat := fun y hy => by
+    rw [hmL y hy]; exact UInt32.toNat_ofNat_of_lt' (by have := hρL y hy; simp [UInt32.size]; omega)
+  have hst : ∀ y ∈ L, (q2.resizeLinks n').stamps.get! (m y).toNat = q2.stamps.get! (ρ y.toNat) := by
+    intro y hy
+    rw [resizeLinks_stamps, Queue.resizeVec_get, hmT y hy, ite_eq_left (hρL y hy), ite_eq_left (by have := hρL y hy; omega)]
+  have hk : ∀ k (hk : k < L.length), ((q2.resizeLinks n').stamps.get! (m (L[k])).toNat).toNat = k + 1 := by
+    intro k hk; rw [hst _ (List.getElem_mem hk)]; exact hcs.sin k hk
+  have hrs : (q2.resizeLinks n').stamp = q2.stamp ∧ (q2.resizeLinks n').searchIdx = q2.searchIdx ∧
+      (q2.resizeLinks n').searchStamp = q2.searchStamp := by cases q2; exact ⟨rfl, rfl, rfl⟩
+  have hmD : ∀ y ∈ L, m y ≠ DISCONNECT := fun y hy e => by
+    have := hmT y hy; rw [e] at this; have := hρL y hy; simp [DISCONNECT] at *; omega
+  -- the new cursor
+  have hcur : (q0.searchIdx = DISCONNECT ∧ q2.searchIdx = DISCONNECT ∧ q2.searchStamp = q0.searchStamp) ∨
+      ∃ i k, i ≤ k ∧ ∃ hk : k < L.length, L[i]? = some q0.searchIdx ∧ q2.searchIdx = m (L[k]) ∧
+        q2.searchStamp.toNat = k + 1 := by
+    rcases hsr with e | e
+    · exact Or.inl ⟨e, hcs.sD e⟩
+    · obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp e
+      obtain ⟨k, hik, hk, c1, c2⟩ := hcs.sR i hi
+      exact Or.inr ⟨i, k, hik, hk, hi, c1, c2⟩
+  refine ⟨L.map m, hQ, hsr', ⟨?_, fun x hx => ?_, fun x hx => ?_, fun hne => ?_, fun hd => ?_,
+    fun hstb v hv => ?_, fun hstb hd v hv => ?_⟩⟩
+  · rw [List.pairwise_iff_getElem]
+    intro i j hi hj hij
+    simp only [List.getElem_map, Queue.st]
+    have hi' : i < L.length := by simpa using hi
+    have hj' : j < L.length := by simpa using hj
+    rw [hk i hi', hk j hj']; omega
+  · obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hx
+    obtain ⟨k, hk', rfl⟩ := List.getElem_of_mem hy
+    rw [UInt32.le_iff_toNat_le, hk k hk', hrs.1, hcs.stamp]; omega
+  · obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hx
+    obtain ⟨k, hk', rfl⟩ := List.getElem_of_mem hy
+    rw [UInt32.lt_iff_toNat_lt, hk k hk']; simp
+  · rw [hrs.2.2, hrs.2.1]
+    rw [hrs.2.1] at hne
+    rcases hcur with ⟨_, h2, _⟩ | ⟨i, k, _, hk', _, c1, c2⟩
+    · exact absurd h2 hne
+    · rw [c1]; apply UInt32.toNat_inj.mp; rw [c2, hk k hk']
+  · rw [hrs.2.2]
+    rw [hrs.2.1] at hd
+    rcases hcur with ⟨h1, _, h3⟩ | ⟨i, k, _, hk', _, c1, _⟩
+    · rw [h3]; exact hq.dzero h1
+    · exact absurd (c1 ▸ hd) (hmD _ (List.getElem_mem hk'))
+  · rw [hrs.2.1] at hv
+    rcases hcur with ⟨_, h2, _⟩ | ⟨i, k, hik, hk', hi, c1, _⟩
+    · rw [h2] at hv
+      obtain ⟨y, hy, e⟩ := List.mem_map.mp (Queue.prec_mem hv).1
+      exact absurd e (hmD y hy)
+    · rw [c1] at hv
+      obtain ⟨a, b, hab, ha, hb⟩ := idx_of_prec hv
+      have hbL : b < L.length := by have := (List.getElem?_eq_some_iff.mp hb).1; simpa using this
+      have haL : a < L.length := by omega
+      rw [List.getElem?_map, List.getElem?_eq_getElem haL] at ha
+      rw [List.getElem?_map, List.getElem?_eq_getElem hbL] at hb
+      simp only [Option.map_some, Option.some.injEq] at ha hb
+      have hak : L[a] = L[k] := by
+        apply hinjL _ (List.getElem_mem haL) _ (List.getElem_mem hk')
+        rw [← hmT _ (List.getElem_mem haL), ← hmT _ (List.getElem_mem hk'), ha]
+      have hak' : a = k := nodup_idx_unique hL.nodup (List.getElem?_eq_getElem haL)
+        (by rw [hak]; exact List.getElem?_eq_getElem hk')
+      subst hak'
+      have hp : Queue.Prec L q0.searchIdx L[b] := prec_of_idx (by omega) hi (List.getElem?_eq_getElem hbL)
+      have := hq.fwd hstb _ hp
+      rw [← hb, hmT _ (List.getElem_mem hbL), hS _ (List.getElem_mem hbL)]; exact this
+  · rw [hrs.2.1] at hd
+    obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hv
+    rcases hcur with ⟨h1, _, _⟩ | ⟨i, k, _, hk', _, c1, _⟩
+    · rw [hmT y hy, hS y hy]; exact hq.dall hstb h1 y hy
+    · exact absurd (c1 ▸ hd) (hmD _ (List.getElem_mem hk'))
+
+
 /-- The decision structures of the compacted state. -/
 theorem compact_dec {Φ : (Nat → Bool) → Prop} {u a : Solver} {M : Lit → Lit} (hP : CmpPre Φ u)
     (hD : DecF u.flags u.asg u.vars.toNat u.queue u.scores u.stable)
@@ -935,7 +1343,7 @@ theorem compact_dec {Φ : (Nat → Bool) → Prop} {u a : Solver} {M : Lit → L
       · rw [ha]; simp
       · have := hP.fna j hj hf; rw [ha] at this; simp at this
     -- the queue
-    obtain ⟨L, hL, hsr⟩ := hD.ql
+    obtain ⟨L, hL, hsr, hqv⟩ := hD.vq
     have hLU : Queue.QLL (actF u.flags) u.vars.toNat U.queue L := by rw [u1]; show Queue.QLL _ u.vars.toNat X.queue L; rw [xQ]; exact hL
     have hsrU : U.queue.searchIdx = DISCONNECT ∨ U.queue.searchIdx ∈ L := by
       rw [u1]; show X.queue.searchIdx = _ ∨ X.queue.searchIdx ∈ L; rw [xQ]; exact hsr
@@ -943,13 +1351,25 @@ theorem compact_dec {Φ : (Nat → Bool) → Prop} {u a : Solver} {M : Lit → L
       hAk _ (hLU.lt hy) ((hLU.mem y).mp hy).2
     have hcq := compactQueue_out U L hLU hUv hsrU (keepV u.flags) (cntK u.flags) (by rw [← hUv]; intro j hj; exact hm j (by omega))
       hkL (fun j _ => cntK_le u.flags j) hinj (by omega)
+    have hmL : ∀ y ∈ L, U.mapIdx y = UInt32.ofNat (cntK u.flags y.toNat) := fun y hy => by
+      have := hm y.toNat (hLU.lt hy); rw [UInt32.ofNat_toNat, ite_eq_left (hkL y hy)] at this; exact this
+    have hql2 := cqOut_ql (A' := actF b.flags) (n' := cntK u.flags u.vars.toNat) hLU hcq hmL hAk
+      (fun j _ hk => hρ j hk) hinj (fun p hp => by obtain ⟨s1, s2, s3⟩ := hS p hp; exact ⟨_, s1, s2, s3⟩)
+      (fun j hj hk => by rw [eAct _ (hρ j hk), sigV_cntK u.flags hj hk]) hle' (by omega)
     have hql : Queue.QL (actF b.flags) (cntK u.flags u.vars.toNat) b.queue := by
+      rw [bQ, u7, hvs]; exact ⟨_, hql2.1, hql2.2⟩
+    have hcs := compactQueue_stamps U L hLU hUv hsrU (keepV u.flags) (cntK u.flags)
+      (by rw [← hUv]; intro j hj; exact hm j (by omega)) hkL (fun j _ => cntK_le u.flags j) hinj (by omega)
+      (by rw [u1]; show X.queue.stamps.size = X.queue.prev.size; rw [xQ]; exact hD.ssize)
+    have hqva : Queue.QVA (actF b.flags) (cntK u.flags u.vars.toNat) (asgF b.asg) u.stable b.queue := by
       rw [bQ, u7, hvs]
-      refine cqOut_ql hLU hcq (fun y hy => ?_) hAk (fun j _ hk => hρ j hk) hinj (fun p hp => ?_)
-        (fun j hj hk => ?_) hle' (by omega)
-      · have := hm y.toNat (hLU.lt hy); rw [UInt32.ofNat_toNat, ite_eq_left (hkL y hy)] at this; exact this
-      · obtain ⟨s1, s2, s3⟩ := hS p hp; exact ⟨_, s1, s2, s3⟩
-      · rw [eAct _ (hρ j hk), sigV_cntK u.flags hj hk]
+      have hqvU : Queue.QVL (asgF u.asg) u.stable U.queue L := by
+        rw [u1]; show Queue.QVL _ _ X.queue L; rw [xQ]; exact hqv
+      refine cq_qva hLU hsrU hqvU hcs hql2.1 hql2.2 hmL (fun y hy => hρ _ (hkL y hy))
+        (fun y hy z hz e => UInt32.toNat_inj.mp (hinj _ _ (hkL y hy) (hkL z hz) e))
+        (fun y hy => by rw [eAsg _ (hρ _ (hkL y hy)), sigV_cntK u.flags (hLU.lt hy) (hkL y hy)]) (by omega) ?_
+      rw [hcs.ssz, u1]; show cntK u.flags u.vars.toNat ≤ X.queue.stamps.size; rw [xQ, hD.ssize]
+      have := hL.size.1; omega
     -- the heap
     have hsc := compactScores_spec U.compactQueue st.2.2.2.2 (keepV u.flags) (cntK u.flags) (cntK u.flags u.vars.toNat) hvs
       (by show (cntK u.flags u.vars.toNat) ≤ U.vars.toNat; rw [hUv]; exact hle') (fun j hj => hm j (by have : U.compactQueue.vars = U.vars := rfl; rw [this, hUv] at hj; exact hj))
@@ -963,7 +1383,9 @@ theorem compact_dec {Φ : (Nat → Bool) → Prop} {u a : Solver} {M : Lit → L
     rw [bH, u8, hbS, hvs]
     rw [hvs] at r1 r2 r3 r4
     refine ⟨QL.qok hql (fun v => ⟨fun h => h.1, fun h => ⟨h, hgood _ h⟩⟩), ?_, r1, by omega, by rw [r2]; exact w2,
-      fun v hv => ?_, fun hst v hv h1 h2 => ?_, hql⟩
+      fun v hv => ?_, fun hst v hv h1 h2 => ?_, hqva,
+      by rw [bQ, u7, hvs, resizeLinks_stamps, (Queue.resizeLinks_fields _ _).1, Queue.resizeVec_size,
+        Queue.resizeVec_size]⟩
     · rw [bQ, u7, hvs, (Queue.resizeLinks_fields _ _).1, (Queue.resizeLinks_fields _ _).2.1, Queue.resizeVec_size,
         Queue.resizeVec_size]
       exact ⟨Nat.le_refl _, Nat.le_refl _⟩

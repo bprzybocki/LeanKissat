@@ -1,6 +1,6 @@
 import LeanKissat.Proofs.Justify
 import LeanKissat.Proofs.HeapSpec
-import LeanKissat.Proofs.QueueList
+import LeanKissat.Proofs.QueueVA
 
 /-!
 # Active variables
@@ -146,6 +146,48 @@ theorem exists_of_countP_lt (p q : Nat → Bool) :
         cases hp : p n <;> cases hq : q n <;> simp_all <;> omega
       obtain ⟨v, hv, h1, h2⟩ := ih h'
       exact ⟨v, by omega, h1, h2⟩
+
+theorem countP_add_le (p q : Nat → Bool) (hd : ∀ v, ¬ (p v = true ∧ q v = true)) :
+    ∀ n, (List.range n).countP p + (List.range n).countP q ≤ n := by
+  intro n
+  induction n with
+  | zero => simp
+  | succ n ih =>
+    rw [List.range_succ, List.countP_append, List.countP_append]
+    have := hd n
+    cases hp : p n <;> cases hq : q n <;> simp_all <;> omega
+
+theorem countP_add_lt (p q : Nat → Bool) (hd : ∀ v, ¬ (p v = true ∧ q v = true)) :
+    ∀ n, (∃ v, v < n ∧ p v = false ∧ q v = false) → (List.range n).countP p + (List.range n).countP q < n := by
+  intro n
+  induction n with
+  | zero => intro ⟨v, hv, _⟩; omega
+  | succ n ih =>
+    intro ⟨v, hv, hp, hq⟩
+    rw [List.range_succ, List.countP_append, List.countP_append]
+    by_cases e : v = n
+    · subst e
+      have := countP_add_le p q hd v
+      simp [hp, hq]; omega
+    · have := ih ⟨v, by omega, hp, hq⟩
+      have := hd n
+      cases hp' : p n <;> cases hq' : q n <;> simp_all <;> omega
+
+/-- Without unassigned variables, every active variable is assigned. -/
+theorem ActF.all_assigned {f : U32Vec} {a : Asg} {n : Nat} (h : ActF f a n) (hu : a.unassigned = 0) :
+    ∀ v, v < n → actF f v = true → asgF a v = true := by
+  intro v hv ha
+  cases e : asgF a v
+  · exfalso
+    have hc := h.count
+    rw [hu] at hc
+    have hlt := countP_add_lt (asgF a) (nvF f a) (fun w hw => by
+      unfold nvF at hw; simp only [Bool.and_eq_true, Bool.not_eq_true'] at hw
+      rw [hw.1] at hw; exact absurd hw.2.2 (by decide)) n
+      ⟨v, hv, e, by unfold nvF; rw [ha]; rfl⟩
+    unfold cntAF cntNF at hc
+    simp at hc; omega
+  · rfl
 
 /-- With unassigned variables left, some active variable is unassigned. -/
 theorem ActF.exists_active {f : U32Vec} {a : Asg} {n : Nat} (h : ActF f a n) (hu : a.unassigned ≠ 0) :
@@ -725,8 +767,18 @@ structure DecF (f : U32Vec) (a : Asg) (n : Nat) (q : Queue) (h : Heap) (stable :
   hvars : h.vars ≤ n
   sound : ∀ v, h.cont v = true → v < n ∧ nvF f a v = false
   complete : stable = true → ∀ v, v < n → actF f v = true → asgF a v = false → h.cont v = true
-  /-- the queue links exactly the active variables (traversed by compaction) -/
-  ql : Queue.QL (actF f) n q
+  /-- the queue links exactly the active variables (traversed by compaction), and in focused mode
+    every active variable after the search cursor is assigned (`kissat_update_queue`) -/
+  vq : Queue.QVA (actF f) n (asgF a) stable q
+  /-- the stamps are allocated with the links (`links`) -/
+  ssize : q.stamps.size = q.prev.size
+
+theorem DecF.ql {f a n q h st} (hd : DecF f a n q h st) : Queue.QL (actF f) n q := hd.vq.ql
+
+/-- Focused mode with the search condition. -/
+theorem DecF.toFocused {f a n q h st} (hd : DecF f a n q h st) (hv : Queue.QVA (actF f) n (asgF a) false q) :
+    DecF f a n q h false :=
+  ⟨hd.queue, hd.qsize, hd.wf, hd.hsize, hd.hvars, hd.sound, fun e => absurd e (by decide), hv, hd.ssize⟩
 
 /-- `DecF` without the completeness of the heap. -/
 structure DecW (f : U32Vec) (a : Asg) (n : Nat) (q : Queue) (h : Heap) : Prop where
@@ -737,13 +789,15 @@ structure DecW (f : U32Vec) (a : Asg) (n : Nat) (q : Queue) (h : Heap) : Prop wh
   hvars : h.vars ≤ n
   sound : ∀ v, h.cont v = true → v < n ∧ nvF f a v = false
   ql : Queue.QL (actF f) n q
+  ssize : q.stamps.size = q.prev.size
 
 theorem DecF.toW {f a n q h st} (hd : DecF f a n q h st) : DecW f a n q h :=
-  ⟨hd.queue, hd.qsize, hd.wf, hd.hsize, hd.hvars, hd.sound, hd.ql⟩
+  ⟨hd.queue, hd.qsize, hd.wf, hd.hsize, hd.hvars, hd.sound, hd.ql, hd.ssize⟩
 
 theorem DecW.toF {f a n q h} (hw : DecW f a n q h) (st : Bool)
-    (hc : st = true → ∀ v, v < n → actF f v = true → asgF a v = false → h.cont v = true) : DecF f a n q h st :=
-  ⟨hw.queue, hw.qsize, hw.wf, hw.hsize, hw.hvars, hw.sound, hc, hw.ql⟩
+    (hc : st = true → ∀ v, v < n → actF f v = true → asgF a v = false → h.cont v = true)
+    (hv : Queue.QVA (actF f) n (asgF a) st q) : DecF f a n q h st :=
+  ⟨hw.queue, hw.qsize, hw.wf, hw.hsize, hw.hvars, hw.sound, hc, hv, hw.ssize⟩
 
 theorem QL.congr_act {f f' : U32Vec} {n : Nat} {q : Queue} (h : Queue.QL (actF f) n q)
     (hA : ∀ v < n, actF f' v = actF f v) : Queue.QL (actF f') n q := by
@@ -762,7 +816,10 @@ theorem DecF.mono {f a f' a' n q h st} (hd : DecF f a n q h st) (hN : NSame f a 
   ⟨hd.queue.congr (goodV_congr hN), hd.qsize, hd.wf, hd.hsize, hd.hvars,
     fun v hv => by obtain ⟨h1, h2⟩ := hd.sound v hv; exact ⟨h1, by rw [hN v h1]; exact h2⟩,
     fun hs v hv h1 h2 => by obtain ⟨g1, g2⟩ := hm v hv h1 h2; exact hd.complete hs v hv g1 g2,
-    QL.congr_act hd.ql hA⟩
+    (hd.vq.mono (fun v hv ha hs => by
+      cases e : asgF a' v
+      · have := (hm v hv (by rw [hA v hv]; exact ha) e).2; rw [this] at hs; exact absurd hs (by decide)
+      · rfl)).congr_A hA, hd.ssize⟩
 
 theorem DecF.of_act {f f' : U32Vec} {a : Asg} {n : Nat} {q : Queue} {h : Heap} {st : Bool}
     (hd : DecF f a n q h st) (he : actF f' = actF f) : DecF f' a n q h st :=
@@ -814,13 +871,14 @@ theorem DecF.fix {s : Solver} {a0 : Asg} {n : Nat} {a' : Asg} {x : Lit} (hd : De
       (s.markFixedLiteral x).stable := by
   have hxact : actF s.flags (IDX x).toNat = true := by
     unfold nvF at hgx; rw [hxa0] at hgx; simpa using hgx
-  have hql : Queue.QL (actF (s.markFixedLiteral x).flags) n (s.queue.dequeue (IDX x)) := by
-    refine Queue.QL.dequeue hd.ql hx hxact ?_ (fun j hj => actF_markFixed s x j hj)
+  have hql : Queue.QVA (actF (s.markFixedLiteral x).flags) n (asgF a0) s.stable (s.queue.dequeue (IDX x)) := by
+    refine Queue.QVA.dequeue hd.vq hx hxact ?_ (fun j hj => actF_markFixed s x j hj)
     unfold actF; rw [markFixed_flag_self s x hfs]
     generalize s.flags.get! (IDX x).toNat = w
     simp only [VarFlags.fixed, VarFlags.active]
     have : ((w ||| 128) &&& ~~~1) &&& 1 = 0 := by bv_k
     rw [this]; rfl
+  have hvq := hql.mono (S' := asgF a') (fun v _ _ h => hmono v h)
   obtain ⟨e1, e2, e3⟩ := markFixed_fields s x
   rw [e1, e2, e3]
   have hG : goodV s.flags a0 n (IDX x) := ⟨hx, hgx⟩
@@ -840,14 +898,14 @@ theorem DecF.fix {s : Solver} {a0 : Asg} {n : Nat} {a' : Asg} {x : Lit} (hd : De
   · rename_i hc
     obtain ⟨p1, p2, p3, p4, p5⟩ := Heap.pop_spec s.scores hd.wf (IDX x) hc
     refine ⟨hq, by rw [sz1, sz2]; exact hd.qsize, p1, by rw [p3]; exact hd.hsize, by rw [p2]; exact hd.hvars,
-      fun v hv => ?_, fun hs v hv h1 h2 => ?_, hql⟩
+      fun v hv => ?_, fun hs v hv h1 h2 => ?_, hvq, by rw [Queue.dequeue_stamps, sz1]; exact hd.ssize⟩
     · rw [p5] at hv; simp only [Bool.and_eq_true, bne_iff_ne, ne_eq] at hv
       obtain ⟨g1, g2⟩ := hd.sound v hv.1
       exact ⟨g1, by rw [hN v g1]; exact g2⟩
     · obtain ⟨hne, g1, g2⟩ := hmono' v hv h1 h2
       rw [p5, hd.complete hs v hv g1 g2]; simp [hne]
   · refine ⟨hq, by rw [sz1, sz2]; exact hd.qsize, hd.wf, hd.hsize, hd.hvars, fun v hv => ?_, fun hs v hv h1 h2 => ?_,
-      hql⟩
+      hvq, by rw [Queue.dequeue_stamps, sz1]; exact hd.ssize⟩
     · obtain ⟨g1, g2⟩ := hd.sound v hv
       exact ⟨g1, by rw [hN v g1]; exact g2⟩
     · obtain ⟨_, g1, g2⟩ := hmono' v hv h1 h2
@@ -879,7 +937,7 @@ theorem DecF.unassign {f : U32Vec} {a : Asg} {n : Nat} {q : Queue} {h : Heap} {s
       · exact hd.qsize
       · exact hd.qsize
     exact ⟨hq, hqs, hd.wf, hd.hsize, hd.hvars, hsound, fun hs => absurd hs (by decide),
-      Queue.QL.addUnassignedBack hd.ql hidx hact⟩
+      Queue.QVA.addBack hd.vq hidx hact hA, by unfold Queue.addUnassignedBack; split <;> exact hd.ssize⟩
   | true =>
     simp only [ite_true]
     have hq := hd.queue.congr (goodV_congr hN)
@@ -890,7 +948,7 @@ theorem DecF.unassign {f : U32Vec} {a : Asg} {n : Nat} {q : Queue} {h : Heap} {s
         have := hd.wf.size_le; have := hd.hvars; omega
       obtain ⟨p1, p2, p3, p4, p5, p6, p7⟩ := Heap.push_spec h hd.wf idx (by have := hd.hsize; omega) hnc hsm
       refine ⟨hq, hd.qsize, p1, by rw [p2]; exact hd.hsize, by have := hd.hvars; omega, fun v hv => ?_,
-        fun _ v hv h1 h2 => ?_, hd.ql⟩
+        fun _ v hv h1 h2 => ?_, hd.vq.anyS, hd.ssize⟩
       · rw [p6] at hv
         simp only [Bool.or_eq_true, beq_iff_eq] at hv
         rcases hv with hv | hv
@@ -902,7 +960,7 @@ theorem DecF.unassign {f : U32Vec} {a : Asg} {n : Nat} {q : Queue} {h : Heap} {s
         · rw [hd.complete rfl v hv h1 (hun v hv h1 h2 e)]; rfl
     · rename_i hc
       have hcon : h.contains idx = true := by simpa using hc
-      refine ⟨hq, hd.qsize, hd.wf, hd.hsize, hd.hvars, hsound, fun _ v hv h1 h2 => ?_, hd.ql⟩
+      refine ⟨hq, hd.qsize, hd.wf, hd.hsize, hd.hvars, hsound, fun _ v hv h1 h2 => ?_, hd.vq.anyS, hd.ssize⟩
       by_cases e : v = idx.toNat
       · subst e; rw [Heap.contains_eq] at hcon; exact hcon
       · exact hd.complete rfl v hv h1 (hun v hv h1 h2 e)

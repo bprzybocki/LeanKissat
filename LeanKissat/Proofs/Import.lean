@@ -574,9 +574,12 @@ theorem activateCore_dec {s : Solver} {n : Nat} (idx : UInt32) (hn : n < 2 ^ 30)
     cases e : s.scores.cont idx.toNat
     · rfl
     · exfalso; have := (hd.sound _ e).2; unfold nvF at this; rw [hu, hna] at this; simp at this
-  have hql : Queue.QL (actF (s.activateCore idx).flags) n
-      (s.queue.enqueue idx (s.asg.values.get! (LIT idx).toNat != 0)) :=
-    hd.ql.enqueue (by omega) hi hna (by rw [hact]; simp) (fun j hj => by rw [hact]; simp [hj]) _
+  have hql : Queue.QVA (actF (s.activateCore idx).flags) n (asgF (s.activateCore idx).asg) s.stable
+      (s.queue.enqueue idx (s.asg.values.get! (LIT idx).toNat != 0)) := by
+    have e : asgF (s.activateCore idx).asg = asgF s.asg := funext hA
+    rw [e]
+    exact hd.vq.enqueue (by omega) hi hna (by rw [hact]; simp) (fun j hj => by rw [hact]; simp [hj])
+      (by have := hd.ssize; have := hd.qsize.1; omega) (by rw [hlit]; rfl)
   rw [eQ, eH, eS]
   by_cases hc : (s.stable && s.asg.values.get! (LIT idx).toNat == 0) = true
   · rw [ite_eq_left hc]
@@ -584,7 +587,8 @@ theorem activateCore_dec {s : Solver} {n : Nat} (idx : UInt32) (hn : n < 2 ^ 30)
     have hsz1 := Heap.WFc.size_le u1
     obtain ⟨p1, p2, _, _, _, p6, p7⟩ := Heap.push_spec _ u1 idx (by rw [u2]; have := hd.hsize; omega) hnc
       (by omega)
-    refine ⟨hq, hqs, p1, by rw [p2, u2]; exact hd.hsize, by omega, fun v hv => ?_, fun _ v hv h1 h2 => ?_, hql⟩
+    refine ⟨hq, hqs, p1, by rw [p2, u2]; exact hd.hsize, by omega, fun v hv => ?_, fun _ v hv h1 h2 => ?_, hql,
+      by rw [Queue.enqueue_ssize, es1]; exact hd.ssize⟩
     · rw [p6, u6] at hv
       simp only [Bool.or_eq_true, beq_iff_eq] at hv
       rcases hv with hv | hv
@@ -598,7 +602,8 @@ theorem activateCore_dec {s : Solver} {n : Nat} (idx : UInt32) (hn : n < 2 ^ 30)
       · exact Or.inl (hd.complete hst v hv h1 h2)
       · exact Or.inr h1
   · rw [ite_eq_right hc]
-    refine ⟨hq, hqs, u1, by rw [u2]; exact hd.hsize, by omega, fun v hv => ?_, fun hst v hv h1 h2 => ?_, hql⟩
+    refine ⟨hq, hqs, u1, by rw [u2]; exact hd.hsize, by omega, fun v hv => ?_, fun hst v hv h1 h2 => ?_, hql,
+      by rw [Queue.enqueue_ssize, es1]; exact hd.ssize⟩
     · rw [u6] at hv
       obtain ⟨a, b⟩ := hd.sound v hv; exact ⟨a, by rw [hN, b]; rfl⟩
     · rw [u6]
@@ -760,6 +765,11 @@ structure Grown (t s : Solver) (n : Nat) : Prop where
   hstack : t.scores.stack.size = 0
   hvars : t.scores.vars = 0
   hpos : n ≤ t.scores.pos.size
+  qssz : t.queue.stamps.size = t.queue.prev.size
+  qsstamp : t.queue.searchStamp = 0
+
+theorem resizeLinks_stamps (q : Queue) (m : Nat) : (q.resizeLinks m).stamps = Queue.resizeVec q.stamps m 0 := by
+  cases q; rfl
 
 theorem increaseSize_empty (s : Solver) (n : Nat) (hn : n < 2 ^ 30) (ha : s.asg = {}) (hw : s.watches = #[])
     (hf : s.flags = .empty) (hm : s.marks = .empty) (hz : s.size = 0) (hq : s.queue = ({} : Queue).init)
@@ -778,7 +788,7 @@ theorem increaseSize_empty (s : Solver) (n : Nat) (hn : n < 2 ^ 30) (ha : s.asg 
         rw [hq]; exact Queue.QL.empty rfl rfl rfl (fun i hi => absurd hi (Nat.not_lt_zero i))
           (fun i hi => absurd hi (Nat.not_lt_zero i)),
       by rw [hh]; try rfl,
-      by rw [hh]; try rfl, by omega⟩
+      by rw [hh]; try rfl, by omega, by rw [hq]; rfl, by rw [hq]; rfl⟩
     · intro j; rw [ha]; exact e0 j
     · simp [ha]; try rfl
     · intro j; rw [ha]; exact e0 j
@@ -792,7 +802,9 @@ theorem increaseSize_empty (s : Solver) (n : Nat) (hn : n < 2 ^ 30) (ha : s.asg 
     obtain ⟨r1, r2, r3⟩ := Heap.resize_empty n (by omega)
     refine ⟨by ifr_rfl, rfl, rfl, rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, by simp [ha]; try rfl,
       by rw [hq]; rfl, by rw [hq]; rfl, ?_, ?_, fun A hA => by rw [hq]; exact Queue.QL.init_resize n hA,
-      by rw [hh]; exact r1, by rw [hh]; exact r2, by rw [hh]; exact r3⟩
+      by rw [hh]; exact r1, by rw [hh]; exact r2, by rw [hh]; exact r3,
+      by rw [hq, resizeLinks_stamps, (Queue.resizeLinks_fields _ _).1, Queue.resizeVec_size, Queue.resizeVec_size],
+      by rw [hq]; rfl⟩
     · intro j; exact growBytes_zero _ _ (by rw [ha]; exact e0) j
     · rw [growBytes_size]; omega
     · simp [ha]; try rfl
@@ -916,7 +928,10 @@ theorem init_reserve_spec (opts : Options) (n : Nat) (hn : n < 2 ^ 30) (ht : opt
       by rw [hh2]; exact G.hpos, by rw [hh2, G.hvars]; omega,
       fun v hv => by rw [hh2, Heap.cont_of_empty _ G.hvars] at hv; simp at hv,
       fun hst => by rw [hst2] at hst; simp at hst,
-      by rw [hq2]; exact G.ql _ (fun i _ => by have := hnv i; unfold nvF at this; revert this; cases actF s2.flags i <;> simp)⟩
+      by rw [hq2]; exact (Queue.QVA.ofEmpty
+        (G.ql _ (fun i _ => by have := hnv i; unfold nvF at this; revert this; cases actF s2.flags i <;> simp))
+        (fun i _ => by have := hnv i; unfold nvF at this; revert this; cases actF s2.flags i <;> simp) G.qsstamp),
+      by rw [hq2]; exact G.qssz⟩
   obtain ⟨d1, d2⟩ := reserveActivate_dec n hn s2 0 (by omega)
     (fun v hv => by have := hnv v; unfold nvF at this; rw [hv] at this; simp at this)
     (by rw [hfl2]; exact G.flagsSize) (fun v => by unfold asgF; rw [m3.asg, G.values]; rfl) hD2
@@ -1102,7 +1117,9 @@ theorem init_reserve_lazy (opts : Options) (n : Nat) (hn : n < 2 ^ 30) (ht : opt
       by rw [hv1]; omega, by rw [G.hvars]; omega,
       fun v hv => by rw [Heap.cont_of_empty _ G.hvars] at hv; simp at hv,
       fun hst => by rw [hst1] at hst; simp at hst,
-      by rw [hv1]; exact (G.ql (fun _ => false) (fun _ _ => rfl)).zero_of_none⟩
+      by rw [hv1]; exact (Queue.QVA.ofEmpty (G.ql (fun _ => false) (fun _ _ => rfl)).zero_of_none
+        (fun i hi => absurd hi (Nat.not_lt_zero i)) G.qsstamp),
+      G.qssz⟩
   refine ⟨⟨⟨by omega, G.values, by omega, G.trail, by omega, by omega, G.aBits, by omega,
     by rw [G.unassigned, hv1]; rfl, by rw [G.ifr.arena]; exact i10, G.watches, by omega,
     by rw [G.ifr.delayed]; exact i11, by rw [G.ifr.level]; exact i12, by rw [G.ifr.frameTrail]; exact i13,

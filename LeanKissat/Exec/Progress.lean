@@ -126,24 +126,6 @@ theorem budget_of_tk {s t : Solver} (h : TKey t = TKey s) (hc : t.nConflicts = s
   simp only [TKey, Prod.mk.injEq] at h
   exact budget_congr h.1 h.2 hc
 
-theorem propagateTrailLoop_pk (bound : Nat) (ig : Option Ref) : ∀ (s : Solver) (i : Nat),
-    PKey (propagateTrailLoop bound ig s i).1 = PKey s := by
-  intro s i
-  fun_induction propagateTrailLoop bound ig s i with
-  | case1 s i h lit s' res hp hr => rw [← propagateLiteral_pk s ig false lit, hp]
-  | case2 s i h lit s' res hp hr ih => rw [ih, ← propagateLiteral_pk s ig false lit, hp]
-  | case3 s i h => rfl
-
-theorem probingPropagate_pk (s : Solver) (ig : Option Ref) (f : Bool) :
-    PKey (s.probingPropagate ig f).1 = PKey s := by
-  unfold probingPropagate
-  dsimp only
-  have h := propagateTrailLoop_pk s.vars.toNat ig { s with ticks := 0 } s.propagate
-  generalize propagateTrailLoop s.vars.toNat ig { s with ticks := 0 } s.propagate = R at h ⊢
-  obtain ⟨u, c, i⟩ := R
-  dsimp only at h ⊢
-  rw [updateConflictsAndTrail_pk]; exact h
-
 theorem bpft_tk (s : Solver) : TKey s.backtrackPropagateAndFlushTrail = TKey s := by
   unfold backtrackPropagateAndFlushTrail
   split

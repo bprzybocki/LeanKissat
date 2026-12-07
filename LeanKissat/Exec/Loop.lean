@@ -422,27 +422,6 @@ theorem parity_succ (x : UInt64) : ((x + 1) &&& 1 != 0) = !(x &&& 1 != 0) := by
   cases e : (x &&& 1 != 0) <;> simp only [bne_iff_ne, ne_eq, Bool.not_false, Bool.not_true,
     bne_eq_false_iff_eq, ← UInt64.toNat_inj, h1, UInt64.toNat_add, UInt64.toNat_one] at e ⊢ <;> simp at e ⊢ <;> omega
 
-/-- The mode-dependent part of `kissat_switch_search_mode`. -/
-def switchTail (s : Solver) (δ : UInt64) : Solver :=
-  if s.stable then
-    let u := { s with stable := false }.updateModeLimit δ
-    ({ u with queue := u.queue.resetSearch } : Solver).updateFocusedRestartLimit
-  else ({ s with stable := true }.updateModeLimit δ).initReluctant.updateScores
-
-/-- The start of `kissat_switch_search_mode`. -/
-def switchPre (t : Solver) : Solver :=
-  { INC! t switched with
-    limits := { (INC! t switched).limits with modeCount := (INC! t switched).limits.modeCount + 1 } }
-
-/-- The end of `kissat_switch_search_mode`. -/
-def switchFinish (g : Solver) : Solver :=
-  (g.modifyAverages fun a => { a with savedDecisions := g.stats.decisions }).startRandomSequence
-
-theorem switchSearchMode_eq (t : Solver) :
-    t.switchSearchMode =
-      switchFinish (switchTail (switchPre t) ((switchPre t).stats.search_ticks - (switchPre t).mode.ticks)) := by
-  unfold switchSearchMode switchTail switchPre switchFinish; rfl
-
 theorem switchTail_facts (s : Solver) (δ : UInt64) :
     OKey (switchTail s δ) = OKey s ∧ (switchTail s δ).limits.modeCount = s.limits.modeCount ∧
     FUp s (switchTail s δ) ∧

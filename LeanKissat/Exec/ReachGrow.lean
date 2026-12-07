@@ -165,7 +165,7 @@ theorem g_decF (hn : s.vars.toNat ≤ ns.toNat)
     intro v hv
     rw [f2, Queue.resizeVec_get, ite_eq_left (by have := hv.1; omega),
       ite_eq_left (by have := hv.1; have := h.qsize.2; omega)]
-  refine ⟨Queue.QOK.congr hG (Queue.QOK.mk' ?_ ?_ ?_ ?_), ⟨?_, ?_⟩, r1, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨Queue.QOK.congr hG (Queue.QOK.mk' ?_ ?_ ?_ ?_), ⟨?_, ?_⟩, r1, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · show Queue.GoodD _ (s.queue.resizeLinks ns.toNat).searchIdx; rw [f5]; exact hq.search
   · show Queue.GoodD _ (s.queue.resizeLinks ns.toNat).last; rw [f4]; exact hq.last
   · intro v hv; show Queue.GoodD _ ((s.queue.resizeLinks ns.toNat).prev.get! v.toNat); rw [hP v hv]
@@ -182,7 +182,10 @@ theorem g_decF (hn : s.vars.toNat ≤ ns.toNat)
   · intro hst v hv h1 h2
     show (s.scores.resize ns.toNat).cont v = true
     rw [r3]; rw [g_actF] at h1; rw [g_asgF] at h2; exact h.complete hst v hv h1 h2
-  · exact (h.ql.resizeLinks hn).congr_A (fun i _ => by rw [g_actF])
+  · have e : asgF (grownS s ns).asg = asgF s.asg := g_asgF s ns
+    rw [e]; exact (h.vq.resizeLinks hn).congr_A (fun i _ => by rw [g_actF])
+  · show (s.queue.resizeLinks ns.toNat).stamps.size = (s.queue.resizeLinks ns.toNat).prev.size
+    rw [Solver.resizeLinks_stamps, f1, Queue.resizeVec_size, Queue.resizeVec_size]
 
 theorem g_actInv (hn : s.vars.toNat ≤ ns.toNat) (h : ActInv s) : ActInv (grownS s ns) := by
   have hc := h.core

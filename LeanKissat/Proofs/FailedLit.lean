@@ -887,6 +887,14 @@ structure FOut (Φ : (Nat → Bool) → Prop) (s t : Solver) : Prop where
   refs : t.refsL = s.refsL
   act : ActInv s → ActInv t
   x : XInv s → XInv t
+  stable : t.stable = s.stable
+
+theorem learnUnits_stable (n : Nat) : ∀ (s : Solver) (i : Nat), (s.learnUnits i n).stable = s.stable := by
+  intro s i
+  fun_induction learnUnits s i n
+  all_goals first
+    | rfl
+    | (rename_i ih; rw [ih]; exact assign_stable _ _ _ _ _ _)
 
 theorem learnUnits_wl (n : Nat) : ∀ (s : Solver) (i : Nat),
     (s.learnUnits i n).watches = s.watches ∧ LKey (s.learnUnits i n) = LKey s := by
@@ -1023,7 +1031,9 @@ theorem failedFinish_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {c : CRef
   have ba := backtrack_anaSide s3 0
   have bx := backtrack_auxSide s3 0
   have bxx := backtrack_xSide s3 0
-  generalize s3.backtrackWithoutUpdatingPhases 0 = s4 at b1 b2 b4 b5 ba bx bxx
+  have hst4 : (s3.backtrackWithoutUpdatingPhases 0).stable = s3.stable :=
+    stable_of_pk (backtrackWithoutUpdatingPhases_pk _ _)
+  generalize s3.backtrackWithoutUpdatingPhases 0 = s4 at b1 b2 b4 b5 ba bx bxx hst4
   have hmk4 : s4.marks = s0.marks :=
     (auxSide_marks bx).trans (hq3.marks.trans ((show s2.marks = s.marks by rw [← hs2]).trans hp.af.marks))
   have hll4 : s4.lastLearned = s0.lastLearned :=
@@ -1050,7 +1060,8 @@ theorem failedFinish_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {c : CRef
   · right
     have lx := learnUnits_aux s4.clause.size s4 0
     have lw := learnUnits_wl s4.clause.size s4 0
-    generalize s4.learnUnits 0 s4.clause.size = s5 at hU hUa lx lw ⊢
+    have hst5 := learnUnits_stable s4.clause.size s4 0
+    generalize s4.learnUnits 0 s4.clause.size = s5 at hU hUa lx lw hst5 ⊢
     have hact5 : ActInv s0 → ActInv s5 := fun ha => by
       have ha4 : ActInv s4 := b5.actInv (ukey_of_sides ba bx) (ActInv.of_key hq3.actKey (ActInv.of_key (t := s2) (by rw [← hs2]; rfl)
         (ActInv.of_key hp.af.actKey ha)))
@@ -1096,7 +1107,8 @@ theorem failedFinish_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {c : CRef
         (((hp.af.irrMono.trans (IrrMono.of_eq hS3.asg hS3.arena hS3.watches)).trans b5.irrMono).trans
           hU.mono).trans (IrrMono.of_eq hS7.asg hS7.arena hS7.watches), hm7.trans (lx.1.trans hmk4),
         hl7.trans (lx.2.1.trans hll4), by unfold refsL at *; rw [hS7.arena, lx.2.2]; exact hrf4,
-        fun ha => ActInv.of_key (hf7.actKey hS7.asg hS7.vars hS7.inDB) (hact5 ha), hxt⟩
+        fun ha => ActInv.of_key (hf7.actKey hS7.asg hS7.vars hS7.inDB) (hact5 ha), hxt,
+        hf7.stable.trans (hst5.trans (hst4.trans (hq3.hq.2.2.1.trans (by rw [← hs2]; exact hp.af.stable))))⟩
       · unfold InvS; rw [invSAt_congr hS7.asg hS7.frameTrail, hS7.propagate]
         exact hU.invS d ((hS7.inDB d).mp hd)
       · cases e : t.abit i b

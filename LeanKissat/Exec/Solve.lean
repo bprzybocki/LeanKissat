@@ -53,8 +53,18 @@ theorem reach_options {s : Solver} (h : AppReach s) : ∃ o : Options, s.options
 
 /-- The states reached through the API satisfy the invariants of the search once no clause is
   incomplete. -/
+theorem reach_stable {s : Solver} (h : AppReach s) : s.stable = false := by
+  induction h with
+  | init o => rfl
+  | initReserve o n =>
+    have := reserve_pk (Solver.init o.clamp) n; simp only [PKey, Prod.mk.injEq] at this; rw [this.2.1]; rfl
+  | @add t lit _ ih =>
+    have := add_pk t lit; simp only [PKey, Prod.mk.injEq] at this; rw [this.2.1, ih]
+  | conflictLimit n _ ih => exact ih
+  | decisionLimit n _ ih => exact ih
+
 theorem reach_pre {s : Solver} (h : AppReach s) (hc : s.clause.size = 0) : SearchPre s :=
-  fun hnf hi => ⟨⟨_, (appReach_inv h).2 hc hnf hi⟩, reach_options h⟩
+  ⟨fun hnf hi => ⟨⟨_, (appReach_inv h).2 hc hnf hi⟩, reach_options h⟩, reach_stable h⟩
 
 /-- `kissat_solve` (internal.c) followed by the extension of a satisfying assignment to the
   eliminated variables (C extends lazily in `kissat_value`, see `extendIfNeeded`). -/

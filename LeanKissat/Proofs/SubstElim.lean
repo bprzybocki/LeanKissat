@@ -176,19 +176,19 @@ theorem DecF.elimVar {s : Solver} {n : Nat} (hd : DecF s.flags s.asg n s.queue s
   have hne : ∀ v, v ≠ x.toNat → actF (meF s x).flags v = actF s.flags v := fun v hv => (meF_ne s x v hv).1
   have hN : ∀ v, v ≠ x.toNat → nvF (meF s x).flags { s.asg with unassigned := s.asg.unassigned - 1 } v =
       nvF s.flags s.asg v := fun v hv => by unfold nvF; rw [hne v hv]; rfl
-  have hql : Queue.QL (actF (meF s x).flags) n (s.queue.dequeue x) :=
-    Queue.QL.dequeue hd.ql hx hact hself.1 hne
+  have hql : Queue.QVA (actF (meF s x).flags) n (asgF s.asg) s.stable (s.queue.dequeue x) :=
+    Queue.QVA.dequeue hd.vq hx hact hself.1 hne
   rw [e1, e2, e3]
   have hq : Queue.QOK (goodV (meF s x).flags { s.asg with unassigned := s.asg.unassigned - 1 } n)
       (s.queue.dequeue x) := by
-    refine qok_of_ql hql (fun v hv ha => ⟨hv, ?_⟩) (fun v h => h.1)
+    refine qok_of_ql hql.ql (fun v hv ha => ⟨hv, ?_⟩) (fun v h => h.1)
     unfold nvF; rw [ha]; rfl
   obtain ⟨sz1, sz2⟩ := dequeue_sizes s.queue x
   split
   · rename_i hc
     obtain ⟨p1, p2, p3, -, p5⟩ := Heap.pop_spec s.scores hd.wf x hc
     refine ⟨hq, by rw [sz1, sz2]; exact hd.qsize, p1, by rw [p3]; exact hd.hsize, by rw [p2]; exact hd.hvars,
-      fun v hv => ?_, fun hs v hv h1 h2 => ?_, hql⟩
+      fun v hv => ?_, fun hs v hv h1 h2 => ?_, hql, by rw [Queue.dequeue_stamps, sz1]; exact hd.ssize⟩
     · rw [p5] at hv; simp only [Bool.and_eq_true, bne_iff_ne, ne_eq] at hv
       obtain ⟨g1, g2⟩ := hd.sound v hv.1
       exact ⟨g1, by rw [hN v hv.2]; exact g2⟩
@@ -196,7 +196,7 @@ theorem DecF.elimVar {s : Solver} {n : Nat} (hd : DecF s.flags s.asg n s.queue s
       rw [p5, hd.complete hs v hv (by rw [← hne v hvx]; exact h1) h2]; simp [hvx]
   · rename_i hc
     refine ⟨hq, by rw [sz1, sz2]; exact hd.qsize, hd.wf, hd.hsize, hd.hvars, fun v hv => ?_, fun hs v hv h1 h2 => ?_,
-      hql⟩
+      hql, by rw [Queue.dequeue_stamps, sz1]; exact hd.ssize⟩
     · have hvx : v ≠ x.toNat := fun e => by subst e; rw [← Heap.contains_eq] at hv; simp [hv] at hc
       obtain ⟨g1, g2⟩ := hd.sound v hv
       exact ⟨g1, by rw [hN v hvx]; exact g2⟩

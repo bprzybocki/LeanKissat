@@ -302,6 +302,11 @@ end LeanKissat
 namespace LeanKissat
 namespace Arena
 
+theorem lit_setLit_ne (a : Arena) (x : Ref) (i k : Nat) (v : Lit) (h : k ≠ i) :
+    (a.setLit x i v).lit x k = a.lit x k := by
+  unfold Arena.lit Arena.setLit
+  exact U32Vec.get!_set!_ne _ _ _ _ (fun e => h (by unfold litPos at e; omega))
+
 /-- Swapping the literals at positions `i` and `j` of the chain clause `r`. -/
 theorem swap_writeOK {a : Arena} (h : a.Layout) {r : Ref} (hr : r ∈ a.chain 0 a.sizeWards) {i j : Nat}
     (hi : i < (a.size r).toNat) (hj : j < (a.size r).toNat) (hij : i ≠ j) :
@@ -867,6 +872,123 @@ namespace LeanKissat
 namespace Solver
 open Arena
 
+/-- The literal found by `highestLoop` is on the conflict level `cl` when no literal is above `cl`
+  and some literal (or the current one) is on it. -/
+theorem highestLoop_level (s : Solver) (c : CRef) (size : Nat) (cl : UInt32) :
+    ∀ (j hp : Nat) (hl : Lit) (hlev : UInt32), hlev = s.level' hl → hlev.toNat ≤ cl.toNat →
+      (∀ k, j ≤ k → k < size → (s.level' (s.crefLit c k)).toNat ≤ cl.toNat) →
+      (hlev = cl ∨ ∃ k, j ≤ k ∧ k < size ∧ s.level' (s.crefLit c k) = cl) →
+      s.level' (s.highestLoop c size cl j hp hl hlev).2 = cl := by
+  intro j hp hl hlev
+  fun_induction highestLoop s c size cl j hp hl hlev with
+  | case1 j hp hl hlev hj other level hge ih =>
+    intro e hle hall hw
+    refine ih e hle (fun k hk1 hk2 => hall k (by omega) hk2) ?_
+    rcases hw with hw | ⟨k, hk1, hk2, hk3⟩
+    · exact Or.inl hw
+    · by_cases hkj : k = j
+      · subst hkj
+        left
+        have h1 : level.toNat ≤ hlev.toNat := UInt32.le_iff_toNat_le.mp hge
+        have h2 : level = cl := hk3
+        rw [h2] at h1
+        exact UInt32.toNat_inj.mp (by omega)
+      · exact Or.inr ⟨k, by omega, hk2, hk3⟩
+  | case2 j hp hl hlev hj other level hge heq =>
+    intro _ _ _ _
+    exact beq_iff_eq.mp heq
+  | case3 j hp hl hlev hj other level hge heq ih =>
+    intro e hle hall hw
+    have hlj := hall j (Nat.le_refl _) hj
+    refine ih rfl hlj (fun k hk1 hk2 => hall k (by omega) hk2) ?_
+    have hgt : hlev.toNat < level.toNat := UInt32.lt_iff_toNat_lt.mp (UInt32.not_le.mp hge)
+    rcases hw with hw | ⟨k, hk1, hk2, hk3⟩
+    · exfalso; rw [hw] at hgt
+      have e : level.toNat = (s.level' (s.crefLit c j)).toNat := rfl
+      omega
+    · by_cases hkj : k = j
+      · subst hkj; exfalso; exact heq (beq_iff_eq.mpr hk3)
+      · exact Or.inr ⟨k, by omega, hk2, hk3⟩
+  | case4 j hp hl hlev hj =>
+    intro e _ _ hw
+    rcases hw with hw | ⟨k, hk1, hk2, _⟩
+    · rw [← e]; exact hw
+    · omega
+
+/-- The arena after `moveHighest`: the literal at `i` is swapped with the one found. -/
+theorem moveHighest_arena (s : Solver) (r : Ref) (n : Nat) (cl : UInt32) (i : Nat) :
+    (s.moveHighest (.large r) n cl i).arena =
+      if (s.highestLoop (.large r) n cl (i + 1) i (s.crefLit (.large r) i) (s.level' (s.crefLit (.large r) i))).1 == i
+      then s.arena
+      else (s.arena.setLit r (s.highestLoop (.large r) n cl (i + 1) i (s.crefLit (.large r) i)
+          (s.level' (s.crefLit (.large r) i))).1 (s.arena.lit r i)).setLit r i
+        (s.highestLoop (.large r) n cl (i + 1) i (s.crefLit (.large r) i) (s.level' (s.crefLit (.large r) i))).2 := by
+  unfold moveHighest
+  dsimp only
+  generalize s.highestLoop (.large r) n cl (i + 1) i (s.crefLit (.large r) i) (s.level' (s.crefLit (.large r) i)) = H
+  obtain ⟨hp, hlit⟩ := H
+  dsimp only
+  split
+  · rfl
+  · by_cases hg : hp > 1
+    · simp only [hg, ite_true]; rfl
+    · simp only [hg, ite_false]; rfl
+
+/-- After `moveHighest` at `0` and at `1` on a large conflict with no literal above `cl` and some on
+  `cl`, the first literal is on `cl` (C relies on this without asserting it). -/
+theorem moveHighest01_level {s : Solver} (hl : s.arena.Layout) {r : Ref} (hr : r ∈ s.arena.chain 0 s.arena.sizeWards)
+    (cl : UInt32) (hsz : 3 ≤ (s.arena.size r).toNat)
+    (hmax : ∀ k, k < (s.arena.size r).toNat → (s.level' (s.arena.lit r k)).toNat ≤ cl.toNat)
+    (hex : ∃ k, k < (s.arena.size r).toNat ∧ s.level' (s.arena.lit r k) = cl)
+    (hasg : ((s.moveHighest (.large r) (s.arena.size r).toNat cl 0).moveHighest (.large r)
+      (s.arena.size r).toNat cl 1).asg = s.asg) :
+    ((s.moveHighest (.large r) (s.arena.size r).toNat cl 0).moveHighest (.large r) (s.arena.size r).toNat cl 1).level'
+      (((s.moveHighest (.large r) (s.arena.size r).toNat cl 0).moveHighest (.large r)
+        (s.arena.size r).toNat cl 1).arena.lit r 0) = cl := by
+  -- the first move puts a literal on `cl` at position `0`
+  have hH := highestLoop_spec s (.large r) (s.arena.size r).toNat cl 0 1 0 (s.crefLit (.large r) 0)
+    (s.level' (s.crefLit (.large r) 0)) (by omega) rfl (Nat.le_refl _) (by omega)
+  have hL := highestLoop_level s (.large r) (s.arena.size r).toNat cl 1 0 (s.crefLit (.large r) 0)
+    (s.level' (s.crefLit (.large r) 0)) rfl (hmax 0 (by omega)) (fun k _ hk => hmax k hk) (by
+      obtain ⟨k, hk, hkc⟩ := hex
+      by_cases hk0 : k = 0
+      · subst hk0; exact Or.inl hkc
+      · exact Or.inr ⟨k, by omega, hk, hkc⟩)
+  have e1 := moveHighest_arena s r (s.arena.size r).toNat cl 0
+  generalize s.highestLoop (.large r) (s.arena.size r).toNat cl (0 + 1) 0 (s.crefLit (.large r) 0)
+    (s.level' (s.crefLit (.large r) 0)) = H at hH hL e1
+  obtain ⟨hp, hlit⟩ := H
+  dsimp only at hH hL e1
+  have h1 := hH.1
+  have h3 := hH.2.2
+  have hlit0 : (s.moveHighest (.large r) (s.arena.size r).toNat cl 0).arena.lit r 0 = hlit := by
+    rw [e1]
+    split
+    · rename_i he; rw [h1, show hp = 0 from by simpa using he]; rfl
+    · rename_i he
+      have hne : hp ≠ 0 := by simpa using he
+      obtain ⟨-, -, -, -, sw⟩ := Arena.swap_writeOK hl hr (i := 0) (j := hp) (by omega) h3 (Ne.symm hne)
+      have h1' : hlit = s.arena.lit r hp := h1
+      rw [h1', sw 0 (by omega), ite_eq_left rfl]
+  -- the second move keeps position `0`
+  have m1 := moveHighest_arena (s.moveHighest (.large r) (s.arena.size r).toNat cl 0) r (s.arena.size r).toNat cl 1
+  have g2 := (highestLoop_spec (s.moveHighest (.large r) (s.arena.size r).toNat cl 0) (.large r)
+    (s.arena.size r).toNat cl 1 2 1 ((s.moveHighest (.large r) (s.arena.size r).toNat cl 0).crefLit (.large r) 1)
+    ((s.moveHighest (.large r) (s.arena.size r).toNat cl 0).level'
+      ((s.moveHighest (.large r) (s.arena.size r).toNat cl 0).crefLit (.large r) 1)) (by omega) rfl (Nat.le_refl _)
+    (by omega)).2.1
+  have hlit1 : ((s.moveHighest (.large r) (s.arena.size r).toNat cl 0).moveHighest (.large r)
+      (s.arena.size r).toNat cl 1).arena.lit r 0 = (s.moveHighest (.large r) (s.arena.size r).toNat cl 0).arena.lit r 0 := by
+    rw [m1]
+    generalize (s.moveHighest (.large r) (s.arena.size r).toNat cl 0).highestLoop (.large r) (s.arena.size r).toNat cl
+      (1 + 1) 1 ((s.moveHighest (.large r) (s.arena.size r).toNat cl 0).crefLit (.large r) 1)
+      ((s.moveHighest (.large r) (s.arena.size r).toNat cl 0).level'
+        ((s.moveHighest (.large r) (s.arena.size r).toNat cl 0).crefLit (.large r) 1)) = G at g2 ⊢
+    split
+    · rfl
+    · rw [Arena.lit_setLit_ne _ _ _ _ _ (by omega), Arena.lit_setLit_ne _ _ _ _ _ (by omega)]
+  rw [hlit1, hlit0]; unfold level' at hL ⊢; rw [hasg]; exact hL
+
 theorem clStep {s : Solver} {c : CRef} {i : Nat} {jl cl : UInt32} {on : Nat} {fl : Lit}
     {jl' cl' : UInt32} {on' : Nat} {fl' : Lit} (hL : s.level < INVALID_LEVEL)
     (hall : ∀ k, k ≤ i → s.level' (s.crefLit c k) ≤ s.level)
@@ -938,6 +1060,143 @@ theorem conflictLevelLoop_spec (s : Solver) (c : CRef) (size : Nat) (hL : s.leve
     rcases hinv with ⟨h0, _⟩ | ⟨_, h1, h2⟩
     · omega
     · exact ⟨h1, h2⟩
+
+/-- The jump level of `one_literal_on_conflict_level` after `i` literals: no literal is above the
+  conflict level, the forced literal is on it, and the other literals are at most at the jump
+  level; with a single literal on the conflict level, the jump level is below it. -/
+def CJ (s : Solver) (c : CRef) (i : Nat) (jl cl : UInt32) (on : Nat) (fl : Lit) : Prop :=
+  (i = 0 ∧ cl = INVALID_LEVEL) ∨
+  (i = 1 ∧ on = 1 ∧ jl = INVALID_LEVEL ∧ cl ≠ INVALID_LEVEL ∧ fl = s.crefLit c 0 ∧ s.level' fl = cl) ∨
+  (2 ≤ i ∧ cl ≠ INVALID_LEVEL ∧ jl ≠ INVALID_LEVEL ∧ jl.toNat ≤ cl.toNat ∧ 1 ≤ on ∧ (on = 1 → jl.toNat < cl.toNat) ∧
+    (∀ k, k < i → s.crefLit c k ≠ fl → (s.level' (s.crefLit c k)).toNat ≤ jl.toNat) ∧
+    (∀ k, k < i → (s.level' (s.crefLit c k)).toNat ≤ cl.toNat) ∧ s.level' fl = cl)
+
+theorem invalid_level_toNat : INVALID_LEVEL.toNat = 4294967295 := rfl
+
+theorem cjStep {s : Solver} {c : CRef} {i : Nat} {jl cl : UInt32} {on : Nat} {fl : Lit} {jl' cl' : UInt32}
+    {on' : Nat} {fl' : Lit}
+    (hL : (s.level' (s.crefLit c i)).toNat < INVALID_LEVEL.toNat) (h : CJ s c i jl cl on fl)
+    (hstep : (if (cl == INVALID_LEVEL || Decidable.decide (cl < s.level' (s.crefLit c i))) = true then
+        (cl, s.level' (s.crefLit c i), 1, s.crefLit c i)
+      else ((if (jl == INVALID_LEVEL || Decidable.decide (jl < s.level' (s.crefLit c i))) = true then
+          s.level' (s.crefLit c i) else jl), cl,
+        (if (cl == s.level' (s.crefLit c i)) = true then on + 1 else on), fl)) = (jl', cl', on', fl')) :
+    CJ s c (i + 1) jl' cl' on' fl' := by
+  generalize hLd : s.level' (s.crefLit c i) = L at hL hstep
+  have hLne : L ≠ INVALID_LEVEL := fun e => by rw [e] at hL; omega
+  rw [invalid_level_toNat] at hL
+  unfold CJ at h ⊢
+  split at hstep
+  · rename_i hc
+    simp only [Prod.mk.injEq] at hstep
+    obtain ⟨rfl, rfl, rfl, rfl⟩ := hstep
+    rcases h with ⟨rfl, rfl⟩ | ⟨rfl, -, -, hcl, hfl, hflc⟩ | ⟨hi, hcl, -, -, -, -, -, hall, -⟩
+    · exact Or.inr (Or.inl ⟨rfl, rfl, rfl, hLne, rfl, hLd⟩)
+    · simp only [Bool.or_eq_true, beq_iff_eq, hcl, false_or, decide_eq_true_eq] at hc
+      have := UInt32.lt_iff_toNat_lt.mp hc
+      refine Or.inr (Or.inr ⟨by omega, hLne, hcl, by omega, Nat.le_refl _, fun _ => this, fun k hk hne => ?_,
+        fun k hk => ?_, hLd⟩)
+      · have hk0 : k = 0 := by
+          rcases (by omega : k = 0 ∨ k = 1) with e | e
+          · exact e
+          · subst e; exact absurd rfl hne
+        subst hk0; rw [← hfl, hflc]; exact Nat.le_refl _
+      · rcases (by omega : k = 0 ∨ k = 1) with e | e
+        · subst e; rw [← hfl, hflc]; omega
+        · subst e; rw [hLd]; exact Nat.le_refl _
+    · simp only [Bool.or_eq_true, beq_iff_eq, hcl, false_or, decide_eq_true_eq] at hc
+      have := UInt32.lt_iff_toNat_lt.mp hc
+      refine Or.inr (Or.inr ⟨by omega, hLne, hcl, by omega, Nat.le_refl _, fun _ => this, fun k hk hne => ?_,
+        fun k hk => ?_, hLd⟩)
+      · by_cases e : k = i
+        · subst e; exact absurd rfl hne
+        · exact hall k (by omega)
+      · by_cases e : k = i
+        · subst e; rw [hLd]; exact Nat.le_refl _
+        · have := hall k (by omega); omega
+  · rename_i hc
+    simp only [Prod.mk.injEq] at hstep
+    obtain ⟨rfl, rfl, rfl, rfl⟩ := hstep
+    simp only [Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq, not_or] at hc
+    obtain ⟨hc1, hc2⟩ := hc
+    have hLc : L.toNat ≤ cl.toNat := by have := UInt32.not_lt.mp hc2; exact UInt32.le_iff_toNat_le.mp this
+    rcases h with ⟨-, h0⟩ | ⟨rfl, rfl, rfl, hcl, hfl, hflc⟩ | ⟨hi, hcl, hjl, hjc, hon1, hon, hoth, hall, hflc⟩
+    · exact absurd h0 hc1
+    · right; right
+      simp only [beq_self_eq_true, Bool.true_or, ite_true]
+      refine ⟨by omega, hcl, hLne, hLc, by split <;> omega, fun h1 => ?_, fun k hk hne => ?_, fun k hk => ?_, hflc⟩
+      · split at h1
+        · omega
+        · rename_i hne
+          have : cl ≠ L := by simpa using hne
+          have : cl.toNat ≠ L.toNat := fun e => this (UInt32.toNat_inj.mp e)
+          omega
+      · rcases (by omega : k = 0 ∨ k = 1) with e | e
+        · subst e; exact absurd hfl.symm hne
+        · subst e; rw [hLd]; exact Nat.le_refl _
+      · rcases (by omega : k = 0 ∨ k = 1) with e | e
+        · subst e; rw [← hfl, hflc]; exact Nat.le_refl _
+        · subst e; rw [hLd]; exact hLc
+    · right; right
+      have hjl' : jl.toNat ≤ (if (jl == INVALID_LEVEL || Decidable.decide (jl < L)) = true then L else jl).toNat ∧
+          L.toNat ≤ (if (jl == INVALID_LEVEL || Decidable.decide (jl < L)) = true then L else jl).toNat := by
+        split
+        · rename_i h'
+          simp only [Bool.or_eq_true, beq_iff_eq, hjl, false_or, decide_eq_true_eq] at h'
+          exact ⟨by have := UInt32.lt_iff_toNat_lt.mp h'; omega, Nat.le_refl _⟩
+        · rename_i h'
+          simp only [Bool.or_eq_true, beq_iff_eq, hjl, false_or, decide_eq_true_eq] at h'
+          exact ⟨Nat.le_refl _, by have := UInt32.not_lt.mp h'; exact UInt32.le_iff_toNat_le.mp this⟩
+      refine ⟨by omega, hcl, ?_, ?_, by split <;> omega, fun h1 => ?_, fun k hk hne => ?_, fun k hk => ?_, hflc⟩
+      · split
+        · exact hLne
+        · exact hjl
+      · split
+        · exact hLc
+        · exact hjc
+      · have hne : cl ≠ L := by
+          intro e; rw [ite_eq_left (by simp [e])] at h1; omega
+        rw [ite_eq_right (by simpa using hne)] at h1
+        have hlt := hon h1
+        have : cl.toNat ≠ L.toNat := fun e => hne (UInt32.toNat_inj.mp e)
+        split
+        · omega
+        · exact hlt
+      · by_cases e : k = i
+        · subst e; rw [hLd]; exact hjl'.2
+        · have := hoth k (by omega) hne; omega
+      · by_cases e : k = i
+        · subst e; rw [hLd]; exact hLc
+        · exact hall k (by omega)
+
+/-- With a single literal on the conflict level, the jump level is below the conflict level and
+  every other literal is at most at the jump level. -/
+theorem conflictLevelLoop_jump (s : Solver) (c : CRef) (size : Nat) (hL : s.level < INVALID_LEVEL)
+    (hall : ∀ k, k < size → s.level' (s.crefLit c k) ≤ s.level) :
+    ∀ (i : Nat) (jl cl : UInt32) (on : Nat) (fl : Lit), i ≤ size → CJ s c i jl cl on fl → 2 ≤ size →
+      1 ≤ (s.conflictLevelLoop c size i jl cl on fl).2.2.1 ∧ ((s.conflictLevelLoop c size i jl cl on fl).2.2.1 = 1 →
+      (s.conflictLevelLoop c size i jl cl on fl).1.toNat < (s.conflictLevelLoop c size i jl cl on fl).2.1.toNat ∧
+      ∀ k, k < size → s.crefLit c k ≠ (s.conflictLevelLoop c size i jl cl on fl).2.2.2 →
+        (s.level' (s.crefLit c k)).toNat ≤ (s.conflictLevelLoop c size i jl cl on fl).1.toNat) := by
+  have hLv : ∀ k, k < size → (s.level' (s.crefLit c k)).toNat < INVALID_LEVEL.toNat := fun k hk =>
+    UInt32.lt_iff_toNat_lt.mp (UInt32.lt_of_le_of_lt (hall k hk) hL)
+  intro i jl cl on fl
+  fun_induction conflictLevelLoop s c size i jl cl on fl with
+  | case1 i jl cl on fl hi lit litLevel jl' cl' on' fl' hstep hbrk =>
+    intro _ _ _
+    simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hbrk
+    exact ⟨by show 1 ≤ on'; omega, fun h1 => absurd h1 (by show on' ≠ 1; omega)⟩
+  | case2 i jl cl on fl hi lit litLevel jl' cl' on' fl' hstep hbrk ih =>
+    intro _ hinv hsz
+    exact ih (by omega) (cjStep (hLv i hi) hinv hstep) hsz
+  | case3 i jl cl on fl hi =>
+    intro hle hinv hsz
+    have hi' : i = size := by omega
+    subst hi'
+    rcases hinv with ⟨h0, _⟩ | ⟨h0, _⟩ | ⟨_, _, _, _, hon1, hon, hoth, _, _⟩
+    · omega
+    · omega
+    · exact ⟨hon1, fun h1 => ⟨hon h1, hoth⟩⟩
 
 end Solver
 end LeanKissat

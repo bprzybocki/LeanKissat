@@ -133,10 +133,13 @@ Code changes for provability (behavior-preserving, difftested `--plain`, `--basi
   assertion that `failed` is the only level-1 decision).
   Refactors: recursive `conflictLevelLoop`/`highestLoop`/`moveHighest`, `failedInit`/
   `prevAnalyzed`/`failedLarge`/`failedResolve`/`failedStep`/`failedWalk`/`learnUnits`.
-  Checked assertions: first watch on the conflict level after re-ordering; forced literal
-  unassigned and others false after backtracking; failed-literal walk: analyzed literal found,
-  no decision resolved, binary reason literal not on the root level, `failed` the only level-1
-  decision, units unassigned before assigning.
+  Proved (no longer checked, 2026-12-07): the first watch is on the conflict level after
+  re-ordering (`moveHighest01_level`); with one literal on the conflict level the jump level is
+  below it and bounds the other literals (`conflictLevelLoop_jump`, invariant `CJ`), so the new
+  level is below the current one and, after backtracking, the forced literal is unassigned and
+  the others stay false; a binary reason literal is not on the root level (`ReasonAtA`).
+  Still checked: failed-literal walk: analyzed literal found, no decision resolved, `failed` the
+  only level-1 decision, units unassigned before assigning.
 * `AnalyzeSpec`: `analyze_spec`: result 20 ⇒
   UNSAT; result 0 ⇒ flagged, or `SInv`, watch invariant, clean analysis bits, empty clause.
   The analysis loop (`analyzeLoop`) runs a round per conflict produced by on-the-fly

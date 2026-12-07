@@ -963,9 +963,8 @@ theorem analyzeStep_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} 
   · -- forced (or flagged)
     rename_i hf
     refine ⟨fun e => by simp at e, Or.inl rfl, fun _ => ?_⟩
-    rcases hco with ⟨h1, _⟩ | ⟨_, hov⟩ | ⟨_, lo, hcl⟩ | ⟨h1, _⟩
+    rcases hco with ⟨h1, _⟩ | ⟨_, lo, hcl⟩ | ⟨h1, _⟩
     · have : forced = false := h1; rw [this] at hf; exact absurd hf (by simp)
-    · left; rw [(finish_flags s1).1]; exact hov
     · right; right
       have hcl1 : ∀ i b, AnaBit b → s1.abit i b = false := by
         intro i b hb; cases e : s1.abit i b
@@ -983,9 +982,8 @@ theorem analyzeStep_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} 
   -- the analysis precondition on the conflict level
   have hAP : 0 < cl.toNat → APost Φ s c s1 cl := by
     intro hpos
-    rcases hco with ⟨_, h0, _⟩ | ⟨h1, _⟩ | ⟨h1, _⟩ | ⟨_, _, hap⟩
+    rcases hco with ⟨_, h0, _⟩ | ⟨h1, _⟩ | ⟨_, _, hap⟩
     · have : cl = 0 := h0; rw [this] at hpos; simp at hpos
-    · have : forced = true := h1; rw [hff] at this; exact absurd this (by simp)
     · have : forced = true := h1; rw [hff] at this; exact absurd this (by simp)
     · exact hap
   split
@@ -993,9 +991,8 @@ theorem analyzeStep_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} 
     rename_i h0
     have h0' : cl = 0 := by simpa using h0
     refine ⟨fun _ => ?_, Or.inr (Or.inl rfl), fun e => by simp at e⟩
-    rcases hco with ⟨_, _, _, hu⟩ | ⟨h1, _⟩ | ⟨h1, _⟩ | ⟨_, hpos, _⟩
+    rcases hco with ⟨_, _, _, hu⟩ | ⟨h1, _⟩ | ⟨_, hpos, _⟩
     · exact hu
-    · have : forced = true := h1; rw [hff] at this; exact absurd this (by simp)
     · have : forced = true := h1; rw [hff] at this; exact absurd this (by simp)
     · have e1 : cl.toNat = 0 := by rw [h0']; rfl
       have e2 : (forced, cl, s1).2.1.toNat = cl.toNat := rfl

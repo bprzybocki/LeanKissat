@@ -1,5 +1,6 @@
 import LeanKissat.Search.Backtrack
 import LeanKissat.Core.Limits
+import LeanKissat.Util.LeastW
 
 /-
 Decisions (`decide.c`).
@@ -51,21 +52,41 @@ def randomDraw (s : Solver) : UInt32 × Solver :=
   let (r, rng) := Generator.nextRandom32 s.random
   (r, { s with random := rng })
 
-/-- The `for (;;)` loop of `next_random_decision`.
-  -- FUEL: `2^64` draws. The generator is a full-period LCG modulo `2^64`
-  (Hull–Dobell), so within one period its upper 32 bits take every value and every
-  index `< VARS ≤ 2^32` is drawn; hence the loop finds the (existing, since
-  `unassigned > 0`) active unassigned variable before running out. Out of fuel
-  returns `INVALID_IDX` (falls back to the heuristic decision). -/
-def randomPickLoop (s : Solver) (fuel : Nat) : UInt32 × Solver :=
-  match fuel with
-  | 0 => (INVALID_IDX, s)
-  | fuel + 1 =>
-    let (r, s) := s.randomDraw
-    let idx := r % s.vars
-    if !s.isActive idx then randomPickLoop s fuel
-    else if s.value (LIT idx) != 0 then randomPickLoop s fuel
-    else (idx, s)
+/-- The index drawn from the generator state `x` (`kissat_next_random32 (…) % VARS`). -/
+@[inline] def drawIdx (vars : UInt32) (x : Generator) : UInt32 := (Generator.nextRandom32 x).1 % vars
+
+/-- The draw from generator state `x` hits an active unassigned variable (of the flags `f` and the
+  values `vals` of `vars` variables). -/
+def GoodDraw (f : U32Vec) (vals : ByteArray) (vars : UInt32) (x : Generator) : Prop :=
+  (f.get! (drawIdx vars x).toNat &&& VarFlags.active) != 0 ∧ vals.get! (LIT (drawIdx vars x)).toNat = 0
+
+instance (f : U32Vec) (vals : ByteArray) (vars : UInt32) (x : Generator) :
+    Decidable (GoodDraw f vals vars x) := by
+  unfold GoodDraw; infer_instance
+
+/-- The generator step. -/
+@[inline] def rngStep (x : Generator) : Generator := (Generator.nextRandom32 x).2
+
+/-- Some future draw of the generator hits an active unassigned variable: the precondition of
+  the random decision loop (C relies on the full period of the generator and on
+  `solver->unassigned`, see `nextRandom32_hits_every_draw`). -/
+def RandomPre (s : Solver) : Prop :=
+  ∃ k, GoodDraw s.flags s.asg.values s.vars (Nat.repeat rngStep k s.random)
+
+/-- The `for (;;)` loop of `next_random_decision`: draws until an active unassigned variable. It
+  recurses on the number of draws to the first hit (`RandomPre`). -/
+def randomPickLoop (s : Solver) (h : s.RandomPre) : UInt32 × Solver :=
+  if hg : GoodDraw s.flags s.asg.values s.vars s.random then
+    (drawIdx s.vars s.random, { s with random := rngStep s.random })
+  else randomPickLoop { s with random := rngStep s.random } (by
+    obtain ⟨k, hk⟩ := exists_succ_of h hg
+    exact ⟨k, by show GoodDraw s.flags s.asg.values s.vars (Nat.repeat rngStep k (rngStep s.random))
+                 rw [← repeat_succ_start]; exact hk⟩)
+termination_by leastW h
+decreasing_by
+  have key : ∀ q : RandomPre { s with random := rngStep s.random }, leastW q < leastW h :=
+    fun q => leastW_step rngStep (GoodDraw s.flags s.asg.values s.vars) s.random h hg q
+  exact key _
 
 /-- Start (or continue) a random decision sequence: `none` if no random decision is made. -/
 def randomStart (s : Solver) : Option Solver :=
@@ -75,32 +96,140 @@ def randomStart (s : Solver) : Option Solver :=
     else some s.startRandomSequence
   else some s
 
+/-- The fields read by the random decision loop. -/
+def RKey (s : Solver) := (s.flags, s.asg, s.vars, s.random)
+
+theorem conflictsPlus_rkey (s : Solver) (d : UInt64) : RKey (s.conflictsPlus d).2 = RKey s := by
+  unfold conflictsPlus; dsimp only; split <;> rfl
+
+theorem startRandomSequence_rkey (s : Solver) : RKey s.startRandomSequence = RKey s := by
+  unfold startRandomSequence
+  repeat' split
+  all_goals first
+    | rfl
+    | (dsimp only; split
+       · rfl
+       · exact conflictsPlus_rkey _ _)
+
+theorem randomStart_rkey {s t : Solver} (h : s.randomStart = some t) : RKey t = RKey s := by
+  unfold randomStart at h
+  split at h
+  · split at h
+    · cases h
+    · split at h
+      · cases h
+      · cases h; exact startRandomSequence_rkey s
+  · cases h; rfl
+
+theorem randomPre_rkey {s t : Solver} (h : RKey t = RKey s) (hr : s.RandomPre) : t.RandomPre := by
+  simp only [RKey, Prod.mk.injEq] at h
+  obtain ⟨h1, h2, h3, h4⟩ := h
+  unfold RandomPre; rw [h1, h2, h3, h4]; exact hr
+
 /-- Port of `next_random_decision` (decide.c, static). -/
-def nextRandomDecision (s : Solver) : UInt32 × Solver :=
+def nextRandomDecision (s : Solver) (h : s.warming = false → s.RandomPre) : UInt32 × Solver :=
   if s.vars == 0 then (INVALID_IDX, s)
-  else if s.warming then (INVALID_IDX, s)
+  else if hw : s.warming then (INVALID_IDX, s)
   else if s.options.randec == 0 then (INVALID_IDX, s)
   else if s.stable && s.options.randecstable == 0 then (INVALID_IDX, s)
   else if !s.stable && s.options.randecfocused == 0 then (INVALID_IDX, s)
   else
-    match s.randomStart with
+    match hs : s.randomStart with
     | none => (INVALID_IDX, s)
-    | some s => randomPickLoop s (2 ^ 64)
+    | some t => randomPickLoop t (randomPre_rkey (randomStart_rkey hs) (h (by simpa using hw)))
+
+/-- What the decision heuristics need (erased): outside warm-up a future random draw hits an
+  active unassigned variable, and in focused mode the queue walk reaches an unassigned variable. -/
+structure DecPre (s : Solver) : Prop where
+  random : s.warming = false → s.RandomPre
+  walk : s.stable = false → s.asg.values.get! (LIT s.queue.searchIdx).toNat != 0 →
+    Queue.WalkPre s.queue.prev s.asg.values (s.queue.prev.get! s.queue.searchIdx.toNat)
+
+/-- The fields read by `DecPre`. -/
+def DKey' (s : Solver) := (s.warming, s.stable, s.flags, s.asg, s.vars, s.random, s.queue)
+
+theorem decPre_key {s t : Solver} (h : DKey' t = DKey' s) (hd : DecPre s) : DecPre t := by
+  simp only [DKey', Prod.mk.injEq] at h
+  obtain ⟨h1, h2, h3, h4, h5, h6, h7⟩ := h
+  refine ⟨fun e => ?_, fun e => ?_⟩
+  · unfold RandomPre; rw [h3, h4, h5, h6]; exact hd.random (by rw [← h1]; exact e)
+  · rw [h4, h7]; exact hd.walk (by rw [← h2]; exact e)
+
+/-- The fields kept by the random decision. -/
+def NKey (s : Solver) := (s.stable, s.queue, s.asg, s.scores, s.vars)
+
+theorem nkey_random (t : Solver) (g : Generator) : NKey { t with random := g } = NKey t := by
+  simp only [NKey]
+
+theorem randomPickLoop_nkey (s : Solver) (h : s.RandomPre) : NKey (s.randomPickLoop h).2 = NKey s := by
+  fun_induction randomPickLoop s h with
+  | case1 s h hg => exact nkey_random s _
+  | case2 s h hg ih => exact ih.trans (nkey_random s _)
+
+theorem conflictsPlus_nkey (s : Solver) (d : UInt64) : NKey (s.conflictsPlus d).2 = NKey s := by
+  unfold conflictsPlus; dsimp only; split <;> rfl
+
+theorem startRandomSequence_nkey (s : Solver) : NKey s.startRandomSequence = NKey s := by
+  unfold startRandomSequence
+  repeat' split
+  all_goals first
+    | rfl
+    | (dsimp only; split
+       · rfl
+       · exact conflictsPlus_nkey _ _)
+
+theorem randomStart_nkey {s t : Solver} (h : s.randomStart = some t) : NKey t = NKey s := by
+  unfold randomStart at h
+  split at h
+  · split at h
+    · cases h
+    · split at h
+      · cases h
+      · cases h; exact startRandomSequence_nkey s
+  · cases h; rfl
+
+theorem nextRandomDecision_nkey (s : Solver) (h : s.warming = false → s.RandomPre) :
+    NKey (s.nextRandomDecision h).2 = NKey s := by
+  unfold nextRandomDecision
+  split
+  · rfl
+  split
+  · rfl
+  split
+  · rfl
+  split
+  · rfl
+  split
+  · rfl
+  split
+  · rfl
+  · rename_i t hs
+    exact (randomPickLoop_nkey _ _).trans (randomStart_nkey hs)
+
+theorem walk_nkey {s t : Solver} (hk : NKey t = NKey s) (hd : DecPre s) :
+    t.stable = false → t.asg.values.get! (LIT t.queue.searchIdx).toNat != 0 →
+      Queue.WalkPre t.queue.prev t.asg.values (t.queue.prev.get! t.queue.searchIdx.toNat) := by
+  simp only [NKey, Prod.mk.injEq] at hk
+  obtain ⟨h1, h2, h3, -, -⟩ := hk
+  rw [h1, h2, h3]; exact hd.walk
 
 /-- Port of `kissat_next_decision_variable` (decide.c). -/
-def nextDecisionVariable (s : Solver) : UInt32 × Solver :=
-  let (res, s) := s.nextRandomDecision
+def nextDecisionVariable (s : Solver) (h : DecPre s) : UInt32 × Solver :=
+  match hn : s.nextRandomDecision h.random with
+  | (res, t) =>
   if res == INVALID_IDX then
-    if s.stable then
+    if hst : t.stable then
       -- INC (score_decisions): METRIC
-      s.largestScoreUnassignedVariable
+      t.largestScoreUnassignedVariable
     else
       -- INC (queue_decisions): STATISTIC
-      let (res, q) := s.queue.lastEnqueuedUnassigned s.asg.values
-      (res, { s with queue := q })
+      let (res, q) := t.queue.lastEnqueuedUnassigned t.asg.values
+        (walk_nkey (by have := nextRandomDecision_nkey s h.random; rw [hn] at this; exact this) h
+          (by simpa using hst))
+      (res, { t with queue := q })
   else
     -- INC (random_decisions): STATISTIC
-    (res, s)
+    (res, t)
 
 /-- Port of `kissat_decide_phase` (decide.c). Returns `true` for positive phase. -/
 def decidePhase (s : Solver) (idx : UInt32) : Bool :=
@@ -138,11 +267,14 @@ def decideOn (s : Solver) (idx : UInt32) : Solver :=
   let s := s.pushFrame lit
   s.assignDecision lit
 
+theorem decPre_decideStart {s : Solver} (h : DecPre s) : DecPre s.decideStart := by
+  apply decPre_key _ h
+  unfold decideStart; split <;> rfl
+
 /-- Port of `kissat_decide` (decide.c). -/
-def decide (s : Solver) : Solver :=
-  let s := s.decideStart
-  let (idx, s) := s.nextDecisionVariable
-  s.decideOn idx
+def decide (s : Solver) (h : DecPre s) : Solver :=
+  let (idx, t) := s.decideStart.nextDecisionVariable (decPre_decideStart h)
+  t.decideOn idx
 
 /-- Port of `kissat_internal_assume` (decide.c). -/
 def internalAssume (s : Solver) (lit : Lit) : Solver :=

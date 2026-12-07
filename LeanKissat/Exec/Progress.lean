@@ -162,15 +162,15 @@ theorem bpft_tk (s : Solver) : TKey s.backtrackPropagateAndFlushTrail = TKey s :
 
 /-! #### Decisions and warm-up -/
 
-theorem decide_tk (s : Solver) : TKey s.decide = TKey s := by
-  have hs := decide_sk s
-  have hi : s.decide.iterating = s.iterating := by
+theorem decide_tk (s : Solver) (hd : DecPre s) : TKey (s.decide hd) = TKey s := by
+  have hs := decide_sk s hd
+  have hi : (s.decide hd).iterating = s.iterating := by
     rw [decide_eq]
-    have h1 : s.decideStart.nextDecisionVariable.2.iterating = s.iterating := by
-      have := nextDecisionVariable_ik s.decideStart
+    have h1 : (s.decideStart.nextDecisionVariable (decPre_decideStart hd)).2.iterating = s.iterating := by
+      have := nextDecisionVariable_ik s.decideStart (decPre_decideStart hd)
       simp only [IKey, Prod.mk.injEq] at this
       rw [this.1]; unfold decideStart; split <;> rfl
-    generalize s.decideStart.nextDecisionVariable = R at h1
+    generalize s.decideStart.nextDecisionVariable (decPre_decideStart hd) = R at h1
     obtain ⟨idx, u⟩ := R
     dsimp only at h1 ⊢
     unfold decideOn
@@ -191,24 +191,25 @@ theorem propagateBeyondConflicts_pk (s : Solver) : PKey s.propagateBeyondConflic
   dsimp only
   exact propagateBeyondLoop_pk _ _ _
 
-theorem warmupLoop_tk : ∀ (fuel : Nat) (s : Solver), TKey (s.warmupLoop fuel) = TKey s := by
+theorem warmupLoop_tk (hk : WarmKeep) : ∀ (fuel : Nat) (s : Solver) (hw : s.warming = true)
+    (hs : s.stable = true), TKey (warmupLoop hk s hw hs fuel) = TKey s := by
   intro fuel
   induction fuel with
-  | zero => intro s; rfl
+  | zero => intro s _ _; rfl
   | succ n ih =>
-    intro s
+    intro s hw hs
     unfold warmupLoop
     split
     · rfl
     · rw [ih, TKey.of_pk (propagateBeyondConflicts_pk _), decide_tk]
 
-theorem warmup_tk (s : Solver) : TKey s.warmup = TKey s := by
+theorem warmup_tk (hk : WarmKeep) (s : Solver) (hs : s.stable = true) : TKey (s.warmup hk hs) = TKey s := by
   unfold warmup
   dsimp only
   have := TKey.of_mk (backtrackWithoutUpdatingPhases_mk
-    ((INC! ({ s with warming := true } : Solver) warmups).warmupLoop
+    (warmupLoop hk (INC! ({ s with warming := true } : Solver) warmups) rfl hs
       ((INC! ({ s with warming := true } : Solver) warmups).asg.unassigned.toNat + 1)) 0)
-  exact this.trans (warmupLoop_tk _ _)
+  exact this.trans (warmupLoop_tk hk _ _ _ _)
 
 /-! #### The walking phase -/
 
@@ -312,13 +313,13 @@ theorem walkingPhase_tk (s : Solver) : TKey s.walkingPhase = TKey s := by
   dsimp only
   rw [resumeSparseMode_tk, walkMid_tk, flushLargeWatchesIrredundant_tk]; rfl
 
-theorem walk_tk (s : Solver) : TKey s.walk = TKey s := by
+theorem walk_tk (hk : WarmKeep) (s : Solver) (hs : s.stable = true) : TKey (s.walk hk hs) = TKey s := by
   unfold walk
   split
   · rfl
   · rw [walkingPhase_tk]
     split
-    · exact warmup_tk s
+    · exact warmup_tk hk s hs
     · rfl
 
 /-! ### `rephase` -/
@@ -422,8 +423,9 @@ theorem rephaseBest_tk (s : Solver) : TKey s.rephaseBest = TKey s := by unfold r
 theorem rephaseConstant_tk (s : Solver) (v : Value) : TKey (s.rephaseConstant v) = TKey s := by
   unfold rephaseConstant; rfl
 
-theorem rephase_prog (s : Solver) (h : LoopInv s) (hr : s.rephasing = true) (hf : ¬ Flagged s.rephase)
-    (hcons : s.rephase.inconsistent = false) : Prog s s.rephase := by
+theorem rephase_prog (hk : RephaseHooks) (s : Solver) (h : LoopInv s) (hs : s.stable = true)
+    (hr : s.rephasing = true) (hf : ¬ Flagged (s.rephase hk hs))
+    (hcons : (s.rephase hk hs).inconsistent = false) : Prog s (s.rephase hk hs) := by
   obtain ⟨⟨Φ, hS⟩, hi, o, ho⟩ := h
   have hlt : s.limits.rephaseConflicts < s.nConflicts := by
     unfold rephasing at hr; simp only [Bool.and_eq_true, decide_eq_true_eq] at hr; exact hr.2
@@ -431,26 +433,26 @@ theorem rephase_prog (s : Solver) (h : LoopInv s) (hr : s.rephasing = true) (hf 
     intro X hX
     rw [hX, ho, ofNat_toNat_of_lt _ (by have := clampOpt_le o.rephaseint 10 100000 (by omega); simp [Options.clamp]; omega)]
     have := clampOpt_ge o.rephaseint 10 100000 (by omega); simp [Options.clamp]; omega
-  unfold rephase at hf hcons ⊢
-  dsimp only at hf hcons ⊢
-  have hb := bpft_tk s
-  generalize s.backtrackPropagateAndFlushTrail = b at hb hf hcons ⊢
-  have hu : TKey (INC! b rephased) = TKey s := hb
-  generalize INC! b rephased = u at hu hf hcons ⊢
-  rw [resetPhases_eq] at hf hcons ⊢
   have key : ∀ (X : Solver) (bb : Bool), TKey X = TKey s → ¬ Flagged (rpTail X bb) →
       (rpTail X bb).inconsistent = false → Prog s (rpTail X bb) :=
-    fun X bb hk hf' hc' => rpTail_prog X bb hk (hm1 X (TKey.fields hk).1) hlt hf' hc'
-  by_cases c1 : ((u.stats.rephased - 1) % 6 == 0 || (u.stats.rephased - 1) % 6 == 3) = true
-  · rw [ite_eq_left c1] at hf hcons ⊢; exact key _ _ ((rephaseBest_tk u).trans hu) hf hcons
-  rw [ite_eq_right c1] at hf hcons ⊢
-  by_cases c2 : ((u.stats.rephased - 1) % 6 == 1 || (u.stats.rephased - 1) % 6 == 4) = true
-  · rw [ite_eq_left c2] at hf hcons ⊢; exact key _ _ ((walk_tk u).trans hu) hf hcons
-  rw [ite_eq_right c2] at hf hcons ⊢
-  by_cases c3 : ((u.stats.rephased - 1) % 6 == 2) = true
-  · rw [ite_eq_left c3] at hf hcons ⊢; exact key _ _ ((rephaseConstant_tk u _).trans hu) hf hcons
-  rw [ite_eq_right c3] at hf hcons ⊢
-  exact key _ _ ((rephaseConstant_tk u _).trans hu) hf hcons
+    fun X bb hk' hf' hc' => rpTail_prog X bb hk' (hm1 X (TKey.fields hk').1) hlt hf' hc'
+  have main : ∀ (u : Solver) (hsu : u.stable = true), TKey u = TKey s →
+      ¬ Flagged (u.resetPhases hk.warm hsu) → (u.resetPhases hk.warm hsu).inconsistent = false →
+      Prog s (u.resetPhases hk.warm hsu) := by
+    intro u hsu hu hf hcons
+    rw [resetPhases_eq] at hf hcons ⊢
+    by_cases c1 : ((u.stats.rephased - 1) % 6 == 0 || (u.stats.rephased - 1) % 6 == 3) = true
+    · rw [ite_eq_left c1] at hf hcons ⊢; exact key _ _ ((rephaseBest_tk u).trans hu) hf hcons
+    rw [ite_eq_right c1] at hf hcons ⊢
+    by_cases c2 : ((u.stats.rephased - 1) % 6 == 1 || (u.stats.rephased - 1) % 6 == 4) = true
+    · rw [ite_eq_left c2] at hf hcons ⊢; exact key _ _ ((walk_tk hk.warm u hsu).trans hu) hf hcons
+    rw [ite_eq_right c2] at hf hcons ⊢
+    by_cases c3 : ((u.stats.rephased - 1) % 6 == 2) = true
+    · rw [ite_eq_left c3] at hf hcons ⊢; exact key _ _ ((rephaseConstant_tk u _).trans hu) hf hcons
+    rw [ite_eq_right c3] at hf hcons ⊢
+    exact key _ _ ((rephaseConstant_tk u _).trans hu) hf hcons
+  unfold rephase at hf hcons ⊢
+  exact main _ _ (show TKey (INC! s.backtrackPropagateAndFlushTrail rephased) = TKey s from bpft_tk s) hf hcons
 
 end Solver
 end LeanKissat

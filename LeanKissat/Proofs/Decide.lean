@@ -569,22 +569,12 @@ theorem startRandomSequence_sf (s : Solver) : SFr s.startRandomSequence s := by
   · sf_rfl
   · sf_fields
 
-theorem randomPickLoop_sf : ∀ (fuel : Nat) (s : Solver), SFr (s.randomPickLoop fuel).2 s := by
-  intro fuel
-  induction fuel with
-  | zero => intro s; exact SFr.refl _
-  | succ n ih =>
-    intro s
-    unfold randomPickLoop
-    have hd : SFr s.randomDraw.2 s := by unfold randomDraw; split; sf_rfl
-    generalize s.randomDraw = D at hd ⊢
-    obtain ⟨r, s'⟩ := D
-    dsimp only at hd ⊢
-    split
-    · exact (ih _).trans hd
-    · split
-      · exact (ih _).trans hd
-      · exact hd
+theorem random_sf (s : Solver) (g : Generator) : SFr { s with random := g } s := by sf_rfl
+
+theorem randomPickLoop_sf (s : Solver) (h : s.RandomPre) : SFr (s.randomPickLoop h).2 s := by
+  fun_induction randomPickLoop s h with
+  | case1 s h hg => exact random_sf s _
+  | case2 s h hg ih => exact ih.trans (random_sf s _)
 
 theorem LIT_toNat' (idx : UInt32) (h : idx.toNat < 2 ^ 31) : (LIT idx).toNat = 2 * idx.toNat := by
   unfold LIT; rw [UInt32.toNat_shiftLeft]; simp; omega
@@ -663,29 +653,30 @@ theorem randomStart_sf (s : Solver) : ∀ x, s.randomStart = some x → SFr x s 
   all_goals cases hx
   all_goals first | exact startRandomSequence_sf s | exact SFr.refl _
 
-theorem nextRandomDecision_sf (s : Solver) : SFr s.nextRandomDecision.2 s := by
+theorem nextRandomDecision_sf (s : Solver) (h : s.warming = false → s.RandomPre) :
+    SFr (s.nextRandomDecision h).2 s := by
   unfold nextRandomDecision
-  have hr := randomStart_sf s
-  generalize s.randomStart = r at hr
   repeat' split
   all_goals first
     | exact SFr.refl _
-    | exact (randomPickLoop_sf _ _).trans (hr _ rfl)
+    | (rename_i hs; exact (randomPickLoop_sf _ _).trans (randomStart_sf s _ hs))
 
 /-- The focused-mode decision walk keeps the queue invariant. -/
-theorem queueDecision_sf (s : Solver) (hv : s.asg.values.get! (LIT DISCONNECT).toNat = 0) :
-    SFr { s with queue := (s.queue.lastEnqueuedUnassigned s.asg.values).2 } s := by
+theorem queueDecision_sf (s : Solver) (hv : s.asg.values.get! (LIT DISCONNECT).toNat = 0) (hw) :
+    SFr { s with queue := (s.queue.lastEnqueuedUnassigned s.asg.values hw).2 } s := by
   refine ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun _ hD => ?_, rfl, rfl⟩
-  obtain ⟨e1, e2⟩ := Queue.lastEnqueued_links s.queue s.asg.values
-  exact ⟨(Queue.lastEnqueued_ok hD.queue s.asg.values hv).2, by rw [e1, e2]; exact hD.qsize, hD.wf, hD.hsize,
-    hD.hvars, hD.sound, hD.complete, hD.ql.lastEnqueued s.asg.values hv⟩
+  obtain ⟨e1, e2⟩ := Queue.lastEnqueued_links s.queue s.asg.values hw
+  exact ⟨(Queue.lastEnqueued_ok hD.queue s.asg.values hw hv).2, by rw [e1, e2]; exact hD.qsize, hD.wf, hD.hsize,
+    hD.hvars, hD.sound, hD.complete, hD.ql.lastEnqueued s.asg.values hw hv⟩
 
-theorem nextDecisionVariable_sf (s : Solver) (hu : s.asg.unassigned ≠ 0) (hsm : s.vars.toNat < 2 ^ 31)
-    (hv : s.asg.values.get! (LIT DISCONNECT).toNat = 0) : SFr s.nextDecisionVariable.2 s := by
+theorem nextDecisionVariable_sf (s : Solver) (hd : DecPre s) (hu : s.asg.unassigned ≠ 0)
+    (hsm : s.vars.toNat < 2 ^ 31) (hv : s.asg.values.get! (LIT DISCONNECT).toNat = 0) :
+    SFr (s.nextDecisionVariable hd).2 s := by
   unfold nextDecisionVariable
-  have h1 := nextRandomDecision_sf s
-  generalize s.nextRandomDecision = R at h1 ⊢
-  obtain ⟨res, s1⟩ := R
+  split
+  rename_i res s1 hn
+  have h1 := nextRandomDecision_sf s hd.random
+  rw [hn] at h1
   dsimp only at h1 ⊢
   have hu1 : s1.asg.unassigned ≠ 0 := by rw [h1.same.asg]; exact hu
   have hsm1 : s1.vars.toNat < 2 ^ 31 := by rw [h1.same.vars]; exact hsm
@@ -693,42 +684,23 @@ theorem nextDecisionVariable_sf (s : Solver) (hu : s.asg.unassigned ≠ 0) (hsm 
   split
   · split
     · rename_i hst; exact (largestScore_sf s1 hu1 hst hsm1).trans h1
-    · exact (queueDecision_sf s1 hv1).trans h1
+    · exact (queueDecision_sf s1 hv1 _).trans h1
   · exact h1
 
 /-! ### The decision variable is not never-activated -/
 
-theorem randomPickLoop_act : ∀ (fuel : Nat) (s : Solver),
-    (s.randomPickLoop fuel).1 = INVALID_IDX ∨ actF s.flags (s.randomPickLoop fuel).1.toNat = true := by
-  intro fuel
-  induction fuel with
-  | zero => intro s; exact Or.inl rfl
-  | succ n ih =>
-    intro s
-    unfold randomPickLoop
-    have hd : s.randomDraw.2.flags = s.flags := by unfold randomDraw; split; rfl
-    generalize s.randomDraw = D at hd ⊢
-    obtain ⟨r, s'⟩ := D
-    dsimp only at hd ⊢
-    split
-    · rw [← hd]; exact ih s'
-    · split
-      · rw [← hd]; exact ih s'
-      · rename_i h1 _
-        right; rw [← hd]
-        simpa [isActive, varFlags, actF] using h1
+/-- The random decision loop returns an active unassigned variable. -/
+theorem randomPickLoop_act (s : Solver) (h : s.RandomPre) :
+    actF s.flags (s.randomPickLoop h).1.toNat = true ∧ s.asg.values.get! (LIT (s.randomPickLoop h).1).toNat = 0 := by
+  fun_induction randomPickLoop s h with
+  | case1 s h hg =>
+    obtain ⟨g1, g2⟩ := hg
+    exact ⟨by simpa [actF] using g1, g2⟩
+  | case2 s h hg ih => exact ih
 
-theorem nextRandomDecision_act (s : Solver) :
-    s.nextRandomDecision.1 = INVALID_IDX ∨ actF s.flags s.nextRandomDecision.1.toNat = true := by
+theorem nextRandomDecision_act (s : Solver) (h : s.warming = false → s.RandomPre) :
+    (s.nextRandomDecision h).1 = INVALID_IDX ∨ actF s.flags (s.nextRandomDecision h).1.toNat = true := by
   unfold nextRandomDecision
-  have hr := randomStart_sf s
-  generalize s.randomStart = r at hr
-  have key : ∀ x, r = some x → (x.randomPickLoop (2 ^ 64)).1 = INVALID_IDX ∨
-      actF s.flags (x.randomPickLoop (2 ^ 64)).1.toNat = true := by
-    intro x hx
-    rcases randomPickLoop_act (2 ^ 64) x with e | e
-    · exact Or.inl e
-    · right; rw [← (hr x hx).act]; exact e
   split
   · exact Or.inl rfl
   split
@@ -739,20 +711,23 @@ theorem nextRandomDecision_act (s : Solver) :
   · exact Or.inl rfl
   split
   · exact Or.inl rfl
-  cases r with
-  | none => exact Or.inl rfl
-  | some x => exact key x rfl
+  split
+  · exact Or.inl rfl
+  · rename_i x hs
+    right; rw [← (randomStart_sf s x hs).act]; exact (randomPickLoop_act x _).1
 
 /-- The decision variable (if valid) is not never-activated. -/
-theorem nextDecisionVariable_good (s : Solver) (hA : ActF s.flags s.asg s.vars.toNat)
+theorem nextDecisionVariable_good (s : Solver) (hd : DecPre s) (hA : ActF s.flags s.asg s.vars.toNat)
     (hD : DecF s.flags s.asg s.vars.toNat s.queue s.scores s.stable) (hu : s.asg.unassigned ≠ 0)
     (hsm : s.vars.toNat < 2 ^ 31) (hv : s.asg.values.get! (LIT DISCONNECT).toNat = 0) :
-    s.nextDecisionVariable.1.toNat < s.vars.toNat → nvF s.flags s.asg s.nextDecisionVariable.1.toNat = false := by
+    (s.nextDecisionVariable hd).1.toNat < s.vars.toNat →
+      nvF s.flags s.asg (s.nextDecisionVariable hd).1.toNat = false := by
   unfold nextDecisionVariable
-  have h1 := nextRandomDecision_sf s
-  have hr := nextRandomDecision_act s
-  generalize s.nextRandomDecision = R at h1 hr ⊢
-  obtain ⟨res, s1⟩ := R
+  split
+  rename_i res s1 hn
+  have h1 := nextRandomDecision_sf s hd.random
+  have hr := nextRandomDecision_act s hd.random
+  rw [hn] at h1 hr
   dsimp only at h1 hr ⊢
   have hD1 : DecF s.flags s.asg s.vars.toNat s1.queue s1.scores s1.stable := h1.dec hA hD
   have ha1 : s1.asg = s.asg := h1.same.asg
@@ -768,7 +743,7 @@ theorem nextDecisionVariable_good (s : Solver) (hA : ActF s.flags s.asg s.vars.t
       have := (r1.sound _ r2).2
       rw [ha1] at this; exact this
     · intro hlt
-      rcases (Queue.lastEnqueued_ok hD1.queue s1.asg.values (by rw [ha1]; exact hv)).1 with e | e
+      rcases (Queue.lastEnqueued_ok hD1.queue s1.asg.values _ (by rw [ha1]; exact hv)).1 with e | e
       · exfalso; rw [e] at hlt
         have : (DISCONNECT).toNat = 4294967295 := rfl
         omega
@@ -866,8 +841,9 @@ theorem decideOn_spec {Φ : (Nat → Bool) → Prop} {s W : Solver} (h : SearchI
     ⟨fun e => hun.1 (by unfold IsTrue at e ⊢; rw [hPa] at e; exact e),
      fun e => hun.2 (by unfold IsFalse at e ⊢; rw [hPa] at e; exact e)⟩ hN _ _ _ _
 
-theorem decide_eq (s : Solver) :
-    s.decide = s.decideStart.nextDecisionVariable.2.decideOn s.decideStart.nextDecisionVariable.1 := rfl
+theorem decide_eq (s : Solver) (h : DecPre s) :
+    s.decide h = (s.decideStart.nextDecisionVariable (decPre_decideStart h)).2.decideOn
+      (s.decideStart.nextDecisionVariable (decPre_decideStart h)).1 := rfl
 
 /-- `values` is zero at the literal of `DISCONNECT`. -/
 theorem values_disconnect {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInv Φ s) :
@@ -878,9 +854,10 @@ theorem values_disconnect {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInv
 
 /-- The decision of `decide` (on the state after `decideStart`): its frame and its variable. -/
 theorem decide_parts {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInv Φ s) (hact : ActInv s)
-    (hu : s.asg.unassigned ≠ 0) {W : Solver} (hS0 : SFr W { s with level := s.level + 1 }) :
-    SFr W.nextDecisionVariable.2 { s with level := s.level + 1 } ∧
-    (W.nextDecisionVariable.1.toNat < s.vars.toNat → nvF s.flags s.asg W.nextDecisionVariable.1.toNat = false) := by
+    (hu : s.asg.unassigned ≠ 0) {W : Solver} (hS0 : SFr W { s with level := s.level + 1 }) (hW' : DecPre W) :
+    SFr (W.nextDecisionVariable hW').2 { s with level := s.level + 1 } ∧
+    ((W.nextDecisionVariable hW').1.toNat < s.vars.toNat →
+      nvF s.flags s.asg (W.nextDecisionVariable hW').1.toNat = false) := by
   have ha : W.asg = s.asg := hS0.same.asg
   have hv : W.vars = s.vars := hS0.same.vars
   have hsm : W.vars.toNat < 2 ^ 31 := by rw [hv]; have := hs.ws.varsBound; omega
@@ -889,18 +866,64 @@ theorem decide_parts {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInv Φ s
   have hs1 : ActInv ({ s with level := s.level + 1 } : Solver) :=
     ActInv.of_key (s := s) (actKey_eq rfl rfl rfl rfl rfl rfl rfl rfl (fun _ => Iff.rfl) rfl rfl) hact
   have hW : ActInv W := hs1.of_dec hS0.act hS0.same.asg hS0.same.vars hS0.same.inDB hS0.dec hS0.fx hS0.ukey
-  refine ⟨(nextDecisionVariable_sf W hu0 hsm hv0).trans hS0, fun hlt => ?_⟩
-  have := nextDecisionVariable_good W hW.core hW.dec hu0 hsm hv0 (by rw [hv]; exact hlt)
+  refine ⟨(nextDecisionVariable_sf W hW' hu0 hsm hv0).trans hS0, fun hlt => ?_⟩
+  have := nextDecisionVariable_good W hW' hW.core hW.dec hu0 hsm hv0 (by rw [hv]; exact hlt)
   unfold nvF at this ⊢
   rw [hS0.act, ha] at this; exact this
 
 theorem decide_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (h : SearchInv Φ s)
-    (hp : s.propagate = s.trailL.length) (hu : s.asg.unassigned ≠ 0) :
-    s.decide.notPorted = true ∨ (SearchInv Φ s.decide ∧ IMono s s.decide ∧ s.decide.inconsistent = s.inconsistent) := by
+    (hp : s.propagate = s.trailL.length) (hu : s.asg.unassigned ≠ 0) (hd : DecPre s) :
+    (s.decide hd).notPorted = true ∨
+      (SearchInv Φ (s.decide hd) ∧ IMono s (s.decide hd) ∧ (s.decide hd).inconsistent = s.inconsistent) := by
   rw [decide_eq]
   have hS0 : SFr s.decideStart { s with level := s.level + 1 } := by unfold decideStart; split <;> sf_rfl
-  obtain ⟨d1, d2⟩ := decide_parts h.inv h.act hu hS0
+  obtain ⟨d1, d2⟩ := decide_parts h.inv h.act hu hS0 (decPre_decideStart hd)
   exact decideOn_spec h hp d1 _ d2
+
+/-! ### Frames of the decision -/
+
+theorem randomPickLoop_key {α : Type} (K : Solver → α) (hK : ∀ (t : Solver) (g : Generator), K { t with random := g } = K t)
+    (s : Solver) (h : s.RandomPre) : K (s.randomPickLoop h).2 = K s := by
+  fun_induction randomPickLoop s h with
+  | case1 s h hg => exact hK s _
+  | case2 s h hg ih => exact ih.trans (hK s _)
+
+theorem nextRandomDecision_key {α : Type} (K : Solver → α)
+    (hK : ∀ (t : Solver) (g : Generator), K { t with random := g } = K t)
+    (hS : ∀ t : Solver, K t.startRandomSequence = K t) (s : Solver) (h : s.warming = false → s.RandomPre) :
+    K (s.nextRandomDecision h).2 = K s := by
+  unfold nextRandomDecision
+  repeat' split
+  all_goals first
+    | rfl
+    | skip
+  rename_i heq
+  rw [randomPickLoop_key K hK]
+  unfold randomStart at heq
+  split at heq
+  · split at heq
+    · cases heq
+    · split at heq
+      · cases heq
+      · cases heq; exact hS _
+  · cases heq; rfl
+
+theorem nextDecisionVariable_key {α : Type} (K : Solver → α)
+    (hK : ∀ (t : Solver) (g : Generator), K { t with random := g } = K t)
+    (hS : ∀ t : Solver, K t.startRandomSequence = K t) (hL : ∀ t : Solver, K t.largestScoreLoop.2 = K t)
+    (hQ : ∀ (t : Solver) (q : Queue), K { t with queue := q } = K t) (s : Solver) (h : DecPre s) :
+    K (s.nextDecisionVariable h).2 = K s := by
+  unfold nextDecisionVariable
+  split
+  rename_i res t hn
+  have hr := nextRandomDecision_key K hK hS s h.random
+  rw [hn] at hr
+  dsimp only at hr ⊢
+  split
+  · split
+    · unfold largestScoreUnassignedVariable; rw [hL]; exact hr
+    · exact (hQ _ _).trans hr
+  · exact hr
 
 end Solver
 end LeanKissat

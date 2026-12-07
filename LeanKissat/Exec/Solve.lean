@@ -1,4 +1,5 @@
 import LeanKissat.Exec.Search
+import LeanKissat.Exec.Hooks
 import LeanKissat.Exec.ReachInv
 import LeanKissat.Frontend.SolverInterface
 
@@ -26,10 +27,16 @@ open Std.Sat
 namespace Solver
 
 theorem procedures_ok : ∀ Φ, ProcsOK Φ procedures :=
-  fun Φ => procsOK (reduce_ok Φ) (rephase_ok (walk_ok Φ) walk_np) (probe_ok Φ) (eliminate_ok Φ)
+  fun Φ => procsOK rephaseHooks decPreLoop (reduce_ok Φ)
+    (rephase_ok rephaseHooks (walk_ok Φ warmKeep) (walk_np warmKeep)) (probe_ok Φ) (eliminate_ok Φ)
 
 theorem procedures_prog : ProcsProg procedures :=
-  ⟨reduce_prog, reorder_prog, rephase_prog, probe_prog, eliminate_prog⟩
+  ⟨reduce_prog, reorder_prog, fun s h hr => rephase_prog rephaseHooks s h (rephasing_stable hr) hr, probe_prog,
+    eliminate_prog⟩
+
+/-- The default preprocessing hook stops with `notPorted`. -/
+theorem procedures_pre : ∀ s, (procedures.preprocess s).1 = 0 ∧ Flagged (procedures.preprocess s).2 :=
+  procedures_hyps rephaseHooks decPreLoop
 
 theorem reach_options {s : Solver} (h : AppReach s) : ∃ o : Options, s.options = o.clamp := by
   induction h with
@@ -55,7 +62,7 @@ def solve (s : Solver) (h : AppReach s) : UInt32 × Solver :=
   -- `kissat_require (EMPTY_STACK (solver->clause))` and `kissat_require (!GET (searches))` abort
   -- in C (`kissat_fatal`)
   if hc : s.clause.size != 0 || s.nSearches != 0 then (0, { s with outOfResources := true }) else
-  let (res, s) := search procedures procedures_ok procedures_prog procedures_hyps s
+  let (res, s) := search procedures procedures_ok procedures_prog procedures_pre s
     (reach_pre h (by simp at hc; exact hc.1))
   if res == 10 then (res, s.extendIfNeeded) else (res, s)
 
@@ -113,7 +120,7 @@ def solveCNF (opts : Options) (F : CNF Nat) : UInt32 × Solver :=
 
 open Solver in
 theorem solve_eq {s : Solver} (h : AppReach s) (hc : s.clause.size = 0) (hs : s.nSearches = 0) :
-    solve s h = (let r := search procedures procedures_ok procedures_prog procedures_hyps s (reach_pre h hc)
+    solve s h = (let r := search procedures procedures_ok procedures_prog procedures_pre s (reach_pre h hc)
       if r.1 == 10 then (r.1, r.2.extendIfNeeded) else r) := by
   unfold solve
   split
@@ -130,7 +137,7 @@ theorem solveCNF_unsat_sound {opts : Options} {F : CNF Nat} (hv : CNF.ValidVars 
   unfold solveCNF at h20
   rw [solve_eq _ (solveCNF_pre hv).1 (solveCNF_pre hv).2] at h20
   dsimp only at h20
-  have h20' : (search procedures procedures_ok procedures_prog procedures_hyps _
+  have h20' : (search procedures procedures_ok procedures_prog procedures_pre _
       (reach_pre (reach_cnf opts F) (solveCNF_pre hv).1)).1 = 20 := by
     revert h20; split <;> simp
   rcases import_spec hv with ⟨_, hu⟩ | ⟨hf, hi⟩ | ⟨hg, _⟩
@@ -138,7 +145,7 @@ theorem solveCNF_unsat_sound {opts : Options} {F : CNF Nat} (hv : CNF.ValidVars 
   · rw [search_flagged _ _ _ _ hf hi] at h20'; simp at h20'
   · have hb := hg.base
     exact unsat_ext hg.1.imp (by have := hg.1.vars_le; have := hg.1.cap.small; omega) hF
-      ((kissatSearch_spec procedures_ok procedures_prog procedures_hyps _ hb.search).1 h20')
+      ((kissatSearch_spec procedures_ok procedures_prog procedures_pre _ hb.search).1 h20')
 
 open Solver in
 /-- Soundness of SAT answers: the reported model satisfies `F`. -/
@@ -148,19 +155,19 @@ theorem solveCNF_sat_sound {opts : Options} {F : CNF Nat} (hv : CNF.ValidVars F)
   unfold solveCNF at h10 ⊢
   rw [solve_eq _ (solveCNF_pre hv).1 (solveCNF_pre hv).2] at h10 ⊢
   dsimp only at h10 ⊢
-  generalize hR : search procedures procedures_ok procedures_prog procedures_hyps _
+  generalize hR : search procedures procedures_ok procedures_prog procedures_pre _
       (reach_pre (reach_cnf opts F) (solveCNF_pre hv).1) = R at h10 ⊢
   obtain ⟨r, t⟩ := R
   have hr : r = 10 := by revert h10; dsimp only; split <;> simp_all
   subst hr
   simp only [beq_self_eq_true, ite_true]
-  have h10' : (search procedures procedures_ok procedures_prog procedures_hyps _
+  have h10' : (search procedures procedures_ok procedures_prog procedures_pre _
       (reach_pre (reach_cnf opts F) (solveCNF_pre hv).1)).1 = 10 := by rw [hR]
   rcases import_spec hv with ⟨hi, _⟩ | ⟨hf, hi⟩ | ⟨hg, hcov⟩
   · unfold search at h10'; rw [dite_eq_left hi] at h10'; simp at h10'
   · rw [search_flagged _ _ _ _ hf hi] at h10'; simp at h10'
   · have hb := hg.base
-    obtain ⟨Φ', hS⟩ := (kissatSearch_spec procedures_ok procedures_prog procedures_hyps _ hb.search).2 h10'
+    obtain ⟨Φ', hS⟩ := (kissatSearch_spec procedures_ok procedures_prog procedures_pre _ hb.search).2 h10'
     rw [hR] at hS
     have hcI := covS_of_coveredI hb.search.inv (fun c hc => (hcov c hc).1) (fun c hc => (hcov c hc).2)
     exact sat_final hS (covS_of_covI hg.1.noElim hb.search.imp hcI)

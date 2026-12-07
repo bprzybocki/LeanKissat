@@ -32,7 +32,8 @@ def rephaseConstant (s : Solver) (v : Value) : Solver := Id.run do
 
 /-- Port of `reset_phases` (rephase.c) with the schedule
   `best, walking, inverted, best, walking, original`. -/
-def resetPhases (s : Solver) : Solver := Id.run do
+def resetPhases (hk : WarmKeep) (s : Solver) (hs : s.stable = true) : Solver := Id.run do
+  let s0 := s
   let count := s.stats.rephased
   let select := (count - 1) % 6
   let mut s := s
@@ -42,7 +43,7 @@ def resetPhases (s : Solver) : Solver := Id.run do
     isBest := true
   else if select == 1 || select == 4 then
     -- rephase_walking (INC (rephased_walking): METRIC)
-    s := s.walk
+    s := s0.walk hk hs
   else if select == 2 then
     -- rephase_inverted (INC (rephased_inverted): METRIC)
     s := s.rephaseConstant s.initialPhaseValue.neg
@@ -68,11 +69,17 @@ def resetPhases (s : Solver) : Solver := Id.run do
   if isBest then s := { s with bestAssigned := 0 }
   return s
 
-/-- Port of `kissat_rephase` (rephase.c). -/
-def rephase (s : Solver) : Solver :=
-  let s := s.backtrackPropagateAndFlushTrail
-  let s := INC! s rephased
-  s.resetPhases
+/-- The facts the rephasing chain needs (erased; proved in `Exec`): the warm-up keeps `warming` and
+  `stable`, and so does `kissat_backtrack_propagate_and_flush_trail`. -/
+structure RephaseHooks : Prop where
+  warm : WarmKeep
+  bpft : ∀ s : Solver, s.backtrackPropagateAndFlushTrail.stable = s.stable
+
+/-- Port of `kissat_rephase` (rephase.c), called in stable mode. -/
+def rephase (hk : RephaseHooks) (s : Solver) (hs : s.stable = true) : Solver :=
+  let t := s.backtrackPropagateAndFlushTrail
+  let t := INC! t rephased
+  t.resetPhases hk.warm (by show s.backtrackPropagateAndFlushTrail.stable = true; rw [hk.bpft]; exact hs)
 
 end Solver
 end LeanKissat

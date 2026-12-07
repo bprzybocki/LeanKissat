@@ -221,6 +221,25 @@ def testHeap (drv0 : Generator) : IO Generator := do
 
 def NQ : Nat := 64
 
+/-- Test helper (not used by the solver): a bounded check of the walk precondition. -/
+def walkCheck (prev : U32Vec) (values : ByteArray) : Nat → UInt32 → Bool
+  | 0, _ => false
+  | k + 1, x => values.get! (LIT x).toNat == 0 || walkCheck prev values k (prev.get! x.toNat)
+
+theorem walkCheck_sound (prev : U32Vec) (values : ByteArray) :
+    ∀ k x, walkCheck prev values k x = true → Queue.WalkPre prev values x
+  | 0, _, h => absurd h (by simp [walkCheck])
+  | k + 1, x, h => by
+    unfold walkCheck at h
+    simp only [Bool.or_eq_true, beq_iff_eq] at h
+    rcases h with h | h
+    · exact ⟨0, h⟩
+    · obtain ⟨n, hn⟩ := walkCheck_sound prev values k _ h
+      refine ⟨n + 1, ?_⟩
+      rw [show Queue.prevIter prev (n + 1) x = Queue.prevIter prev n (prev.get! x.toNat) from
+        repeat_succ_start _ n x]
+      exact hn
+
 def queueHash (q : Queue) : UInt64 := Id.run do
   let mut r := MIX_INIT
   r := mix r q.first.toUInt64
@@ -312,9 +331,11 @@ def testQueue (drv0 : Generator) : IO Unit := do
       for i in [0:NQ] do
         if inq[i]! && values.get! (2 * i) == 0 then some := true
       if some then
-        let (res, q') := q.lastEnqueuedUnassigned values
-        q := q'
-        IO.println s!"decide {res}"
+        if hw : walkCheck q.prev values (NQ + 2) (q.prev.get! q.searchIdx.toNat) then
+          let (res, q') := q.lastEnqueuedUnassigned values (fun _ => walkCheck_sound _ _ _ _ hw)
+          q := q'
+          IO.println s!"decide {res}"
+        else throw (IO.userError "walk precondition fails")
       else IO.println "nodecide"
     else
       q := q.resetSearch

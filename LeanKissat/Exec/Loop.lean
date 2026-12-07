@@ -63,17 +63,18 @@ def Prog (s t : Solver) : Prop :=
   t.options = s.options ∧ (t.nConflicts = s.nConflicts → budget t < budget s)
 
 /-- Progress of the procedures scheduled by the search loop (on consistent, unflagged results). -/
-structure ProcsProg (P : Procedures) : Prop where
-  reduce : ∀ s, LoopInv s → s.reducing = true → (P.reduce s).1 = 0 → ¬ Flagged (P.reduce s).2 →
-    (P.reduce s).2.inconsistent = false → Prog s (P.reduce s).2
-  reorder : ∀ s, LoopInv s → s.reordering = true → ¬ Flagged (P.reorder s) →
-    (P.reorder s).inconsistent = false → Prog s (P.reorder s)
-  rephase : ∀ s, LoopInv s → s.rephasing = true → ¬ Flagged (P.rephase s) →
-    (P.rephase s).inconsistent = false → Prog s (P.rephase s)
-  probe : ∀ s, LoopInv s → s.probingP = true → (P.probe s).1 = 0 → ¬ Flagged (P.probe s).2 →
-    (P.probe s).2.inconsistent = false → Prog s (P.probe s).2
-  eliminate : ∀ s, LoopInv s → s.eliminating = true → (P.eliminate s).1 = 0 →
-    ¬ Flagged (P.eliminate s).2 → (P.eliminate s).2.inconsistent = false → Prog s (P.eliminate s).2
+structure ProcsProg (P : Procedures LoopInv) : Prop where
+  reduce : ∀ s (h : LoopInv s) (hr : s.reducing = true), (P.reduce s h hr).1 = 0 →
+    ¬ Flagged (P.reduce s h hr).2 → (P.reduce s h hr).2.inconsistent = false → Prog s (P.reduce s h hr).2
+  reorder : ∀ s (h : LoopInv s) (hr : s.reordering = true), ¬ Flagged (P.reorder s h hr) →
+    (P.reorder s h hr).inconsistent = false → Prog s (P.reorder s h hr)
+  rephase : ∀ s (h : LoopInv s) (hr : s.rephasing = true), ¬ Flagged (P.rephase s h hr) →
+    (P.rephase s h hr).inconsistent = false → Prog s (P.rephase s h hr)
+  probe : ∀ s (h : LoopInv s) (hr : s.probingP = true), (P.probe s h hr).1 = 0 →
+    ¬ Flagged (P.probe s h hr).2 → (P.probe s h hr).2.inconsistent = false → Prog s (P.probe s h hr).2
+  eliminate : ∀ s (h : LoopInv s) (hr : s.eliminating = true), (P.eliminate s h hr).1 = 0 →
+    ¬ Flagged (P.eliminate s h hr).2 → (P.eliminate s h hr).2.inconsistent = false →
+    Prog s (P.eliminate s h hr).2
 
 theorem budget_congr {s t : Solver} (hk : SKey t = SKey s) (hi : t.iterating = s.iterating)
     (hc : t.nConflicts = s.nConflicts) : budget t = budget s := by
@@ -119,26 +120,6 @@ theorem iterate_prog (t : Solver) (hi : t.iterating = true) : Prog t { t with it
   have e : budgetRest { t with iterating := false } = budgetRest t := rfl
   unfold budget; rw [e]; simp only [hi, ind, ite_true, Bool.false_eq_true, ite_false]; omega
 
-theorem restarting_false {t t' : Solver} (h : t.restarting = (false, t')) : t' = t := by
-  unfold restarting at h
-  split at h
-  · cases h; rfl
-  split at h
-  · cases h; rfl
-  split at h
-  · cases h; rfl
-  split at h
-  · generalize hT : t.reluctant.triggered = T at h
-    obtain ⟨b, r⟩ := T
-    simp only [Prod.mk.injEq] at h
-    obtain ⟨hb, rfl⟩ := h
-    subst hb
-    unfold Reluctant.triggered at hT
-    split at hT
-    · simp only [Prod.mk.injEq] at hT; rw [← hT.2]
-    · simp at hT
-  · simp only [Prod.mk.injEq] at h; exact h.2.symm
-
 theorem conflictsPlus_cases (s : Solver) (d : UInt64) :
     ((s.conflictsPlus d).2 = { s with overflowed := true }) ∨
     ((s.conflictsPlus d).2 = s ∧ (s.conflictsPlus d).1.toNat = s.nConflicts.toNat + d.toNat) := by
@@ -154,13 +135,13 @@ theorem conflictsPlus_cases (s : Solver) (d : UInt64) :
     · exact Nat.mod_eq_of_lt hm
     · exfalso; rw [Nat.mod_eq_sub_mod (by omega), Nat.mod_eq_of_lt (by omega)] at h; omega
 
-theorem reuseTrail_mk (s : Solver) : MKey s.reuseTrail.2 = MKey s := by
+theorem reuseTrail_mk (s : Solver) (hd : DecPre s) : MKey (s.reuseTrail hd).2 = MKey s := by
   unfold reuseTrail
   simp only [Id.run]
   split
   · rfl
-  · have h := nextDecisionVariable_mk s
-    generalize s.nextDecisionVariable = R at h ⊢
+  · have h := nextDecisionVariable_mk s hd
+    generalize s.nextDecisionVariable hd = R at h ⊢
     obtain ⟨i, u⟩ := R
     dsimp only at h ⊢
     split <;> simp only [bind, pure] <;> exact h
@@ -212,13 +193,13 @@ theorem MKey.fields {s t : Solver} (h : MKey t = MKey s) :
   obtain ⟨⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11⟩, b, c⟩ := h
   exact ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, b, c⟩
 
-theorem restart_prog {t t' : Solver} (h : LoopInv t) (hr : t.restarting = (true, t'))
-    (hf : ¬ Flagged t'.restart) : Prog t t'.restart := by
+theorem restart_prog {t t' : Solver} (h : LoopInv t) (hr : t.restarting = (true, t')) (hd : DecPre t')
+    (hf : ¬ Flagged (t'.restart hd)) : Prog t (t'.restart hd) := by
   obtain ⟨hle, hc⟩ := restarting_true hr
   unfold restart at hf ⊢
   dsimp only at hf ⊢
-  have hm := reuseTrail_mk (INC! t' restarts)
-  generalize (INC! t' restarts).reuseTrail = R at hm hf ⊢
+  have hm := reuseTrail_mk (INC! t' restarts) (decPre_key (s := t') rfl hd)
+  generalize (INC! t' restarts).reuseTrail (decPre_key (s := t') rfl hd) = R at hm hf ⊢
   obtain ⟨lvl, u⟩ := R
   dsimp only at hm hf ⊢
   have hb := backtrackInConsistentState_mk u lvl
@@ -274,16 +255,16 @@ theorem assign_facts (s : Solver) (probing : Bool) (k : UInt32) (b : Bool) (lit 
       (markFixedLiteral_fields s lit).2⟩
   · exact ⟨rfl, rfl, rfl, rfl, rfl⟩
 
-theorem decide_prog (t : Solver) (h : LoopInv t) (hf : ¬ Flagged t.decide) :
-    t.decide.nConflicts = t.nConflicts ∧ t.decide.options = t.options ∧ budget t.decide = budget t ∧
-      unasg t.decide < unasg t := by
+theorem decide_prog (t : Solver) (h : LoopInv t) (hdp : DecPre t) (hf : ¬ Flagged (t.decide hdp)) :
+    (t.decide hdp).nConflicts = t.nConflicts ∧ (t.decide hdp).options = t.options ∧
+      budget (t.decide hdp) = budget t ∧ unasg (t.decide hdp) < unasg t := by
   obtain ⟨⟨Φ, hS⟩, _, _⟩ := h
-  have hsk := decide_sk t
+  have hsk := decide_sk t hdp
   have hvs := hS.inv.core.sizes.1
   rw [decide_eq] at hf hsk ⊢
   have h0 : DKey t.decideStart = DKey t := by unfold decideStart; split <;> rfl
-  have hd := nextDecisionVariable_dk t.decideStart
-  generalize t.decideStart.nextDecisionVariable = R at hf hsk hd ⊢
+  have hd := nextDecisionVariable_dk t.decideStart (decPre_decideStart hdp)
+  generalize t.decideStart.nextDecisionVariable (decPre_decideStart hdp) = R at hf hsk hd ⊢
   obtain ⟨idx, u⟩ := R
   dsimp only at hf hsk hd ⊢
   unfold decideOn at hf hsk ⊢
@@ -538,14 +519,15 @@ theorem Prog.out {s t : Solver} (h : Prog s t) :
   ⟨h.1, fun e => Or.inl (h.2 e)⟩
 
 /-- A step after a propagation without conflict, on the propagated state `t`. -/
-theorem stepNone_prog {P : Procedures} (hP : ∀ Φ, ProcsOK Φ P) (hG : ProcsProg P) {t s2 : Solver}
+theorem stepNone_prog {P : Procedures LoopInv} (hP : ∀ Φ, ProcsOK Φ P) (hG : ProcsProg P) {t s2 : Solver}
     (h : LoopInv t) (hpt : t.propagate = t.trailL.length) (hu0 : t.level = 0 → t.asg.unflushed = 0)
-    (hn : searchStepNone P t = (none, s2)) (hf : ¬ Flagged s2) :
+    (hn : searchStepNone P t h = (none, s2)) (hf : ¬ Flagged s2) :
     s2.options = t.options ∧ (s2.nConflicts = t.nConflicts →
       (budget s2 < budget t ∨ (budget s2 = budget t ∧ unasg s2 < unasg t))) := by
   have hcons : s2.inconsistent = false := by
-    obtain ⟨⟨Φ, hS⟩, hi, _⟩ := h
-    have st := searchStepNone_spec (hP Φ) hS hi hpt hu0
+    have h1 := h
+    obtain ⟨⟨Φ, hS⟩, hi, _⟩ := h1
+    have st := searchStepNone_spec (hP Φ) h hS hi hpt hu0
     rw [hn] at st
     rcases st.2.2 rfl with hfl | ⟨_, _, _, c⟩
     · exact absurd hfl hf
@@ -555,75 +537,80 @@ theorem stepNone_prog {P : Procedures} (hP : ∀ Φ, ProcsOK Φ P) (hG : ProcsPr
   · rw [ite_eq_left hi] at hn; cases hn; exact (iterate_prog t hi).out
   rw [ite_eq_right hi] at hn
   by_cases hu : (t.asg.unassigned == 0) = true
-  · rw [ite_eq_left hu] at hn; cases hn
-  rw [ite_eq_right hu] at hn
+  · rw [dite_eq_left_of_eq_true (eq_true hu)] at hn; cases hn
+  rw [dite_eq_right_of_eq_false (eq_false hu)] at hn
   by_cases ht : t.terminationFlagged = true
   · rw [ite_eq_left ht] at hn; cases hn
   rw [ite_eq_right ht] at hn
   by_cases hr : t.reducing = true
-  · rw [ite_eq_left hr] at hn
-    generalize hR : P.reduce t = R at hn
+  · rw [dite_eq_left_of_eq_true (eq_true hr)] at hn
+    generalize hR : P.reduce t h hr = R at hn
     obtain ⟨res, u⟩ := R
     dsimp only at hn
     by_cases h0 : (res != 0) = true
     · rw [ite_eq_left h0] at hn; cases hn
     · rw [ite_eq_right h0] at hn
       cases hn
-      have e : (P.reduce t).1 = 0 := by
+      have e : (P.reduce t h hr).1 = 0 := by
         rw [hR]; simp only [bne_iff_ne, ne_eq, Decidable.not_not] at h0; exact h0
       have := hG.reduce t h hr e (by rw [hR]; exact hf) (by rw [hR]; exact hcons)
       rw [hR] at this; exact this.out
-  rw [ite_eq_right hr] at hn
+  rw [dite_eq_right_of_eq_false (eq_false hr)] at hn
   by_cases hs : t.switchingSearchMode = true
   · rw [ite_eq_left hs] at hn; cases hn; exact (mode_prog t hs hf).out
   rw [ite_eq_right hs] at hn
-  generalize hRs : t.restarting = Rs at hn
-  obtain ⟨r, t'⟩ := Rs
-  dsimp only at hn
+  generalize P.decPre t h (by simpa using hu) = hdp at hn
+  dsimp (config := { etaStruct := .none }) only at hn
+  split at hn
+  rename_i r t' hRs
   cases r with
   | true =>
-    rw [ite_eq_left rfl] at hn; cases hn
-    exact (restart_prog h hRs hf).out
+    rw [dite_eq_left_of_eq_true (eq_true rfl)] at hn; cases hn
+    exact (restart_prog h hRs _ hf).out
   | false =>
-  rw [ite_eq_right (by simp)] at hn
+  rw [dite_eq_right_of_eq_false (by simp)] at hn
+  dsimp only at hn
+  generalize restarting_decPre hRs hdp = hd' at hn
+  generalize restarting_inv hRs (by simp) h = h' at hn
   have e := restarting_false hRs
   subst e
   by_cases ho : t'.reordering = true
-  · rw [ite_eq_left ho] at hn; cases hn; exact (hG.reorder t' h ho hf hcons).out
-  rw [ite_eq_right ho] at hn
+  · rw [dite_eq_left_of_eq_true (eq_true ho)] at hn; cases hn; exact (hG.reorder t' h' ho hf hcons).out
+  rw [dite_eq_right_of_eq_false (eq_false ho)] at hn
   by_cases ho2 : t'.rephasing = true
-  · rw [ite_eq_left ho2] at hn; cases hn; exact (hG.rephase t' h ho2 hf hcons).out
-  rw [ite_eq_right ho2] at hn
+  · rw [dite_eq_left_of_eq_true (eq_true ho2)] at hn; cases hn; exact (hG.rephase t' h' ho2 hf hcons).out
+  rw [dite_eq_right_of_eq_false (eq_false ho2)] at hn
   by_cases ho3 : t'.probingP = true
-  · rw [ite_eq_left ho3] at hn
-    change (if ((P.probe t').1 != 0) = true then (some (P.probe t').1, (P.probe t').2)
-      else (none, (P.probe t').2)) = (none, s2) at hn
-    generalize hR : P.probe t' = R at hn
+  · rw [dite_eq_left_of_eq_true (eq_true ho3)] at hn
+    change (if ((P.probe t' h' ho3).1 != 0) = true then (some (P.probe t' h' ho3).1, (P.probe t' h' ho3).2)
+      else (none, (P.probe t' h' ho3).2)) = (none, s2) at hn
+    generalize hR : P.probe t' h' ho3 = R at hn
     obtain ⟨res, u⟩ := R
     by_cases h0 : (res != 0) = true
     · rw [ite_eq_left h0] at hn; cases hn
     · rw [ite_eq_right h0] at hn
       cases hn
-      have e : (P.probe t').1 = 0 := by
+      have e : (P.probe t' h' ho3).1 = 0 := by
         rw [hR]; simp only [bne_iff_ne, ne_eq, Decidable.not_not] at h0; exact h0
-      have := hG.probe t' h ho3 e (by rw [hR]; exact hf) (by rw [hR]; exact hcons)
+      have := hG.probe t' h' ho3 e (by rw [hR]; exact hf) (by rw [hR]; exact hcons)
       rw [hR] at this; exact this.out
-  rw [ite_eq_right ho3] at hn
+  rw [dite_eq_right_of_eq_false (eq_false ho3)] at hn
   by_cases ho4 : t'.eliminating = true
-  · rw [ite_eq_left ho4] at hn
-    change (if ((P.eliminate t').1 != 0) = true then (some (P.eliminate t').1, (P.eliminate t').2)
-      else (none, (P.eliminate t').2)) = (none, s2) at hn
-    generalize hR : P.eliminate t' = R at hn
+  · rw [dite_eq_left_of_eq_true (eq_true ho4)] at hn
+    change (if ((P.eliminate t' h' ho4).1 != 0) = true then
+      (some (P.eliminate t' h' ho4).1, (P.eliminate t' h' ho4).2)
+      else (none, (P.eliminate t' h' ho4).2)) = (none, s2) at hn
+    generalize hR : P.eliminate t' h' ho4 = R at hn
     obtain ⟨res, u⟩ := R
     by_cases h0 : (res != 0) = true
     · rw [ite_eq_left h0] at hn; cases hn
     · rw [ite_eq_right h0] at hn
       cases hn
-      have e : (P.eliminate t').1 = 0 := by
+      have e : (P.eliminate t' h' ho4).1 = 0 := by
         rw [hR]; simp only [bne_iff_ne, ne_eq, Decidable.not_not] at h0; exact h0
-      have := hG.eliminate t' h ho4 e (by rw [hR]; exact hf) (by rw [hR]; exact hcons)
+      have := hG.eliminate t' h' ho4 e (by rw [hR]; exact hf) (by rw [hR]; exact hcons)
       rw [hR] at this; exact this.out
-  rw [ite_eq_right ho4] at hn
+  rw [dite_eq_right_of_eq_false (eq_false ho4)] at hn
   by_cases hc : t'.conflictLimitHit = true
   · rw [ite_eq_left hc] at hn; cases hn
   rw [ite_eq_right hc] at hn
@@ -631,7 +618,7 @@ theorem stepNone_prog {P : Procedures} (hP : ∀ Φ, ProcsOK Φ P) (hG : ProcsPr
   · rw [ite_eq_left hd] at hn; cases hn
   rw [ite_eq_right hd] at hn
   cases hn
-  obtain ⟨_, d2, d3, d4⟩ := decide_prog t' h hf
+  obtain ⟨_, d2, d3, d4⟩ := decide_prog t' h' hd' hf
   exact ⟨d2, fun _ => Or.inr ⟨d3, d4⟩⟩
 
 theorem filter_len_mono (L : List Nat) (p q : Nat → Bool) (h : ∀ x, p x = true → q x = true) :
@@ -681,23 +668,30 @@ theorem prop_none_inv {s s1 : Solver} (h : LoopInv s) (hp : s.searchPropagate = 
   simp only [SKey, Prod.mk.injEq] at hk
   exact ⟨⟨⟨Φ, hs⟩, by rw [hic rfl]; exact hi, o, by rw [hk.1, ho]⟩, hpp, huf rfl⟩
 
-theorem inv_after_none {P : Procedures} (hP : ∀ Φ, ProcsOK Φ P) (hG : ProcsProg P) {s s1 s2 : Solver}
-    (h : LoopInv s) (hp : s.searchPropagate = (s1, none)) (hn : searchStepNone P s1 = (none, s2))
+theorem inv_after_none {P : Procedures LoopInv} (hP : ∀ Φ, ProcsOK Φ P) (hG : ProcsProg P) {s s1 s2 : Solver}
+    (h : LoopInv s) (hp : s.searchPropagate = (s1, none))
+    (hn : searchStepNone P s1 (prop_none_inv h hp).1 = (none, s2))
     (hf : ¬ (s2.overflowed || s2.outOfResources || s2.notPorted) = true) : LoopInv s2 := by
-  obtain ⟨h1, hpp, hu0⟩ := prop_none_inv h hp
-  obtain ⟨⟨Φ, hS⟩, hi, o, ho⟩ := h1
-  have st := searchStepNone_spec (hP Φ) hS hi hpp hu0
+  have hpi := prop_none_inv h hp
+  generalize (prop_none_inv h hp).1 = h1 at hn
+  obtain ⟨-, hpp, hu0⟩ := hpi
+  have h1' := h1
+  obtain ⟨⟨Φ, hS⟩, hi, o, ho⟩ := h1'
+  have st := searchStepNone_spec (hP Φ) h1 hS hi hpp hu0
   rw [hn] at st
   rcases st.2.2 rfl with hfl | ⟨Φ', a, _, c⟩
   · exact absurd hfl (Flagged.of_bool hf)
-  · obtain ⟨e2, _⟩ := stepNone_prog hP hG ⟨⟨Φ, hS⟩, hi, o, ho⟩ hpp hu0 hn (Flagged.of_bool hf)
+  · obtain ⟨e2, _⟩ := stepNone_prog hP hG h1 hpp hu0 hn (Flagged.of_bool hf)
     exact ⟨⟨Φ', a⟩, c, o, by rw [e2, ho]⟩
 
-theorem none_progress {P : Procedures} (hP : ∀ Φ, ProcsOK Φ P) (hG : ProcsProg P) {s s1 s2 : Solver}
-    (h : LoopInv s) (hp : s.searchPropagate = (s1, none)) (hn : searchStepNone P s1 = (none, s2))
+theorem none_progress {P : Procedures LoopInv} (hP : ∀ Φ, ProcsOK Φ P) (hG : ProcsProg P) {s s1 s2 : Solver}
+    (h : LoopInv s) (hp : s.searchPropagate = (s1, none))
+    (hn : searchStepNone P s1 (prop_none_inv h hp).1 = (none, s2))
     (hf : ¬ (s2.overflowed || s2.outOfResources || s2.notPorted) = true) (hc : s2.nConflicts = s.nConflicts) :
     budget s2 < budget s ∨ (budget s2 = budget s ∧ unasg s2 < unasg s) := by
-  obtain ⟨h1, hpp, hu0⟩ := prop_none_inv h hp
+  have hpi := prop_none_inv h hp
+  generalize (prop_none_inv h hp).1 = h1 at hn
+  obtain ⟨-, hpp, hu0⟩ := hpi
   obtain ⟨k1, i1, c1, u1⟩ := prop_none_frame h hp
   obtain ⟨_, b2⟩ := stepNone_prog hP hG h1 hpp hu0 hn (Flagged.of_bool hf)
   have hb : budget s1 = budget s := budget_congr k1 i1 c1
@@ -708,7 +702,7 @@ theorem none_progress {P : Procedures} (hP : ∀ Φ, ProcsOK Φ P) (hG : ProcsPr
 
 /-- The search loop (`while (!res)` in `kissat_search`), with the propagation of
   `searchStep` inlined (the measure compares `CONFLICTS` before and after it). -/
-def searchLoopN (P : Procedures) (hP : ∀ Φ, ProcsOK Φ P) (hG : ProcsProg P) (s : Solver)
+def searchLoopN (P : Procedures LoopInv) (hP : ∀ Φ, ProcsOK Φ P) (hG : ProcsProg P) (s : Solver)
     (h : ¬ Flagged s → LoopInv s) : UInt32 × Solver :=
   if hfl : s.overflowed || s.outOfResources || s.notPorted then (0, s) else
   match hp : s.searchPropagate with
@@ -724,7 +718,7 @@ def searchLoopN (P : Procedures) (hP : ∀ Φ, ProcsOK Φ P) (hG : ProcsProg P) 
       else searchLoopN P hP hG s2 (fun _ => inv_after_analyze (h (Flagged.of_bool hfl)) hp (by
         simpa using ha.trans (by simp only [bne_iff_ne, ne_eq, Decidable.not_not] at hr; rw [hr])) hf)
   | (s1, none) =>
-    match hn : searchStepNone P s1 with
+    match hn : searchStepNone P s1 (prop_none_inv (h (Flagged.of_bool hfl)) hp).1 with
     | (some res, s2) => (res, s2)
     | (none, s2) =>
       if hf : s2.overflowed || s2.outOfResources || s2.notPorted then (0, s2)
@@ -761,17 +755,8 @@ decreasing_by
 
 /-! ### Soundness of the loop -/
 
-theorem searchStep_some (P : Procedures) {s s1 : Solver} {c : CRef} (hp : s.searchPropagate = (s1, some c)) :
-    searchStep P s = (if (s1.analyze c).1 != 0 then (some (s1.analyze c).1, (s1.analyze c).2)
-      else (none, (s1.analyze c).2)) := by
-  unfold searchStep; rw [hp]
-
-theorem searchStep_none (P : Procedures) {s s1 : Solver} (hp : s.searchPropagate = (s1, none)) :
-    searchStep P s = searchStepNone P s1 := by
-  unfold searchStep; rw [hp]
-
 /-- The search loop: 20 refutes `Φ`, 10 ends in a satisfying state. -/
-theorem searchLoopN_spec {P : Procedures} (hP : ∀ Φ, ProcsOK Φ P) (hG : ProcsProg P) :
+theorem searchLoopN_spec {P : Procedures LoopInv} (hP : ∀ Φ, ProcsOK Φ P) (hG : ProcsProg P) :
     ∀ (s : Solver) (h : ¬ Flagged s → LoopInv s) (Φ : (Nat → Bool) → Prop), SearchInv Φ s → s.inconsistent = false →
       ((searchLoopN P hP hG s h).1 = 20 → ¬ ∃ β, Φ β) ∧
       ((searchLoopN P hP hG s h).1 = 10 → ∃ Φ', SATState Φ' s (searchLoopN P hP hG s h).2) := by
@@ -779,15 +764,15 @@ theorem searchLoopN_spec {P : Procedures} (hP : ∀ Φ, ProcsOK Φ P) (hG : Proc
   fun_induction searchLoopN P hP hG s h with
   | case3 s h hfl s1 c hp hw res s2 ha hr =>
     intro Φ hS hi
-    have := searchStep_spec (hP Φ) hS hi
-    rw [searchStep_some P hp, ha] at this
+    have := stepSome_spec hS hp
+    rw [ha] at this
     dsimp only at this
     rw [ite_eq_left hr] at this
     exact ⟨fun e => this.1 (by simp at e; simp [e]), fun e => ⟨Φ, this.2.1 (by simp at e; simp [e])⟩⟩
   | case6 s h hfl s1 c hp hw res s2 ha hr hf hw2 ih =>
     intro Φ hS hi
-    have := searchStep_spec (hP Φ) hS hi
-    rw [searchStep_some P hp, ha] at this
+    have := stepSome_spec hS hp
+    rw [ha] at this
     dsimp only at this
     rw [ite_eq_right hr] at this
     rcases this.2.2 rfl with hfl' | ⟨Φ', h', m, hc'⟩
@@ -796,13 +781,13 @@ theorem searchLoopN_spec {P : Procedures} (hP : ∀ Φ, ProcsOK Φ P) (hG : Proc
       exact ⟨fun e => m.unsat (i1 e), fun e => by obtain ⟨Φ'', hS⟩ := i2 e; exact ⟨Φ'', hS.trans_left m.cov⟩⟩
   | case7 s h hfl s1 hp res s2 hn =>
     intro Φ hS hi
-    have := searchStep_spec (hP Φ) hS hi
-    rw [searchStep_none P hp, hn] at this
+    have := stepNone_spec (hP Φ) hS hi hp (prop_none_inv (h (Flagged.of_bool hfl)) hp).1
+    rw [hn] at this
     exact ⟨fun e => this.1 (by simp at e; simp [e]), fun e => ⟨Φ, this.2.1 (by simp at e; simp [e])⟩⟩
   | case10 s h hfl s1 hp s2 hn hf hw3 ih =>
     intro Φ hS hi
-    have := searchStep_spec (hP Φ) hS hi
-    rw [searchStep_none P hp, hn] at this
+    have := stepNone_spec (hP Φ) hS hi hp (prop_none_inv (h (Flagged.of_bool hfl)) hp).1
+    rw [hn] at this
     rcases this.2.2 rfl with hfl' | ⟨Φ', h', m, hc'⟩
     · exact absurd hfl' (Flagged.of_bool hf)
     · obtain ⟨i1, i2⟩ := ih Φ' h' hc'

@@ -26,23 +26,6 @@ theorem PKey.sk {s t : Solver} (h : PKey t = PKey s) : SKey t = SKey s := by
 
 /-! ### Decisions -/
 
-theorem randomPickLoop_sk : ∀ (fuel : Nat) (s : Solver), SKey (s.randomPickLoop fuel).2 = SKey s := by
-  intro fuel
-  induction fuel with
-  | zero => intro s; rfl
-  | succ n ih =>
-    intro s
-    unfold randomPickLoop
-    have hd : SKey s.randomDraw.2 = SKey s := by unfold randomDraw; split; rfl
-    generalize s.randomDraw = D at hd ⊢
-    obtain ⟨r, u⟩ := D
-    dsimp only at hd ⊢
-    split
-    · exact (ih _).trans hd
-    · split
-      · exact (ih _).trans hd
-      · exact hd
-
 theorem conflictsPlus_sk (s : Solver) (d : UInt64) : SKey (s.conflictsPlus d).2 = SKey s := by
   unfold conflictsPlus; dsimp only; split <;> rfl
 
@@ -64,39 +47,18 @@ theorem startRandomSequence_sk (s : Solver) : SKey s.startRandomSequence = SKey 
 theorem largestScoreLoop_sk (s : Solver) : SKey s.largestScoreLoop.2 = SKey s := by
   rw [largestScoreLoop_eq]; rfl
 
-theorem nextDecisionVariable_sk (s : Solver) : SKey s.nextDecisionVariable.2 = SKey s := by
-  unfold nextDecisionVariable
-  have hr : SKey s.nextRandomDecision.2 = SKey s := by
-    unfold nextRandomDecision
-    repeat' split
-    all_goals first
-      | rfl
-      | skip
-    rename_i heq
-    unfold randomStart at heq
-    rw [randomPickLoop_sk]
-    split at heq
-    · split at heq
-      · cases heq
-      · split at heq
-        · cases heq
-        · cases heq; exact startRandomSequence_sk _
-    · cases heq; rfl
-  generalize s.nextRandomDecision = R at hr
-  obtain ⟨res, u⟩ := R
-  dsimp only at hr ⊢
-  split
-  · split
-    · unfold largestScoreUnassignedVariable; rw [largestScoreLoop_sk]; exact hr
-    · exact hr
-  · exact hr
+theorem sk_random (t : Solver) (g : Generator) : SKey { t with random := g } = SKey t := by simp only [SKey]
+theorem sk_queue (t : Solver) (q : Queue) : SKey { t with queue := q } = SKey t := by simp only [SKey]
 
-theorem decide_sk (s : Solver) : SKey s.decide = SKey s := by
+theorem nextDecisionVariable_sk (s : Solver) (h : DecPre s) : SKey (s.nextDecisionVariable h).2 = SKey s :=
+  nextDecisionVariable_key SKey sk_random startRandomSequence_sk largestScoreLoop_sk sk_queue s h
+
+theorem decide_sk (s : Solver) (h : DecPre s) : SKey (s.decide h) = SKey s := by
   rw [decide_eq]
-  have h1 : SKey s.decideStart.nextDecisionVariable.2 = SKey s := by
+  have h1 : SKey (s.decideStart.nextDecisionVariable (decPre_decideStart h)).2 = SKey s := by
     rw [nextDecisionVariable_sk]
     unfold decideStart; split <;> rfl
-  generalize s.decideStart.nextDecisionVariable = R at h1
+  generalize s.decideStart.nextDecisionVariable (decPre_decideStart h) = R at h1
   obtain ⟨idx, u⟩ := R
   dsimp only at h1 ⊢
   unfold decideOn
@@ -221,23 +183,6 @@ theorem searchPropagate_vmono (s : Solver) : VMono s.asg.values s.searchPropagat
 /-- What `next_decision_variable` keeps (besides `SKey`). -/
 def DKey (s : Solver) := (s.iterating, s.nConflicts, s.asg, s.vars, s.notPorted, s.overflowed, s.outOfResources)
 
-theorem randomPickLoop_dk : ∀ (fuel : Nat) (s : Solver), DKey (s.randomPickLoop fuel).2 = DKey s := by
-  intro fuel
-  induction fuel with
-  | zero => intro s; rfl
-  | succ n ih =>
-    intro s
-    unfold randomPickLoop
-    have hd : DKey s.randomDraw.2 = DKey s := by unfold randomDraw; split; rfl
-    generalize s.randomDraw = D at hd ⊢
-    obtain ⟨r, u⟩ := D
-    dsimp only at hd ⊢
-    split
-    · exact (ih _).trans hd
-    · split
-      · exact (ih _).trans hd
-      · exact hd
-
 theorem startRandomSequence_dk (s : Solver) :
     DKey s.startRandomSequence = DKey s ∨ s.startRandomSequence.overflowed = true := by
   unfold startRandomSequence
@@ -257,16 +202,21 @@ theorem startRandomSequence_dk (s : Solver) :
     · exact Or.inr rfl
     · exact Or.inl rfl
 
-theorem nextDecisionVariable_dk (s : Solver) :
-    DKey s.nextDecisionVariable.2 = DKey s ∨ s.nextDecisionVariable.2.overflowed = true := by
+theorem dk_random (t : Solver) (g : Generator) : DKey { t with random := g } = DKey t := by simp only [DKey]
+
+theorem nextDecisionVariable_dk (s : Solver) (h : DecPre s) :
+    DKey (s.nextDecisionVariable h).2 = DKey s ∨ (s.nextDecisionVariable h).2.overflowed = true := by
   unfold nextDecisionVariable
-  have hr : DKey s.nextRandomDecision.2 = DKey s ∨ s.nextRandomDecision.2.overflowed = true := by
+  split
+  rename_i res t hn
+  have hr : DKey (s.nextRandomDecision h.random).2 = DKey s ∨ (s.nextRandomDecision h.random).2.overflowed = true := by
     unfold nextRandomDecision
     repeat' split
     all_goals first
       | exact Or.inl rfl
       | skip
     rename_i heq
+    rw [randomPickLoop_key DKey dk_random]
     unfold randomStart at heq
     split at heq
     · split at heq
@@ -275,13 +225,12 @@ theorem nextDecisionVariable_dk (s : Solver) :
         · cases heq
         · cases heq
           rcases startRandomSequence_dk s with e | e
-          · exact Or.inl ((randomPickLoop_dk _ _).trans e)
+          · exact Or.inl e
           · right
-            have := randomPickLoop_dk (2 ^ 64) s.startRandomSequence
-            simp only [DKey, Prod.mk.injEq] at this; rw [this.2.2.2.2.2.1]; exact e
-    · cases heq; exact Or.inl (randomPickLoop_dk _ _)
-  generalize s.nextRandomDecision = R at hr
-  obtain ⟨res, u⟩ := R
+            have := randomPickLoop_key (fun t => t.overflowed) (fun _ _ => rfl) s.startRandomSequence
+            exact (this _).trans e
+    · cases heq; exact Or.inl rfl
+  rw [hn] at hr
   dsimp only at hr ⊢
   split
   · split
@@ -321,23 +270,6 @@ theorem filter_len_lt (p q : Nat → Bool) (h : ∀ x, p x = true → q x = true
 /-- `iterating` and `CONFLICTS`. -/
 def IKey (s : Solver) := (s.iterating, s.nConflicts)
 
-theorem randomPickLoop_ik : ∀ (fuel : Nat) (s : Solver), IKey (s.randomPickLoop fuel).2 = IKey s := by
-  intro fuel
-  induction fuel with
-  | zero => intro s; rfl
-  | succ n ih =>
-    intro s
-    unfold randomPickLoop
-    have hd : IKey s.randomDraw.2 = IKey s := by unfold randomDraw; split; rfl
-    generalize s.randomDraw = D at hd ⊢
-    obtain ⟨r, u⟩ := D
-    dsimp only at hd ⊢
-    split
-    · exact (ih _).trans hd
-    · split
-      · exact (ih _).trans hd
-      · exact hd
-
 theorem conflictsPlus_ik (s : Solver) (d : UInt64) : IKey (s.conflictsPlus d).2 = IKey s := by
   unfold conflictsPlus; dsimp only; split <;> rfl
 
@@ -359,32 +291,8 @@ theorem startRandomSequence_ik (s : Solver) : IKey s.startRandomSequence = IKey 
 theorem largestScoreLoop_ik (s : Solver) : IKey s.largestScoreLoop.2 = IKey s := by
   rw [largestScoreLoop_eq]; rfl
 
-theorem nextDecisionVariable_ik (s : Solver) : IKey s.nextDecisionVariable.2 = IKey s := by
-  unfold nextDecisionVariable
-  have hr : IKey s.nextRandomDecision.2 = IKey s := by
-    unfold nextRandomDecision
-    repeat' split
-    all_goals first
-      | rfl
-      | skip
-    rename_i heq
-    unfold randomStart at heq
-    rw [randomPickLoop_ik]
-    split at heq
-    · split at heq
-      · cases heq
-      · split at heq
-        · cases heq
-        · cases heq; exact startRandomSequence_ik _
-    · cases heq; rfl
-  generalize s.nextRandomDecision = R at hr
-  obtain ⟨res, u⟩ := R
-  dsimp only at hr ⊢
-  split
-  · split
-    · unfold largestScoreUnassignedVariable; rw [largestScoreLoop_ik]; exact hr
-    · exact hr
-  · exact hr
+theorem nextDecisionVariable_ik (s : Solver) (h : DecPre s) : IKey (s.nextDecisionVariable h).2 = IKey s :=
+  nextDecisionVariable_key IKey (fun _ _ => rfl) startRandomSequence_ik largestScoreLoop_ik (fun _ _ => rfl) s h
 
 /-! ### Restarts and mode switches: what they keep -/
 
@@ -430,11 +338,11 @@ theorem backtrackInConsistentState_mk (s : Solver) (l : UInt32) :
   unfold backtrackInConsistentState
   rw [backtrackWithoutUpdatingPhases_mk, updateTargetAndBestPhases_mk]
 
-theorem nextDecisionVariable_mk (s : Solver) : MKey s.nextDecisionVariable.2 = MKey s := by
-  have h1 := nextDecisionVariable_sk s
-  have h2 : s.nextDecisionVariable.2.iterating = s.iterating ∧
-      s.nextDecisionVariable.2.nConflicts = s.nConflicts := by
-    have := nextDecisionVariable_ik s
+theorem nextDecisionVariable_mk (s : Solver) (h : DecPre s) : MKey (s.nextDecisionVariable h).2 = MKey s := by
+  have h1 := nextDecisionVariable_sk s h
+  have h2 : (s.nextDecisionVariable h).2.iterating = s.iterating ∧
+      (s.nextDecisionVariable h).2.nConflicts = s.nConflicts := by
+    have := nextDecisionVariable_ik s h
     simp only [IKey, Prod.mk.injEq] at this; exact this
   simp only [MKey, h1, h2.1, h2.2]
 

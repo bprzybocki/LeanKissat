@@ -268,14 +268,17 @@ theorem reserved_good {F : CNF Nat} {opts : Options} {k N : Nat} {s : Solver} (h
     by rw [hr.vars, hcnt], fun ht e h1 h2 => hr.all e h1 (by rw [htum (by rw [← hr.options]; exact ht)]; exact h2)⟩,
     fun _ _ => reserved_impBase hr hu0 ho⟩
 
-theorem procedures_hyps :
-    (∀ s, (procedures.preprocess s).1 = 0 ∧ Flagged (procedures.preprocess s).2) :=
+theorem procedures_hyps {I : Solver → Prop} (hk : RephaseHooks) (hd : ∀ s, I s → s.asg.unassigned ≠ 0 → DecPre s) :
+    (∀ s, ((mkProcedures hk hd).preprocess s).1 = 0 ∧ Flagged ((mkProcedures hk hd).preprocess s).2) :=
   fun _s => ⟨rfl, Or.inr (Or.inr rfl)⟩
 
-theorem procsOK {Φ : (Nat → Bool) → Prop} (hred : ReduceOK Φ Solver.reduce)
-    (hreph : ProcOK Φ Solver.rephase rephasing) (hprobe : ProbeOK Φ Solver.probe)
-    (helim : ProbeOK Φ Solver.eliminate) : ProcsOK Φ procedures :=
-  ⟨hred, reorder_ok _, hreph, hprobe, helim⟩
+theorem procsOK {Φ : (Nat → Bool) → Prop} {I : Solver → Prop} (hk : RephaseHooks)
+    (hd : ∀ s, I s → s.asg.unassigned ≠ 0 → DecPre s) (hred : ReduceOK Φ Solver.reduce)
+    (hreph : ∀ (s : Solver) (hs : s.stable = true), ProcAt Φ s (s.rephase hk hs) rephasing)
+    (hprobe : ProbeOK Φ Solver.probe) (helim : ProbeOK Φ Solver.eliminate) :
+    ProcsOK Φ (mkProcedures hk hd) :=
+  ⟨fun s _ _ => hred s, fun s _ _ => reorder_ok _ s, fun s _ hr => hreph s (rephasing_stable hr),
+    fun s _ _ => hprobe s, fun s _ _ => helim s⟩
 
 /-- The state handed to `kissat_search` after importing `F`. -/
 theorem import_spec {opts : Options} {F : CNF Nat} (hv : CNF.ValidVars F) :

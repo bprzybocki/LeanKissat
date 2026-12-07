@@ -1,3 +1,4 @@
+import LeanKissat.Proofs.CompactP
 import LeanKissat.Proofs.RedPre
 
 /-!
@@ -123,8 +124,8 @@ theorem rewatch_incons (t : Solver) (start : Ref) : (t.rewatchClauses start).inc
     dsimp only [rwS]
 
 theorem sparseCollect_incons (u : Solver) (start : Ref) :
-    (u.sparseCollect false start).inconsistent = u.inconsistent := by
-  unfold sparseCollect
+    (u.sparseCollectP false start).inconsistent = u.inconsistent := by
+  unfold sparseCollectP
   simp only [Bool.false_eq_true, ite_false]
   have h1 := flushAll_incons u start
   have h2 := sweep_incons (u.flushAllWatchedClauses start) start mapLiteralNoCompact
@@ -330,27 +331,27 @@ theorem markGarbage_searchInv {Φ : (Nat → Bool) → Prop} {c v : Solver} {sta
 theorem collect_false_out {Φ : (Nat → Bool) → Prop} {v : Solver} {start : Ref} {P Q : List Ref}
     (hSv : SearchInv Φ v) (hpv : ColPre Φ v start P Q)
     (hst : ∀ c, v.LiveRef c → v.arena.redundant c = true → start ≤ c) :
-    ((v.sparseCollect false start).inconsistent = true → ¬ ∃ β, Φ β) ∧
-    (Flagged (v.sparseCollect false start) ∨
-      (SearchInv Φ (v.sparseCollect false start) ∧ IMono v (v.sparseCollect false start) ∧
-        actF (v.sparseCollect false start).flags = actF v.flags ∧
-        fxS (v.sparseCollect false start).flags = fxS v.flags ∧ (v.sparseCollect false start).vars = v.vars ∧
-        (v.sparseCollect false start).asg.values = v.asg.values ∧ (v.sparseCollect false start).queue = v.queue ∧
-        (v.sparseCollect false start).scores = v.scores ∧ (v.sparseCollect false start).stable = v.stable ∧
-        ∃ N, (v.sparseCollect false start).refsL = P ++ N ∧
-          ∀ n ∈ N, (v.sparseCollect false start).arena.shrunken n = false)) := by
-  have hinc : (v.sparseCollect false start).inconsistent = true → ¬ ∃ β, Φ β := by
+    ((v.sparseCollectP false start).inconsistent = true → ¬ ∃ β, Φ β) ∧
+    (Flagged (v.sparseCollectP false start) ∨
+      (SearchInv Φ (v.sparseCollectP false start) ∧ IMono v (v.sparseCollectP false start) ∧
+        actF (v.sparseCollectP false start).flags = actF v.flags ∧
+        fxS (v.sparseCollectP false start).flags = fxS v.flags ∧ (v.sparseCollectP false start).vars = v.vars ∧
+        (v.sparseCollectP false start).asg.values = v.asg.values ∧ (v.sparseCollectP false start).queue = v.queue ∧
+        (v.sparseCollectP false start).scores = v.scores ∧ (v.sparseCollectP false start).stable = v.stable ∧
+        ∃ N, (v.sparseCollectP false start).refsL = P ++ N ∧
+          ∀ n ∈ N, (v.sparseCollectP false start).arena.shrunken n = false)) := by
+  have hinc : (v.sparseCollectP false start).inconsistent = true → ¬ ∃ β, Φ β := by
     rw [sparseCollect_incons]; exact hSv.incons
   rcases sparseCollect_spec hpv hSv.x.li with hf | ⟨N, hC⟩
   · exact ⟨hinc, Or.inl (Or.inr (Or.inr hf))⟩
   · obtain ⟨f1, f2, f3⟩ := hC.final hpv
-    have hll : LLOK (v.sparseCollect false start) := by
+    have hll : LLOK (v.sparseCollectP false start) := by
       intro i hi hne
       exfalso; apply hne
       rw [hC.llReset] at hi ⊢
       have : i < 4 := by simpa using hi
       rcases (by omega : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3) with rfl | rfl | rfl | rfl <;> rfl
-    have hactF : ActInv (v.sparseCollect false start) :=
+    have hactF : ActInv (v.sparseCollectP false start) :=
       hSv.act.of_memA (by rw [hC.act]) (by rw [hC.asg]) (by rw [hC.asg]) (by rw [hC.asg]) hC.vars hC.fq.1 hC.fq.2.1
         hC.fq.2.2 hC.fx (unitsKey_eq hC.units (Flg.importLit hC.flg) (Flg.importBits hC.flg) (Flg.exportMap hC.flg) (Flg.extend hC.flg))
         (fun d hd x hx => hC.dbMem hpv hd hx)
@@ -384,10 +385,10 @@ theorem IMono.setFr (s : Solver) (v : Ref) : IMono s { s with firstReducible := 
 theorem reduceFrom_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (hS : SearchInv Φ s)
     (hp : s.propagate = s.trailL.length) (start : Ref) (hst : start = s.firstReducible)
     (hne : start ≠ INVALID_REF) :
-    ROut Φ s (s.reduceFrom false start) := by
+    ROut Φ s (s.reduceFromP false start) := by
   obtain ⟨a1, a2, a3⟩ := flushAndMark_spec hS hp start
   have afr := flushAndMark_fr hS.inv start
-  unfold reduceFrom
+  unfold reduceFromP
   dsimp only
   generalize s.flushAndMarkReasonClauses start = R at a1 a2 a3 afr ⊢
   obtain ⟨ok, x⟩ := R

@@ -17,6 +17,14 @@ def Linked (link : U32Vec) : UInt32 → List UInt32 → Prop
   | x, [] => x = DISCONNECT
   | x, y :: L => x = y ∧ y.toNat < 2 ^ 31 ∧ Linked link (link.get! y.toNat) L
 
+/-- A linked list ends: the chain from its start reaches `DISCONNECT`. -/
+theorem Linked.chain {link : U32Vec} : ∀ {x : UInt32} {L : List UInt32}, Linked link x L → ChainPre link x
+  | _, [], h => ⟨0, h⟩
+  | _, _ :: _, ⟨h1, _, h3⟩ => by
+    obtain ⟨n, hn⟩ := Linked.chain h3
+    subst h1
+    exact ⟨n + 1, (repeat_succ_start (fun y : UInt32 => link.get! y.toNat) n _).trans hn⟩
+
 /-- The linked variables are connected (below `2^31`). -/
 theorem Linked.small {link : U32Vec} : ∀ {x : UInt32} {L : List UInt32} {y : UInt32}, Linked link x L → y ∈ L →
     y.toNat < 2 ^ 31

@@ -1,3 +1,4 @@
+import LeanKissat.Proofs.CompactP
 import LeanKissat.Proofs.CompactImports
 
 /-!
@@ -398,16 +399,93 @@ theorem cq_final {q0 : Queue} {m : UInt32 → UInt32} {L : List UInt32} {k : Nat
   · obtain ⟨a1, a2⟩ := h2.moved j hj hk
     rw [a1, a2, h1.pout j hjL, h1.nout j hjL]; exact ⟨rfl, rfl⟩
 
+/-- Induction along the queue list for the first loop of `compact_queue` (`cqLoop`): an invariant
+  `Inv P R b` (visited `P`, remaining `R`, loop state `b`) that gives the pointer and survives a
+  visit holds at the end. -/
+theorem cqLoop_list (s : Solver) (L : List UInt32)
+    (Inv : List UInt32 → List UInt32 → Queue × Option UInt32 × UInt32 → Prop)
+    (hsm : ∀ y ∈ L, y.toNat < 2 ^ 31)
+    (hptr : ∀ P R b, P ++ R = L → Inv P R b →
+      (match b.2.1 with | none => b.1.first | some j => b.1.next.get! j.toNat) = R.head?.getD DISCONNECT)
+    (hstep : ∀ P y R b, P ++ y :: R = L → Inv P (y :: R) b →
+      Inv (P ++ [y]) R ((b.1.cqVisit y (s.mapIdx y) b.2.2).cqWrite b.2.1 (s.mapIdx y), some y, s.mapIdx y)) :
+    ∀ (R P : List UInt32) (q : Queue) (pOld : Option UInt32) (prev idx : UInt32) (h : Queue.ChainPre q.next idx)
+      (hj : ∀ j, pOld = some j → q.next.get! j.toNat = idx),
+      P ++ R = L → idx = R.head?.getD DISCONNECT → Inv P R (q, pOld, prev) →
+      Inv L [] (cqLoop s q pOld prev idx h hj) := by
+  intro R
+  induction R with
+  | nil =>
+    intro P q pOld prev idx h hj hPR hidx hI
+    simp only [List.append_nil] at hPR
+    subst hPR
+    simp only [List.head?_nil, Option.getD_none] at hidx
+    subst hidx
+    rw [cqLoop, dite_eq_left_of_eq_true (eq_true disconnected_disc)]
+    exact hI
+  | cons y R ih =>
+    intro P q pOld prev idx h hj hPR hidx hI
+    simp only [List.head?_cons, Option.getD_some] at hidx
+    subst idx
+    have hy : DISCONNECTED y = false := disconnected_of_lt (hsm y (by rw [← hPR]; simp))
+    rw [cqLoop, dite_eq_right_of_eq_false (eq_false (by rw [hy]; simp))]
+    have hI' := hstep P y R (q, pOld, prev) hPR hI
+    have hPR' : (P ++ [y]) ++ R = L := by rw [← hPR]; simp
+    refine ih (P ++ [y]) _ _ _ _ _ _ hPR' ?_ hI'
+    exact hptr _ _ _ hPR' hI'
+
+/-- The visit and the write of the first loop of `compact_queue` on the loop state. -/
+theorem cqStep_fields (b : Queue × Option UInt32 × UInt32) (y my : UInt32) :
+    ((b.1.cqVisit y my b.2.2).cqWrite b.2.1 my).prev = b.1.prev.set! y.toNat b.2.2 ∧
+    ((b.1.cqVisit y my b.2.2).cqWrite b.2.1 my).next =
+      (match b.2.1 with | none => b.1.next | some j => b.1.next.set! j.toNat my) ∧
+    ((b.1.cqVisit y my b.2.2).cqWrite b.2.1 my).first = (match b.2.1 with | none => my | some _ => b.1.first) ∧
+    ((b.1.cqVisit y my b.2.2).cqWrite b.2.1 my).last = b.1.last ∧
+    ((b.1.cqVisit y my b.2.2).cqWrite b.2.1 my).searchIdx = (if y = b.1.searchIdx then my else b.1.searchIdx) ∧
+    ((b.1.cqVisit y my b.2.2).cqWrite b.2.1 my).stamps = b.1.stamps.set! y.toNat (b.1.stamp + 1) ∧
+    ((b.1.cqVisit y my b.2.2).cqWrite b.2.1 my).stamp = b.1.stamp + 1 ∧
+    ((b.1.cqVisit y my b.2.2).cqWrite b.2.1 my).searchStamp =
+      (if y = b.1.searchIdx then b.1.stamp + 1 else b.1.searchStamp) := by
+  obtain ⟨q, pOld, prev⟩ := b
+  unfold Queue.cqVisit
+  dsimp only
+  by_cases hs : y = q.searchIdx
+  · rw [ite_eq_left (by simpa using hs)]
+    cases pOld <;> simp [Queue.cqWrite, hs]
+  · rw [ite_eq_right (by simpa using hs)]
+    cases pOld <;> simp [Queue.cqWrite, hs]
+
+/-- `compact_queue` as its first loop followed by the rest. -/
+def cqRest (s : Solver) (b : Queue × Option UInt32 × UInt32) : Solver := Id.run do
+  let s := { s with queue := {} }
+  let (q, pOld, prev) := b
+  let mut q := q
+  q := { q with last := prev }
+  q := match pOld with
+    | none => { q with first := DISCONNECT }
+    | some j => { q with next := q.next.set! j.toNat DISCONNECT }
+  for i in [0:s.vars.toNat] do
+    let midx := s.mapIdx (UInt32.ofNat i)
+    if midx == INVALID_IDX then continue
+    q := { q with
+      prev := q.prev.set! midx.toNat (q.prev.get! i)
+      next := q.next.set! midx.toNat (q.next.get! i)
+      stamps := q.stamps.set! midx.toNat (q.stamps.get! i) }
+  return { s with queue := q }
+
+theorem compactQueue_split (s : Solver) (h : Queue.ChainPre s.queue.next s.queue.first) :
+    s.compactQueue h = cqRest s (cqLoop { s with queue := {} } { s.queue with stamp := 0 } none DISCONNECT
+      s.queue.first h (fun _ e => by cases e)) := rfl
+
 theorem compactQueue_out (s : Solver) {A : Nat → Bool} {n : Nat} (L : List UInt32) (hL : QLL A n s.queue L)
     (hv : s.vars.toNat = n) (hsr : s.queue.searchIdx = DISCONNECT ∨ s.queue.searchIdx ∈ L)
     (k : Nat → Bool) (ρ : Nat → Nat)
     (hm : ∀ j < n, s.mapIdx (UInt32.ofNat j) = if k j then UInt32.ofNat (ρ j) else INVALID_IDX)
     (hkL : ∀ y ∈ L, k y.toNat = true) (hle : ∀ j, k j = true → ρ j ≤ j)
     (hinj : ∀ i j, k i = true → k j = true → ρ i = ρ j → i = j) (hn : n < 2 ^ 31) :
-    CQOut s.queue s.mapIdx L ρ k n s.compactQueue.queue := by
+    CQOut s.queue s.mapIdx L ρ k n s.compactQueueP.queue := by
   subst hv
-  have hmi : ∀ x, ({ s with queue := {} } : Solver).mapIdx x = s.mapIdx x := fun _ => rfl
-  have hlen : L.length ≤ s.vars.toNat := len_le_of_lt hL.nodup (fun x hx => hL.lt hx)
+  have hc : Queue.ChainPre s.queue.next s.queue.first := hL.fwd.chain
   have hszL : ∀ x ∈ L, x.toNat < s.queue.prev.size ∧ x.toNat < s.queue.next.size :=
     fun x hx => ⟨hL.prev_lt hx, hL.next_lt hx⟩
   have hinv : ∀ j < s.vars.toNat, k j = true →
@@ -418,86 +496,33 @@ theorem compactQueue_out (s : Solver) {A : Nat → Bool} {n : Nat} (L : List UIn
     refine ⟨?_, e⟩
     simp only [beq_eq_false_iff_ne]; intro h'
     have := congrArg UInt32.toNat h'; rw [e] at this; simp [INVALID_IDX] at this; omega
-  unfold compactQueue
+  have hl := cqLoop_list ({ s with queue := {} } : Solver) L (fun P R b => I1 s.queue s.mapIdx P R b)
+    (fun y hy => hL.fwd.small hy) (fun P R b hPR hb => hb.ptr (by rw [hPR]; exact hL.fwd))
+    (fun P y R b hPR hb => by
+      obtain ⟨f1, f2, f3, f4, f5, -⟩ := cqStep_fields b y (s.mapIdx y)
+      exact hb.step hPR.symm hL.fwd hL.bwd hL.nodup hszL _ f1 f2 f3 f4 f5)
+    L [] { s.queue with stamp := 0 } none DISCONNECT s.queue.first hc (fun _ e => by cases e) rfl
+    hL.fwd.head (I1.init s.queue s.mapIdx L hsr _ rfl rfl rfl rfl rfl)
+  unfold compactQueueP
+  rw [dite_eq_left_of_eq_true (eq_true hc), compactQueue_split]
+  generalize cqLoop _ _ _ _ _ _ _ = b at hl ⊢
+  obtain ⟨q, pOld, prev⟩ := b
+  unfold cqRest
   dsimp only [Id.run]
-  simp only [hmi]
-  refine id_bind_inv (Q := fun b => I1 s.queue s.mapIdx L [] b)
-    (P := fun r : Solver => CQOut s.queue s.mapIdx L ρ k s.vars.toNat r.queue) ?_ ?_
-  · refine forIn_range_idx_done (fun j b => j ≤ L.length ∧ I1 s.queue s.mapIdx (L.take j) (L.drop j) b)
-      (fun b => I1 s.queue s.mapIdx L [] b) _ _ ?_ ?_ _ ⟨Nat.zero_le _, by
-        simp only [List.take_zero, List.drop_zero]; exact I1.init s.queue s.mapIdx L hsr _ rfl rfl rfl rfl rfl⟩
-    · intro j ⟨q, pOld, prev⟩ hj ⟨hjl, hb⟩
-      have hptr := hb.ptr (by rw [List.take_append_drop]; exact hL.fwd)
-      cases hR : L.drop j with
-      | nil =>
-        have hjL : j = L.length := by
-          have := List.drop_eq_nil_iff.mp hR; omega
-        right
-        refine ⟨(q, pOld, prev), ?_, by rw [hjL, List.take_length, List.drop_length] at hb; exact hb⟩
-        rw [hR] at hptr
-        simp only [List.head?_nil, Option.getD_none] at hptr
-        cases pOld with
-        | none =>
-          dsimp only at hptr ⊢
-          rw [hptr, ite_eq_left disconnected_disc]; rfl
-        | some x =>
-          dsimp only at hptr ⊢
-          simp only [hptr, disconnected_disc, ite_true]; rfl
-      | cons y R' =>
-        left
-        rw [hR] at hptr hb
-        simp only [List.head?_cons, Option.getD_some] at hptr
-        obtain ⟨t1, t2⟩ := take_drop_succ hR
-        have hLe : L = L.take j ++ y :: R' := by rw [← hR, List.take_append_drop]
-        have hy31 : y.toNat < 2 ^ 31 := hL.fwd.small (by rw [hLe]; simp)
-        have hjl' : j + 1 ≤ L.length := by
-          have := congrArg List.length hR; simp at this; omega
-        cases pOld with
-        | none =>
-          dsimp only at hptr ⊢
-          rw [hptr, ite_eq_right (by rw [disconnected_of_lt hy31]; simp)]
-          split
-          · rename_i hs
-            refine ⟨_, rfl, hjl', ?_⟩
-            rw [t1, t2]
-            exact hb.step hLe hL.fwd hL.bwd hL.nodup hszL _ rfl rfl rfl rfl
-              (by rw [ite_eq_left (by simpa using hs)])
-          · rename_i hs
-            refine ⟨_, rfl, hjl', ?_⟩
-            rw [t1, t2]
-            exact hb.step hLe hL.fwd hL.bwd hL.nodup hszL _ rfl rfl rfl rfl
-              (by rw [ite_eq_right (by simpa using hs)])
-        | some x =>
-          dsimp only at hptr ⊢
-          simp only [hptr, disconnected_of_lt hy31, Bool.false_eq_true, ite_false]
-          split
-          · rename_i hs
-            refine ⟨_, rfl, hjl', ?_⟩
-            rw [t1, t2]
-            exact hb.step hLe hL.fwd hL.bwd hL.nodup hszL _ rfl rfl rfl rfl
-              (by rw [ite_eq_left (by simpa using hs)])
-          · rename_i hs
-            refine ⟨_, rfl, hjl', ?_⟩
-            rw [t1, t2]
-            exact hb.step hLe hL.fwd hL.bwd hL.nodup hszL _ rfl rfl rfl rfl
-              (by rw [ite_eq_right (by simpa using hs)])
-    · intro b ⟨h1, _⟩; omega
-  · intro b hb
-    obtain ⟨q, pOld, prev⟩ := b
-    dsimp only
-    refine id_bind_inv (Q := fun q2 => ∃ q1, Q1 s.queue s.mapIdx L q1 ∧ I2 q1 k ρ s.vars.toNat q2)
-      (P := fun r : Solver => CQOut s.queue s.mapIdx L ρ k s.vars.toNat r.queue) ?_
-      (fun q2 ⟨q1, h1, h2⟩ => cq_final hL hkL h1 h2)
-    have hsz := hL.size
-    cases pOld with
-    | none =>
-      refine ⟨_, ?_, cqLoop2 s.mapIdx k ρ s.vars.toNat _ hm hinv hle hinj ⟨by rw [hb.psz]; exact hsz.1,
-        by show s.vars.toNat ≤ q.next.size; rw [hb.nsz]; exact hsz.2⟩⟩
-      exact hb.fin hL.fwd hL.bwd (fun x hx => (hszL x hx).2) _ rfl rfl rfl rfl rfl
-    | some x =>
-      refine ⟨_, ?_, cqLoop2 s.mapIdx k ρ s.vars.toNat _ hm hinv hle hinj ⟨by rw [hb.psz]; exact hsz.1,
-        by show s.vars.toNat ≤ (q.next.set! _ _).size; rw [U32Vec.size_set!, hb.nsz]; exact hsz.2⟩⟩
-      exact hb.fin hL.fwd hL.bwd (fun x hx => (hszL x hx).2) _ rfl rfl rfl rfl rfl
+  have hb : I1 s.queue s.mapIdx L [] (q, pOld, prev) := hl
+  refine id_bind_inv (Q := fun q2 => ∃ q1, Q1 s.queue s.mapIdx L q1 ∧ I2 q1 k ρ s.vars.toNat q2)
+    (P := fun r : Solver => CQOut s.queue s.mapIdx L ρ k s.vars.toNat r.queue) ?_
+    (fun q2 ⟨q1, h1, h2⟩ => cq_final hL hkL h1 h2)
+  have hsz := hL.size
+  cases pOld with
+  | none =>
+    refine ⟨_, ?_, cqLoop2 s.mapIdx k ρ s.vars.toNat _ hm hinv hle hinj ⟨by rw [hb.psz]; exact hsz.1,
+      by show s.vars.toNat ≤ q.next.size; rw [hb.nsz]; exact hsz.2⟩⟩
+    exact hb.fin hL.fwd hL.bwd (fun x hx => (hszL x hx).2) _ rfl rfl rfl rfl rfl
+  | some x =>
+    refine ⟨_, ?_, cqLoop2 s.mapIdx k ρ s.vars.toNat _ hm hinv hle hinj ⟨by rw [hb.psz]; exact hsz.1,
+      by show s.vars.toNat ≤ (q.next.set! _ _).size; rw [U32Vec.size_set!, hb.nsz]; exact hsz.2⟩⟩
+    exact hb.fin hL.fwd hL.bwd (fun x hx => (hszL x hx).2) _ rfl rfl rfl rfl rfl
 
 theorem nodup_map_on {L : List UInt32} (f : UInt32 → UInt32) (hnd : L.Nodup)
     (hinj : ∀ y ∈ L, ∀ z ∈ L, f y = f z → y = z) : (L.map f).Nodup := by
@@ -742,8 +767,8 @@ open Arena
 theorem finTail_qs (S : Solver) (vars : UInt32) (mf : Lit) :
     ∃ U : Solver, U.queue = S.queue ∧ U.scores = S.scores ∧ U.vars = S.vars ∧ U.exportMap = S.exportMap ∧
       U.importBits = S.importBits ∧ U.importLit = (finTail S vars mf).importLit ∧
-      (finTail S vars mf).queue = U.compactQueue.queue.resizeLinks vars.toNat ∧
-      (finTail S vars mf).scores = (U.compactQueue.compactScores vars).scores.resize vars.toNat ∧
+      (finTail S vars mf).queue = U.compactQueueP.queue.resizeLinks vars.toNat ∧
+      (finTail S vars mf).scores = (U.compactQueueP.compactScores vars).scores.resize vars.toNat ∧
       (finTail S vars mf).stable = S.stable := by
   rw [finTail_eq]
   generalize hU : (if (mf != INVALID_LIT) = true then S.compactTrail.compactLiteralsLoop.compactUnits mf
@@ -753,12 +778,14 @@ theorem finTail_qs (S : Solver) (vars : UInt32) (mf : Lit) :
     rw [← hU]; split
     · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
     · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
-  have eS : (U.compactQueue.compactScores vars).queue = U.compactQueue.queue ∧
-      (U.compactQueue.compactScores vars).stable = U.stable ∧
-      (U.compactQueue.compactScores vars).importLit = U.importLit := by
+  have eS : (U.compactQueueP.compactScores vars).queue = U.compactQueueP.queue ∧
+      (U.compactQueueP.compactScores vars).stable = U.stable ∧
+      (U.compactQueueP.compactScores vars).importLit = U.importLit := by
+    rw [compactQueueP_with U]
+    generalize U.compactQueueP.queue = Q
     unfold compactScores; dsimp only [Id.run]; split <;> exact ⟨rfl, rfl, rfl⟩
   refine ⟨U, eU.1, eU.2.1, eU.2.2.1, eU.2.2.2.1, eU.2.2.2.2.1, ?_, ?_, ?_, ?_⟩
-  all_goals generalize U.compactQueue.compactScores vars = V at eS ⊢
+  all_goals generalize U.compactQueueP.compactScores vars = V at eS ⊢
   · show U.importLit = V.importLit
     rw [eS.2.2]
   · show V.queue.resizeLinks vars.toNat = _
@@ -1042,9 +1069,9 @@ theorem compactQueue_stamps (s : Solver) {A : Nat → Bool} {n : Nat} (L : List 
     (hkL : ∀ y ∈ L, k y.toNat = true) (hle : ∀ j, k j = true → ρ j ≤ j)
     (hinj : ∀ i j, k i = true → k j = true → ρ i = ρ j → i = j) (hn : n < 2 ^ 31)
     (hss : s.queue.stamps.size = s.queue.prev.size) :
-    CQS s.queue s.mapIdx L ρ s.compactQueue.queue := by
+    CQS s.queue s.mapIdx L ρ s.compactQueueP.queue := by
   subst hv
-  have hmi : ∀ x, ({ s with queue := {} } : Solver).mapIdx x = s.mapIdx x := fun _ => rfl
+  have hc : Queue.ChainPre s.queue.next s.queue.first := hL.fwd.chain
   have hlen : L.length ≤ s.vars.toNat := len_le_of_lt hL.nodup (fun x hx => hL.lt hx)
   have hszL : ∀ x ∈ L, x.toNat < s.queue.prev.size ∧ x.toNat < s.queue.next.size :=
     fun x hx => ⟨hL.prev_lt hx, hL.next_lt hx⟩
@@ -1056,100 +1083,40 @@ theorem compactQueue_stamps (s : Solver) {A : Nat → Bool} {n : Nat} (L : List 
     refine ⟨?_, e⟩
     simp only [beq_eq_false_iff_ne]; intro h'
     have := congrArg UInt32.toNat h'; rw [e] at this; simp [INVALID_IDX] at this; omega
-  unfold compactQueue
+  have hlen32 : L.length < 2 ^ 32 := by omega
+  have hl := cqLoop_list ({ s with queue := {} } : Solver) L
+    (fun P R b => I1 s.queue s.mapIdx P R b ∧ J1 s.queue s.mapIdx P R b)
+    (fun y hy => hL.fwd.small hy) (fun P R b hPR hb => hb.1.ptr (by rw [hPR]; exact hL.fwd))
+    (fun P y R b hPR hb => by
+      have hyL : y ∈ L := by rw [← hPR]; simp
+      have hy31 : y.toNat < 2 ^ 31 := hL.fwd.small hyL
+      have hysz : y.toNat < s.queue.stamps.size := by rw [hss]; exact (hszL y hyL).1
+      obtain ⟨f1, f2, f3, f4, f5, f6, f7, f8⟩ := cqStep_fields b y (s.mapIdx y)
+      exact ⟨hb.1.step hPR.symm hL.fwd hL.bwd hL.nodup hszL _ f1 f2 f3 f4 f5,
+        hb.2.step hPR.symm hL.nodup hy31 hysz hlen32 _ f5 f6 f7 f8⟩)
+    L [] { s.queue with stamp := 0 } none DISCONNECT s.queue.first hc (fun _ e => by cases e) rfl
+    hL.fwd.head ⟨I1.init s.queue s.mapIdx L hsr _ rfl rfl rfl rfl rfl, J1.init s.queue s.mapIdx L _ rfl rfl rfl rfl⟩
+  unfold compactQueueP
+  rw [dite_eq_left_of_eq_true (eq_true hc), compactQueue_split]
+  generalize cqLoop _ _ _ _ _ _ _ = b at hl ⊢
+  obtain ⟨q, pOld, prev⟩ := b
+  unfold cqRest
   dsimp only [Id.run]
-  simp only [hmi]
-  refine id_bind_inv (Q := fun b => I1 s.queue s.mapIdx L [] b ∧ J1 s.queue s.mapIdx L [] b)
-    (P := fun r : Solver => CQS s.queue s.mapIdx L ρ r.queue) ?_ ?_
-  · refine forIn_range_idx_done (fun j b => j ≤ L.length ∧ I1 s.queue s.mapIdx (L.take j) (L.drop j) b ∧
-        J1 s.queue s.mapIdx (L.take j) (L.drop j) b)
-      (fun b => I1 s.queue s.mapIdx L [] b ∧ J1 s.queue s.mapIdx L [] b) _ _ ?_ ?_ _ ⟨Nat.zero_le _, by
-        simp only [List.take_zero, List.drop_zero]
-        exact ⟨I1.init s.queue s.mapIdx L hsr _ rfl rfl rfl rfl rfl, J1.init s.queue s.mapIdx L _ rfl rfl rfl rfl⟩⟩
-    · intro j ⟨q, pOld, prev⟩ hj ⟨hjl, hb, hc⟩
-      have hptr := hb.ptr (by rw [List.take_append_drop]; exact hL.fwd)
-      cases hR : L.drop j with
-      | nil =>
-        have hjL : j = L.length := by
-          have := List.drop_eq_nil_iff.mp hR; omega
-        right
-        refine ⟨(q, pOld, prev), ?_, by rw [hjL, List.take_length, List.drop_length] at hb hc; exact ⟨hb, hc⟩⟩
-        rw [hR] at hptr
-        simp only [List.head?_nil, Option.getD_none] at hptr
-        cases pOld with
-        | none =>
-          dsimp only at hptr ⊢
-          rw [hptr, ite_eq_left disconnected_disc]; rfl
-        | some x =>
-          dsimp only at hptr ⊢
-          simp only [hptr, disconnected_disc, ite_true]; rfl
-      | cons y R' =>
-        left
-        rw [hR] at hptr hb hc
-        simp only [List.head?_cons, Option.getD_some] at hptr
-        obtain ⟨t1, t2⟩ := take_drop_succ hR
-        have hLe : L = L.take j ++ y :: R' := by rw [← hR, List.take_append_drop]
-        have hy31 : y.toNat < 2 ^ 31 := hL.fwd.small (by rw [hLe]; simp)
-        have hysz : y.toNat < s.queue.stamps.size := by
-          rw [hss]; exact (hszL y (by rw [hLe]; simp)).1
-        have hlen32 : L.length < 2 ^ 32 := by omega
-        have hjl' : j + 1 ≤ L.length := by
-          have := congrArg List.length hR; simp at this; omega
-        cases pOld with
-        | none =>
-          dsimp only at hptr ⊢
-          rw [hptr, ite_eq_right (by rw [disconnected_of_lt hy31]; simp)]
-          split
-          · rename_i hs
-            refine ⟨_, rfl, hjl', ?_⟩
-            rw [t1, t2]
-            exact ⟨hb.step hLe hL.fwd hL.bwd hL.nodup hszL _ rfl rfl rfl rfl
-              (by rw [ite_eq_left (by simpa using hs)]),
-              hc.step hLe hL.nodup hy31 hysz hlen32 _ (by rw [ite_eq_left (by simpa using hs)]) rfl rfl
-                (by rw [ite_eq_left (by simpa using hs)])⟩
-          · rename_i hs
-            refine ⟨_, rfl, hjl', ?_⟩
-            rw [t1, t2]
-            exact ⟨hb.step hLe hL.fwd hL.bwd hL.nodup hszL _ rfl rfl rfl rfl
-              (by rw [ite_eq_right (by simpa using hs)]),
-              hc.step hLe hL.nodup hy31 hysz hlen32 _ (by rw [ite_eq_right (by simpa using hs)]) rfl rfl
-                (by rw [ite_eq_right (by simpa using hs)])⟩
-        | some x =>
-          dsimp only at hptr ⊢
-          simp only [hptr, disconnected_of_lt hy31, Bool.false_eq_true, ite_false]
-          split
-          · rename_i hs
-            refine ⟨_, rfl, hjl', ?_⟩
-            rw [t1, t2]
-            exact ⟨hb.step hLe hL.fwd hL.bwd hL.nodup hszL _ rfl rfl rfl rfl
-              (by rw [ite_eq_left (by simpa using hs)]),
-              hc.step hLe hL.nodup hy31 hysz hlen32 _ (by rw [ite_eq_left (by simpa using hs)]) rfl rfl
-                (by rw [ite_eq_left (by simpa using hs)])⟩
-          · rename_i hs
-            refine ⟨_, rfl, hjl', ?_⟩
-            rw [t1, t2]
-            exact ⟨hb.step hLe hL.fwd hL.bwd hL.nodup hszL _ rfl rfl rfl rfl
-              (by rw [ite_eq_right (by simpa using hs)]),
-              hc.step hLe hL.nodup hy31 hysz hlen32 _ (by rw [ite_eq_right (by simpa using hs)]) rfl rfl
-                (by rw [ite_eq_right (by simpa using hs)])⟩
-    · intro b ⟨h1, _⟩; omega
-  · intro b hb
-    obtain ⟨q, pOld, prev⟩ := b
-    dsimp only
-    refine id_bind_inv (Q := fun q2 => ∃ q1, JQ1 s.queue s.mapIdx L q1 ∧ J2 q1 k ρ s.vars.toNat q2)
-      (P := fun r : Solver => CQS s.queue s.mapIdx L ρ r.queue) ?_
-      (fun q2 ⟨q1, h1, h2⟩ => cqs_final hkL (fun y hy => hL.lt hy) h1 h2)
-    have hsz : s.vars.toNat ≤ q.stamps.size := by
-      rw [hb.2.ssz, hss]; exact hL.size.1
-    cases pOld with
-    | none =>
-      refine ⟨_, ?_, cqLoop2s s.mapIdx k ρ s.vars.toNat _ hm hinv hle hinj ?_⟩
-      · exact hb.2.fin _ rfl rfl rfl rfl
-      · exact hsz
-    | some x =>
-      refine ⟨_, ?_, cqLoop2s s.mapIdx k ρ s.vars.toNat _ hm hinv hle hinj ?_⟩
-      · exact hb.2.fin _ rfl rfl rfl rfl
-      · exact hsz
+  have hb : I1 s.queue s.mapIdx L [] (q, pOld, prev) ∧ J1 s.queue s.mapIdx L [] (q, pOld, prev) := hl
+  refine id_bind_inv (Q := fun q2 => ∃ q1, JQ1 s.queue s.mapIdx L q1 ∧ J2 q1 k ρ s.vars.toNat q2)
+    (P := fun r : Solver => CQS s.queue s.mapIdx L ρ r.queue) ?_
+    (fun q2 ⟨q1, h1, h2⟩ => cqs_final hkL (fun y hy => hL.lt hy) h1 h2)
+  have hsz : s.vars.toNat ≤ q.stamps.size := by
+    rw [hb.2.ssz, hss]; exact hL.size.1
+  cases pOld with
+  | none =>
+    refine ⟨_, ?_, cqLoop2s s.mapIdx k ρ s.vars.toNat _ hm hinv hle hinj ?_⟩
+    · exact hb.2.fin _ rfl rfl rfl rfl
+    · exact hsz
+  | some x =>
+    refine ⟨_, ?_, cqLoop2s s.mapIdx k ρ s.vars.toNat _ hm hinv hle hinj ?_⟩
+    · exact hb.2.fin _ rfl rfl rfl rfl
+    · exact hsz
 
 
 theorem prec_of_idx : ∀ {L : List UInt32} {i j : Nat} {x y : UInt32}, i < j → L[i]? = some x → L[j]? = some y →
@@ -1256,15 +1223,15 @@ theorem cq_qva {q0 q2 : Queue} {m : UInt32 → UInt32} {L : List UInt32} {ρ : N
 /-- The decision structures of the compacted state. -/
 theorem compact_dec {Φ : (Nat → Bool) → Prop} {u a : Solver} {M : Lit → Lit} (hP : CmpPre Φ u)
     (hD : DecF u.flags u.asg u.vars.toNat u.queue u.scores u.stable)
-    (hR : Ren (compactRen u.flags u.vars.toNat hP.sinv.ws.varsBound M) a (u.sparseCollect true 0))
-    (himp : ImportOK (u.sparseCollect true 0)) (hB : BMaps u (u.sparseCollect true 0))
+    (hR : Ren (compactRen u.flags u.vars.toNat hP.sinv.ws.varsBound M) a (u.sparseCollectP true 0))
+    (himp : ImportOK (u.sparseCollectP true 0)) (hB : BMaps u (u.sparseCollectP true 0))
     (hfa : actF a.flags = actF u.flags) (hfx : fxS a.flags = fxS u.flags)
     (haV : a.asg.values = u.asg.values) (haS : a.stable = u.stable)
-    (hcore : ActF (u.sparseCollect true 0).flags (u.sparseCollect true 0).asg (u.sparseCollect true 0).vars.toNat) :
-    DecF (u.sparseCollect true 0).flags (u.sparseCollect true 0).asg (u.sparseCollect true 0).vars.toNat
-      (u.sparseCollect true 0).queue (u.sparseCollect true 0).scores (u.sparseCollect true 0).stable := by
+    (hcore : ActF (u.sparseCollectP true 0).flags (u.sparseCollectP true 0).asg (u.sparseCollectP true 0).vars.toNat) :
+    DecF (u.sparseCollectP true 0).flags (u.sparseCollectP true 0).asg (u.sparseCollectP true 0).vars.toNat
+      (u.sparseCollectP true 0).queue (u.sparseCollectP true 0).scores (u.sparseCollectP true 0).stable := by
   obtain ⟨st, X, hI, x1, x2, x3, x4, x5, x6, x7, xQ, xH, hQ⟩ := collect_chain hP
-  generalize hb : u.sparseCollect true 0 = b at hR himp hB hcore hQ ⊢
+  generalize hb : u.sparseCollectP true 0 = b at hR himp hB hcore hQ ⊢
   have hn := hP.sinv.ws.varsBound
   have hσ := compactRen_σ u.flags u.vars.toNat hn M
   have hn'R := compactRen_n' u.flags u.vars.toNat hn M
@@ -1298,11 +1265,11 @@ theorem compact_dec {Φ : (Nat → Bool) → Prop} {u a : Solver} {M : Lit → L
       have := ((hcore.fixd v (by rw [hvb]; exact hv)).mp (by rw [eFix v hv]; exact hfj)).1
       rw [this]; rfl
     · rfl
-  have bQ : b.queue = (X.finalizeCompacting st.2.2.2.2 st.2.2.2.1).queue := congrArg (fun p => p.1) hQ
-  have bH : b.scores = (X.finalizeCompacting st.2.2.2.2 st.2.2.2.1).scores := congrArg (fun p => p.2.1) hQ
-  have bL : b.importLit = (X.finalizeCompacting st.2.2.2.2 st.2.2.2.1).importLit :=
+  have bQ : b.queue = (X.finalizeCompactingP st.2.2.2.2 st.2.2.2.1).queue := congrArg (fun p => p.1) hQ
+  have bH : b.scores = (X.finalizeCompactingP st.2.2.2.2 st.2.2.2.1).scores := congrArg (fun p => p.2.1) hQ
+  have bL : b.importLit = (X.finalizeCompactingP st.2.2.2.2 st.2.2.2.1).importLit :=
     congrArg (fun p => p.2.2.2.2.1) hQ
-  have bB : b.importBits = (X.finalizeCompacting st.2.2.2.2 st.2.2.2.1).importBits :=
+  have bB : b.importBits = (X.finalizeCompactingP st.2.2.2.2 st.2.2.2.1).importBits :=
     congrArg (fun p => p.2.2.2.2.2.1) hQ
   have hvs : st.2.2.2.2.toNat = cntK u.flags u.vars.toNat := by
     rw [hI.vars]; exact UInt32.toNat_ofNat_of_lt' (by have := cntK_le u.flags u.vars.toNat; simp [UInt32.size]; omega)
@@ -1371,15 +1338,20 @@ theorem compact_dec {Φ : (Nat → Bool) → Prop} {u a : Solver} {M : Lit → L
       rw [hcs.ssz, u1]; show cntK u.flags u.vars.toNat ≤ X.queue.stamps.size; rw [xQ, hD.ssize]
       have := hL.size.1; omega
     -- the heap
-    have hsc := compactScores_spec U.compactQueue st.2.2.2.2 (keepV u.flags) (cntK u.flags) (cntK u.flags u.vars.toNat) hvs
-      (by show (cntK u.flags u.vars.toNat) ≤ U.vars.toNat; rw [hUv]; exact hle') (fun j hj => hm j (by have : U.compactQueue.vars = U.vars := rfl; rw [this, hUv] at hj; exact hj))
-      hρ hinj (by show Heap.WF U.scores; rw [u2]; show Heap.WF X.scores; rw [xH]; exact hD.wf)
-      (by show U.scores.vars ≤ U.vars.toNat; rw [u2, hUv]; show X.scores.vars ≤ _; rw [xH]; exact hD.hvars)
-      (by show U.vars.toNat < _; rw [hUv]; exact hn)
+    have eQ := compactQueueP_with U
+    have hsc := compactScores_spec U.compactQueueP st.2.2.2.2 (keepV u.flags) (cntK u.flags) (cntK u.flags u.vars.toNat) hvs
+      (by rw [eQ]; show (cntK u.flags u.vars.toNat) ≤ U.vars.toNat; rw [hUv]; exact hle')
+      (fun j hj => by
+        have hv' : U.compactQueueP.vars = U.vars := by rw [eQ]
+        rw [hv', hUv] at hj
+        rw [eQ]; exact hm j hj)
+      hρ hinj (by rw [eQ]; show Heap.WF U.scores; rw [u2]; show Heap.WF X.scores; rw [xH]; exact hD.wf)
+      (by rw [eQ]; show U.scores.vars ≤ U.vars.toNat; rw [u2, hUv]; show X.scores.vars ≤ _; rw [xH]; exact hD.hvars)
+      (by rw [eQ]; show U.vars.toNat < _; rw [hUv]; exact hn)
     obtain ⟨w1, w2, w3, w4⟩ := hsc
     obtain ⟨r1, r2, r3, r4⟩ := Heap.resize_spec _ w1 st.2.2.2.2.toNat
-    have hUQ : U.compactQueue.scores = u.scores := by
-      show U.scores = _; rw [u2]; exact xH
+    have hUQ : U.compactQueueP.scores = u.scores := by
+      rw [eQ]; show U.scores = _; rw [u2]; exact xH
     rw [bH, u8, hbS, hvs]
     rw [hvs] at r1 r2 r3 r4
     refine ⟨QL.qok hql (fun v => ⟨fun h => h.1, fun h => ⟨h, hgood _ h⟩⟩), ?_, r1, by omega, by rw [r2]; exact w2,

@@ -359,6 +359,11 @@ Code changes for provability (behavior-preserving, difftested `--plain`, `--basi
       `compact_queue` walks the list from `first` and renames the links; the second moves the links
       of every kept variable to its new index), `cqOut_ql` (after the reallocation the queue links
       exactly the active variables), `compactScores_spec`, `Heap.resize_spec`, `compact_dec`.
+      The first loop (`cqLoop`) recurses on the steps to `DISCONNECT` along `next` and takes
+      `ChainPre` (erased), passed down from `kissat_reduce` (`ReducePre`, proved from `DecF.ql` in
+      `Exec/Hooks`, with the queue frames `ReduceHooks`). The proofs use the non-dependent forms of
+      `CompactP` (`compactQueueP`, …, `reduceP`, equal to the code by `reduce_eqP`); the loop
+      proofs go by induction along the list (`cqLoop_list`).
     * New global invariants (threaded through the whole search): `ActF.fixd` (the `fixed` flag holds
       exactly for the root-assigned variables), `ActF.elim` (no variable is eliminated), `ActF.fna`
       (fixed variables are inactive), `UnitsOK` (`Units`, a field of `ActInv`: the `units` stack

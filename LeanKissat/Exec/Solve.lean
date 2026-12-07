@@ -27,16 +27,19 @@ open Std.Sat
 namespace Solver
 
 theorem procedures_ok : ∀ Φ, ProcsOK Φ procedures :=
-  fun Φ => procsOK rephaseHooks decPreLoop (reduce_ok Φ)
+  fun Φ => procsOK rephaseHooks reduceHooks reducePreLoop decPreLoop (reduce_ok Φ)
     (rephase_ok rephaseHooks (walk_ok Φ warmKeep) (walk_np warmKeep)) (probe_ok Φ) (eliminate_ok Φ)
 
 theorem procedures_prog : ProcsProg procedures :=
-  ⟨reduce_prog, reorder_prog, fun s h hr => rephase_prog rephaseHooks s h (rephasing_stable hr) hr, probe_prog,
+  ⟨fun s h hr => by
+      show (s.reduce reduceHooks (reducePreLoop s h)).1 = 0 → ¬ Flagged (s.reduce reduceHooks (reducePreLoop s h)).2 →
+        (s.reduce reduceHooks (reducePreLoop s h)).2.inconsistent = false → Prog s (s.reduce reduceHooks (reducePreLoop s h)).2
+      rw [reduce_eqP]; exact reduce_prog s h hr, reorder_prog, fun s h hr => rephase_prog rephaseHooks s h (rephasing_stable hr) hr, probe_prog,
     eliminate_prog⟩
 
 /-- The default preprocessing hook stops with `notPorted`. -/
 theorem procedures_pre : ∀ s, (procedures.preprocess s).1 = 0 ∧ Flagged (procedures.preprocess s).2 :=
-  procedures_hyps rephaseHooks decPreLoop
+  procedures_hyps rephaseHooks reduceHooks reducePreLoop decPreLoop
 
 theorem reach_options {s : Solver} (h : AppReach s) : ∃ o : Options, s.options = o.clamp := by
   induction h with

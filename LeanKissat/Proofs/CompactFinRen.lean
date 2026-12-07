@@ -1,9 +1,10 @@
+import LeanKissat.Proofs.CompactP
 import LeanKissat.Proofs.CompactMove
 
 /-!
 # `kissat_finalize_compacting` on the swept states: the renaming relation
 
-The compacting run after the sweep and `finalizeCompacting` is the non-compacting run after the
+The compacting run after the sweep and `finalizeCompactingP` is the non-compacting run after the
 sweep, renamed (`Ren`).
 -/
 
@@ -87,10 +88,11 @@ theorem sweep_impK (w : Solver) (start : Ref) (m : Lit → Lit) :
   rw [← hi, sweepFinal_eq]; rfl
 
 theorem compactQueue_fields (s : Solver) :
-    s.compactQueue.asg = s.asg ∧ s.compactQueue.arena = s.arena ∧ s.compactQueue.watches = s.watches ∧
-    s.compactQueue.flags = s.flags ∧ s.compactQueue.vars = s.vars ∧ s.compactQueue.exportMap = s.exportMap ∧
-    s.compactQueue.importLit = s.importLit ∧ s.compactQueue.importBits = s.importBits ∧
-    stripRen s.compactQueue = stripRen s := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    s.compactQueueP.asg = s.asg ∧ s.compactQueueP.arena = s.arena ∧ s.compactQueueP.watches = s.watches ∧
+    s.compactQueueP.flags = s.flags ∧ s.compactQueueP.vars = s.vars ∧ s.compactQueueP.exportMap = s.exportMap ∧
+    s.compactQueueP.importLit = s.importLit ∧ s.compactQueueP.importBits = s.importBits ∧
+    stripRen s.compactQueueP = stripRen s := by
+  rw [compactQueueP_with]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 theorem compactTrail_strip (s : Solver) : stripRen s.compactTrail = stripRen s ∧ s.compactTrail.arena = s.arena ∧
     s.compactTrail.watches = s.watches ∧ s.compactTrail.flags = s.flags ∧ s.compactTrail.vars = s.vars ∧
@@ -138,7 +140,7 @@ def finA (X : Solver) (vars : UInt32) : Asg :=
 
 theorem finTail_eq (S : Solver) (vars : UInt32) (mf : Lit) :
     finTail S vars mf = ({ ((((((if (mf != INVALID_LIT) = true then S.compactTrail.compactLiteralsLoop.compactUnits mf
-      else S.compactTrail.compactLiteralsLoop).compactQueue).compactScores vars).compactFrames).compactExport
+      else S.compactTrail.compactLiteralsLoop).compactQueueP).compactScores vars).compactFrames).compactExport
       vars).compactBestAndTargetValues vars) with vars := vars } : Solver).decreaseSize := rfl
 
 theorem finTail_fields (S : Solver) (vars : UInt32) (mf : Lit) :
@@ -157,8 +159,8 @@ theorem finTail_fields (S : Solver) (vars : UInt32) (mf : Lit) :
     rw [← hU]; split
     · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
     · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
-  obtain ⟨q1, q2, q3, q4, _, q6, q7⟩ := compactScores_fields U.compactQueue vars
-  generalize U.compactQueue.compactScores vars = V at q1 q2 q3 q4 q6 q7 ⊢
+  obtain ⟨q1, q2, q3, q4, _, q6, q7⟩ := compactScores_fields U.compactQueueP vars
+  generalize U.compactQueueP.compactScores vars = V at q1 q2 q3 q4 q6 q7 ⊢
   obtain ⟨a1, a2, a3, a4, _, a6⟩ := compactFrames_fields V
   obtain ⟨b1, b2, b3, b4, _, b6⟩ := compactExport_fields V.compactFrames vars
   obtain ⟨c1, c2, c3, c4, _, c6⟩ := compactBT_fields (V.compactFrames.compactExport vars) vars
@@ -171,12 +173,12 @@ theorem finTail_fields (S : Solver) (vars : UInt32) (mf : Lit) :
   have w6 : stripRen W = stripRen V := c6.trans (b6.trans a6)
   have w5 : W.marks = V.marks := c5.trans ((marks_cE _ _).trans (marks_cF _))
   obtain ⟨d1, d2, d3, d4, d5, d6, d7⟩ := decreaseSize_fields ({ W with vars := vars } : Solver)
-  have u1 : U.compactQueue.asg = U.asg := rfl
-  have u2 : U.compactQueue.flags = U.flags := rfl
-  have u3 : U.compactQueue.arena = U.arena := rfl
-  have u4 : U.compactQueue.watches = U.watches := rfl
-  have u5 : U.compactQueue.marks = U.marks := rfl
-  have u6 : stripRen U.compactQueue = stripRen U := rfl
+  have u1 : U.compactQueueP.asg = U.asg := by rw [compactQueueP_with]
+  have u2 : U.compactQueueP.flags = U.flags := by rw [compactQueueP_with]
+  have u3 : U.compactQueueP.arena = U.arena := by rw [compactQueueP_with]
+  have u4 : U.compactQueueP.watches = U.watches := by rw [compactQueueP_with]
+  have u5 : U.compactQueueP.marks = U.marks := by rw [compactQueueP_with]
+  have u6 : stripRen U.compactQueueP = stripRen U := by rw [compactQueueP_with]; rfl
   refine ⟨?_, ?_, ?_, ?_, d5, ?_, ?_⟩
   · rw [d1]; unfold finA; rw [show ({ W with vars := vars } : Solver).asg = W.asg from rfl, w1, q1, u1, eU.1]
   · rw [d4, show ({ W with vars := vars } : Solver).flags = W.flags from rfl, w2, q4, u2, eU.2.1]
@@ -379,7 +381,7 @@ theorem newLit_LIT (f : U32Vec) {i : Nat} (hi : i < 2 ^ 30) :
   simp
 
 
-/-- `finalizeCompacting` after the sweeps: the compacting state is the renamed non-compacting one. -/
+/-- `finalizeCompactingP` after the sweeps: the compacting state is the renamed non-compacting one. -/
 theorem finalize_ren {u u3 a2 : Solver} {st : U32Vec × ByteArray × U32Vec × Lit × UInt32} {N : List Ref}
     {R : RenMap} (hI : CLInv u u.vars.toNat st) (hF : EMFacts u)
     (hR : R = compactRen u.flags u.vars.toNat hF.small ({ u3 with exportMap := clearExport u3 } : Solver).mapLiteral)
@@ -399,7 +401,7 @@ theorem finalize_ren {u u3 a2 : Solver} {st : U32Vec × ByteArray × U32Vec × L
       u.vars.toNat ≤ a2.asg.aReason.size ∧ u.vars.toNat ≤ a2.asg.aBits.size)
     (hfs : u.vars.toNat ≤ u3.flags.size) (hws : 2 * u.vars.toNat ≤ a2.watches.size)
     (hne : cntK u.flags u.vars.toNat ≠ u.vars.toNat) :
-    Ren R a2 (u3.finalizeCompacting st.2.2.2.2 st.2.2.2.1) := by
+    Ren R a2 (u3.finalizeCompactingP st.2.2.2.2 st.2.2.2.1) := by
   have hlitK := hP.clK
   have hentK := hP.wat.kept
   have hn := hF.small
@@ -681,7 +683,7 @@ theorem cntK_all {f : U32Vec} {n : Nat} (h : cntK f n = n) :
   rw [ite_eq_right hk] at e; omega
 
 
-/-- `finalizeCompacting` when no variable is dropped: the identity renaming. -/
+/-- `finalizeCompactingP` when no variable is dropped: the identity renaming. -/
 theorem finalize_ren_same {u u3 a2 : Solver} {st : U32Vec × ByteArray × U32Vec × Lit × UInt32} {N : List Ref}
     {R : RenMap} (hI : CLInv u u.vars.toNat st) (hF : EMFacts u)
     (hR : R = compactRen u.flags u.vars.toNat hF.small ({ u3 with exportMap := clearExport u3 } : Solver).mapLiteral)
@@ -704,7 +706,7 @@ theorem finalize_ren_same {u u3 a2 : Solver} {st : U32Vec × ByteArray × U32Vec
     (hhi : ∀ v, u.vars.toNat ≤ v → fxK u.flags v = (false, false))
     (hbnd : ∀ v, actF u.flags v = true → v < u.vars.toNat)
     (hall : cntK u.flags u.vars.toNat = u.vars.toNat) :
-    Ren R a2 (u3.finalizeCompacting st.2.2.2.2 st.2.2.2.1) := by
+    Ren R a2 (u3.finalizeCompactingP st.2.2.2.2 st.2.2.2.1) := by
   have hlitK := hP.clK
   have hentK := hP.wat.kept
   have hn := hF.small

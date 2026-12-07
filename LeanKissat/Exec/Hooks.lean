@@ -1,5 +1,6 @@
 import LeanKissat.Exec.Progress
 import LeanKissat.Proofs.Main
+import LeanKissat.Proofs.CompactReduce
 import LeanKissat.Util.RandomPeriod
 
 /-!
@@ -158,8 +159,125 @@ theorem decPreLoop (s : Solver) (h : LoopInv s) (hu : s.asg.unassigned ≠ 0) : 
   exact ⟨fun _ => randomPre_of hS.act.core hu (by have := hS.inv.ws.varsBound; omega),
     fun _ hs => walkPre_of_ql hS.act.dec.ql s.asg.values (values_disconnect hS.inv) hs⟩
 
+/-! ### `ReduceHooks` and `ReducePre`: the queue is a chain at `compact_queue` -/
+
+theorem deleteBinary_queue (s : Solver) (a b : Lit) : (s.deleteBinary a b).queue = s.queue := by
+  have := congrArg Solver.queue (strip_deleteBinary s a b); exact this
+
+theorem fwmLoop_queue (lit : Lit) (lf : Value) (st : Ref) (ws : WVec) : ∀ (p : Nat) (s : Solver) (out : WVec),
+    (fwmLoop lit lf st ws p s out).1.queue = s.queue := by
+  intro p s out
+  fun_induction fwmLoop lit lf st ws p s out
+  all_goals first
+    | rfl
+    | (rename_i ih; exact ih)
+    | (rename_i ih; exact ih.trans (by
+        split
+        · exact deleteBinary_queue _ _ _
+        · rfl))
+
+theorem flushWatchedClausesByLiteralMap_queue (s : Solver) (lit : Lit) (st : Ref) :
+    (s.flushWatchedClausesByLiteralMap lit st).queue = s.queue := by
+  unfold flushWatchedClausesByLiteralMap
+  dsimp only
+  have h := fwmLoop_queue lit (if s.value lit != 0 && s.level' lit == 0 then s.value lit else 0) st
+    (s.watchesOf lit) 0 (s.modifyWatches lit (fun _ => WVec.empty)) WVec.empty
+  generalize fwmLoop _ _ _ _ _ _ _ = R at h ⊢
+  repeat' split
+  all_goals exact h
+
+theorem flushAllWatchedClausesMap_queue (s : Solver) (st : Ref) :
+    (s.flushAllWatchedClausesMap st).queue = s.queue := by
+  unfold flushAllWatchedClausesMap
+  dsimp only [Id.run]
+  apply forIn_range_inv (fun t : Solver => t.queue = s.queue) _ _ ?_ _ rfl
+  intro i t ht
+  show (flushWatchedClausesByLiteralMap (flushWatchedClausesByLiteralMap t _ st) _ st).queue = _
+  rw [flushWatchedClausesByLiteralMap_queue, flushWatchedClausesByLiteralMap_queue]; exact ht
+
+theorem collectLoop_queue (refs : Array Ref) (t1 t2 : UInt32) : ∀ (s : Solver) (reds : Array Reducible) (i : Nat),
+    (collectLoop refs t1 t2 s reds i).1.queue = s.queue := by
+  intro s reds i
+  fun_induction collectLoop refs t1 t2 s reds i
+  all_goals first
+    | rfl
+    | (rename_i ih; exact ih)
+    | (rename_i ih; rw [ih]; dsimp (config := { zetaDelta := true }) only; split <;> rfl)
+
+theorem collectReducibles_queue (s : Solver) (start : Ref) : (s.collectReducibles start).2.queue = s.queue := by
+  unfold collectReducibles collectFrom
+  dsimp only
+  split
+  · rfl
+  · split
+    · exact collectLoop_queue _ _ _ _ _ _
+    · exact collectLoop_queue _ _ _ _ _ _
+
+theorem markGarbageLoop_queue (reds : Array Reducible) (n : Nat) : ∀ (s : Solver) (i : Nat),
+    (markGarbageLoop reds n s i).queue = s.queue := by
+  intro s i
+  fun_induction markGarbageLoop reds n s i with
+  | case1 s i hi ih => rw [ih, markClauseAsGarbage_shape]
+  | case2 => rfl
+
+theorem markLess_queue (s : Solver) (reds : Array Reducible) :
+    (s.markLessUsefulClausesAsGarbage reds).queue = s.queue := by
+  unfold markLessUsefulClausesAsGarbage
+  exact markGarbageLoop_queue _ _ _ _
+
+/-- The queue frames of `kissat_reduce` before `compact_queue`. -/
+theorem reduceHooks : ReduceHooks where
+  flush := flushAllWatchedClausesMap_queue
+  sweep := fun w start m => congrArg Prod.fst (sweep_impQ w start m)
+  collect := collectReducibles_queue
+  mark := markLess_queue
+
+/-- `kissat_backtrack_propagate_and_flush_trail` keeps the invariants (or flags `notPorted`). -/
+theorem bpft_inv {Φ : (Nat → Bool) → Prop} {s : Solver} (hS : SearchInv Φ s) :
+    s.backtrackPropagateAndFlushTrail.notPorted = true ∨ SearchInv Φ s.backtrackPropagateAndFlushTrail := by
+  unfold backtrackPropagateAndFlushTrail
+  split
+  · rename_i hlv
+    have hl0 : s.level ≠ 0 := by simpa using hlv
+    unfold backtrackInConsistentState
+    have h1 := updateTargetAndBestPhases_sf s
+    have hS1 := h1.searchInv hS
+    have hl1 : s.updateTargetAndBestPhases.level ≠ 0 := by rw [h1.same.level]; exact hl0
+    obtain ⟨b1, -, -⟩ := backtrack0_spec hS1 hl1
+    dsimp only
+    generalize s.updateTargetAndBestPhases.backtrackWithoutUpdatingPhases 0 = b at b1 ⊢
+    have key : (if b.probing then b.probingPropagate none true else b.searchPropagate).2 = none →
+        SearchInv Φ (if b.probing then b.probingPropagate none true else b.searchPropagate).1 := by
+      split
+      · exact fun h => ((probingProp_spec b1).2.1 h).1
+      · exact fun h => ((searchProp_spec b1).2.1 h).1
+    generalize (if b.probing then b.probingPropagate none true else b.searchPropagate) = R at key ⊢
+    obtain ⟨t, res⟩ := R
+    cases res with
+    | none => rw [ite_eq_right (by simp)]; exact Or.inr (key rfl)
+    | some c => rw [ite_eq_left (by simp)]; exact Or.inl rfl
+  · exact Or.inr hS
+
+theorem flushAndMark_inv {Φ : (Nat → Bool) → Prop} {s : Solver} (hS : SearchInv Φ s) (start : Ref) :
+    (s.flushAndMarkReasonClauses start).2.notPorted = true ∨ SearchInv Φ (s.flushAndMarkReasonClauses start).2 := by
+  unfold flushAndMarkReasonClauses
+  split
+  · exact bpft_inv hS
+  · exact Or.inr ((markReasonClauses_spec s start true hS.inv).1.searchInv hS)
+
+/-- In the search loop, the queue after flushing is a chain from `first` (it links the active
+  variables, `DecF.ql`). -/
+theorem reducePreLoop (s : Solver) (h : LoopInv s) : ReducePre s := by
+  obtain ⟨⟨Φ, hS⟩, _, _⟩ := h
+  unfold ReducePre ReduceStartPre
+  intro _ hn
+  rcases flushAndMark_inv ((reduce_prefix_sff s).sf.searchInv hS) 0 with e | hT
+  · rw [e] at hn; exact absurd hn (by decide)
+  · obtain ⟨L, hL, -⟩ := hT.act.dec.ql
+    exact hL.fwd.chain
+
 /-- The procedures scheduled by `kissat_search`. -/
-def procedures : Procedures LoopInv := mkProcedures rephaseHooks decPreLoop
+def procedures : Procedures LoopInv := mkProcedures rephaseHooks reduceHooks reducePreLoop decPreLoop
 
 end Solver
 end LeanKissat

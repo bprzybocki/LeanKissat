@@ -1,9 +1,10 @@
+import LeanKissat.Proofs.CompactP
 import LeanKissat.Proofs.CompactTransfer
 
 /-!
 # The fields of the compacted state that the renaming does not describe
 
-Only `finalizeCompacting` changes the queue, the heap, the marks and the units; the other phases of the
+Only `finalizeCompactingP` changes the queue, the heap, the marks and the units; the other phases of the
 compacting collection keep them.
 -/
 namespace LeanKissat
@@ -177,14 +178,14 @@ theorem truncBytes_clean {b : ByteArray} (h : ∀ j, b.get! j = 0) (k : Nat) : �
 /-- The marks of the compacting collection stay clean, with a mark for every kept literal. -/
 theorem collect_marks {Φ : (Nat → Bool) → Prop} {u : Solver} {Q : List Ref} (h : CmpPre Φ u)
     (_hC : ColPre Φ u 0 [] Q) (hm : MarksClean u) :
-    (∀ j, (u.sparseCollect true 0).marks.get! j = 0) ∧
-      2 * cntK u.flags u.vars.toNat ≤ (u.sparseCollect true 0).marks.size := by
+    (∀ j, (u.sparseCollectP true 0).marks.get! j = 0) ∧
+      2 * cntK u.flags u.vars.toNat ≤ (u.sparseCollectP true 0).marks.size := by
   obtain ⟨st, hI, hcl⟩ := compactLiterals_spec u h.em
   have hn := h.sinv.ws.varsBound
   have hck := cntK_le u.flags u.vars.toNat
   have hstn : st.2.2.2.2.toNat = cntK u.flags u.vars.toNat := by
     rw [hI.vars]; exact UInt32.toNat_ofNat_of_lt (show cntK u.flags u.vars.toNat < 2 ^ 32 by omega)
-  unfold sparseCollect
+  unfold sparseCollectP
   simp only [ite_true]
   rw [sparseCollectCompact_eq]
   have e1 : u.compactLiterals.2.2 = cu1 u st := by rw [hcl]
@@ -198,8 +199,8 @@ theorem collect_marks {Φ : (Nat → Bool) → Prop} {u : Solver} {Q : List Ref}
   obtain ⟨res, u3⟩ := rb
   simp only at hq3 ⊢
   have hm3 : u3.marks = u.marks := (impQ_marks (hq3.trans hq2)).trans rfl
-  have hX : (∀ j, (u3.finalizeCompacting st.2.2.2.2 st.2.2.2.1).marks.get! j = 0) ∧
-      2 * cntK u.flags u.vars.toNat ≤ (u3.finalizeCompacting st.2.2.2.2 st.2.2.2.1).marks.size := by
+  have hX : (∀ j, (u3.finalizeCompactingP st.2.2.2.2 st.2.2.2.1).marks.get! j = 0) ∧
+      2 * cntK u.flags u.vars.toNat ≤ (u3.finalizeCompactingP st.2.2.2.2 st.2.2.2.1).marks.size := by
     by_cases hne : st.2.2.2.2 = u3.vars
     · rw [hne, finalize_eq_self, hm3]; exact ⟨hm.1, by have := hm.2; omega⟩
     · rw [finalize_eq _ _ _ hne]
@@ -208,7 +209,7 @@ theorem collect_marks {Φ : (Nat → Bool) → Prop} {u : Solver} {Q : List Ref}
       have hmu : ({ u3 with exportMap := clearExport u3 } : Solver).marks = u.marks := hm3
       refine ⟨truncBytes_clean (by rw [hmu]; exact hm.1) _, ?_⟩
       rw [truncBytes_size, hmu, hstn]; have := hm.2; omega
-  generalize u3.finalizeCompacting st.2.2.2.2 st.2.2.2.1 = X at hX ⊢
+  generalize u3.finalizeCompactingP st.2.2.2.2 st.2.2.2.1 = X at hX ⊢
   have : impQ ((if (res != INVALID_REF) = true then X.moveRedundantClausesToTheEnd res else X).rewatchClauses 0) =
       impQ X := by
     rw [rewatch_impQ]; split

@@ -90,19 +90,41 @@ def markLessUsefulClausesAsGarbage (s : Solver) (reds : Array Reducible) : Solve
   -- clauses_reduced*: STATISTIC
   markGarbageLoop reds (min target size) s 0
 
-/-- Body of `kissat_reduce` from `start` (reduce.c). -/
-def reduceFrom (s : Solver) (compact : Bool) (start : Ref) : Solver :=
+/-- The steps of `kissat_reduce` between flushing and collecting keep the queue (erased hooks,
+  proved in `Exec`). -/
+structure ReduceHooks : Prop extends CollectHooks where
+  collect : ∀ (s : Solver) (start : Ref), (s.collectReducibles start).2.queue = s.queue
+  mark : ∀ (s : Solver) (reds : Array Reducible), (s.markLessUsefulClausesAsGarbage reds).queue = s.queue
+
+/-- `kissat_reduce` after `collect_reducibles` (reduce.c) with the candidates `reds?`. When
+  compacting, the queue is a chain from `first`. -/
+def reduceCollected (reds? : Option (Array Reducible)) (s : Solver) (compact : Bool) (start : Ref)
+    (hk : ReduceHooks) (h : compact = true → Queue.ChainPre s.queue.next s.queue.first) : Solver :=
+  match reds? with
+  | some reds =>
+    (s.markLessUsefulClausesAsGarbage (Radix.radixSortArray64 (·.rank) reds)).sparseCollect compact start
+      hk.toCollectHooks (fun hc => chainPre_of_queue (hk.mark _ _) (h hc))
+  | none =>
+    if compact then s.sparseCollect compact start hk.toCollectHooks h else s.markReasonClauses start false
+
+/-- `kissat_reduce` from `collect_reducibles` (reduce.c). -/
+def reduceCollect (s : Solver) (compact : Bool) (start : Ref) (hk : ReduceHooks)
+    (h : compact = true → Queue.ChainPre s.queue.next s.queue.first) : Solver :=
+  let r := s.collectReducibles start
+  reduceCollected r.1 r.2 compact start hk (fun hc => chainPre_of_queue (hk.collect s start) (h hc))
+
+/-- Body of `kissat_reduce` from `start` (reduce.c). When compacting, the queue after flushing
+  is a chain from `first` (for `compact_queue`). -/
+def reduceFrom (s : Solver) (compact : Bool) (start : Ref) (hk : ReduceHooks)
+    (h : compact = true → (s.flushAndMarkReasonClauses start).2.notPorted = false →
+      Queue.ChainPre (s.flushAndMarkReasonClauses start).2.queue.next
+        (s.flushAndMarkReasonClauses start).2.queue.first) : Solver :=
   let r := s.flushAndMarkReasonClauses start
   let s := r.2
   if !r.1 then s else
   -- a checked condition failed (the solver stops with `unknown`)
-  if s.notPorted then s else
-  let r := s.collectReducibles start
-  match r.1 with
-  | some reds =>
-    (r.2.markLessUsefulClausesAsGarbage (Radix.radixSortArray64 (·.rank) reds)).sparseCollect compact start
-  | none =>
-    if compact then r.2.sparseCollect compact start else r.2.markReasonClauses start false
+  if hn : s.notPorted then s else
+  reduceCollect s compact start hk (fun hc => h hc (Bool.eq_false_of_ne_true hn))
 
 /-- `UPDATE_CONFLICT_LIMIT (reduce, reductions, SQRT, false)` (reduce.c). -/
 def updateReduceLimit (s : Solver) : Solver :=
@@ -112,12 +134,32 @@ def updateReduceLimit (s : Solver) : Solver :=
   let (lim, s3) := s.conflictsPlus delta
   { s3 with limits := { s3.limits with reduceConflicts := lim } }
 
-/-- Port of `kissat_reduce` (reduce.c). -/
-def reduce (s : Solver) : UInt32 × Solver :=
-  let s := (INC! s reductions).computeAndSetTierLimits
+/-- When compacting from `t`, the queue after flushing is a chain from `first`. -/
+def ReduceStartPre (t : Solver) : Prop :=
+  t.compacting = true → (t.flushAndMarkReasonClauses 0).2.notPorted = false →
+    Queue.ChainPre (t.flushAndMarkReasonClauses 0).2.queue.next (t.flushAndMarkReasonClauses 0).2.queue.first
+
+theorem reduceStartPre_start {t : Solver} (h : ReduceStartPre t) :
+    t.compacting = true → (t.flushAndMarkReasonClauses (if t.compacting then 0 else t.firstReducible)).2.notPorted = false →
+      Queue.ChainPre (t.flushAndMarkReasonClauses (if t.compacting then 0 else t.firstReducible)).2.queue.next
+        (t.flushAndMarkReasonClauses (if t.compacting then 0 else t.firstReducible)).2.queue.first := by
+  intro hc
+  simp only [hc, ite_true]
+  exact h hc
+
+/-- `kissat_reduce` (reduce.c) after the tier limits. -/
+def reduceStart (s : Solver) (hk : ReduceHooks) (h : ReduceStartPre s) : Solver :=
   let compact := s.compacting
   let start := if compact then 0 else s.firstReducible
-  let s := if start != INVALID_REF then s.reduceFrom compact start else s
+  if start != INVALID_REF then s.reduceFrom compact start hk (reduceStartPre_start h) else s
+
+/-- The precondition of `kissat_reduce` (erased): when compacting, the queue after flushing is a
+  chain from `first`. -/
+def ReducePre (s : Solver) : Prop := ReduceStartPre (INC! s reductions).computeAndSetTierLimits
+
+/-- Port of `kissat_reduce` (reduce.c). -/
+def reduce (s : Solver) (hk : ReduceHooks) (h : ReducePre s) : UInt32 × Solver :=
+  let s := ((INC! s reductions).computeAndSetTierLimits).reduceStart hk h
   let s := s.classify
   let s := if !s.inconsistent then s.updateReduceLimit else s
   let s := { s with last := { s.last with conflictsReduce := s.nConflicts } }

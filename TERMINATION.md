@@ -135,8 +135,14 @@ precondition and recurse on a measure, without fuel:
 * `walkPrevAssigned` (`last_enqueued_unassigned_variable`): `WalkPre` says the `prev` chain
   reaches a literal of value 0. The measure is the number of steps to it. The queue links the
   active variables back to `DISCONNECT` (`QL`), whose literal is out of range (value 0).
+* `cqLoop` (the first loop of `compact_queue`, 2026-12-07): `ChainPre` says the `next` chain
+  from the current variable reaches `DISCONNECT`. The measure is the number of steps to it; the
+  write to the previous link does not touch the rest of the chain (`cqStep_pre`). The
+  precondition comes from `kissat_reduce` (`ReducePre`: after flushing, the queue links the
+  active variables, `DecF.ql`), through queue frames of the collection steps (`ReduceHooks`).
 
 The decision procedures take these preconditions as `DecPre`. `Procedures (I)` has a `decPre`
-hook and passes the trigger proofs to the procedures. Rephasing passes `WarmKeep` (warm-up
+hook and passes the trigger proofs to the procedures; `mkProcedures` also takes `ReducePre` and
+`ReduceHooks`. Rephasing passes `WarmKeep` (warm-up
 decisions and propagations keep `warming` and `stable`) down to the walk and the warm-up.
 `Exec/Hooks.lean` proves the hooks for the search loop.

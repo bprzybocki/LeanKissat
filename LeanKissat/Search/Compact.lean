@@ -128,34 +128,28 @@ def compactLiteralsLoop (s : Solver) : Solver := Id.run do
     target := target.set! dst (target.get! src)
   return { s with asg := a, flags := flags, phaseBest := best, phaseTarget := target }
 
-/-- Port of `compact_queue` (compact.c).
-  -- FUEL: the queue is an acyclic chain of distinct variables, so it has at most
-  `vars` elements (`fuel = vars + 1`). -/
-def compactQueue (s : Solver) : Solver := Id.run do
-  let mut q := s.queue
+/-- The first loop of `compact_queue` (compact.c):
+  `for (unsigned idx; !DISCONNECTED (idx = *p); p = &links[idx].next)`, where `p` is
+  `&queue.first` (`pOld = none`) or `&links[pOld].next` and `idx` is the variable read through it.
+  The loop follows the `next` links, which reach `DISCONNECT` (`ChainPre`: C relies on the queue
+  being acyclic), and recurses on the number of steps to it. -/
+def cqLoop (s : Solver) (q : Queue) (pOld : Option UInt32) (prev idx : UInt32)
+    (h : Queue.ChainPre q.next idx) (hj : ∀ j, pOld = some j → q.next.get! j.toNat = idx) :
+    Queue × Option UInt32 × UInt32 :=
+  if hd : DISCONNECTED idx then (q, pOld, prev) else
+  let midx := s.mapIdx idx
+  let q' := (q.cqVisit idx midx prev).cqWrite pOld midx
+  cqLoop s q' (some idx) midx (q'.next.get! idx.toNat)
+    (Queue.cqStep_pre midx prev h (Queue.disconnect_of_not hd) hj).1 (fun _ e => by cases e; rfl)
+termination_by leastW h
+decreasing_by exact (Queue.cqStep_pre midx prev h (Queue.disconnect_of_not hd) hj).2 _
+
+/-- Port of `compact_queue` (compact.c). The queue is a chain from `first` (`ChainPre`). -/
+def compactQueue (s : Solver) (h : Queue.ChainPre s.queue.next s.queue.first) : Solver := Id.run do
+  let q := { s.queue with stamp := 0 }
   let s := { s with queue := {} }
-  q := { q with stamp := 0 }
-  -- `p` is either `&queue.first` (`pOld = none`) or `&links[pOld].next`
-  let mut pOld : Option UInt32 := none
-  let mut prev := DISCONNECT
-  for _ in [0:s.vars.toNat + 1] do
-    let idx := match pOld with
-      | none => q.first
-      | some j => q.next.get! j.toNat
-    if DISCONNECTED idx then break
-    let midx := s.mapIdx idx
-    let stamp := q.stamp + 1
-    q := { q with
-      prev := q.prev.set! idx.toNat prev
-      stamps := q.stamps.set! idx.toNat stamp
-      stamp := stamp }
-    if idx == q.searchIdx then
-      q := { q with searchIdx := midx, searchStamp := stamp }
-    prev := midx
-    q := match pOld with
-      | none => { q with first := midx }
-      | some j => { q with next := q.next.set! j.toNat midx }
-    pOld := some idx
+  let (q, pOld, prev) := cqLoop s q none DISCONNECT q.first h (fun _ e => by cases e)
+  let mut q := q
   q := { q with last := prev }
   q := match pOld with
     | none => { q with first := DISCONNECT }
@@ -274,9 +268,9 @@ def decreaseSize (s : Solver) : Solver :=
     phaseTarget := truncBytes s.phaseTarget n
     size := s.vars }
 
-/-- Port of `kissat_finalize_compacting` (compact.c). -/
-def finalizeCompacting (s : Solver) (vars : UInt32) (mfixed : Lit) : Solver := Id.run do
-  if vars == s.vars then return s
+/-- `kissat_finalize_compacting` (compact.c) up to `compact_queue`: the export map of the dropped
+  variables, the trail, the per-variable data and the units. -/
+def finalizeHead (s : Solver) (mfixed : Lit) : Solver := Id.run do
   let mut ex := s.exportMap
   let mut s := { s with exportMap := .empty }
   let mut first := true
@@ -289,16 +283,29 @@ def finalizeCompacting (s : Solver) (vars : UInt32) (mfixed : Lit) : Solver := I
   s := s.compactTrail
   s := s.compactLiteralsLoop
   if mfixed != INVALID_LIT then s := s.compactUnits mfixed
-  -- `memset` of `assigned`, `flags`, `values`, `watches` beyond `vars`: these
-  -- entries are dropped by `decreaseSize` below.
-  s := s.compactQueue
+  return s
+
+theorem finalizeHead_queue (s : Solver) (mfixed : Lit) : (s.finalizeHead mfixed).queue = s.queue := by
+  unfold finalizeHead; simp only [Id.run]; split <;> rfl
+
+/-- `kissat_finalize_compacting` (compact.c) from `compact_queue`. -/
+def finalizeTail (s : Solver) (vars : UInt32) (h : Queue.ChainPre s.queue.next s.queue.first) : Solver :=
+  let s := s.compactQueue h
   -- compact_stack (solver, &solver->sweep_schedule): empty outside of sweeping
-  s := s.compactScores vars
-  s := s.compactFrames
-  s := s.compactExport vars
-  s := s.compactBestAndTargetValues vars
-  s := { s with vars := vars }
-  return s.decreaseSize
+  let s := s.compactScores vars
+  let s := s.compactFrames
+  let s := s.compactExport vars
+  let s := s.compactBestAndTargetValues vars
+  let s := { s with vars := vars }
+  s.decreaseSize
+
+/-- Port of `kissat_finalize_compacting` (compact.c). The queue is a chain from `first`. -/
+def finalizeCompacting (s : Solver) (vars : UInt32) (mfixed : Lit)
+    (h : Queue.ChainPre s.queue.next s.queue.first) : Solver :=
+  if vars == s.vars then s else
+  -- `memset` of `assigned`, `flags`, `values`, `watches` beyond `vars`: these
+  -- entries are dropped by `decreaseSize`.
+  (s.finalizeHead mfixed).finalizeTail vars (by rw [finalizeHead_queue]; exact h)
 
 end Solver
 end LeanKissat

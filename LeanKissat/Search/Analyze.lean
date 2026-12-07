@@ -838,16 +838,22 @@ def analyzeStep (s : Solver) (conflict : CRef) : (Int ⊕ CRef) × Solver :=
       (.inr c, s.finishAnalysis)
     | (none, s) => (.inl 1, s.learnDeduced.finishAnalysis)
 
-/-- The analysis loop. Each extra round is caused by on-the-fly strengthening,
-  which removes a literal from an arena clause.
-  -- FUEL: bounded by the number of arena words plus one. -/
-def analyzeLoop (s : Solver) (conflict : CRef) (fuel : Nat) : Int × Solver :=
-  match fuel with
-  | 0 => (1, { s with overflowed := true })   -- unreachable (see FUEL); stop with `unknown`
-  | fuel + 1 =>
-    match s.analyzeStep conflict with
-    | (.inl r, s) => (r, s)
-    | (.inr c, s) => analyzeLoop s c fuel
+/-- The analysis loop (`do … while (!res)` in `kissat_analyze`). Each further round analyzes the
+  conflict produced by on-the-fly strengthening, which counts a conflict (`INC (conflicts)`), so
+  the loop recurses on `2^64 - CONFLICTS`. Documented change (as in the search loop): when
+  `CONFLICTS` wraps around past `2^64` the analysis stops with `unknown` (`overflowed`); C keeps
+  running with the wrapped counter. -/
+def analyzeLoop (s : Solver) (conflict : CRef) : Int × Solver :=
+  match _h : s.analyzeStep conflict with
+  | (.inl r, s') => (r, s')
+  | (.inr c, s') =>
+    if _hw : s'.nConflicts ≤ s.nConflicts then (1, { s' with overflowed := true })
+    else analyzeLoop s' c
+termination_by 2 ^ 64 - s.nConflicts.toNat
+decreasing_by
+  simp only [UInt64.le_iff_toNat_le, Nat.not_le] at _hw
+  have := UInt64.toNat_lt s'.nConflicts
+  omega
 
 /-- The average updates at the start of `kissat_analyze`. -/
 def updateAnalysisAverages (s : Solver) : Solver :=
@@ -859,7 +865,7 @@ def updateAnalysisAverages (s : Solver) : Solver :=
 def analyze (s : Solver) (conflict : CRef) : UInt32 × Solver :=
   if s.inconsistent then (20, s) else
   let s := if !s.probing then s.updateAnalysisAverages else s
-  let (res, s) := s.analyzeLoop conflict (s.arena.words.size + 1)
+  let (res, s) := s.analyzeLoop conflict
   (if res > 0 then 0 else 20, s)
 
 end Solver

@@ -1114,39 +1114,43 @@ theorem analyze_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} (h :
   have hcr0 : CRel s s1 := ⟨hinc1, IrrMono.of_eq hq.same.asg hq.same.arena hq.same.watches, hq.marks,
     fun hl => hl.congr hq.ll (by unfold refsL; rw [hq.same.arena]),
     fun r hr => by unfold refsL at *; rw [hq.same.arena]; exact hr, fun ha => ActInv.of_key hq.actKey ha, hq.xinv⟩
-  have hloop : ∀ fuel (t : Solver) (c : CRef), AStepPre Φ t c → CRel s t →
-      ((t.analyzeLoop c fuel).1 = -1 → ¬ ∃ β, Φ β) ∧ ((t.analyzeLoop c fuel).1 = 1 ∨ (t.analyzeLoop c fuel).1 = -1) ∧
-      ((t.analyzeLoop c fuel).1 = 1 → (t.analyzeLoop c fuel).2.overflowed = true ∨
-        (t.analyzeLoop c fuel).2.outOfResources = true ∨ CleanOut Φ s (t.analyzeLoop c fuel).2) := by
-    intro fuel
-    induction fuel with
-    | zero => intro t c _ _; exact ⟨fun e => by simp [analyzeLoop] at e, Or.inl rfl, fun _ => Or.inl rfl⟩
-    | succ n ih =>
-      intro t c ht hr
+  have hloop : ∀ (t : Solver) (c : CRef), AStepPre Φ t c → CRel s t →
+      ((t.analyzeLoop c).1 = -1 → ¬ ∃ β, Φ β) ∧ ((t.analyzeLoop c).1 = 1 ∨ (t.analyzeLoop c).1 = -1) ∧
+      ((t.analyzeLoop c).1 = 1 → (t.analyzeLoop c).2.overflowed = true ∨
+        (t.analyzeLoop c).2.outOfResources = true ∨ CleanOut Φ s (t.analyzeLoop c).2) := by
+    intro t c
+    fun_induction analyzeLoop t c with
+    | case1 t c r t' heq =>
+      intro ht hr
       have hstep := analyzeStep_spec ht
-      have e : t.analyzeLoop c (n + 1) = match t.analyzeStep c with
-          | (.inl r, t') => (r, t') | (.inr c', t') => t'.analyzeLoop c' n := rfl
-      rw [e]
-      generalize t.analyzeStep c = R at hstep ⊢
-      obtain ⟨rr, t'⟩ := R
+      rw [heq] at hstep
       obtain ⟨o1, o2, o3⟩ := hstep
-      dsimp only at o1 o2 o3
-      rcases o2 with e | e | ⟨c', e, hpre, hcr⟩
-      · subst e
-        dsimp only
+      dsimp only at o1 o2 o3 ⊢
+      rcases o2 with e | e | ⟨c', e, _, _⟩
+      · cases e
         refine ⟨fun e => by simp at e, Or.inl rfl, fun _ => ?_⟩
         rcases o3 rfl with h' | h' | co
         · exact Or.inl h'
         · exact Or.inr (Or.inl h')
         · exact Or.inr (Or.inr (hr.cleanOut co))
-      · subst e
-        dsimp only
+      · cases e
         exact ⟨fun _ => o1 rfl, Or.inr rfl, fun e => by simp at e⟩
-      · subst e
-        dsimp only
-        exact ih t' c' hpre (hr.trans hcr)
-  obtain ⟨l1, l2, l3⟩ := hloop (s1.arena.words.size + 1) s1 c h1 hcr0
-  generalize s1.analyzeLoop c (s1.arena.words.size + 1) = R at l1 l2 l3 ⊢
+      · cases e
+    | case2 t c c' t' heq _ =>
+      intro _ _
+      exact ⟨fun e => by simp at e, Or.inl rfl, fun _ => Or.inl rfl⟩
+    | case3 t c c' t' heq _ ih =>
+      intro ht hr
+      have hstep := analyzeStep_spec ht
+      rw [heq] at hstep
+      obtain ⟨-, o2, -⟩ := hstep
+      rcases o2 with e | e | ⟨c'', e, hpre, hcr⟩
+      · cases e
+      · cases e
+      · cases e
+        exact ih hpre (hr.trans hcr)
+  obtain ⟨l1, l2, l3⟩ := hloop s1 c h1 hcr0
+  generalize s1.analyzeLoop c = R at l1 l2 l3 ⊢
   obtain ⟨r, t⟩ := R
   dsimp only at l1 l2 l3 ⊢
   rcases l2 with e | e

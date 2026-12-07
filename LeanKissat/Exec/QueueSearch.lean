@@ -9,8 +9,9 @@ variable: `kissat_update_queue` in `add_unassigned_variable_back_to_queue` (back
 `last_enqueued_unassigned_variable` (decide.c) along `prev` finds an unassigned variable in
 focused mode (C asserts `solver->unassigned`).
 
-`QV`: the stamps increase along the queue, the search stamp is the stamp of the search cursor,
-and in focused mode every active variable with a larger stamp is assigned.
+`QV`: the stamps increase along the queue, are positive and bounded by `queue.stamp`, the search
+stamp is the stamp of the search cursor (0 if it is disconnected), and in focused mode every
+active variable with a larger stamp is assigned.
 -/
 
 namespace LeanKissat
@@ -24,8 +25,12 @@ structure QV (s : Solver) : Prop where
     s.queue.searchStamp = s.queue.stamps.get! s.queue.searchIdx.toNat
   focused : s.stable = false → ∀ v, v < s.vars.toNat → actF s.flags v = true →
     s.queue.searchStamp < s.queue.stamps.get! v → asgF s.asg v = true
-  disc : s.stable = false → s.queue.searchIdx = DISCONNECT →
-    ∀ v, v < s.vars.toNat → actF s.flags v = true → asgF s.asg v = true
+  /-- `queue.stamp` is the largest stamp (`++queue->stamp` in `kissat_enqueue_links`) -/
+  top : ∀ v, v < s.vars.toNat → actF s.flags v = true → s.queue.stamps.get! v ≤ s.queue.stamp
+  /-- stamps start at 1 (also after `kissat_reassign_queue_stamps`) -/
+  pos : ∀ v, v < s.vars.toNat → actF s.flags v = true → 0 < s.queue.stamps.get! v
+  /-- a disconnected cursor has stamp 0 (`kissat_dequeue`) -/
+  dzero : s.stable = false → s.queue.searchIdx = DISCONNECT → s.queue.searchStamp = 0
 
 end Solver
 

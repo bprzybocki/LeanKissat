@@ -68,12 +68,27 @@ theorem withLR_core (hLs : L.size = s.asg.aLevel.size) : (withLR s T L R B).Core
   · unfold Sizes; dsimp only; rw [hLs]; exact hc.sizes
   · intro j; exact hc.domain j
 
-omit hR hB in
 theorem withLR_levelOK (hl : s.LevelOK) : (withLR s T L R B).LevelOK := by
   have eFr : (withLR s T L R B).framesL = s.framesL := rfl
   have eP : (withLR s T L R B).pushLevel = s.pushLevel := rfl
   refine ⟨fun l ht => ?_, fun p l hp => ?_, hl.sorted, hl.len, hl.framesLe, by rw [withLR_trailL hT]; exact hl.propLe,
-    hl.strict, by rw [withLR_trailL hT]; exact hl.framesLt, hl.frames0, hl.fsz⟩
+    hl.strict, by rw [withLR_trailL hT]; exact hl.framesLt, hl.frames0, hl.fsz, ?_⟩
+  rotate_left 2
+  · obtain ⟨D1, D2⟩ := hl.dec
+    refine ⟨fun l ht hp hb hr => ?_, fun L' h0 hLn => ?_⟩
+    · rw [withLR_isTrue] at ht
+      have e1 := withLR_lvl (T := T) (R := R) (B := B) hc hL (Or.inl ht)
+      have e2 : (withLR s T L R B).isBinaryReason (IDX l) = s.isBinaryReason (IDX l) := by
+        unfold isBinaryReason abit abits; dsimp only; rw [hB]
+      have e3 : (withLR s T L R B).reasonIdx (IDX l) = s.reasonIdx (IDX l) :=
+        withLR_reasonOf (T := T) (L := L) (B := B) hc hR (Or.inl ht)
+      rw [e1] at hp ⊢; rw [e2] at hb; rw [e3] at hr
+      obtain ⟨f, hf1, hf2⟩ := D1 l ht hp hb hr
+      exact ⟨f, hf1, by rw [withLR_trailL hT]; exact hf2⟩
+    · obtain ⟨f, hf1, hf2, hf3⟩ := D2 L' h0 hLn
+      have hd : s.IsTrue (s.frameDecision.get! L') := hc.trailTrue _ (List.mem_of_getElem? hf2)
+      exact ⟨f, hf1, by rw [withLR_trailL hT]; exact hf2,
+        by rw [withLR_lvl (T := T) (R := R) (B := B) hc hL (Or.inl hd)]; exact hf3⟩
   · rw [withLR_isTrue] at ht; rw [withLR_lvl hc hL (Or.inl ht)]; exact hl.trueLe l ht
   · rw [withLR_trailL hT] at hp
     have ht : s.IsTrue l := hc.trailTrue l (List.mem_of_getElem? hp)
@@ -114,7 +129,7 @@ theorem withLR_invSAt {P : Nat} {c : List Lit} (h : s.InvSAt P c) : (withLR s T 
 
 theorem withLR_sinv {Φ : (Nat → Bool) → Prop} (hs : SInv Φ s) (hLs : L.size = s.asg.aLevel.size)
     (hRs : R.size = s.asg.aReason.size) (hBs : B.size = s.asg.aBits.size) : SInv Φ (withLR s T L R B) := by
-  refine ⟨withLR_core hT hc hL hLs, withLR_levelOK hT hc hL hs.levelOK,
+  refine ⟨withLR_core hT hc hL hLs, withLR_levelOK hT hc hL hR hB hs.levelOK,
     WatchStruct.congr (s := s) rfl rfl rfl rfl hs.ws, hs.layout, fun l ht hl => ?_, fun l ht hl => ?_, ?_, hs.db, fun l ht hl hb => ?_⟩
   · rw [withLR_isTrue] at ht; rw [withLR_lvl hc hL (Or.inl ht)] at hl
     exact withLR_reasonAt hT hc hL hR hB ht (hs.reasons l ht hl)

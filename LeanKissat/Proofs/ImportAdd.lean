@@ -255,6 +255,7 @@ theorem body_unit {Φ : (Nat → Bool) → Prop} {base s : Solver} {c : CNF.Clau
   have hu_eq : s.originalUnit x = s.assign s.probing 0 false x UNIT_REASON := rfl
   rw [hu_eq]
   obtain ⟨a1, a2, a3, a4⟩ := assign_sinv hs (probing := s.probing) (k := 0) (bb := false) (rr := UNIT_REASON)
+    (hnd := fun h0 => absurd rfl h0)
     hxv' hun (by simp) (fun h0 => absurd rfl h0) (fun _ => himp)
   have hlev : (s.assign s.probing 0 false x UNIT_REASON).level = 0 := by rw [a3.level]; show s.level = 0; rw [hS.level, hb.level]
   rw [ite_eq_left (by simp [hlev])]

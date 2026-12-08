@@ -551,7 +551,7 @@ theorem backtrack_specQ {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInvA 
   have hTN : (s.trailL.take N).length = N := by
     rw [List.length_take]; have := length_trailL s; omega
   have hlevel : t.LevelOK := by
-    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
     · intro l hl; rw [tL, elvl]; exact (hTlvl l hl).1
     · intro p l hp
       rw [eTr] at hp
@@ -572,6 +572,42 @@ theorem backtrack_specQ {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInvA 
       have := lt_of_mem_take_strict hL.strict hfl hf; rw [hN] at this; omega
     · rw [tFr, U32Vec.size_shrink]; have := hL.frames0; omega
     · rw [tFd, tFr, U32Vec.size_shrink, U32Vec.size_shrink, hL.fsz]
+    · -- the decisions of the kept levels are kept, at their frame starts
+      have eRea : t.asg.aReason = s.asg.aReason := by rw [tA]; exact bRea
+      have eBit : t.asg.aBits = s.asg.aBits := by rw [tA]; exact bBit
+      have hfN : ∀ L, 0 < L → L ≤ newLevel.toNat → ∀ f, s.framesL[L - 1]? = some f →
+          t.framesL[L - 1]? = some f ∧ f < N := by
+        intro L hL0 hLn f hf
+        have hlt : L - 1 < newLevel.toNat := by omega
+        refine ⟨by rw [eFr, List.getElem?_take, ite_eq_left hlt]; exact hf, ?_⟩
+        have hmem : f ∈ s.framesL.take newLevel.toNat := by
+          rw [List.mem_iff_getElem?]; exact ⟨L - 1, by rw [List.getElem?_take, ite_eq_left hlt]; exact hf⟩
+        have := lt_of_mem_take_strict hL.strict hfl hmem; rw [hN] at this; exact this
+      have htN : ∀ f, f < N → t.trailL[f]? = s.trailL[f]? := by
+        intro f hf
+        rw [eTr, List.getElem?_append_left (by rw [hTN]; exact hf), List.getElem?_take, ite_eq_left hf]
+      obtain ⟨D1, D2⟩ := hL.dec
+      refine ⟨fun l ht hp hb hr => ?_, fun L hL0 hLn => ?_⟩
+      · have hs' : s.IsTrue l := ((eT l).mp ht).2
+        rw [elvl] at hp
+        have hb' : s.isBinaryReason (IDX l) = false := by
+          have : t.isBinaryReason (IDX l) = s.isBinaryReason (IDX l) := by
+            simp only [isBinaryReason, abit, abits, eBit]
+          rw [← this]; exact hb
+        have hr' : s.reasonIdx (IDX l) = DECISION_REASON := by
+          have : t.reasonIdx (IDX l) = s.reasonIdx (IDX l) := by simp only [reasonIdx, eRea]
+          rw [← this]; exact hr
+        obtain ⟨f, hf1, hf2⟩ := D1 l hs' hp hb' hr'
+        have hle := (hTlvl l ht).1
+        obtain ⟨g1, g2⟩ := hfN (s.lvl l) hp hle f hf1
+        rw [elvl]
+        exact ⟨f, g1, by rw [htN f g2]; exact hf2⟩
+      · rw [tL] at hLn
+        obtain ⟨f, hf1, hf2, hf3⟩ := D2 L hL0 (by omega)
+        obtain ⟨g1, g2⟩ := hfN L hL0 hLn f hf1
+        have hd : t.frameDecision.get! L = s.frameDecision.get! L := by
+          rw [tFd, U32Vec.get!_shrink, ite_eq_left (by omega)]
+        refine ⟨f, g1, by rw [hd, htN f g2]; exact hf2, by rw [hd, elvl]; exact hf3⟩
   have hbts := tS.trans bs
   have tWa : t.watches = s.watches := hbts.watches
   have tAr : t.arena = s.arena := hbts.arena

@@ -693,7 +693,7 @@ theorem gsame_colPre {Φ : (Nat → Bool) → Prop} {u v : Solver} {start : Ref}
   have hcore : v.Core := core_congr ea ev hs.core
   have hlev : v.LevelOK := by
     have hl := hs.levelOK
-    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, DecOK.congr ea eFT eFD eLv hl.dec⟩
     · rw [hT, hL, eLv]; exact hl.trueLe
     · rw [hTr, hL, hPL]; exact hl.pushLe
     · rw [hFr]; exact hl.sorted

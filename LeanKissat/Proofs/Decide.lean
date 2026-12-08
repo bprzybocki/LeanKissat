@@ -364,7 +364,7 @@ theorem pushAssign_spec {Φ : (Nat → Bool) → Prop} {s W : Solver} (hs : SInv
     · simp
     · intro f hf; have := hL.framesLt f hf; simp; omega
   have hlevel : t.LevelOK := by
-    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
     · intro l htl
       rw [eT, hVT] at htl; rw [eL, hVL, tLv]
       have : (s.level + 1).toNat = s.level.toNat + 1 := by rw [UInt32.toNat_add]; simp; omega
@@ -407,6 +407,65 @@ theorem pushAssign_spec {Φ : (Nat → Bool) → Prop} {s W : Solver} (hs : SInv
       · simp at hf; simp; omega
     · rw [tFT]; unfold pushFrame; simp [U32Vec.size_push]
     · rw [tFD, tFT]; unfold pushFrame; simp [U32Vec.size_push, hfd, hft, hL.fsz]
+    · -- the new decision is the literal at the start of the new level
+      have hlenF : s.framesL.length = s.level.toNat := hL.len
+      have hfdsz : s.frameDecision.size = s.level.toNat + 1 := by
+        rw [hL.fsz]; have h1 : s.framesL.length = s.frameTrail.size - 1 := by simp [framesL]
+        have := hL.frames0; omega
+      have hlvN : (s.level + 1).toNat = s.level.toNat + 1 := by rw [UInt32.toNat_add]; simp; omega
+      have eFD : t.frameDecision = s.frameDecision.push lit := by rw [tFD]; unfold pushFrame; rw [hfd]
+      have hne_var : ∀ l, s.IsTrue l → IDX l ≠ IDX lit := by
+        intro l hlt e
+        rcases (IDX_eq_iff l lit).mp e with rfl | rfl
+        · exact hun.1 hlt
+        · have := (hs.core.valCons (NOT lit)).1.mp hlt; rw [NOT_NOT] at this; exact hun.2 this
+      have eB : ∀ l, t.isBinaryReason (IDX l) = V.isBinaryReason (IDX l) := by
+        intro l; simp only [isBinaryReason, abit, abits, hTA]
+      have eR : ∀ l, t.reasonIdx (IDX l) = V.reasonIdx (IDX l) := by intro l; simp only [reasonIdx, hTA]
+      obtain ⟨D1, D2⟩ := hL.dec
+      refine ⟨fun l htl hpos hb hr => ?_, fun L h0 hLn => ?_⟩
+      · rw [eT, hVT] at htl
+        rw [eL, hVL] at hpos ⊢
+        rcases htl with rfl | ⟨_, htl⟩
+        · rw [ite_eq_left rfl, hkN]
+          refine ⟨s.trailL.length, ?_, ?_⟩
+          · rw [hframes, show s.level.toNat + 1 - 1 = s.framesL.length by omega, List.getElem?_append_right
+              (Nat.le_refl _)]; simp
+          · rw [eTr, List.getElem?_append_right (Nat.le_refl _)]; simp
+        · have hne := hne_var l htl
+          have hb' : s.isBinaryReason (IDX l) = false := by
+            have := assign_binOf_ne (s := s) (probing := probing) (level := W.level) (binary := false)
+              (reason := DECISION_REASON) l hne
+            rw [hV] at this; rw [eB] at hb; exact this.symm.trans hb
+          have hr' : s.reasonIdx (IDX l) = DECISION_REASON := by
+            have := assign_reasonOf_ne (s := s) (probing := probing) (level := W.level) (binary := false)
+              (reason := DECISION_REASON) l hne
+            rw [hV] at this; rw [eR] at hr; exact this.symm.trans hr
+          rw [ite_eq_right hne] at hpos ⊢
+          obtain ⟨f, hf1, hf2⟩ := D1 l htl hpos hb' hr'
+          have hle := hL.trueLe l htl
+          refine ⟨f, ?_, ?_⟩
+          · rw [hframes, List.getElem?_append_left (by omega)]; exact hf1
+          · rw [eTr, List.getElem?_append_left (List.getElem?_eq_some_iff.mp hf2).1]; exact hf2
+      · rw [tLv, hlvN] at hLn
+        by_cases hLe : L ≤ s.level.toNat
+        · obtain ⟨f, hf1, hf2, hf3⟩ := D2 L h0 hLe
+          have hd : t.frameDecision.get! L = s.frameDecision.get! L := by
+            rw [eFD, U32Vec.get!_push, ite_eq_left (by omega)]
+          have hdT : s.IsTrue (s.frameDecision.get! L) := hs.core.trailTrue _ (List.mem_of_getElem? hf2)
+          refine ⟨f, ?_, ?_, ?_⟩
+          · rw [hframes, List.getElem?_append_left (by omega)]; exact hf1
+          · rw [hd, eTr, List.getElem?_append_left (List.getElem?_eq_some_iff.mp hf2).1]; exact hf2
+          · rw [hd, eL, hVL, ite_eq_right (hne_var _ hdT)]; exact hf3
+        · have hL1 : L = s.level.toNat + 1 := by omega
+          subst hL1
+          have hd : t.frameDecision.get! (s.level.toNat + 1) = lit := by
+            rw [eFD, U32Vec.get!_push, ite_eq_right (by omega), ite_eq_left (by omega)]
+          refine ⟨s.trailL.length, ?_, ?_, ?_⟩
+          · rw [hframes, show s.level.toNat + 1 - 1 = s.framesL.length by omega, List.getElem?_append_right
+              (Nat.le_refl _)]; simp
+          · rw [hd, eTr, List.getElem?_append_right (Nat.le_refl _)]; simp
+          · rw [hd, eL, hVL, ite_eq_left rfl, hkN]
   have eLive : ∀ r, t.LiveRef r ↔ V.LiveRef r := by intro r; simp [LiveRef, refsL, tA, hVs.1]
   have eCl : ∀ r, t.clauseL r = V.clauseL r := by intro r; simp [clauseL, tA, hVs.1]
   have eB : ∀ a b, t.BinWatched a b ↔ V.BinWatched a b := by

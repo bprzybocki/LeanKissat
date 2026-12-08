@@ -785,7 +785,9 @@ theorem finalize_np (X : Solver) (v : UInt32) (m : Lit) : (X.finalizeCompactingP
     exact this
 
 theorem collect_ren {Φ : (Nat → Bool) → Prop} {u : Solver} {Q : List Ref} (h : CmpPre Φ u)
-    (hC : ColPre Φ u 0 [] Q) :
+    (hC : ColPre Φ u 0 [] Q)
+    (hfu : ∀ j < u.vars.toNat, keepV u.flags j = true → fixF u.flags j = false →
+      ∀ i < u.units.size, (u32ToInt (u.units.get! i)).natAbs ≠ (u.exportMap.get! j).toNat) :
     (u.sparseCollectP true 0).notPorted = true ∨
     ∃ M : Lit → Lit, (∀ x, (IDX x).toNat < u.vars.toNat →
         M x = if keepV u.flags (IDX x).toNat then newLit u.flags x else INVALID_LIT) ∧
@@ -816,7 +818,9 @@ theorem collect_ren {Φ : (Nat → Bool) → Prop} {u : Solver} {Q : List Ref} (
     have := congrArg Solver.importBits F1; exact this
   have u2E : ((cu1 u st).flushAllWatchedClausesMap 0).exportMap = st.2.2.1 := by
     have := congrArg Solver.exportMap F1; exact this
-  generalize (cu1 u st).flushAllWatchedClausesMap 0 = u2 at hcp hiK F5 F6 u2L u2B u2E ⊢
+  have u2U : ((cu1 u st).flushAllWatchedClausesMap 0).units = u.units := by
+    have := congrArg Solver.units F1; exact this
+  generalize (cu1 u st).flushAllWatchedClausesMap 0 = u2 at hcp hiK F5 F6 u2L u2B u2E u2U ⊢
   generalize (u.flushAllWatchedClauses 0).sparseSweepGarbageClauses 0 mapLiteralNoCompact = ra at hcp hsw ⊢
   generalize u2.sparseSweepGarbageClauses 0 (cu1 u st).mapLiteral = rb at hcp hiK ⊢
   obtain ⟨res, a2⟩ := ra
@@ -848,6 +852,8 @@ theorem collect_ren {Φ : (Nat → Bool) → Prop} {u : Solver} {Q : List Ref} (
   have hik2 : u3.importBits = st.2.1 := by have := congrArg (fun p => p.2.1) hiK; simpa [impK] using this.trans u2B
   have hik3 : u3.exportMap = st.2.2.1 := by have := congrArg (fun p => p.2.2.1) hiK; simpa [impK] using this.trans u2E
   have hik4 : u3.flags = u2.flags := by have := congrArg (fun p => p.2.2.2.1) hiK; simpa [impK] using this
+  have hik5 : u3.units = u.units := by
+    have := congrArg (fun p => p.2.2.2.2.2) hiK; simp only [impK] at this; rw [this, u2U]
   have hfa : actF u3.flags = actF u.flags := by rw [hik4, F5]
   have hfx : fxS u3.flags = fxS u.flags := by rw [hik4, F6]
   have hfs : u.vars.toNat ≤ u3.flags.size := by
@@ -861,7 +867,7 @@ theorem collect_ren {Φ : (Nat → Bool) → Prop} {u : Solver} {Q : List Ref} (
     · exact finalize_ren_same hI h.em rfl h.el h.fna hik1 hik2 hik3 hfa hfx hPost' sV sA sX sCh hO.shr sTr sSz hfs sWs
         sV0 (h.swout_br hO) hhi h.act.bound hall
     · exact finalize_ren hI h.em rfl h.el h.fna hik1 hik2 hik3 hfa hfx hPost' sV sA sX sCh hO.shr sTr sNd sOn sSz
-        hfs sWs hall
+        hfs sWs hall (by rw [hik5]; exact hfu)
   have hMc : ∀ x, (IDX x).toNat < u.vars.toNat → ({ u3 with exportMap := clearExport u3 } : Solver).mapLiteral x =
       if keepV u.flags (IDX x).toNat then newLit u.flags x else INVALID_LIT :=
     fun x hx => mapLiteral_clear hI h.em h.el h.fna hik1 hik2 hik3 ((stripC_vars hPost.strip).trans sV) hfa hfx x hx

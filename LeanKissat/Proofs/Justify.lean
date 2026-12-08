@@ -392,6 +392,67 @@ theorem assign_binOf_self (h : s.ReasonSizes) (hl : s.ValidLit lit) (hk : level 
   generalize (reason == UNIT_REASON) = c
   cases binary <;> cases c <;> decide
 
+/-- A root-level assignment records the unit reason. -/
+theorem assign_reasonOf_root (h : s.ReasonSizes) (hl : s.ValidLit lit) :
+    (s.withAssign probing 0 binary lit reason).reasonOf lit = UNIT_REASON := by
+  simp only [reasonOf, reasonIdx, withAssign, Asg.assign]
+  have : (IDX lit).toNat < s.asg.aReason.size := by unfold ValidLit at hl; have := h.1; omega
+  rw [U32Vec.get!_set!_self _ _ _ this]
+  by_cases e : reason = UNIT_REASON
+  · subst e; bv_k
+  · have : (reason == UNIT_REASON) = false := by simpa using e
+    simp only [this]
+    bv_k
+
+/-- An assignment that is not a decision keeps `DecOK`. -/
+theorem decOK_withAssign (hc : s.Core) (hdo : s.DecOK) (hrs : s.ReasonSizes) (hl : s.ValidLit lit)
+    (hun : ¬ s.IsTrue lit ∧ ¬ s.IsFalse lit) (hnd : level ≠ 0 → binary = false → reason ≠ DECISION_REASON) :
+    (s.withAssign probing level binary lit reason).DecOK := by
+  have hs := hc.sizes
+  have htr := assign_trailL (s := s) (probing := probing) (level := level) (binary := binary) (lit := lit)
+    (reason := reason)
+  have eFr : (s.withAssign probing level binary lit reason).framesL = s.framesL := rfl
+  have hne_var : ∀ l, s.IsTrue l → IDX l ≠ IDX lit := by
+    intro l ht e
+    rcases (IDX_eq_iff l lit).mp e with e' | e'
+    · subst e'; exact hun.1 ht
+    · subst e'
+      exact hun.2 ((hc.valCons (NOT lit)).1.mp ht |> fun h => by rw [NOT_NOT] at h; exact h)
+  obtain ⟨D1, D2⟩ := hdo
+  refine ⟨fun l ht hp hb hr => ?_, fun L h0 hL => ?_⟩
+  · by_cases hidx : IDX l = IDX lit
+    · exfalso
+      have hll : l = lit := by
+        rcases (assign_isTrue hs hl l).mp ht with e | ⟨hne, ht'⟩
+        · exact e
+        · exact absurd hidx (hne_var l ht')
+      subst hll
+      have hk : level ≠ 0 := by
+        intro e; subst e; rw [assign_lvl hs hl, ite_eq_left rfl] at hp; simp at hp
+      have hr' : (s.withAssign probing level binary l reason).reasonOf l = DECISION_REASON := hr
+      have hb' : (s.withAssign probing level binary l reason).binOf l = false := hb
+      rw [assign_binOf_self hrs hl hk] at hb'
+      rw [assign_reasonOf_self hrs hl hk] at hr'
+      exact hnd hk hb' hr'
+    · have ht' : s.IsTrue l := by
+        rcases (assign_isTrue hs hl l).mp ht with e | ⟨_, ht'⟩
+        · subst e; exact absurd rfl hidx
+        · exact ht'
+      have hb' : s.binOf l = false := by rw [← assign_binOf_ne l hidx]; exact hb
+      have hr' : s.reasonOf l = DECISION_REASON := by rw [← assign_reasonOf_ne l hidx]; exact hr
+      have eL : (s.withAssign probing level binary lit reason).lvl l = s.lvl l := by
+        rw [assign_lvl hs hl, ite_eq_right hidx]
+      rw [eL] at hp ⊢
+      obtain ⟨f, hf1, hf2⟩ := D1 l ht' hp hb' hr'
+      refine ⟨f, by rw [eFr]; exact hf1, ?_⟩
+      rw [htr, List.getElem?_append_left (List.getElem?_eq_some_iff.mp hf2).1]; exact hf2
+  · obtain ⟨f, hf1, hf2, hf3⟩ := D2 L h0 hL
+    have hd : s.IsTrue (s.frameDecision.get! L) := hc.trailTrue _ (List.mem_of_getElem? hf2)
+    refine ⟨f, by rw [eFr]; exact hf1, ?_, ?_⟩
+    · rw [htr, List.getElem?_append_left (List.getElem?_eq_some_iff.mp hf2).1]; exact hf2
+    · show (s.withAssign probing level binary lit reason).lvl (s.frameDecision.get! L) = L
+      rw [assign_lvl hs hl, ite_eq_right (hne_var _ hd)]; exact hf3
+
 end
 
 end Solver

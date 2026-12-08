@@ -209,6 +209,9 @@ structure CollOut (u : Solver) (start : Ref) (P Q N : List Ref) (f : Solver) : P
     ∀ x, u.LiveRef x → u.arena.redundant x = false → x < start → x ≤ f.lastIrredundant
   frv : ∀ n ∈ N, f.arena.redundant n = true → f.firstReducible ≠ INVALID_REF ∧ f.firstReducible ≤ n
   frb : f.firstReducible = INVALID_REF ∨ f.firstReducible ∈ N
+  /-- the decision reasons after the collection were decision reasons before -/
+  dec : ∀ l, u.IsTrue l → 0 < u.lvl l → f.binOf l = false → f.reasonOf l = DECISION_REASON →
+    u.binOf l = false ∧ u.reasonOf l = DECISION_REASON
 
 theorem _root_.LeanKissat.Arena.LayoutTo.congr_hdr {a b : Arena} : ∀ {r : Ref} {e : Nat} {refs : List Ref}, LayoutTo a r e refs →
     (∀ x ∈ refs, a.word0 x = b.word0 x ∧ a.size x = b.size x ∧ a.shrunken x = false) → LayoutTo b r e refs := by
@@ -439,13 +442,38 @@ theorem collOut_of {Φ : (Nat → Bool) → Prop} {u : Solver} {start : Ref} {P 
     have h1 := hO.bsym a b
     have h2 := hw a b
     omega
+  have hdecF : ∀ l, u.IsTrue l → 0 < u.lvl l → f.binOf l = false → f.reasonOf l = DECISION_REASON →
+      u.binOf l = false ∧ u.reasonOf l = DECISION_REASON := by
+    intro l ht hl hb hr
+    have hTw : w.IsTrue l := by unfold IsTrue; rw [e2]; exact ht
+    have hLw : 0 < w.lvl l := by unfold lvl; rw [e2]; exact hl
+    have hRS := hO.reasons l hTw hLw
+    have eR : f.reasonOf l = t.reasonOf l := by unfold reasonOf reasonIdx; rw [hFt]
+    have eB : f.binOf l = t.binOf l := by unfold binOf isBinaryReason abit abits; rw [hFt]
+    have eRw : w.reasonOf l = u.reasonOf l := by unfold reasonOf reasonIdx; rw [e2]
+    have eBw : w.binOf l = u.binOf l := by unfold binOf isBinaryReason abit abits; rw [e2]
+    rw [eR] at hr; rw [eB] at hb
+    unfold RS at hRS
+    split at hRS
+    · exfalso
+      rcases hRS with ⟨h1, _⟩ | ⟨_, n, hn, h2, _⟩ | ⟨h1, _⟩
+      · simp at h1
+      · rw [h2] at hr
+        have hLN : f.LiveRef n := by
+          obtain ⟨_, _, _, _, _, hgar, _, _⟩ := hO.newCl n hn
+          obtain ⟨d0, _⟩ := hR.done n (by simp [hn])
+          exact ⟨by unfold refsL; rw [hch]; simp [hn], by unfold garbage; rw [flag_eq_of_word0 d0]; exact hgar⟩
+        exact liveRef_ne_decision hlay hLN hr
+      · rw [h1] at hb; simp at hb
+    · obtain ⟨h1, h2⟩ := hRS
+      exact ⟨by rw [← eBw, ← h2]; exact hb, by rw [← eRw, ← h1]; exact hr⟩
   refine ⟨hlay, hch, hNf, hpv, ?_, ?_, ?_, ?_, hR.words, by rw [hR.wsz, hO.wsz, f2], hfasg,
     by rw [hFt, hO.rsz.1, hO.rsz.2, e2]; exact ⟨rfl, rfl⟩, fun i b hb => ?_, ?_, ?_, hSF.vars, hSF.delayed,
     hSF.level, hSF.frameTrail, hSF.frameDecision, hSF.propagate, hSF.clause, hSF.flg, hSF.marks,
     by rw [← hll]; have := congrArg Solver.lastLearned hR.frame; exact this, hactF, hfxF,
     ⟨hSF.queue, hSF.scores, hSF.stable⟩, hSF.units,
     fun n hn => by unfold Arena.shrunken; rw [flag_eq_of_word0 (hR.done n hn).1]; exact hO.shr n hn, hbcnt,
-    fun n hn hnr => ?_, fun hv x hx hxr hxs => ?_, fun n hn hnr => ?_, ?_⟩
+    fun n hn hnr => ?_, fun hv x hx hxr hxs => ?_, fun n hn hnr => ?_, ?_, hdecF⟩
   rotate_right 4
   · rw [hfli]; rw [hfred n hn] at hnr; exact hK.liv n hn hnr
   · rw [hfli] at hv ⊢
@@ -1023,7 +1051,7 @@ theorem CollOut.final (hC : CollOut u start P Q N f) (h : ColPre Φ u start P Q)
     · intro j; rw [v1]; exact hc.domain j
   have hlev : f.LevelOK := by
     have hl := hs.levelOK
-    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
     · rw [eT, eL, hC.level]; exact hl.trueLe
     · rw [eTr, eL, eP]; exact hl.pushLe
     · rw [eFr]; exact hl.sorted
@@ -1034,6 +1062,13 @@ theorem CollOut.final (hC : CollOut u start P Q N f) (h : ColPre Φ u start P Q)
     · rw [eFr, eTr]; exact hl.framesLt
     · rw [hC.frameTrail]; exact hl.frames0
     · rw [hC.frameDecision, hC.frameTrail]; exact hl.fsz
+    · obtain ⟨D1, D2⟩ := hl.dec
+      refine ⟨fun l ht hp hb hr => ?_, fun L h0 hL => ?_⟩
+      · rw [eT] at ht; rw [eL] at hp ⊢
+        obtain ⟨b1, b2⟩ := hC.dec l ht hp hb hr
+        rw [eFr, eTr]; exact D1 l ht hp b1 b2
+      · rw [hC.level] at hL
+        rw [eFr, eTr, hC.frameDecision, eL]; exact D2 L h0 hL
   have hrs : f.ReasonSizes := by
     obtain ⟨r1, r2, r3, r5, r6⟩ := hs.rsizes
     refine ⟨by rw [hC.rsz.1, hC.vars]; exact r1, by rw [hC.rsz.2, hC.vars]; exact r2, fun j hj => ?_, ?_, ?_⟩

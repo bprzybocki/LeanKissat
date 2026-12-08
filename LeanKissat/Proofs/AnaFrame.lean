@@ -129,7 +129,7 @@ theorem AF.sinv {Φ : (Nat → Bool) → Prop} (hs : SInv Φ s) : SInv Φ t := b
     · unfold Sizes; rw [h.values, h.aLevel, h.vars]; exact hc.sizes
     · intro j; rw [h.values]; exact hc.domain j
   have hlevel : t.LevelOK := by
-    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
     · rw [h.isTrue, h.lvl, h.level]; exact hL.trueLe
     · rw [h.trailL, h.lvl, h.pushLevel]; exact hL.pushLe
     · rw [h.framesL]; exact hL.sorted
@@ -140,6 +140,8 @@ theorem AF.sinv {Φ : (Nat → Bool) → Prop} (hs : SInv Φ s) : SInv Φ t := b
     · rw [h.framesL, h.trailL]; exact hL.framesLt
     · rw [h.frameTrail]; exact hL.frames0
     · rw [h.frameDecision, h.frameTrail]; exact hL.fsz
+    · exact DecOK.of_eq h.isTrue (fun l => congrFun h.binOf l) (fun l => congrFun h.reasonOf l) h.lvl h.trailL
+        h.framesL h.frameDecision h.level hL.dec
   have hws : t.WatchStruct := by
     refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, by rw [h.entries]; exact hW.binCnt,
       fun l hl => by rw [h.entries]; rw [h.vars] at hl; exact hW.high l hl⟩
@@ -211,7 +213,7 @@ theorem AF.sinvA {Φ : (Nat → Bool) → Prop} (hs : SInvA Φ s) : SInvA Φ t :
     · unfold Sizes; rw [h.values, h.aLevel, h.vars]; exact hc.sizes
     · intro j; rw [h.values]; exact hc.domain j
   have hlevel : t.LevelOK := by
-    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
     · rw [h.isTrue, h.lvl, h.level]; exact hL.trueLe
     · rw [h.trailL, h.lvl, h.pushLevel]; exact hL.pushLe
     · rw [h.framesL]; exact hL.sorted
@@ -222,6 +224,8 @@ theorem AF.sinvA {Φ : (Nat → Bool) → Prop} (hs : SInvA Φ s) : SInvA Φ t :
     · rw [h.framesL, h.trailL]; exact hL.framesLt
     · rw [h.frameTrail]; exact hL.frames0
     · rw [h.frameDecision, h.frameTrail]; exact hL.fsz
+    · exact DecOK.of_eq h.isTrue (fun l => congrFun h.binOf l) (fun l => congrFun h.reasonOf l) h.lvl h.trailL
+        h.framesL h.frameDecision h.level hL.dec
   have hws : t.WatchStruct := by
     refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, by rw [h.entries]; exact hW.binCnt,
       fun l hl => by rw [h.entries]; rw [h.vars] at hl; exact hW.high l hl⟩

@@ -9,6 +9,32 @@ namespace Solver
 
 /-! ### Levels and frames -/
 
+/-- The decisions: a true literal of a positive level with the decision reason is the literal at
+  the start of its level on the trail, and the frame of every level records the literal at its
+  start, which is on that level (C's `FRAME (level).decision`). -/
+def DecOK (s : Solver) : Prop :=
+  (∀ l, s.IsTrue l → 0 < s.lvl l → s.isBinaryReason (IDX l) = false → s.reasonIdx (IDX l) = DECISION_REASON →
+    ∃ f, s.framesL[s.lvl l - 1]? = some f ∧ s.trailL[f]? = some l) ∧
+  (∀ L, 0 < L → L ≤ s.level.toNat → ∃ f, s.framesL[L - 1]? = some f ∧
+    s.trailL[f]? = some (s.frameDecision.get! L) ∧ s.lvl (s.frameDecision.get! L) = L)
+
+theorem DecOK.congr {s t : Solver} (ha : t.asg = s.asg) (hf : t.frameTrail = s.frameTrail)
+    (hd : t.frameDecision = s.frameDecision) (hl : t.level = s.level) (h : s.DecOK) : t.DecOK := by
+  simp only [DecOK, IsTrue, lvl, trailL, framesL, isBinaryReason, abit, abits, reasonIdx, ha, hf, hd, hl] at h ⊢
+  exact h
+
+theorem DecOK.of_eq {s t : Solver} (hT : t.IsTrue = s.IsTrue)
+    (hB : ∀ l, t.isBinaryReason (IDX l) = s.isBinaryReason (IDX l))
+    (hR : ∀ l, t.reasonIdx (IDX l) = s.reasonIdx (IDX l)) (hL : t.lvl = s.lvl) (hTr : t.trailL = s.trailL)
+    (hF : t.framesL = s.framesL) (hD : t.frameDecision = s.frameDecision) (hlev : t.level = s.level)
+    (h : s.DecOK) : t.DecOK := by
+  obtain ⟨D1, D2⟩ := h
+  refine ⟨fun l ht hp hb hr => ?_, fun L h0 hL' => ?_⟩
+  · rw [hT] at ht; rw [hB] at hb; rw [hR] at hr; rw [hL] at hp
+    rw [hL, hF, hTr]; exact D1 l ht hp hb hr
+  · rw [hlev] at hL'
+    rw [hF, hTr, hD, hL]; exact D2 L h0 hL'
+
 /-- Level bookkeeping (trail positions, frames, propagation pointer). -/
 structure LevelOK (s : Solver) : Prop where
   /-- true literals have level at most the current level -/
@@ -32,6 +58,8 @@ structure LevelOK (s : Solver) : Prop where
   /-- the decisions and trail positions of the frames are parallel (one stack of `frame`
     structs in C) -/
   fsz : s.frameDecision.size = s.frameTrail.size
+  /-- the decisions are the literals at the frame starts -/
+  dec : s.DecOK
 
 /-- Positions at or after the propagation pointer were pushed at the current level. -/
 theorem LevelOK.pushLevel_cur {s : Solver} (h : s.LevelOK) {p : Nat} (hp : s.propagate ≤ p) :

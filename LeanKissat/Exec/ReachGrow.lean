@@ -121,7 +121,9 @@ theorem g_sinv {Φ : (Nat → Bool) → Prop} (h : SInv Φ s) : SInv Φ (grownS 
       rw [growBytes_size, growU32_size]; omega
     · intro j; rw [g_values]; exact hc.domain j
   have hl := h.levelOK
-  refine ⟨hcore, ⟨?_, ?_, hl.sorted, hl.len, hl.framesLe, hl.propLe, hl.strict, hl.framesLt, hl.frames0, hl.fsz⟩,
+  refine ⟨hcore, ⟨?_, ?_, hl.sorted, hl.len, hl.framesLe, hl.propLe, hl.strict, hl.framesLt, hl.frames0, hl.fsz,
+      DecOK.of_eq eT (fun l => congrFun (g_binOf s ns) l) (fun l => congrFun (g_reasonOf s ns) l) eL eTr rfl rfl rfl
+        hl.dec⟩,
     ⟨?_, ?_, ?_, ?_, hW.delayed, ?_, hW.varsBound, by rw [eE]; exact hW.binCnt,
       fun l hl' => by rw [eE]; exact hW.high l hl'⟩, h.layout, ?_, ?_, ?_, ?_, ?_⟩
   · rw [eT, eL]; exact hl.trueLe

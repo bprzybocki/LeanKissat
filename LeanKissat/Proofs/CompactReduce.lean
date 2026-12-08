@@ -65,7 +65,7 @@ theorem compact_out {Φ : (Nat → Bool) → Prop} {u : Solver} {Q : List Ref} (
   have hinc : (u.sparseCollectP true 0).inconsistent = true → ¬ ∃ β, Φ β := by
     rw [compact_incons hP]; exact hS.incons
   refine ⟨hinc, ?_⟩
-  rcases collect_ren hP hC with hnp | ⟨M, hM, hR⟩
+  rcases collect_ren hP hC (units_ne_export hP hS.act.units) with hnp | ⟨M, hM, hR⟩
   · exact Or.inl (Or.inr (Or.inr hnp))
   obtain ⟨_, a2⟩ := collect_false_out hS hC (fun c _ _ => UInt32.le_iff_toNat_le.mpr (Nat.zero_le _))
   rcases a2 with hfa | ⟨hSa, hma, hfa, hfx, hvA, haV, haQ, haH, haS, Na, hNa, hNs⟩

@@ -16,8 +16,8 @@ open Arena
 
 
 /-- The fields compaction reads that the sweep does not change. -/
-def impK (s : Solver) : U32Vec × ByteArray × U32Vec × U32Vec × UInt32 :=
-  (s.importLit, s.importBits, s.exportMap, s.flags, s.vars)
+def impK (s : Solver) : U32Vec × ByteArray × U32Vec × U32Vec × UInt32 × U32Vec :=
+  (s.importLit, s.importBits, s.exportMap, s.flags, s.vars, s.units)
 
 theorem sweepBinary_impK (s : Solver) (dst src : Ref) (L : SweepLits) :
     impK (s.sweepBinary dst src L) = impK s := by
@@ -119,6 +119,30 @@ theorem compactFrames_fields (s : Solver) :
     s.compactFrames.flags = s.flags ∧ s.compactFrames.vars = s.vars ∧
     stripRen s.compactFrames = stripRen s := ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
 
+theorem compactFramesLoop_get (s : Solver) (d : U32Vec) (k L : Nat) :
+    (compactFramesLoop s d k).get! L = if k ≤ L ∧ L < d.size then s.mapLiteral (d.get! L) else d.get! L := by
+  fun_induction compactFramesLoop s d k with
+  | case1 d k hk ih =>
+    rw [ih, U32Vec.size_set!]
+    by_cases hL : k = L
+    · subst hL
+      rw [ite_eq_right (by omega), U32Vec.get!_set!_self _ _ _ hk, ite_eq_left ⟨Nat.le_refl _, hk⟩]
+    · rw [U32Vec.get!_set!_ne _ _ _ _ hL]
+      have e : (k + 1 ≤ L ∧ L < d.size) ↔ (k ≤ L ∧ L < d.size) := by omega
+      simp only [e]
+  | case2 d k hk => rw [ite_eq_right (by omega)]
+
+/-- `compact_frames` maps the decisions of the levels from 1. -/
+theorem compactFrames_get (s : Solver) (L : Nat) :
+    s.compactFrames.frameDecision.get! L =
+      if 1 ≤ L ∧ L < s.frameDecision.size then s.mapLiteral (s.frameDecision.get! L) else s.frameDecision.get! L := by
+  have e : s.compactFrames.frameDecision = compactFramesLoop s s.frameDecision 1 := by
+    unfold compactFrames
+    show (⟨_, _, _⟩ : U32Vec) = ⟨(compactFramesLoop s s.frameDecision 1).data,
+      (compactFramesLoop s s.frameDecision 1).size, (compactFramesLoop s s.frameDecision 1).hsize⟩
+    rw [U32Vec.mk.injEq]; exact ⟨rfl, (size_compactFramesLoop _ _ _).symm⟩
+  rw [e, compactFramesLoop_get]
+
 theorem compactExport_fields (s : Solver) (v : UInt32) :
     (s.compactExport v).asg = s.asg ∧ (s.compactExport v).arena = s.arena ∧ (s.compactExport v).watches = s.watches ∧
     (s.compactExport v).flags = s.flags ∧ (s.compactExport v).vars = s.vars ∧
@@ -186,6 +210,33 @@ theorem finTail_fields (S : Solver) (vars : UInt32) (mf : Lit) :
   · rw [d3, show ({ W with vars := vars } : Solver).watches = W.watches from rfl, w4, q3, u4, eU.2.2.2.1]
   · rw [d6, show ({ W with vars := vars } : Solver).marks = W.marks from rfl, w5, q6, u5, eU.2.2.2.2.1]
   · rw [d7, show stripRen ({ W with vars := vars } : Solver) = stripRen W from rfl, w6, q7, u6, eU.2.2.2.2.2]
+
+/-- The decisions after the tail of the finalization: mapped with the import map after
+  `compact_units`. -/
+theorem finTail_frames (S : Solver) (vars : UInt32) (mf : Lit) {L : Nat} (h1 : 1 ≤ L)
+    (h2 : L < S.frameDecision.size) :
+    (finTail S vars mf).frameDecision.get! L =
+      mapLit S.exportMap (if (mf != INVALID_LIT) = true then
+        (S.compactTrail.compactLiteralsLoop.compactUnits mf).importLit else S.importLit)
+        S.importBits (S.frameDecision.get! L) := by
+  rw [finTail_eq]
+  generalize hU : (if (mf != INVALID_LIT) = true then S.compactTrail.compactLiteralsLoop.compactUnits mf
+    else S.compactTrail.compactLiteralsLoop) = U
+  have eU : U.frameDecision = S.frameDecision ∧ U.exportMap = S.exportMap ∧ U.importBits = S.importBits ∧
+      U.importLit = (if (mf != INVALID_LIT) = true then
+        (S.compactTrail.compactLiteralsLoop.compactUnits mf).importLit else S.importLit) := by
+    rw [← hU]; by_cases hc : (mf != INVALID_LIT) = true
+    · rw [ite_eq_left hc, ite_eq_left hc]; exact ⟨rfl, rfl, rfl, rfl⟩
+    · rw [ite_eq_right hc, ite_eq_right hc]; exact ⟨rfl, rfl, rfl, rfl⟩
+  have eV : (U.compactQueueP.compactScores vars).frameDecision = U.frameDecision ∧
+      (U.compactQueueP.compactScores vars).exportMap = U.exportMap ∧
+      (U.compactQueueP.compactScores vars).importBits = U.importBits ∧
+      (U.compactQueueP.compactScores vars).importLit = U.importLit := by
+    rw [compactQueueP_with]; unfold compactScores; dsimp only [Id.run]; split <;> exact ⟨rfl, rfl, rfl, rfl⟩
+  generalize U.compactQueueP.compactScores vars = V at eV ⊢
+  show V.compactFrames.frameDecision.get! L = _
+  rw [compactFrames_get, eV.1, eU.1, ite_eq_left ⟨h1, h2⟩]
+  unfold mapLiteral; rw [eV.2.1, eV.2.2.1, eV.2.2.2, eU.2.1, eU.2.2.1, eU.2.2.2]
 
 theorem truncBytes_size (b : ByteArray) (n : Nat) : (truncBytes b n).size = min b.size n := by
   unfold truncBytes; split
@@ -371,6 +422,11 @@ theorem mapLit_of_get {E1 E2 IL : U32Vec} {IB : ByteArray} {x : Lit}
     (h : E1.get! (IDX x).toNat = E2.get! (IDX x).toNat) : mapLit E1 IL IB x = mapLit E2 IL IB x := by
   unfold mapLit; rw [h]
 
+theorem mapLit_of_IL {E IL1 IL2 : U32Vec} {IB : ByteArray} {x : Lit}
+    (h : IL1.get! (E.get! (IDX x).toNat).toNat = IL2.get! (E.get! (IDX x).toNat).toNat) :
+    mapLit E IL1 IB x = mapLit E IL2 IB x := by
+  unfold mapLit; simp only [h]
+
 theorem newLit_LIT (f : U32Vec) {i : Nat} (hi : i < 2 ^ 30) :
     newLit f (LIT (UInt32.ofNat i)) = LIT (UInt32.ofNat (cntK f i)) := by
   have hI : (IDX (LIT (UInt32.ofNat i))).toNat = i := by
@@ -380,6 +436,105 @@ theorem newLit_LIT (f : U32Vec) {i : Nat} (hi : i < 2 ^ 30) :
   rw [hI, NEGATED_eq, LIT_ofNat_toNat i (by omega)]
   simp
 
+
+/-- The value `compact_units` gives the import of a unit. -/
+def unitLit (mf : Lit) (u : UInt32) : Lit := if u32ToInt u < 0 then NOT mf else mf
+
+/-- The import map after `compact_units`. -/
+structure CUOut (IL units : U32Vec) (mf : Lit) (k : Nat) (il : U32Vec) : Prop where
+  size : il.size = IL.size
+  other : ∀ e, (∀ i < k, (u32ToInt (units.get! i)).natAbs ≠ e) → il.get! e = IL.get! e
+  unit : ∀ e < IL.size, ∀ i0 < k, (u32ToInt (units.get! i0)).natAbs = e →
+    ∃ i < k, (u32ToInt (units.get! i)).natAbs = e ∧ il.get! e = unitLit mf (units.get! i)
+
+theorem compactUnits_spec (s : Solver) (mf : Lit) :
+    ∃ il, CUOut s.importLit s.units mf s.units.size il ∧ s.compactUnits mf = { s with importLit := il } := by
+  unfold compactUnits
+  dsimp only [Id.run]
+  have key := forIn_range_yield (fun k (il : U32Vec) => CUOut s.importLit s.units mf k il) s.units.size
+    (fun i (il : U32Vec) =>
+      if ((if u32ToInt (s.units.get! i) < 0 then NOT mf else mf) != il.get! (u32ToInt (s.units.get! i)).natAbs) = true then
+        pure (ForInStep.yield (il.set! (u32ToInt (s.units.get! i)).natAbs
+          (if u32ToInt (s.units.get! i) < 0 then NOT mf else mf)))
+      else pure (ForInStep.yield il))
+    (fun i il hi h => by
+      have hm : (if u32ToInt (s.units.get! i) < 0 then NOT mf else mf) = unitLit mf (s.units.get! i) := rfl
+      rw [hm]
+      generalize he0 : (u32ToInt (s.units.get! i)).natAbs = e0
+      by_cases hc : (unitLit mf (s.units.get! i) != il.get! e0) = true
+      · rw [ite_eq_left hc]
+        refine ⟨_, rfl, ⟨by rw [U32Vec.size_set!, h.size], fun e he => ?_, fun e he i0 hi0 hu => ?_⟩⟩
+        · have hne : e0 ≠ e := fun h' => he i (by omega) (by rw [he0, h'])
+          rw [U32Vec.get!_set!_ne _ _ _ _ hne]
+          exact h.other e (fun i' hi' => he i' (by omega))
+        · by_cases hee : e = e0
+          · subst hee
+            refine ⟨i, by omega, he0, ?_⟩
+            rw [U32Vec.get!_set!_self _ _ _ (by rw [h.size]; exact he)]
+          · have hi0' : i0 < i := by
+              rcases Nat.lt_succ_iff_lt_or_eq.mp hi0 with h' | h'
+              · exact h'
+              · subst h'; exact absurd (hu.symm.trans he0) hee
+            obtain ⟨i', hi', g1, g2⟩ := h.unit e he i0 hi0' hu
+            refine ⟨i', by omega, g1, ?_⟩
+            rw [U32Vec.get!_set!_ne _ _ _ _ (Ne.symm hee)]; exact g2
+      · rw [ite_eq_right hc]
+        have heq : il.get! e0 = unitLit mf (s.units.get! i) := by have := hc; simp at this; exact this.symm
+        refine ⟨_, rfl, ⟨h.size, fun e he => h.other e (fun i' hi' => he i' (by omega)), fun e he i0 hi0 hu => ?_⟩⟩
+        rcases Nat.lt_succ_iff_lt_or_eq.mp hi0 with h' | h'
+        · obtain ⟨i', hi', g1, g2⟩ := h.unit e he i0 h' hu
+          exact ⟨i', by omega, g1, g2⟩
+        · subst h'
+          rw [he0] at hu; subst hu
+          exact ⟨i0, by omega, he0, heq⟩)
+    s.importLit ⟨rfl, fun _ _ => rfl, fun e _ i0 hi0 _ => absurd hi0 (by omega)⟩
+  exact ⟨_, key, rfl⟩
+
+
+
+theorem keepV_not_drop {f : U32Vec} {j : Nat} (h : keepV f j = true) : dropV f j = false := by
+  unfold keepV firstF at h; unfold dropV
+  cases h1 : fixF f j <;> cases h2 : actF f j <;> simp_all
+
+/-- The export map after clearing the exports of the dropped variables. -/
+theorem clearExport_keep {u u3 : Solver} {st : U32Vec × ByteArray × U32Vec × Lit × UInt32}
+    (hI : CLInv u u.vars.toNat st) (hn : u.vars.toNat < 2 ^ 30)
+    (hfna : ∀ v < u.vars.toNat, fixF u.flags v = true → actF u.flags v = false)
+    (h3 : u3.exportMap = st.2.2.1) (h4 : u3.vars = u.vars)
+    (ha : actF u3.flags = actF u.flags) (hx : fxS u3.flags = fxS u.flags) (j : Nat) :
+    (clearExport u3).get! j = if j < u.vars.toNat then (if keepV u.flags j then u.exportMap.get! j else 0)
+      else u.exportMap.get! j := by
+  have hce := clearExport_spec u3 (by rw [h4]; exact hn) j
+  rw [h4, firstF_congr hx, ha, h3, hI.em j] at hce
+  rw [hce]
+  by_cases hxn : j < u.vars.toNat
+  · rw [ite_eq_left hxn]
+    by_cases hk : keepV u.flags j = true
+    · have hd : dropV u.flags j = false := keepV_not_drop hk
+      have hnc : ¬ (j < u.vars.toNat ∧ firstF u.flags j = false ∧ actF u.flags j = false) := by
+        rintro ⟨_, e1, e2⟩; unfold keepV at hk; rw [e1, e2] at hk; simp at hk
+      rw [ite_eq_right hnc, ite_eq_right (fun h => by rw [dropV_of_clrV h.2] at hd; simp at hd), ite_eq_left hk]
+    · rw [ite_eq_right hk]
+      by_cases hc : j < u.vars.toNat ∧ firstF u.flags j = false ∧ actF u.flags j = false
+      · rw [ite_eq_left hc]
+      · exfalso
+        apply hc
+        refine ⟨hxn, ?_, ?_⟩
+        · cases e : firstF u.flags j
+          · rfl
+          · exfalso; apply hk; unfold keepV; rw [e]; rfl
+        · cases e : actF u.flags j
+          · rfl
+          · exfalso
+            have hf0 : firstF u.flags j = false := by
+              cases e' : firstF u.flags j
+              · rfl
+              · exfalso; apply hk; unfold keepV; rw [e']; rfl
+            have hfix : fixF u.flags j = true := by
+              apply Classical.byContradiction; intro hnf
+              apply hk; unfold keepV; rw [hf0, e, Bool.eq_false_iff.mpr hnf]; rfl
+            have := hfna j hxn hfix; rw [e] at this; simp at this
+  · rw [ite_eq_right hxn, ite_eq_right (fun h' => hxn h'.1), ite_eq_right (fun h' => hxn h'.1)]
 
 /-- `finalizeCompactingP` after the sweeps: the compacting state is the renamed non-compacting one. -/
 theorem finalize_ren {u u3 a2 : Solver} {st : U32Vec × ByteArray × U32Vec × Lit × UInt32} {N : List Ref}
@@ -400,7 +555,9 @@ theorem finalize_ren {u u3 a2 : Solver} {st : U32Vec × ByteArray × U32Vec × L
     (hsz : 2 * u.vars.toNat ≤ a2.asg.values.size ∧ u.vars.toNat ≤ a2.asg.aLevel.size ∧
       u.vars.toNat ≤ a2.asg.aReason.size ∧ u.vars.toNat ≤ a2.asg.aBits.size)
     (hfs : u.vars.toNat ≤ u3.flags.size) (hws : 2 * u.vars.toNat ≤ a2.watches.size)
-    (hne : cntK u.flags u.vars.toNat ≠ u.vars.toNat) :
+    (hne : cntK u.flags u.vars.toNat ≠ u.vars.toNat)
+    (hfu : ∀ j < u.vars.toNat, keepV u.flags j = true → fixF u.flags j = false →
+      ∀ i < u3.units.size, (u32ToInt (u3.units.get! i)).natAbs ≠ (u.exportMap.get! j).toNat) :
     Ren R a2 (u3.finalizeCompactingP st.2.2.2.2 st.2.2.2.1) := by
   have hlitK := hP.clK
   have hentK := hP.wat.kept
@@ -441,7 +598,12 @@ theorem finalize_ren {u u3 a2 : Solver} {st : U32Vec × ByteArray × U32Vec × L
   have Sw : S.watches = u3.watches := by rw [← hS]
   have Ss : stripRen S = stripRen u3 := by rw [← hS]; rfl
   obtain ⟨f1, f2, f3, f4, f5, _, f7⟩ := finTail_fields S st.2.2.2.2 st.2.2.2.1
-  generalize finTail S st.2.2.2.2 st.2.2.2.1 = B at f1 f2 f3 f4 f5 f7 ⊢
+  have fFD := fun L (h1 : 1 ≤ L) (h2 : L < S.frameDecision.size) => finTail_frames S st.2.2.2.2 st.2.2.2.1 h1 h2
+  have Se : S.exportMap = clearExport u3 := by rw [← hS]
+  have Su : S.units = u3.units := by rw [← hS]
+  have eFD : S.frameDecision = a2.frameDecision := by
+    rw [← hS]; have := congrArg Solver.frameDecision hsC; exact this
+  generalize finTail S st.2.2.2.2 st.2.2.2.1 = B at f1 f2 f3 f4 f5 f7 fFD ⊢
   have hnd' : (S.asg.trail.view.map IDX).Nodup := by rw [Sa]; exact hnd
   have hrs' : ∀ i < S.asg.trail.size, (IDX (S.asg.trail.get! i)).toNat < S.asg.aReason.size := by
     rw [Sa]; intro i hi
@@ -517,7 +679,7 @@ theorem finalize_ren {u u3 a2 : Solver} {st : U32Vec × ByteArray × U32Vec × L
     intro y; unfold watchesOf; rw [f4, Sw, hvn, getElem!_shrinkA]
   refine ⟨?_, ⟨by rw [hav, hRn], by rw [f5, hRn', hvn]⟩, fun y => ?_, fun v hv => ?_, fun v hv _ => ?_,
     fun v hv _ => ?_, fun v => ?_, fun v hv hfv => ?_, ?_, htrK, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
-    fun v hv => ?_, ?_, ?_, ?_, ?_, hP.wat.nmv⟩
+    fun v hv => ?_, ?_, ?_, ?_, ?_, hP.wat.nmv, ?_⟩
   · -- strip
     rw [f7, Ss]
     have := congrArg stripRen hsC; exact this
@@ -656,6 +818,29 @@ theorem finalize_ren {u u3 a2 : Solver} {st : U32Vec × ByteArray × U32Vec × L
     rw [hRn'] at hv
     have hg : B.flags.get! v = 0 := by rw [fF, U32Vec.get!_shrink, ite_eq_right (by omega)]
     unfold actF; rw [hg]; rfl
+  · -- the decisions
+    intro L h0 hL hk
+    rw [← eFD] at hL hk ⊢
+    rw [fFD L h0 hL]
+    generalize S.frameDecision.get! L = d at hk ⊢
+    have hkK := (hRK _).mp hk.1
+    have hdf : fixF u.flags (IDX d).toNat = false := by
+      cases e : fixF u.flags (IDX d).toNat
+      · rfl
+      · exact absurd ((hRfx _).mpr e) hk.2
+    have hSE : S.exportMap.get! (IDX d).toNat = u.exportMap.get! (IDX d).toNat := by
+      rw [Se, clearExport_keep hI hn hfna h3 h4 hfa hfx, ite_eq_left hkK.1, ite_eq_left hkK.2]
+    have hIL : mapLit S.exportMap (if (st.2.2.2.1 != INVALID_LIT) = true then
+        (S.compactTrail.compactLiteralsLoop.compactUnits st.2.2.2.1).importLit else S.importLit) S.importBits d =
+        S.mapLiteral d := by
+      split
+      · obtain ⟨il, hil, heq⟩ := compactUnits_spec S.compactTrail.compactLiteralsLoop st.2.2.2.1
+        rw [heq]
+        apply mapLit_of_IL
+        rw [hSE]
+        exact hil.other _ (fun i hi he => hfu _ hkK.1 hkK.2 hdf i (by rw [← Su]; exact hi) (by rw [← Su]; exact he))
+      · rfl
+    rw [hIL, hMS d hkK.1, ite_eq_left hkK.2, hR, rL_compact _ _ _ _ hkK.1]
 
 theorem cntK_add_le (f : U32Vec) {j : Nat} : ∀ n, j ≤ n → cntK f n ≤ cntK f j + (n - j) := by
   intro n
@@ -762,7 +947,10 @@ theorem finalize_ren_same {u u3 a2 : Solver} {st : U32Vec × ByteArray × U32Vec
   have hKA : ∀ L : Lit, R.KA L → (IDX L).toNat < u.vars.toNat := fun L h => ((hRK _).mp h.1).1
   refine ⟨?_, ⟨by rw [hav, hRn], by rw [h4, hRn']⟩, fun y => ?_, fun v hv => ?_, fun v hv _ => ?_,
     fun v hv _ => ?_, fun v => Or.inr ⟨v, by rw [hasg]⟩, fun v hv _ => ?_, ?_, htrK, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
-    fun v hv => ?_, ?_, ?_, ?_, ?_, hP.wat.nmv⟩
+    fun v hv => ?_, ?_, ?_, ?_, ?_, hP.wat.nmv, fun L _ _ hk => ?_⟩
+  rotate_right
+  · have e : u3.frameDecision = a2.frameDecision := by have := congrArg Solver.frameDecision hsC; exact this
+    rw [e, hrL _ (hKA _ hk)]
   · have := congrArg stripRen hsC; exact this
   · rw [hRn', hasg]
     by_cases hy : (IDX y).toNat < u.vars.toNat

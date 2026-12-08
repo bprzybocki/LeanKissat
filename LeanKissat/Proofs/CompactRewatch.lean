@@ -415,6 +415,8 @@ theorem rewatch_ren {R : RenMap} {a b : Solver} (hR : Ren R a b) (hl : a.arena.L
   have efb : b'.flags = b.flags := by have := congrArg Solver.flags stB; exact this
   have ev : a'.vars = a.vars := by have := congrArg Solver.vars stA; exact this
   have evb : b'.vars = b.vars := by have := congrArg Solver.vars stB; exact this
+  have efd : a'.frameDecision = a.frameDecision := by have := congrArg Solver.frameDecision stA; exact this
+  have efdb : b'.frameDecision = b.frameDecision := by have := congrArg Solver.frameDecision stB; exact this
   have hswA : a'.arena.sizeWards = a.arena.sizeWards := by unfold Arena.sizeWards; rw [wA]
   have hswB : b'.arena.sizeWards = a.arena.sizeWards := by unfold Arena.sizeWards; rw [wB, hR.arena.wsize]
   have hshA : ∀ r ∈ a.arena.chain 0 a.arena.sizeWards, a'.arena.shrunken r = false := by
@@ -442,7 +444,8 @@ theorem rewatch_ren {R : RenMap} {a b : Solver} (hR : Ren R a b) (hl : a.arena.L
       fun r hr => ?_, fun r hr i hi => ?_⟩, wren.ent, wren.entK, wren.wordsB, wren.wszB,
     fun v hv => by rw [ef, efb]; exact hR.flags v hv, by rw [efb]; exact hR.fsize,
     fun v hv => by rw [efb]; exact hR.fhi v hv, fun j hj => by rw [eb]; exact hR.vz j hj,
-    fun v hv => by rw [efb]; exact hR.ahi v hv, wren.entA⟩
+    fun v hv => by rw [efb]; exact hR.ahi v hv, wren.entA,
+    fun L h0 hL hk => by rw [efd] at hL hk ⊢; rw [efdb]; exact hR.fdec L h0 hL hk⟩
   · rw [hchA] at hr
     obtain ⟨c1, c2, c3, _⟩ := hR.arena.cl r hr
     obtain ⟨r1, r2⟩ := rel r hr

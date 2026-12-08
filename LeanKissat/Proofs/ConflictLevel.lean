@@ -528,7 +528,8 @@ theorem assignBinary_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInv
   rw [hab']
   have hlvb : (s.levelIdx (IDX other)).toNat = s.lvl other := by unfold levelIdx lvl; rfl
   have hk : (s.levelIdx (IDX other)).toNat ≤ s.level.toNat := by rw [hlvb]; exact isFalse_lvl_le hs.toA hof
-  obtain ⟨a1, a2, a3, a4⟩ := assign_sinv hs (probing := s.probing) (bb := true) (rr := rr) hx hun hk hnewR
+  obtain ⟨a1, a2, a3, a4⟩ := assign_sinv hs (probing := s.probing) (bb := true) (rr := rr)
+    (hnd := fun _ hb => absurd hb (by simp)) hx hun hk hnewR
     (fun h0 => by
       rcases hrr with rfl | hne
       · apply Implied.unit hbI

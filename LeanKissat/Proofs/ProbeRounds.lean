@@ -383,6 +383,7 @@ theorem learnedUnit_spec (hS : SearchInv Φ s) {x : Lit} (hx : s.ValidLit x)
   have hc := hS.inv.core
   show SearchInv Φ (s.assign s.probing 0 false x UNIT_REASON) ∧ IMono s (s.assign s.probing 0 false x UNIT_REASON)
   obtain ⟨a1, a2, a3, a4⟩ := assign_sinv hS.inv (probing := s.probing) (k := 0) (bb := false) (rr := UNIT_REASON)
+    (hnd := fun h0 => absurd rfl h0)
     hx hun (by simp) (fun h0 => absurd rfl h0) (fun _ => hi)
   have hana := assign_anaSide s s.probing 0 false x UNIT_REASON
   have hflg : Flg (s.assign s.probing 0 false x UNIT_REASON) = Flg s := flg_of_anaSide hana

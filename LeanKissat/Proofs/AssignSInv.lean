@@ -91,9 +91,10 @@ theorem just_withAssign {Φ : (Nat → Bool) → Prop} {W : Solver} (hc : W.Core
       rw [assign_reasonOf_ne l hidx]
       exact h4 l hl' hlv hb
 
-theorem levelOK_withAssign {W : Solver} (hc : W.Core) (hl : W.LevelOK)
+theorem levelOK_withAssign {W : Solver} (hc : W.Core) (hl : W.LevelOK) (hrs : W.ReasonSizes)
     {probing : Bool} {k : UInt32} {bb : Bool} {x : Lit} {rr : UInt32}
-    (hx : W.ValidLit x) (hun : ¬ W.IsTrue x ∧ ¬ W.IsFalse x) (hk : k.toNat ≤ W.level.toNat) :
+    (hx : W.ValidLit x) (hun : ¬ W.IsTrue x ∧ ¬ W.IsFalse x) (hk : k.toNat ≤ W.level.toNat)
+    (hnd : k ≠ 0 → bb = false → rr ≠ DECISION_REASON) :
     (W.withAssign probing k bb x rr).LevelOK := by
   have hs := hc.sizes
   have hlvl : ∀ l, (W.withAssign probing k bb x rr).lvl l = if IDX l = IDX x then k.toNat else W.lvl l := by
@@ -106,7 +107,8 @@ theorem levelOK_withAssign {W : Solver} (hc : W.Core) (hl : W.LevelOK)
   refine ⟨?_, ?_, by rw [eFr]; exact hl.sorted, by rw [eFr, eLev]; exact hl.len,
     by rw [eFr, eProp]; exact hl.framesLe, by rw [htr, eProp]; have := hl.propLe; simp; omega,
     by rw [eFr]; exact hl.strict, fun f hf => by
-      rw [eFr] at hf; rw [htr]; have := hl.framesLt f hf; simp; omega, hl.frames0, hl.fsz⟩
+      rw [eFr] at hf; rw [htr]; have := hl.framesLt f hf; simp; omega, hl.frames0, hl.fsz,
+    decOK_withAssign hc hl.dec hrs hx hun hnd⟩
   · intro l ht
     rw [hlvl, eLev]
     split
@@ -146,7 +148,8 @@ namespace Solver
 theorem withAssign_sinv {Φ : (Nat → Bool) → Prop} {W : Solver} (hs : SInv Φ W)
     {probing : Bool} {k : UInt32} {bb : Bool} {x : Lit} {rr : UInt32}
     (hx : W.ValidLit x) (hun : ¬ W.IsTrue x ∧ ¬ W.IsFalse x) (hk : k.toNat ≤ W.level.toNat)
-    (hnew : k ≠ 0 → NewReason Φ W k bb x rr) (hroot : k = 0 → Implied Φ [x]) :
+    (hnew : k ≠ 0 → NewReason Φ W k bb x rr) (hroot : k = 0 → Implied Φ [x])
+    (hnd : k ≠ 0 → bb = false → rr ≠ DECISION_REASON) :
     SInv Φ (W.withAssign probing k bb x rr) ∧
     (∀ P c, P ≤ W.trailL.length → W.InvSAt P c → (W.withAssign probing k bb x rr).InvSAt P c) := by
   obtain ⟨c1, _, c3⟩ := assign_core (probing := probing) (level := k) (binary := bb) (reason := rr)
@@ -154,7 +157,7 @@ theorem withAssign_sinv {Φ : (Nat → Bool) → Prop} {W : Solver} (hs : SInv �
   obtain ⟨j1, j2, j3, j4⟩ := just_withAssign hs.core hs.reasons hs.roots hs.rsizes hs.binImp (probing := probing) hx hun hnew hroot
   have hW : (W.withAssign probing k bb x rr).WatchStruct :=
     WatchStruct.congr (t := W.withAssign probing k bb x rr) (s := W) rfl rfl rfl rfl hs.ws
-  refine ⟨⟨c1, levelOK_withAssign hs.core hs.levelOK hx hun hk, hW, hs.layout, j1, j2, j3, ?_, j4⟩, c3⟩
+  refine ⟨⟨c1, levelOK_withAssign hs.core hs.levelOK hs.rsizes hx hun hk hnd, hW, hs.layout, j1, j2, j3, ?_, j4⟩, c3⟩
   intro c hc; exact hs.db c ((inDB_congr rfl rfl c).mp hc)
 
 theorem deactivateVariable_asg (s : Solver) (idx : UInt32) : (s.deactivateVariable idx).asg = s.asg := by
@@ -211,7 +214,8 @@ theorem assign_lastLearned (s : Solver) (probing : Bool) (k : UInt32) (bb : Bool
 theorem assign_sinv {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInv Φ s)
     {probing : Bool} {k : UInt32} {bb : Bool} {x : Lit} {rr : UInt32}
     (hx : s.ValidLit x) (hun : ¬ s.IsTrue x ∧ ¬ s.IsFalse x) (hk : k.toNat ≤ s.level.toNat)
-    (hnew : k ≠ 0 → NewReason Φ s k bb x rr) (hroot : k = 0 → Implied Φ [x]) :
+    (hnew : k ≠ 0 → NewReason Φ s k bb x rr) (hroot : k = 0 → Implied Φ [x])
+    (hnd : k ≠ 0 → bb = false → rr ≠ DECISION_REASON) :
     SInv Φ (s.assign probing k bb x rr) ∧
     (∀ P c, P ≤ s.trailL.length → s.InvSAt P c → (s.assign probing k bb x rr).InvSAt P c) ∧
     Same' (s.assign probing k bb x rr) (s.withAssign probing k bb x rr) ∧
@@ -241,7 +245,7 @@ theorem assign_sinv {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInv Φ s)
       obtain ⟨g1, g2⟩ := b4 y hy hne
       exact ⟨(eF _).mpr g1, by rw [eL]; exact g2⟩
   obtain ⟨r1, r2⟩ := withAssign_sinv hsW ((eV x).mpr hx) ⟨fun h => hun.1 ((eT x).mp h), fun h => hun.2 ((eF x).mp h)⟩
-    (by rw [hS.level]; exact hk) hnew' hroot (probing := probing)
+    (by rw [hS.level]; exact hk) hnew' hroot hnd (probing := probing)
   refine ⟨r1, fun P c hP hinv => r2 P c (by rw [eTr]; exact hP) ?_, ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩, hS.propagate⟩
   · -- transfer of the watch invariant along `Same`
     have eE : W.entries = s.entries := by funext l; simp [entries, watchesOf, hS.watches]

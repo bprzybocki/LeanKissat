@@ -911,7 +911,7 @@ theorem propagateLiteralI_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {i : 
     ?conf, ?newL, ?bok, ?oldL⟩
   case lv =>
     have hL := hctx.levelOK
-    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
     · intro l hl; rw [hfrs.level]; exact hlvlT l hl
     · intro p' l hp
       rw [hpush]
@@ -933,6 +933,8 @@ theorem propagateLiteralI_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {i : 
       rw [hext1]; have := hL.framesLt f hf; simp; omega
     · rw [hfrs.frameTrail]; exact hL.frames0
     · rw [hfrs.frameDecision, hfrs.frameTrail]; exact hL.fsz
+    · exact DecOK.congr (t := s1) (s := V s st) (by rw [ea]; rfl) hfrs.frameTrail hfrs.frameDecision hfrs.level
+        hJ.2.2.2.2
   case ws =>
     have hwsa := hW.wsa
     refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, fun a b => by
@@ -970,7 +972,7 @@ theorem propagateLiteralI_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {i : 
   case roots => exact rootImplied_transfer ea hJ.2.1
   case rsz =>
     have := hJ.2.2.1; unfold ReasonSizes at *; rw [ea, hfrs.vars, eTr]; exact this
-  case binImp => exact hJ.2.2.2.congr (by rw [ea]; rfl)
+  case binImp => exact hJ.2.2.2.1.congr (by rw [ea]; rfl)
   case refs => unfold refsL; rw [ear]; exact hA.chain
   case invC =>
     intro c hc
@@ -1028,7 +1030,7 @@ theorem propLitI_step {Φ : (Nat → Bool) → Prop} {s : Solver} {i : Nat} (hs 
   have htt := hs.core.trailTrue _ (List.mem_of_getElem? hat)
   have hctx : CtxS s 0 (s.asg.trail.get! i) :=
     ⟨hs.core, hs.levelOK, hs.ws, hs.layout, hinv, hs.rsizes.valid htt, htt, Nat.zero_le _⟩
-  have po := propagateLiteralI_spec (Φ := Φ) hctx ⟨hs.reasons, hs.roots, hs.db, hs.rsizes, hs.binImp⟩ ig hbo hl0
+  have po := propagateLiteralI_spec (Φ := Φ) hctx ⟨hs.reasons, hs.roots, hs.db, hs.rsizes, hs.binImp, hs.levelOK.dec⟩ ig hbo hl0
   exact ⟨po, po.core, po.levelOK, po.ws, po.layout, po.reasons, po.roots, po.rsizes,
     po.dbrel.dbImplied hs.db, po.binImp⟩
 

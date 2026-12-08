@@ -122,7 +122,7 @@ theorem sinv_newVar {Φ : (Nat → Bool) → Prop} {s : Solver} (IL : U32Vec) (I
   refine ⟨⟨hs.core.1, hs.core.2, hs.core.3, hs.core.4, ⟨by rw [hv]; exact hr.values, by rw [hv]; exact hr.aLevel⟩,
     hs.core.6⟩,
    ⟨hs.levelOK.1, hs.levelOK.2, hs.levelOK.3, hs.levelOK.4, hs.levelOK.5, hs.levelOK.6, hs.levelOK.7,
-    hs.levelOK.8, hs.levelOK.9, hs.levelOK.10⟩,
+    hs.levelOK.8, hs.levelOK.9, hs.levelOK.10, hs.levelOK.11⟩,
    ⟨hs.ws.1, hs.ws.2, fun r hr' => ?_, fun a b hab => ?_, hs.ws.5, by rw [hv]; exact hr.watches,
     by rw [hv]; exact hr.small, hs.ws.binCnt, fun l hl => hs.ws.high l (by rw [hv] at hl; omega)⟩,
     hs.layout, hs.reasons, hs.roots, ?_, hs.db, hs.binImp⟩

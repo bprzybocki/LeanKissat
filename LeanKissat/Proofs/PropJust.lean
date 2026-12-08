@@ -42,12 +42,14 @@ structure JCtx (Φ : (Nat → Bool) → Prop) (s0 : Solver) : Prop where
   db : DBImplied Φ s0
   sizes : s0.ReasonSizes
   binImp : BinImplied Φ s0
+  dec : s0.DecOK
 
 def JustInv (Φ : (Nat → Bool) → Prop) (s0 : Solver) (st : PS) : Prop :=
-  (V s0 st).ReasonOK ∧ RootImplied Φ (V s0 st) ∧ (V s0 st).ReasonSizes ∧ BinImplied Φ (V s0 st)
+  (V s0 st).ReasonOK ∧ RootImplied Φ (V s0 st) ∧ (V s0 st).ReasonSizes ∧ BinImplied Φ (V s0 st) ∧
+    (V s0 st).DecOK
 
 theorem JustInv.init {Φ : (Nat → Bool) → Prop} {s0 : Solver} (h : JCtx Φ s0) (cold : Solver) :
-    JustInv Φ s0 (PS.init s0 cold) := ⟨h.reasons, h.roots, h.sizes, h.binImp⟩
+    JustInv Φ s0 (PS.init s0 cold) := ⟨h.reasons, h.roots, h.sizes, h.binImp, h.dec⟩
 
 /-- Database clauses of the virtual solver are implied. -/
 theorem RunInv.dbImplied {Φ : (Nat → Bool) → Prop} {s0 : Solver} {i : Nat} {n : Lit} {st : PS}
@@ -79,8 +81,9 @@ theorem JustInv.arena {Φ : (Nat → Bool) → Prop} {s0 : Solver} {i : Nat} {n 
   have eR : (V s0 st').reasonOf = (V s0 st).reasonOf := by funext l; simp [reasonOf, reasonIdx, V, ha]
   have eW : (V s0 st').BinWatched = (V s0 st).BinWatched := rfl
   have eS : (V s0 st').ReasonSizes = (V s0 st).ReasonSizes := by simp [ReasonSizes, trailL, V, ha]
-  obtain ⟨h1, h2, h3, h4⟩ := h
-  refine ⟨?_, ?_, by rw [eS]; exact h3, h4.congr (by simp [V, ha])⟩
+  obtain ⟨h1, h2, h3, h4, h5⟩ := h
+  refine ⟨?_, ?_, by rw [eS]; exact h3, h4.congr (by simp [V, ha]),
+    DecOK.congr (t := V s0 st') (s := V s0 st) (by simp [V, ha]) rfl rfl rfl h5⟩
   · intro l hl hlv
     rw [eT] at hl; rw [eL] at hlv
     exact reasonAt_congr (by simp [V, ha]) (fun r h => (hlive r).mpr h)
@@ -89,6 +92,17 @@ theorem JustInv.arena {Φ : (Nat → Bool) → Prop} {s0 : Solver} {i : Nat} {n 
   · intro l hl hlv
     rw [eT] at hl; rw [eL] at hlv
     exact h2 l hl hlv
+
+/-- A live clause reference is not the decision reason (`DECISION_REASON = INVALID_REF` is above
+  every reference, `Layout.bound`). -/
+theorem liveRef_ne_decision {s : Solver} (hl : s.arena.Layout) {r : Ref} (h : s.LiveRef r) :
+    r ≠ DECISION_REASON := by
+  intro e
+  have h1 := hl.mem_bounds h.1
+  have h2 := hl.bound
+  rw [e] at h1
+  have : DECISION_REASON.toNat = 4294967295 := rfl
+  omega
 
 /-- Truth and level of false literals survive an assignment. -/
 theorem withAssign_keepF {s : Solver} {probing : Bool} {k : UInt32} {binary : Bool} {x : Lit}
@@ -144,14 +158,14 @@ theorem JustInv.assign {Φ : (Nat → Bool) → Prop} {s0 : Solver} {i : Nat} {n
       (bb = true ∧ Implied Φ [x, rr] ∧ (V s0 st).IsFalse rr ∧ (V s0 st).lvl rr ≤ k.toNat ∧ 0 < (V s0 st).lvl rr) ∨
       (bb = false ∧ (V s0 st).LiveRef rr ∧ x ∈ ((V s0 st).clauseL rr).take 2 ∧
         ∀ y ∈ (V s0 st).clauseL rr, y ≠ x → (V s0 st).IsFalse y ∧ (V s0 st).lvl y ≤ k.toNat)))
-    (hroot : k = 0 → Implied Φ [x]) :
+    (hroot : k = 0 → Implied Φ [x]) (hnd : k ≠ 0 → bb = false → rr ≠ DECISION_REASON) :
     JustInv Φ s0 { st with a := st.a.assign probing k bb x rr } := by
   unfold JustInv
   rw [V_withAssign]
   generalize hW : V s0 st = W at hx hun hnew
   have hc : W.Core := hW ▸ hr.core
-  obtain ⟨h1, h2, h3, h4⟩ := h
-  rw [hW] at h1 h2 h3 h4
+  obtain ⟨h1, h2, h3, h4, h5⟩ := h
+  rw [hW] at h1 h2 h3 h4 h5
   have hs := hc.sizes
   have hold : ∀ l, (W.withAssign probing k bb x rr).IsTrue l → l ≠ x → W.IsTrue l ∧ IDX l ≠ IDX x := by
     intro l hl hne
@@ -173,7 +187,7 @@ theorem JustInv.assign {Φ : (Nat → Bool) → Prop} {s0 : Solver} {i : Nat} {n
   have eW : (W.withAssign probing k bb x rr).BinWatched = W.BinWatched := rfl
   have eLive : (W.withAssign probing k bb x rr).LiveRef = W.LiveRef := rfl
   have eCl : (W.withAssign probing k bb x rr).clauseL = W.clauseL := rfl
-  refine ⟨?_, ?_, assign_reasonSizes h3 hc hx hun, ?_⟩
+  refine ⟨?_, ?_, assign_reasonSizes h3 hc hx hun, ?_, decOK_withAssign hc h5 h3 hx hun hnd⟩
   · intro l hl hlv
     unfold ReasonAt
     rw [eLive, eCl]
@@ -282,7 +296,7 @@ theorem just_step {Φ : (Nat → Bool) → Prop} {s0 : Solver} {bey : Bool} {i :
     have key : ∀ rr : UInt32, (rr = NOT lit ∨ (lv ≠ 0 ∧ (V s0 st).binOf lit = true ∧
         rr = (V s0 st).reasonOf lit)) → JustInv Φ s0 { st with a := st.a.assign probing lv true b rr } := by
       intro rr hrr
-      refine hj.assign H.run hvb hun ?_ ?_
+      refine hj.assign H.run hvb hun ?_ ?_ (fun _ hb => absurd hb (by simp))
       · intro hk0
         rcases hrr with rfl | ⟨hlv0, hbl, rfl⟩
         · refine Or.inr (Or.inl ⟨rfl, hcI, H.notLitFalse, ?_, ?_⟩)
@@ -295,7 +309,7 @@ theorem just_step {Φ : (Nat → Bool) → Prop} {s0 : Solver} {bey : Bool} {i :
           rcases hra with ⟨hb0, _⟩ | ⟨_, ha⟩ | ⟨hb0, _⟩
           · rw [hb0] at hbl; simp at hbl
           · have hI2 : Implied Φ [NOT (NOT lit), (V s0 st).reasonOf lit] := by
-              rw [NOT_NOT]; exact hj.2.2.2 lit hlitT hpos hbl
+              rw [NOT_NOT]; exact hj.2.2.2.1 lit hlitT hpos hbl
             refine Or.inr (Or.inl ⟨rfl, hcI.resolve2 hI2, ha.1.1, ?_, ha.2⟩)
             have := ha.1.2.1; rw [hlitL] at this; rw [hlv]; exact this
           · rw [hb0] at hbl; simp at hbl
@@ -376,7 +390,7 @@ theorem just_step {Φ : (Nat → Bool) → Prop} {s0 : Solver} {bey : Bool} {i :
       obtain ⟨k, hk, rfl⟩ := mem_litsL_iff.mp hy
       exact ⟨hfe k hk hne, UInt32.le_iff_toNat_le.mp (hle k (Nat.zero_le _) hk hne)⟩
     refine JustInv.same (st := { st with a := st.a.assign probing al false other r }) ?_ rfl rfl
-    refine hj.assign H.run hvalid hun ?_ ?_
+    refine hj.assign H.run hvalid hun ?_ ?_ (fun _ _ => liveRef_ne_decision H.run.arena.layout hlive)
     · intro _
       have hm2 : other ∈ ((V s0 st).clauseL r).take 2 := by
         rw [mem_take2 (by rw [V_arena]; have := F.size3; omega), V_arena]

@@ -128,12 +128,50 @@ theorem Ren.trail_get? {R : RenMap} {a b : Solver} (hR : Ren R a b) (p : Nat) :
     b.trailL[p]? = (a.trailL[p]?).map R.rL := by
   rw [hR.trail, List.getElem?_map]
 
-theorem Ren.levelOK {R : RenMap} {a b : Solver} (hR : Ren R a b) (h : a.LevelOK) : b.LevelOK := by
+/-- The decision invariant under the renaming: decisions are on the trail, so they are kept and
+  unfixed, and `compact_frames` renames them. -/
+theorem Ren.decOK {R : RenMap} {a b : Solver} (hR : Ren R a b) (hc : a.Core) (h : a.LevelOK) : b.DecOK := by
+  obtain ⟨D1, D2⟩ := h.dec
+  refine ⟨fun y hy hp hb hr => ?_, fun L h0 hL => ?_⟩
+  · obtain ⟨hyn, ht⟩ := (hR.isTrue y).mp hy
+    rw [hR.lvl_sL hyn] at hp ⊢
+    have hm : R.sL y ∈ a.trailL := by
+      rcases hc.trueOnTrail _ ht with hm | hm
+      · exact hm
+      · omega
+    have hK := hR.trailK _ hm
+    have hiv : (IDX y).toNat < R.n' := hyn
+    have hσ : (IDX (R.sL y)).toNat = R.σ (IDX y).toNat := R.idx_sL hyn
+    have hfx : ¬ R.fx (R.σ (IDX y).toNat) := by rw [← hσ]; exact hK.2
+    have hb' : a.isBinaryReason (IDX (R.sL y)) = false := by
+      have e := hR.bits _ hiv hfx
+      unfold isBinaryReason abit abits at hb ⊢; rw [hσ, ← e]; exact hb
+    have hr' : a.reasonIdx (IDX (R.sL y)) = DECISION_REASON := by
+      have hb2 : (a.asg.aBits.get! (R.σ (IDX y).toNat) &&& ABits.binary != 0) = false := by
+        unfold isBinaryReason abit abits at hb'; rw [hσ] at hb'; exact hb'
+      have e := (hR.reason _ hiv hfx).1 hb2
+      unfold reasonIdx at hr ⊢; rw [hσ, ← e]; exact hr
+    obtain ⟨f, hf1, hf2⟩ := D1 _ ht hp hb' hr'
+    refine ⟨f, by rw [hR.framesL]; exact hf1, ?_⟩
+    rw [hR.trail_get?, hf2, Option.map_some, R.rL_sL hyn]
+  · rw [hR.level] at hL
+    obtain ⟨f, hf1, hf2, hf3⟩ := D2 L h0 hL
+    have hK := hR.trailK _ (List.mem_of_getElem? hf2)
+    have hLs : L < a.frameDecision.size := by
+      have e1 := h.len; have e2 := h.fsz; have e3 := h.frames0
+      have e4 : a.framesL.length = a.frameTrail.size - 1 := by simp [Solver.framesL]
+      omega
+    have e := hR.fdec L h0 hLs hK
+    refine ⟨f, by rw [hR.framesL]; exact hf1, ?_, ?_⟩
+    · rw [hR.trail_get?, hf2, Option.map_some, e]
+    · rw [e, hR.lvl_rL hK.kl]; exact hf3
+
+theorem Ren.levelOK {R : RenMap} {a b : Solver} (hR : Ren R a b) (hc : a.Core) (h : a.LevelOK) : b.LevelOK := by
   refine ⟨fun y hy => ?_, fun p l hl => ?_, by rw [hR.framesL]; exact h.sorted, by rw [hR.framesL, hR.level]; exact h.len,
     fun f hf => by rw [hR.framesL] at hf; rw [hR.propagate]; exact h.framesLe f hf,
     by rw [hR.propagate, hR.trail_len]; exact h.propLe, by rw [hR.framesL]; exact h.strict,
     fun f hf => by rw [hR.framesL] at hf; rw [hR.trail_len]; exact h.framesLt f hf,
-    by rw [hR.frameTrail]; exact h.frames0, by rw [hR.fdsz, hR.frameTrail]; exact h.fsz⟩
+    by rw [hR.frameTrail]; exact h.frames0, by rw [hR.fdsz, hR.frameTrail]; exact h.fsz, hR.decOK hc h⟩
   · obtain ⟨hyn, ht⟩ := (hR.isTrue y).mp hy
     rw [hR.lvl_sL hyn, hR.level]; exact h.trueLe _ ht
   · rw [hR.trail_get?] at hl
@@ -521,7 +559,7 @@ theorem Ren.sinv {R : RenMap} {Φ : (Nat → Bool) → Prop} {a b : Solver} (hR 
     (hshr : ∀ r ∈ a.refsL, a.arena.shrunken r = false)
     (hKA : ∀ x, a.IsTrue x → 0 < a.lvl x → R.KA x)
     (hMK : ∀ x, R.KA x → R.M x = R.rL x) : SInv (PhiR R Φ) b :=
-  ⟨hR.core h.core, hR.levelOK h.levelOK, hR.ws h.ws, hR.layout h.layout hshr,
+  ⟨hR.core h.core, hR.levelOK h.core h.levelOK, hR.ws h.ws, hR.layout h.layout hshr,
     hR.reasons h.core h.reasons hKA hMK, hR.roots h.roots, hR.rsizes h.rsizes, hR.db h.db,
     hR.binImp h.core h.reasons h.binImp hKA hMK⟩
 

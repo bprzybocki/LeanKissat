@@ -630,7 +630,8 @@ theorem SInv.lowerProp {s : Solver} (hs : SInv Φ s) (hl0 : s.level = 0) {i : Na
     SInv Φ { s with propagate := i } := by
   have hL := hs.levelOK
   refine Same'.sinv (t := { s with propagate := i }) (s := s) ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ hs
-    ⟨hL.trueLe, hL.pushLe, hL.sorted, hL.len, fun f hf => ?_, h2, hL.strict, hL.framesLt, hL.frames0, hL.fsz⟩
+    ⟨hL.trueLe, hL.pushLe, hL.sorted, hL.len, fun f hf => ?_, h2, hL.strict, hL.framesLt, hL.frames0, hL.fsz,
+      hL.dec⟩
   have hlen := hL.len
   rw [hl0] at hlen
   have : s.framesL = [] := List.eq_nil_of_length_eq_zero hlen

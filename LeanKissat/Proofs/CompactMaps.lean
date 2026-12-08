@@ -4,7 +4,7 @@ import LeanKissat.Proofs.CompactFields
 /-!
 # The import and export maps after compaction
 
-`compactUnits_spec`, `compactExport_spec`: the loops of `compact_units` and `compact_export`.
+`compactExport_spec`: the loop of `compact_export` (`compactUnits_spec` is in `CompactFinRen`).
 `finTail_maps`: the maps after the finalization. `collect_chain`: the maps of the compacting
 collection come from the finalization of the state after the sweep.
 -/
@@ -12,61 +12,6 @@ collection come from the finalization of the state after the sweep.
 namespace LeanKissat
 namespace Solver
 open Arena
-
-/-- The value `compact_units` gives the import of a unit. -/
-def unitLit (mf : Lit) (u : UInt32) : Lit := if u32ToInt u < 0 then NOT mf else mf
-
-/-- The import map after `compact_units`. -/
-structure CUOut (IL units : U32Vec) (mf : Lit) (k : Nat) (il : U32Vec) : Prop where
-  size : il.size = IL.size
-  other : ∀ e, (∀ i < k, (u32ToInt (units.get! i)).natAbs ≠ e) → il.get! e = IL.get! e
-  unit : ∀ e < IL.size, ∀ i0 < k, (u32ToInt (units.get! i0)).natAbs = e →
-    ∃ i < k, (u32ToInt (units.get! i)).natAbs = e ∧ il.get! e = unitLit mf (units.get! i)
-
-theorem compactUnits_spec (s : Solver) (mf : Lit) :
-    ∃ il, CUOut s.importLit s.units mf s.units.size il ∧ s.compactUnits mf = { s with importLit := il } := by
-  unfold compactUnits
-  dsimp only [Id.run]
-  have key := forIn_range_yield (fun k (il : U32Vec) => CUOut s.importLit s.units mf k il) s.units.size
-    (fun i (il : U32Vec) =>
-      if ((if u32ToInt (s.units.get! i) < 0 then NOT mf else mf) != il.get! (u32ToInt (s.units.get! i)).natAbs) = true then
-        pure (ForInStep.yield (il.set! (u32ToInt (s.units.get! i)).natAbs
-          (if u32ToInt (s.units.get! i) < 0 then NOT mf else mf)))
-      else pure (ForInStep.yield il))
-    (fun i il hi h => by
-      have hm : (if u32ToInt (s.units.get! i) < 0 then NOT mf else mf) = unitLit mf (s.units.get! i) := rfl
-      rw [hm]
-      generalize he0 : (u32ToInt (s.units.get! i)).natAbs = e0
-      by_cases hc : (unitLit mf (s.units.get! i) != il.get! e0) = true
-      · rw [ite_eq_left hc]
-        refine ⟨_, rfl, ⟨by rw [U32Vec.size_set!, h.size], fun e he => ?_, fun e he i0 hi0 hu => ?_⟩⟩
-        · have hne : e0 ≠ e := fun h' => he i (by omega) (by rw [he0, h'])
-          rw [U32Vec.get!_set!_ne _ _ _ _ hne]
-          exact h.other e (fun i' hi' => he i' (by omega))
-        · by_cases hee : e = e0
-          · subst hee
-            refine ⟨i, by omega, he0, ?_⟩
-            rw [U32Vec.get!_set!_self _ _ _ (by rw [h.size]; exact he)]
-          · have hi0' : i0 < i := by
-              rcases Nat.lt_succ_iff_lt_or_eq.mp hi0 with h' | h'
-              · exact h'
-              · subst h'; exact absurd (hu.symm.trans he0) hee
-            obtain ⟨i', hi', g1, g2⟩ := h.unit e he i0 hi0' hu
-            refine ⟨i', by omega, g1, ?_⟩
-            rw [U32Vec.get!_set!_ne _ _ _ _ (Ne.symm hee)]; exact g2
-      · rw [ite_eq_right hc]
-        have heq : il.get! e0 = unitLit mf (s.units.get! i) := by have := hc; simp at this; exact this.symm
-        refine ⟨_, rfl, ⟨h.size, fun e he => h.other e (fun i' hi' => he i' (by omega)), fun e he i0 hi0 hu => ?_⟩⟩
-        rcases Nat.lt_succ_iff_lt_or_eq.mp hi0 with h' | h'
-        · obtain ⟨i', hi', g1, g2⟩ := h.unit e he i0 h' hu
-          exact ⟨i', by omega, g1, g2⟩
-        · subst h'
-          rw [he0] at hu; subst hu
-          exact ⟨i0, by omega, he0, heq⟩)
-    s.importLit ⟨rfl, fun _ _ => rfl, fun e _ i0 hi0 _ => absurd hi0 (by omega)⟩
-  exact ⟨_, key, rfl⟩
-
-
 
 /-- `compact_export`: the export map is moved along an index map `ρ` (with inverse `σ` on the
   kept indices `K`), given the imports of the kept exports. -/
@@ -234,7 +179,7 @@ theorem collect_chain {Φ : (Nat → Bool) → Prop} {u : Solver} (h : CmpPre Φ
   simp only at hiK hiQ ⊢
   unfold impK at hiK
   simp only [Prod.mk.injEq] at hiK
-  obtain ⟨k1, k2, k3, k4, k5⟩ := hiK
+  obtain ⟨k1, k2, k3, k4, k5, -⟩ := hiK
   have kU : u3.units = u2.units := by
     have := congrArg (fun p : Queue × Heap × ByteArray × U32Vec × U32Vec × ByteArray × U32Vec => p.2.2.2.1) hiQ
     exact this
@@ -393,9 +338,24 @@ theorem unit_fixed {Φ : (Nat → Bool) → Prop} {u : Solver} (h : CmpPre Φ u)
   have := (fixF_of_root h hr).2
   rw [hI] at this; exact this
 
-theorem keepV_not_drop {f : U32Vec} {j : Nat} (h : keepV f j = true) : dropV f j = false := by
-  unfold keepV firstF at h; unfold dropV
-  cases h1 : fixF f j <;> cases h2 : actF f j <;> simp_all
+/-- The units are not the exports of kept unfixed variables (their imports are fixed). -/
+theorem units_ne_export {Φ : (Nat → Bool) → Prop} {u : Solver} (h : CmpPre Φ u) (hU : UnitsOK u) :
+    ∀ j < u.vars.toNat, keepV u.flags j = true → fixF u.flags j = false →
+      ∀ i < u.units.size, (u32ToInt (u.units.get! i)).natAbs ≠ (u.exportMap.get! j).toNat := by
+  intro j hj hk hfj i hi he
+  have hn := h.sinv.ws.varsBound
+  have hact : actF u.flags j = true := by
+    unfold keepV firstF at hk; rw [hfj] at hk; simpa using hk
+  have hel : elimF u.flags j = false := by
+    cases e : elimF u.flags j
+    · rfl
+    · have := (h.act.elim j hj e).1; rw [hact] at this; exact absurd this (by simp)
+  have hf := unit_fixed h hU hi he
+  rw [(h.live hj hel).2] at hf
+  have hI2 : (IDX (LIT (UInt32.ofNat j))).toNat = j := by
+    rw [IDX_LIT_toNat _ (by rw [UInt32.toNat_ofNat_of_lt' (by simp [UInt32.size]; omega)]; omega)]
+    exact UInt32.toNat_ofNat_of_lt' (by simp [UInt32.size]; omega)
+  rw [hI2, hfj] at hf; exact absurd hf (by simp)
 
 /-- For a live external variable, the dropped variables exporting it are the cleared ones. -/
 theorem CmpPre.nclr_iff {Φ : (Nat → Bool) → Prop} {u : Solver} (h : CmpPre Φ u) {e : Nat} (he : u.Imported e) :
@@ -407,46 +367,6 @@ theorem CmpPre.nclr_iff {Φ : (Nat → Bool) → Prop} {u : Solver} (h : CmpPre 
     · exact hc j hj (clrV_of_dropV hd hel) hje
     · have := (h.elink j hj).mp hel; rw [hje] at this; exact not_elimImp_of_imported he this
   · intro hd j hj hc hje; exact hd j hj (dropV_of_clrV hc) hje
-
-/-- The export map after clearing the exports of the dropped variables. -/
-theorem clearExport_keep {u u3 : Solver} {st : U32Vec × ByteArray × U32Vec × Lit × UInt32}
-    (hI : CLInv u u.vars.toNat st) (hn : u.vars.toNat < 2 ^ 30)
-    (hfna : ∀ v < u.vars.toNat, fixF u.flags v = true → actF u.flags v = false)
-    (h3 : u3.exportMap = st.2.2.1) (h4 : u3.vars = u.vars)
-    (ha : actF u3.flags = actF u.flags) (hx : fxS u3.flags = fxS u.flags) (j : Nat) :
-    (clearExport u3).get! j = if j < u.vars.toNat then (if keepV u.flags j then u.exportMap.get! j else 0)
-      else u.exportMap.get! j := by
-  have hce := clearExport_spec u3 (by rw [h4]; exact hn) j
-  rw [h4, firstF_congr hx, ha, h3, hI.em j] at hce
-  rw [hce]
-  by_cases hxn : j < u.vars.toNat
-  · rw [ite_eq_left hxn]
-    by_cases hk : keepV u.flags j = true
-    · have hd : dropV u.flags j = false := keepV_not_drop hk
-      have hnc : ¬ (j < u.vars.toNat ∧ firstF u.flags j = false ∧ actF u.flags j = false) := by
-        rintro ⟨_, e1, e2⟩; unfold keepV at hk; rw [e1, e2] at hk; simp at hk
-      rw [ite_eq_right hnc, ite_eq_right (fun h => by rw [dropV_of_clrV h.2] at hd; simp at hd), ite_eq_left hk]
-    · rw [ite_eq_right hk]
-      by_cases hc : j < u.vars.toNat ∧ firstF u.flags j = false ∧ actF u.flags j = false
-      · rw [ite_eq_left hc]
-      · exfalso
-        apply hc
-        refine ⟨hxn, ?_, ?_⟩
-        · cases e : firstF u.flags j
-          · rfl
-          · exfalso; apply hk; unfold keepV; rw [e]; rfl
-        · cases e : actF u.flags j
-          · rfl
-          · exfalso
-            have hf0 : firstF u.flags j = false := by
-              cases e' : firstF u.flags j
-              · rfl
-              · exfalso; apply hk; unfold keepV; rw [e']; rfl
-            have hfix : fixF u.flags j = true := by
-              apply Classical.byContradiction; intro hnf
-              apply hk; unfold keepV; rw [hf0, e, Bool.eq_false_iff.mpr hnf]; rfl
-            have := hfna j hxn hfix; rw [e] at this; simp at this
-  · rw [ite_eq_right hxn, ite_eq_right (fun h' => hxn h'.1), ite_eq_right (fun h' => hxn h'.1)]
 
 /-- The imported bit after `compactLiterals`. -/
 theorem ib1_imported {u : Solver} {st : U32Vec × ByteArray × U32Vec × Lit × UInt32}

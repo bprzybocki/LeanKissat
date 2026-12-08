@@ -37,7 +37,7 @@ theorem sinv_extend {Φ : (Nat → Bool) → Prop} {s t : Solver} (hs : SInv Φ 
     have eFr : t.framesL = s.framesL := by simp [framesL, hf]
     have eP : t.pushLevel = s.pushLevel := by funext p; simp [pushLevel, eFr]
     have hl := hs.levelOK
-    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, DecOK.congr ha hf hfd hlev hl.dec⟩
     · rw [eT, eL, hlev]; exact hl.trueLe
     · rw [eTr, eL, eP]; exact hl.pushLe
     · rw [eFr]; exact hl.sorted

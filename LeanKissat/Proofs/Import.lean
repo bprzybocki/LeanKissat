@@ -74,7 +74,8 @@ theorem Fresh.sinv {Φ : (Nat → Bool) → Prop} {s : Solver} (h : s.Fresh) :
     ⟨fun l e => absurd e (hT l), fun p l hp => by rw [hTr] at hp; simp at hp, by rw [hFr]; simp,
       by rw [hFr, h.level]; rfl, fun f hf => by rw [hFr] at hf; simp at hf,
       by rw [hTr, h.propagate]; exact Nat.le_refl _, by rw [hFr]; simp, fun f hf => by rw [hFr] at hf; simp at hf,
-      by rw [h.frameTrail]; exact Nat.le_refl _, by rw [h.frameDecision, h.frameTrail]⟩,
+      by rw [h.frameTrail]; exact Nat.le_refl _, by rw [h.frameDecision, h.frameTrail],
+      ⟨fun l e => absurd e (hT l), fun L h0 hL => absurd hL (by rw [h.level]; simp; omega)⟩⟩,
     ⟨fun l => by unfold watchesOf; have := h.watches l.toNat
                  rw [show ((s.watches[l.toNat]! : WVec)).data.toList = [] from
                    List.eq_nil_of_length_eq_zero (by simpa using this)]; trivial,

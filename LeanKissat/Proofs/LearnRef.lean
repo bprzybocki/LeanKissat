@@ -130,6 +130,7 @@ theorem assignReference_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : S
       have := (hs.core.valCons (NOT y)).1; rw [NOT_NOT] at this; exact this.mpr hf
     exact hs.roots _ ht (by rw [hs.core.lvlVar]; exact h0')
   obtain ⟨a1, a2, a3, a4⟩ := assign_sinv hs (probing := s.probing) hx hun hk hnew hroot
+    (fun _ _ => liveRef_ne_decision hs.layout hlive)
   refine ⟨a1, a2, a3, a4, ?_⟩
   have ht := (assign_core (probing := s.probing) (level := s.assignmentLevel lit ref) (binary := false)
     (reason := ref) hs.core hx hun).2.1
@@ -930,6 +931,7 @@ theorem learnUnitTail_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (h : Clau
   have hmem0 : s.clause.get! 0 ∈ s.clause.view := by rw [hv]; simp
   have hfirst := h.firstUn
   obtain ⟨a1, a2, a3, a4⟩ := assign_sinv h.inv (probing := s.probing) (k := 0) (bb := false) (rr := UNIT_REASON)
+    (hnd := fun h0 => absurd rfl h0)
     (h.valid _ hmem0) hfirst (by simp) (fun h0 => absurd rfl h0) (fun _ => by rw [← hv]; exact h.implied)
   have hq : Quiet (learnUnitTail (s.clause.get! 0) s) (s.assign s.probing 0 false (s.clause.get! 0) UNIT_REASON) := by
     unfold learnUnitTail learnedUnit assignUnit
@@ -993,6 +995,7 @@ theorem learnBinaryTail_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (h : Cl
   have hvaT : t.ValidLit a := by unfold ValidLit; rw [n9]; exact hva
   have hunT : ¬ t.IsTrue a ∧ ¬ t.IsFalse a := ⟨fun h' => hfirst.1 ((eT a).mp h'), fun h' => hfirst.2 ((eF a).mp h')⟩
   obtain ⟨a1, a2, a3, a4⟩ := assign_sinv n1 (probing := t.probing) (bb := true) (rr := rr)
+    (hnd := fun _ hb => absurd hb (by simp))
     hvaT hunT hk hnewR
     (fun h0 => by
       apply Implied.unit himp

@@ -798,6 +798,7 @@ theorem learnUnits_spec {Φ : (Nat → Bool) → Prop} (n : Nat) :
     have hun : ¬ s.IsTrue lit ∧ ¬ s.IsFalse lit := by unfold IsTrue IsFalse; rw [hval]; simp [VAL_TRUE, VAL_FALSE]
     obtain ⟨hi1, hi2⟩ := hu i (Nat.le_refl _) hi
     obtain ⟨a1, a2, _, a4⟩ := assign_sinv hs (probing := s.probing) (k := 0) (bb := false) (rr := UNIT_REASON)
+      (hnd := fun h0 => absurd rfl h0)
       hi2 hun (by simp) (fun h0 => absurd rfl h0) (fun _ => hi1)
     have hana : anaSide (s.learnedUnit lit) = anaSide s := assign_anaSide _ _ _ _ _ _
     have hcl : (s.learnedUnit lit).clause = s.clause := by

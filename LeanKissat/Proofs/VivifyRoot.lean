@@ -150,6 +150,7 @@ theorem learnedUnitX {Φ : (Nat → Bool) → Prop} {s : Solver} (hS : SearchInv
     (s.assign s.probing 0 false x UNIT_REASON).refsL = s.refsL ∧
     (s.assign s.probing 0 false x UNIT_REASON).IsTrue x ∧ (s.assign s.probing 0 false x UNIT_REASON).lvl x = 0
   obtain ⟨a1, a2, a3, a4⟩ := assign_sinv hS.inv (probing := s.probing) (k := 0) (bb := false) (rr := UNIT_REASON)
+    (hnd := fun h0 => absurd rfl h0)
     hx hun (by simp) (fun h0 => absurd rfl h0) (fun _ => hi)
   have hana := assign_anaSide s s.probing 0 false x UNIT_REASON
   have hflg : Flg (s.assign s.probing 0 false x UNIT_REASON) = Flg s := flg_of_anaSide hana

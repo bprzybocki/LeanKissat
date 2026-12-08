@@ -710,11 +710,12 @@ theorem gsame_colPre {Φ : (Nat → Bool) → Prop} {u v : Solver} {start : Ref}
     have hR := hs.reasons l ht hl'
     unfold ReasonAt at hR ⊢
     rw [hRo, hBo]
-    rcases hR with h0 | ⟨b1, b3⟩ | ⟨b1, b2, b3, b4⟩
+    rcases hR with h0 | ⟨b1, b3⟩ | ⟨b1, b2, b3, b4, b6⟩
     · exact Or.inl h0
     · exact Or.inr (Or.inl ⟨b1, binAnte_congr ea b3⟩)
     · refine Or.inr (Or.inr ⟨b1, ⟨by rw [eRefs]; exact b2.1, ?_⟩, by rw [(hview _ b2.1).1]; exact b3,
-        fun x hx hne => (ante_congr ea).mpr (b4 x (by rw [← (hview _ b2.1).1]; exact hx) hne)⟩)
+        fun x hx hne => (ante_congr ea).mpr (b4 x (by rw [← (hview _ b2.1).1]; exact hx) hne),
+        tight_congr ea (fun x hx => by rw [(hview _ b2.1).1]; exact hx) b6⟩)
       cases hg : v.arena.garbage (u.reasonOf l)
       · rfl
       · exfalso

@@ -146,11 +146,12 @@ theorem swPre_of {Φ : (Nat → Bool) → Prop} {u : Solver} {start : Ref} {P Q 
     have hR := h.sinv.reasons l ht hl
     unfold ReasonAt at hR ⊢
     rw [hRo, hBo]
-    rcases hR with h1 | ⟨h1, h3⟩ | ⟨h1, h2, h3, h4⟩
+    rcases hR with h1 | ⟨h1, h3⟩ | ⟨h1, h2, h3, h4, h6⟩
     · exact Or.inl h1
     · exact Or.inr (Or.inl ⟨h1, binAnte_congr e2 h3⟩)
     · exact Or.inr (Or.inr ⟨h1, (hlive _).mpr h2, by rw [hcl]; exact h3,
-        fun x hx hne => (ante_congr e2).mpr (h4 x (by rw [← hcl]; exact hx) hne)⟩)
+        fun x hx hne => (ante_congr e2).mpr (h4 x (by rw [← hcl]; exact hx) hne),
+        tight_congr e2 (fun x hx => by rw [hcl]; exact hx) h6⟩)
   · rw [hT] at ht; rw [hL] at hl; rw [hBo] at hb; rw [hRo] at hd hs ⊢; rw [e1]
     exact h.rb l ht hl hb hd hs
 
@@ -546,17 +547,22 @@ theorem collOut_of {Φ : (Nat → Bool) → Prop} {u : Solver} {start : Ref} {P 
     unfold RS at hRS
     split at hRS
     · rename_i hc
-      rcases hRw with ⟨_, hd⟩ | ⟨hb1, _⟩ | ⟨_, hlive, hlin, hante⟩
+      rcases hRw with ⟨_, hd⟩ | ⟨hb1, _⟩ | ⟨_, hlive, hlin, hante, htw⟩
       · exact absurd hd hc.2.1
       · rw [hc.1] at hb1; simp at hb1
-      rcases hRS with ⟨h1, _⟩ | ⟨h1, n, hn, h2, h3⟩ | ⟨h1, h2, h3, h4⟩
+      have hfl : f.lvl = w.lvl := by
+        funext x; unfold lvl
+        have h1' : f.asg = { w.asg with aReason := f.asg.aReason, aBits := f.asg.aBits } := by
+          rw [hFt]; exact hO.asg
+        rw [h1']
+      rcases hRS with ⟨h1, _⟩ | ⟨h1, n, hn, h2, h3⟩ | ⟨h1, h2, h3, h4, h5⟩
       · simp at h1
       · -- moved large reason
         obtain ⟨_, _, _, d3, _⟩ := hR.done n (by simp [hn])
         have hperm : (f.arena.litsL n).Perm (filt w (w.reasonOf l)) := by rw [← h3]; exact d3
         unfold ReasonAt
         rw [eR, eB, h2]
-        refine Or.inr (Or.inr ⟨h1, hLiveN n hn, ?_, fun x hx hne => ?_⟩)
+        refine Or.inr (Or.inr ⟨h1, hLiveN n hn, ?_, fun x hx hne => ?_, ?_⟩)
         · -- rewatching sorted the only non-false literal `l` to the front
           have hlf : l ∈ filt w (w.reasonOf l) := by
             unfold filt
@@ -582,28 +588,27 @@ theorem collOut_of {Φ : (Nat → Bool) → Prop} {u : Solver} {start : Ref} {P 
           exact (mem_take2 hsz2).mpr (Or.inl e0.symm)
         · have hx' : x ∈ filt w (w.reasonOf l) := hperm.subset hx
           exact (hAft x).mpr (hante x (filt_sub hx') hne)
+        · -- the literal of `l`'s level is above the root, so it is kept
+          obtain ⟨z, hz, hzne, hzl⟩ := htw
+          refine ⟨z, hperm.symm.subset (mem_filt_of_lvl hz (by rw [hzl]; exact hLw)), hzne, ?_⟩
+          rw [hfl]; exact hzl
       · -- binary reason
         unfold ReasonAt
         rw [eR, eB]
         have hA := hante _ (filt_sub h3) h4
-        have hfl : f.lvl = w.lvl := by
-          funext x; unfold lvl
-          have h1' : f.asg = { w.asg with aReason := f.asg.aReason, aBits := f.asg.aBits } := by
-            rw [hFt]; exact hO.asg
-          rw [h1']
-        exact Or.inr (Or.inl ⟨h1, (hAft _).mpr hA, by rw [hfl]; exact lvl_pos_of_filt h3 hA.1⟩)
+        exact Or.inr (Or.inl ⟨h1, (hAft _).mpr hA, by rw [hfl]; exact lvl_pos_of_filt h3 hA.1, by rw [hfl]; exact h5⟩)
     · rename_i hc
       obtain ⟨h1, h2⟩ := hRS
       unfold ReasonAt
       rw [eR, eB, h1, h2]
-      rcases hRw with hd | ⟨hb1, hb3⟩ | ⟨hb1, hlive, hlin, hante⟩
+      have hfl : f.lvl = w.lvl := by
+        funext x; unfold lvl
+        have h1' : f.asg = { w.asg with aReason := f.asg.aReason, aBits := f.asg.aBits } := by
+          rw [hFt]; exact hO.asg
+        rw [h1']
+      rcases hRw with hd | ⟨hb1, hb3⟩ | ⟨hb1, hlive, hlin, hante, htw⟩
       · exact Or.inl hd
-      · have hfl : f.lvl = w.lvl := by
-          funext x; unfold lvl
-          have h1' : f.asg = { w.asg with aReason := f.asg.aReason, aBits := f.asg.aBits } := by
-            rw [hFt]; exact hO.asg
-          rw [h1']
-        exact Or.inr (Or.inl ⟨hb1, (hAft _).mpr hb3.1, by rw [hfl]; exact hb3.2⟩)
+      · exact Or.inr (Or.inl ⟨hb1, (hAft _).mpr hb3.1, by rw [hfl]; exact hb3.2.1, by rw [hfl]; exact hb3.2.2⟩)
       · -- an old large reason before `start`
         have hwr : w.refsL = P' ++ Q := by unfold refsL; rw [e1]; exact h.refs
         have hmem := hlive.1; rw [hwr] at hmem
@@ -623,7 +628,8 @@ theorem collOut_of {Φ : (Nat → Bool) → Prop} {u : Solver} {start : Ref} {P 
         have hcl : f.clauseL (w.reasonOf l) = w.clauseL (w.reasonOf l) := by
           show f.arena.litsL _ = w.arena.litsL _; rw [v3, e1]
         refine Or.inr (Or.inr ⟨hb1, ⟨by unfold refsL; rw [hch]; simp [hP], ?_⟩, by rw [hcl]; exact hlin,
-          fun x hx hne => (hAft x).mpr (hante x (by rw [← hcl]; exact hx) hne)⟩)
+          fun x hx hne => (hAft x).mpr (hante x (by rw [← hcl]; exact hx) hne),
+          tight_of_lvl (fun x => by rw [hfl]) (fun x hx => by rw [hcl]; exact hx) htw⟩)
         have := hlive.2
         unfold garbage at this ⊢; rw [flag_eq_of_word0 v0, ← e1]; exact this
 

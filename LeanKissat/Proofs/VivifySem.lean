@@ -90,7 +90,7 @@ theorem ana_sem {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInv Φ s) {A 
     have hzy' : z = y := false_eq_of_idx hc (hA z hz).1 hy.1 hzy
     subst hzy'
     exact ih _ (by rw [← hn]; exact Before.idx_lt hs (hy.2.2 hy0)) z hz rfl
-  rcases hR with ⟨hb, hr⟩ | ⟨hb, hante, hr0⟩ | ⟨hb, hlive, _, hall⟩
+  rcases hR with ⟨hb, hr⟩ | ⟨hb, hante, hr0, _⟩ | ⟨hb, hlive, _, hall, _⟩
   · exact hdec x hx hb hr
   · rcases hbin x hx hb with h | h
     · exact hneg' h

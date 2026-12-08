@@ -712,7 +712,7 @@ theorem vDeduceLoop_spec {Φ : (Nat → Bool) → Prop} {s0 s : Solver} (hV : VB
   by_cases hb : s.binOf (NOT x) = true
   · rw [ite_eq_left hb]
     have hante : s.Ante (NOT x) (s.reasonOf (NOT x)) ∧ 0 < s.lvl (s.reasonOf (NOT x)) := by
-      rcases hR with ⟨hb', _⟩ | ⟨_, h1, h2⟩ | ⟨hb', _⟩
+      rcases hR with ⟨hb', _⟩ | ⟨_, h1, h2, _⟩ | ⟨hb', _⟩
       · rw [hb] at hb'; simp at hb'
       · exact ⟨h1, h2⟩
       · rw [hb] at hb'; simp at hb'
@@ -733,10 +733,10 @@ theorem vDeduceLoop_spec {Φ : (Nat → Bool) → Prop} {s0 s : Solver} (hV : VB
   have hb' : s.binOf (NOT x) = false := by simpa using hb
   obtain ⟨hlive, _, hall⟩ : s.LiveRef (s.reasonOf (NOT x)) ∧ NOT x ∈ (s.clauseL (s.reasonOf (NOT x))).take 2 ∧
       ∀ y ∈ s.clauseL (s.reasonOf (NOT x)), y ≠ NOT x → s.Ante (NOT x) y := by
-    rcases hR with ⟨_, h⟩ | ⟨h, _⟩ | ⟨_, h⟩
+    rcases hR with ⟨_, h⟩ | ⟨h, _⟩ | ⟨_, h1, h2, h3, _⟩
     · exact absurd h hd
     · rw [hb'] at h; simp at h
-    · exact h
+    · exact ⟨h1, h2, h3⟩
   by_cases hcand : s.reasonOf (NOT x) = cand
   · rw [ite_eq_left (by simpa using hcand)]; exact Or.inl rfl
   rw [ite_eq_right (by simpa using hcand)]

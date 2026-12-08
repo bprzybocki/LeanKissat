@@ -656,12 +656,14 @@ theorem backtrack_specQ {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInvA 
     unfold ReasonAt
     rw [eRO, eBO]
     have hstr : s.ReasonAt l := hst.strict hs' hlv (by have := UInt32.lt_iff_toNat_lt.mp hlt; omega)
-    rcases hstr with e | ⟨b1, b3⟩ | ⟨b1, b2, b3, b4⟩
+    rcases hstr with e | ⟨b1, b3⟩ | ⟨b1, b2, b3, b4, b6⟩
     · exact Or.inl e
-    · exact Or.inr (Or.inl ⟨b1, hante _ _ hll b3.1, by rw [elvl]; exact b3.2⟩)
-    · refine Or.inr (Or.inr ⟨b1, (eLive _).mpr b2, by rw [eCl]; exact b3, fun x hx hne => ?_⟩)
-      rw [eCl] at hx
-      exact hante _ _ hll (b4 x hx hne)
+    · exact Or.inr (Or.inl ⟨b1, hante _ _ hll b3.1, by rw [elvl]; exact b3.2.1, by rw [elvl, elvl]; exact b3.2.2⟩)
+    · refine Or.inr (Or.inr ⟨b1, (eLive _).mpr b2, by rw [eCl]; exact b3, fun x hx hne => ?_, ?_⟩)
+      · rw [eCl] at hx
+        exact hante _ _ hll (b4 x hx hne)
+      · obtain ⟨y, hy, hne, he⟩ := b6
+        exact ⟨y, by rw [eCl]; exact hy, hne, by rw [elvl, elvl]; exact he⟩
   have hbinImp : BinImplied Φ t := by
     intro l hl hlv hb
     obtain ⟨_, hs'⟩ := (eT l).mp hl

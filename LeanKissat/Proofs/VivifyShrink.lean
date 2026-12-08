@@ -357,11 +357,12 @@ theorem VB.rewatch {Φ : (Nat → Bool) → Prop} {s0 b : Solver} (h : VB Φ s0 
     intro l hl hl0
     rw [eT] at hl; rw [eL] at hl0
     unfold ReasonAt; rw [eR, eB]
-    rcases hs.reasons l hl hl0 with e1 | ⟨b1, b3, b5⟩ | ⟨b1, b2, b3, b4⟩
+    rcases hs.reasons l hl hl0 with e1 | ⟨b1, b3, b5⟩ | ⟨b1, b2, b3, b4, b6⟩
     · exact Or.inl e1
-    · exact Or.inr (Or.inl ⟨b1, (ante_congr g2).mpr b3, by rw [eL]; exact b5⟩)
+    · exact Or.inr (Or.inl ⟨b1, (ante_congr g2).mpr b3, by rw [eL]; exact b5.1, by rw [eL]; exact b5.2⟩)
     · have hcl := hclx _ b2.1 (hnr l hl hl0 b1)
-      refine Or.inr (Or.inr ⟨b1, (hlive _).mpr b2, by rw [hcl]; exact b3, fun x hx hxl => ?_⟩)
+      refine Or.inr (Or.inr ⟨b1, (hlive _).mpr b2, by rw [hcl]; exact b3, fun x hx hxl => ?_,
+        tight_of_lvl (fun x => by rw [eL]) (fun x hx => by rw [hcl]; exact hx) b6⟩)
       rw [hcl] at hx
       exact (ante_congr g2).mpr (b4 x hx hxl)
   have hsu : SInv Φ u2 := by

@@ -74,11 +74,12 @@ theorem SInv.arena_sub {Φ : (Nat → Bool) → Prop} {t u : Solver} (hs : SInv 
     rw [eT] at hl; rw [eL] at hl0
     unfold ReasonAt
     rw [eR, eB]
-    rcases hs.reasons l hl hl0 with e1 | ⟨b1, b3, b5⟩ | ⟨b1, b2, b3, b4⟩
+    rcases hs.reasons l hl hl0 with e1 | ⟨b1, b3, b5⟩ | ⟨b1, b2, b3, b4, b6⟩
     · exact Or.inl e1
-    · exact Or.inr (Or.inl ⟨b1, (eA _ _).mpr b3, by rw [eL]; exact b5⟩)
+    · exact Or.inr (Or.inl ⟨b1, (eA _ _).mpr b3, by rw [eL]; exact b5.1, by rw [eL]; exact b5.2⟩)
     · have hnd : t.reasonOf l ≠ DECISION_REASON := ref_ne_decision hs b2.1
-      refine Or.inr (Or.inr ⟨b1, hreason l hl hl0 b1 hnd, by rw [hclL _ b2.1]; exact b3, fun x hx hxl => ?_⟩)
+      refine Or.inr (Or.inr ⟨b1, hreason l hl hl0 b1 hnd, by rw [hclL _ b2.1]; exact b3, fun x hx hxl => ?_,
+        tight_of_lvl (fun x => by rw [eL]) (fun x hx => by rw [hclL _ b2.1]; exact hx) b6⟩)
       rw [hclL _ b2.1] at hx
       exact (eA _ _).mpr (b4 x hx hxl)
   have hsu : SInv Φ u := by

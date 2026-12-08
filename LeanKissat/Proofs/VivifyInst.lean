@@ -155,7 +155,7 @@ theorem derFalse_negDec {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (h : VB �
   · exact .root hy h0
   have hl0 : 0 < t.lvl (NOT y) := by rw [hc.lvlVar]; omega
   have hle := hs.levelOK.trueLe _ ht
-  rcases hs.reasons (NOT y) ht hl0 with ⟨hb, hd⟩ | ⟨hb, hante, hrl⟩ | ⟨hb, hlive, _, hall⟩
+  rcases hs.reasons (NOT y) ht hl0 with ⟨hb, hd⟩ | ⟨hb, hante, hrl, _⟩ | ⟨hb, hlive, _, hall, _⟩
   · have hfd := h.dr (NOT y) ht hl0 hb hd
     apply DerFalse.inK
     refine List.mem_map.mpr ⟨t.lvl (NOT y) - 1, List.mem_range.mpr (by omega), ?_⟩

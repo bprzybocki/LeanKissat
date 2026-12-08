@@ -35,6 +35,29 @@ theorem le_asgAssignmentLevel (arena : Arena) (aLevel : U32Vec) (lit : Lit) (ref
   | case2 i res hi =>
     exact ⟨UInt32.le_refl _, fun k hk1 hk2 => absurd hk2 (by omega)⟩
 
+/-- The assignment level is the start value or the level of another literal of the clause. -/
+theorem asgAssignmentLevel_attained (arena : Arena) (aLevel : U32Vec) (lit : Lit) (ref : Ref)
+    (i n : Nat) (res : UInt32) :
+    asgAssignmentLevel arena aLevel lit ref i n res = res ∨
+    ∃ k, i ≤ k ∧ k < n ∧ arena.lit ref k ≠ lit ∧
+      aLevel.get! (IDX (arena.lit ref k)).toNat = asgAssignmentLevel arena aLevel lit ref i n res := by
+  fun_induction asgAssignmentLevel arena aLevel lit ref i n res with
+  | case1 i res hi other l ih =>
+    simp only [dite_eq_ite] at ih
+    rcases ih with e | ⟨k, hk1, hk2, hk3, hk4⟩
+    · rw [e]
+      by_cases hlt : res < l
+      · rw [ite_eq_left hlt]
+        have hne : arena.lit ref i ≠ lit := by
+          intro he
+          have : l = 0 := by simp [l, other, he]
+          rw [this] at hlt; exact absurd hlt (by simp [UInt32.lt_iff_toNat_lt])
+        right
+        exact ⟨i, Nat.le_refl _, hi, hne, by simp [l, other, hne]⟩
+      · rw [ite_eq_right hlt]; left; rfl
+    · right; exact ⟨k, by omega, hk2, hk3, hk4⟩
+  | case2 i res hi => left; rfl
+
 /-- The fixed justification context of a round. -/
 structure JCtx (Φ : (Nat → Bool) → Prop) (s0 : Solver) : Prop where
   reasons : s0.ReasonOK
@@ -155,9 +178,10 @@ theorem JustInv.assign {Φ : (Nat → Bool) → Prop} {s0 : Solver} {i : Nat} {n
     {probing : Bool} {k : UInt32} {bb : Bool} {x : Lit} {rr : UInt32}
     (hx : (V s0 st).ValidLit x) (hun : ¬ (V s0 st).IsTrue x ∧ ¬ (V s0 st).IsFalse x)
     (hnew : k ≠ 0 → ((bb = false ∧ rr = DECISION_REASON) ∨
-      (bb = true ∧ Implied Φ [x, rr] ∧ (V s0 st).IsFalse rr ∧ (V s0 st).lvl rr ≤ k.toNat ∧ 0 < (V s0 st).lvl rr) ∨
+      (bb = true ∧ Implied Φ [x, rr] ∧ (V s0 st).IsFalse rr ∧ (V s0 st).lvl rr = k.toNat ∧ 0 < (V s0 st).lvl rr) ∨
       (bb = false ∧ (V s0 st).LiveRef rr ∧ x ∈ ((V s0 st).clauseL rr).take 2 ∧
-        ∀ y ∈ (V s0 st).clauseL rr, y ≠ x → (V s0 st).IsFalse y ∧ (V s0 st).lvl y ≤ k.toNat)))
+        (∀ y ∈ (V s0 st).clauseL rr, y ≠ x → (V s0 st).IsFalse y ∧ (V s0 st).lvl y ≤ k.toNat) ∧
+        ∃ y ∈ (V s0 st).clauseL rr, y ≠ x ∧ (V s0 st).lvl y = k.toNat)))
     (hroot : k = 0 → Implied Φ [x]) (hnd : k ≠ 0 → bb = false → rr ≠ DECISION_REASON) :
     JustInv Φ s0 { st with a := st.a.assign probing k bb x rr } := by
   unfold JustInv
@@ -195,21 +219,26 @@ theorem JustInv.assign {Φ : (Nat → Bool) → Prop} {s0 : Solver} {i : Nat} {n
     · subst e
       have hk : k ≠ 0 := by intro e; rw [hlvx, e] at hlv; simp at hlv
       rw [assign_reasonOf_self h3 hx hk, assign_binOf_self h3 hx hk]
-      rcases hnew hk with e | ⟨b1, _, b3, b4, b5⟩ | ⟨b1, b2, b3, b4⟩
+      rcases hnew hk with e | ⟨b1, _, b3, b4, b5⟩ | ⟨b1, b2, b3, b4, b6⟩
       · exact Or.inl e
-      · exact Or.inr (Or.inl ⟨b1, ante_assign_new hc hx hun b3 b4, by rw [hlvl _ (hfidx _ b3)]; exact b5⟩)
-      · refine Or.inr (Or.inr ⟨b1, b2, b3, fun y hy hne => ?_⟩)
-        obtain ⟨g1, g2⟩ := b4 y hy hne
-        exact ante_assign_new hc hx hun g1 g2
+      · exact Or.inr (Or.inl ⟨b1, ante_assign_new hc hx hun b3 (Nat.le_of_eq b4), by rw [hlvl _ (hfidx _ b3)]; exact b5,
+          by rw [hlvl _ (hfidx _ b3), hlvx]; exact b4⟩)
+      · refine Or.inr (Or.inr ⟨b1, b2, b3, fun y hy hne => ?_, ?_⟩)
+        · obtain ⟨g1, g2⟩ := b4 y hy hne
+          exact ante_assign_new hc hx hun g1 g2
+        · obtain ⟨y, hy, hne, he⟩ := b6
+          exact ⟨y, hy, hne, by rw [hlvl _ (hfidx _ (b4 y hy hne).1), hlvx]; exact he⟩
     · obtain ⟨hl', hidx⟩ := hold l hl e
       rw [assign_reasonOf_ne l hidx, assign_binOf_ne l hidx]
       rw [hlvl l hidx] at hlv
-      rcases h1 l hl' hlv with e | ⟨b1, b3, b5⟩ | ⟨b1, b2, b3, b4⟩
+      rcases h1 l hl' hlv with e | ⟨b1, b3, b5, b6⟩ | ⟨b1, b2, b3, b4, b6⟩
       · exact Or.inl e
       · exact Or.inr (Or.inl ⟨b1, ante_assign_old hc hx hun (hlvl l hidx) b3,
-          by rw [hlvl _ (hfidx _ b3.1)]; exact b5⟩)
-      · exact Or.inr (Or.inr ⟨b1, b2, b3, fun y hy hne =>
-          ante_assign_old hc hx hun (hlvl l hidx) (b4 y hy hne)⟩)
+          by rw [hlvl _ (hfidx _ b3.1)]; exact b5, by rw [hlvl _ (hfidx _ b3.1), hlvl l hidx]; exact b6⟩)
+      · refine Or.inr (Or.inr ⟨b1, b2, b3, fun y hy hne =>
+          ante_assign_old hc hx hun (hlvl l hidx) (b4 y hy hne), ?_⟩)
+        obtain ⟨y, hy, hne, he⟩ := b6
+        exact ⟨y, hy, hne, by rw [hlvl _ (hfidx _ (b4 y hy hne).1), hlvl l hidx]; exact he⟩
   · intro l hl hlv
     by_cases e : l = x
     · subst e
@@ -300,18 +329,18 @@ theorem just_step {Φ : (Nat → Bool) → Prop} {s0 : Solver} {bey : Bool} {i :
       · intro hk0
         rcases hrr with rfl | ⟨hlv0, hbl, rfl⟩
         · refine Or.inr (Or.inl ⟨rfl, hcI, H.notLitFalse, ?_, ?_⟩)
-          · rw [H.run.core.lvlVar, hlitL, hlv]; exact Nat.le_refl _
+          · rw [H.run.core.lvlVar, hlitL, hlv]
           · rw [H.run.core.lvlVar, hlitL, ← hlv]
             exact Nat.pos_of_ne_zero (fun e => hk0 (UInt32.toNat_inj.mp (by simpa using e)))
         · have hpos : 0 < (V s0 st).lvl lit := by
             rw [hlitL, ← hlv]; have : lv.toNat ≠ 0 := fun e => hlv0 (UInt32.toNat_inj.mp (by simpa using e)); omega
           have hra := hj.1 lit hlitT hpos
-          rcases hra with ⟨hb0, _⟩ | ⟨_, ha⟩ | ⟨hb0, _⟩
+          rcases hra with ⟨hb0, _⟩ | ⟨_, ha1, ha2, ha3⟩ | ⟨hb0, _⟩
           · rw [hb0] at hbl; simp at hbl
           · have hI2 : Implied Φ [NOT (NOT lit), (V s0 st).reasonOf lit] := by
               rw [NOT_NOT]; exact hj.2.2.2.1 lit hlitT hpos hbl
-            refine Or.inr (Or.inl ⟨rfl, hcI.resolve2 hI2, ha.1.1, ?_, ha.2⟩)
-            have := ha.1.2.1; rw [hlitL] at this; rw [hlv]; exact this
+            refine Or.inr (Or.inl ⟨rfl, hcI.resolve2 hI2, ha1.1, ?_, ha2⟩)
+            rw [ha3, hlitL, hlv]
           · rw [hb0] at hbl; simp at hbl
       · intro hz
         rcases hrr with rfl | ⟨hlv0, _⟩
@@ -369,7 +398,9 @@ theorem just_step {Φ : (Nat → Bool) → Prop} {s0 : Solver} {bey : Bool} {i :
     have hfe := F.false_except H hall
     have hle := (le_asgAssignmentLevel st.arena st.a.aLevel
       (st.arena.lit r 0 ^^^ st.arena.lit r 1 ^^^ NOT lit) r 0 (st.arena.size r).toNat 0).2
-    generalize hother : st.arena.lit r 0 ^^^ st.arena.lit r 1 ^^^ NOT lit = other at h1 hfe hle ⊢
+    have hatt := asgAssignmentLevel_attained st.arena st.a.aLevel
+      (st.arena.lit r 0 ^^^ st.arena.lit r 1 ^^^ NOT lit) r 0 (st.arena.size r).toNat 0
+    generalize hother : st.arena.lit r 0 ^^^ st.arena.lit r 1 ^^^ NOT lit = other at h1 hfe hle hatt ⊢
     have hw := F.watch
     rw [hother] at hw
     have hmem : other ∈ st.arena.litsL r := by
@@ -382,7 +413,7 @@ theorem just_step {Φ : (Nat → Bool) → Prop} {s0 : Solver} {bey : Bool} {i :
       · intro h; have : st.a.values.get! other.toNat = VAL_TRUE := h; rw [hv0] at this; simp [VAL_TRUE] at this
       · intro h; have : st.a.values.get! other.toNat = VAL_FALSE := h; rw [hv0] at this; simp [VAL_FALSE] at this
     have hvalid := F.valid other hmem
-    generalize asgAssignmentLevel st.arena st.a.aLevel other r 0 (st.arena.size r).toNat 0 = al at hle ⊢
+    generalize asgAssignmentLevel st.arena st.a.aLevel other r 0 (st.arena.size r).toNat 0 = al at hle hatt ⊢
     have hlive : (V s0 st).LiveRef r := (H.run.arena.liveRef r).mpr F.live0
     have hothers : ∀ y ∈ (V s0 st).clauseL r, y ≠ other →
         (V s0 st).IsFalse y ∧ (V s0 st).lvl y ≤ al.toNat := by
@@ -391,13 +422,18 @@ theorem just_step {Φ : (Nat → Bool) → Prop} {s0 : Solver} {bey : Bool} {i :
       exact ⟨hfe k hk hne, UInt32.le_iff_toNat_le.mp (hle k (Nat.zero_le _) hk hne)⟩
     refine JustInv.same (st := { st with a := st.a.assign probing al false other r }) ?_ rfl rfl
     refine hj.assign H.run hvalid hun ?_ ?_ (fun _ _ => liveRef_ne_decision H.run.arena.layout hlive)
-    · intro _
+    · intro hk0
       have hm2 : other ∈ ((V s0 st).clauseL r).take 2 := by
         rw [mem_take2 (by rw [V_arena]; have := F.size3; omega), V_arena]
         rcases hw with ⟨_, h⟩ | ⟨_, h⟩
         · exact Or.inr h.symm
         · exact Or.inl h.symm
-      exact Or.inr (Or.inr ⟨rfl, hlive, hm2, hothers⟩)
+      refine Or.inr (Or.inr ⟨rfl, hlive, hm2, hothers, ?_⟩)
+      rcases hatt with e | ⟨k, _, hk, hne, he⟩
+      · exact absurd e hk0
+      · refine ⟨st.arena.lit r k, lit_mem_litsL _ _ _ hk, hne, ?_⟩
+        show (st.a.aLevel.get! (IDX (st.arena.lit r k)).toNat).toNat = al.toNat
+        rw [he]
     · intro hz
       have hcI := H.run.dbImplied hjc _ ((inDB_iff _ _).mpr (Or.inl ⟨r, hlive, rfl⟩))
       refine hcI.unit (fun y hy hne => ?_)

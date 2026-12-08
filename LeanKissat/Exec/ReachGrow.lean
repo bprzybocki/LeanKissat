@@ -134,7 +134,7 @@ theorem g_sinv {Φ : (Nat → Bool) → Prop} (h : SInv Φ s) : SInv Φ (grownS 
   · rw [g_binWatched]; exact hW.bin
   · show 2 * s.vars.toNat ≤ (s.watches ++ Array.replicate (2 * ns.toNat - s.watches.size) WVec.empty).size
     have := hW.watchesSize; simp; omega
-  · unfold ReasonOK ReasonAt; rw [eT, eL, g_binOf, g_reasonOf, g_ante]; exact h.reasons
+  · unfold ReasonOK ReasonAt Tight; rw [eT, eL, g_binOf, g_reasonOf, g_ante]; exact h.reasons
   · unfold RootImplied; rw [eT, eL]; exact h.roots
   · have hr := h.rsizes
     unfold ReasonSizes at *

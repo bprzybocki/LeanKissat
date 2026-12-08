@@ -150,7 +150,7 @@ theorem prevAnalyzed_lt (s : Solver) : ∀ t p, s.prevAnalyzed t = some p → p 
   It recurses on C's trail pointer `t`, which moves backwards in every round. -/
 def failedWalk (s : Solver) (notFailed : Lit) (t unresolved : Nat) (unit : Lit) : Solver :=
   match _h : s.prevAnalyzed t with
-  | none => { s with overflowed := true }   -- checked assertion: an analyzed literal remains
+  | none => s   -- unreachable: an analyzed literal remains (C asserts it; `failedWalk_spec`)
   | some p =>
     match s.failedStep notFailed p unresolved unit with
     | .inl s => s
@@ -179,7 +179,6 @@ def failedLearn (s : Solver) : Solver :=
 
 /-- Learning the units collected by `analyze_failed_literal` and `NOT failed`. -/
 def failedFinish (s : Solver) (failed : Lit) : Solver :=
-  if s.overflowed then s else
   -- `failed` is the only decision on level 1 (C asserts the level; `failed_notFailed`)
   ({ s with clause := s.clause.push (NOT failed) } : Solver).failedLearn
 

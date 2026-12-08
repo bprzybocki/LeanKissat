@@ -460,21 +460,27 @@ theorem Ren.reasons {R : RenMap} {a b : Solver} (hR : Ren R a b) (hc : a.Core) (
   have hK := hKA _ ht hl'
   rw [← R.rL_sL hyn]
   obtain ⟨r1, r2⟩ := hR.reasonOf_rL hc hK
-  rcases hr _ ht hl' with ⟨hb, hd⟩ | ⟨hb, hante, hpos⟩ | ⟨hb, hlive, htk, hante⟩
+  rcases hr _ ht hl' with ⟨hb, hd⟩ | ⟨hb, hante, hpos, hti⟩ | ⟨hb, hlive, htk, hante, htw⟩
   · left; exact ⟨by rw [hR.binOf_rL hK, hb], by rw [r1 hb, hd]⟩
   · right; left
     have hoK := bin_reason_KA hc hKA hante.1 hpos
     refine ⟨by rw [hR.binOf_rL hK, hb], ?_⟩
     rw [r2 hb ht, hMK _ hoK]
-    exact ⟨hR.ante hK.kl hoK.kl hante, by rw [hR.lvl_rL hoK.kl]; exact hpos⟩
+    exact ⟨hR.ante hK.kl hoK.kl hante, by rw [hR.lvl_rL hoK.kl]; exact hpos,
+      by rw [hR.lvl_rL hoK.kl, hR.lvl_rL hK.kl]; exact hti⟩
   · right; right
     have hrN := hlive.1
-    refine ⟨by rw [hR.binOf_rL hK, hb], by rw [r1 hb]; exact (hR.liveRef _).mpr hlive, ?_, fun z hz hzy => ?_⟩
+    refine ⟨by rw [hR.binOf_rL hK, hb], by rw [r1 hb]; exact (hR.liveRef _).mpr hlive, ?_, fun z hz hzy => ?_, ?_⟩
     · rw [r1 hb, hR.clauseL hrN, ← List.map_take]; exact List.mem_map_of_mem htk
     · rw [r1 hb, hR.clauseL hrN] at hz
       obtain ⟨z', hz', rfl⟩ := List.mem_map.mp hz
       have hzK := hR.clK hrN z' hz'
       exact hR.ante hK.kl hzK.kl (hante z' hz' (fun e => hzy (by rw [e])))
+    · obtain ⟨z, hz, hzne, hzl⟩ := htw
+      have hzK := hR.clK hrN z hz
+      rw [r1 hb, hR.clauseL hrN]
+      exact ⟨R.rL z, List.mem_map_of_mem hz, fun e => hzne (R.rL_inj hzK.kl hK.kl e),
+        by rw [hR.lvl_rL hzK.kl, hR.lvl_rL hK.kl]; exact hzl⟩
 
 theorem Ren.binImp {R : RenMap} {Φ : (Nat → Bool) → Prop} {a b : Solver} (hR : Ren R a b) (hc : a.Core)
     (hr : a.ReasonOK) (h : BinImplied Φ a)
@@ -488,7 +494,7 @@ theorem Ren.binImp {R : RenMap} {Φ : (Nat → Bool) → Prop} {a b : Solver} (h
   rw [hR.binOf_rL hK] at hb
   obtain ⟨_, r2⟩ := hR.reasonOf_rL hc hK
   have hf : a.IsFalse (a.reasonOf (R.sL y)) ∧ 0 < a.lvl (a.reasonOf (R.sL y)) := by
-    rcases hr _ ht hl' with ⟨hb', _⟩ | ⟨_, hante, hpos⟩ | ⟨hb', _⟩
+    rcases hr _ ht hl' with ⟨hb', _⟩ | ⟨_, hante, hpos, _⟩ | ⟨hb', _⟩
     · rw [hb] at hb'; simp at hb'
     · exact ⟨hante.1, hpos⟩
     · rw [hb] at hb'; simp at hb'

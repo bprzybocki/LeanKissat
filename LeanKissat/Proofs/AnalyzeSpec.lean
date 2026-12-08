@@ -1015,11 +1015,11 @@ theorem analyzeStep_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} 
     have h1' : cl = 1 := by simpa using h1
     have hFP : FPre Φ s1 c := by
       refine ⟨hap.inv.toSInv (hap.stale.low (by rw [hap.level, h1']; decide)), by rw [hap.level, h1']; rfl, hap.conflict, fun d hd => ?_, hclean1,
-        by rw [hcl1]; exact h.clauseEmpty, listed_of_clean hclean1⟩
+        by rw [hcl1]; exact h.clauseEmpty, listed_of_clean hclean1,
+        by obtain ⟨k, hk, e⟩ := hap.hasL; exact ⟨k, hk, by rw [e, h1']; rfl⟩⟩
       have := hap.invP d hd; rw [h1'] at this; exact this
     refine ⟨fun e => by simp at e, Or.inl rfl, fun _ => ?_⟩
-    rcases analyzeFailedLiteral_spec hFP with h' | fo
-    · left; rw [(finish_flags _).1]; exact h'
+    have fo := analyzeFailedLiteral_spec hFP
     · right; right
       have hinc : Flg s1 = Flg s := flg_of_anaSide hap.ana
       exact finish_clean ⟨fo.inv, fo.invS, fo.listed, fo.others, fo.clauseEmpty, fo.incons.trans hinc,

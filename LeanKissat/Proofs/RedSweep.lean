@@ -38,7 +38,7 @@ def RS (w : Solver) (start : Ref) (s : Solver) (rest N : List Ref) (l : Lit) : P
     (w.reasonOf l ∈ rest ∧ s.reasonOf l = w.reasonOf l ∧ s.binOf l = false) ∨
     (s.binOf l = false ∧ ∃ n ∈ N, s.reasonOf l = n ∧ s.arena.litsL n = filt w (w.reasonOf l)) ∨
     (s.binOf l = true ∧ s.BinWatched l (s.reasonOf l) ∧ s.reasonOf l ∈ filt w (w.reasonOf l) ∧
-      s.reasonOf l ≠ l)
+      s.reasonOf l ≠ l ∧ w.lvl (s.reasonOf l) = w.lvl l)
   else s.reasonOf l = w.reasonOf l ∧ s.binOf l = w.binOf l
 
 /-- `RS` for a sweep that writes the literals mapped by `m` (compaction). -/
@@ -47,7 +47,7 @@ def RSm (w : Solver) (start : Ref) (m : Lit → Lit) (s : Solver) (rest N : List
     (w.reasonOf l ∈ rest ∧ s.reasonOf l = w.reasonOf l ∧ s.binOf l = false) ∨
     (s.binOf l = false ∧ ∃ n ∈ N, s.reasonOf l = n ∧ s.arena.litsL n = (filt w (w.reasonOf l)).map m) ∨
     (s.binOf l = true ∧ s.BinWatched (m l) (m (s.reasonOf l)) ∧ s.reasonOf l ∈ filt w (w.reasonOf l) ∧
-      s.reasonOf l ≠ l)
+      s.reasonOf l ≠ l ∧ w.lvl (s.reasonOf l) = w.lvl l)
   else s.reasonOf l = w.reasonOf l ∧ s.binOf l = w.binOf l
 
 /-- The literal map of the non-compacting sweep is the identity. -/
@@ -213,7 +213,7 @@ theorem reason_unique {w : Solver} (hc : w.Core) (hr : w.ReasonOK) {l l' : Lit}
     (ht : w.IsTrue l) (hl : 0 < w.lvl l) (ht' : w.IsTrue l') (hl' : 0 < w.lvl l')
     (hb : w.binOf l = false) (hb' : w.binOf l' = false) (hd : w.reasonOf l ≠ DECISION_REASON)
     (he : w.reasonOf l' = w.reasonOf l) : l' = l := by
-  rcases hr l ht hl with ⟨_, h⟩ | ⟨h1, _⟩ | ⟨_, _, _, h4⟩
+  rcases hr l ht hl with ⟨_, h⟩ | ⟨h1, _⟩ | ⟨_, _, _, h4, _⟩
   · exact absurd h hd
   · rw [hb] at h1; simp at h1
   · rcases hr l' ht' hl' with ⟨_, h⟩ | ⟨h1, _⟩ | ⟨_, _, h3, _⟩
@@ -228,7 +228,7 @@ theorem reason_not_sat {w : Solver} (hc : w.Core) (hr : w.ReasonOK) {l : Lit}
     (ht : w.IsTrue l) (hl : 0 < w.lvl l) (hb : w.binOf l = false) (hd : w.reasonOf l ≠ DECISION_REASON) :
     ¬ SatW w (w.reasonOf l) := by
   rintro ⟨x, hx, hxt⟩
-  rcases hr l ht hl with ⟨_, h⟩ | ⟨h1, _⟩ | ⟨_, _, _, h4⟩
+  rcases hr l ht hl with ⟨_, h⟩ | ⟨h1, _⟩ | ⟨_, _, _, h4, _⟩
   · exact hd h
   · rw [hb] at h1; simp at h1
   · unfold rootT at hxt
@@ -622,7 +622,8 @@ theorem RSm.mono {w : Solver} {start : Ref} {m : Lit → Lit} {s s' : Solver} {r
 /-- The new reason of the literal `f` forced by the clause at `src`. -/
 def NewR (w : Solver) (m : Lit → Lit) (src : Ref) (s : Solver) (N : List Ref) (f : Lit) : Prop :=
   (s.binOf f = false ∧ ∃ n ∈ N, s.reasonOf f = n ∧ s.arena.litsL n = (filt w src).map m) ∨
-  (s.binOf f = true ∧ s.BinWatched (m f) (m (s.reasonOf f)) ∧ s.reasonOf f ∈ filt w src ∧ s.reasonOf f ≠ f)
+  (s.binOf f = true ∧ s.BinWatched (m f) (m (s.reasonOf f)) ∧ s.reasonOf f ∈ filt w src ∧ s.reasonOf f ≠ f ∧
+    w.lvl (s.reasonOf f) = w.lvl f)
 
 theorem rs_after {w : Solver} {start : Ref} {Q : List Ref} {m : Lit → Lit} {s s' : Solver} {st : SweepState} {src : Ref}
     {rest D N N' : List Ref} (hp : SwPre w start Q) (hI : SwI w start Q m s st src (src :: rest) D N)
@@ -1081,6 +1082,14 @@ theorem isFalse_of_vFalse {w : Solver} {x : Lit} (h : vFalse (w.value x) = true)
 theorem filt_sub {w : Solver} {o : Ref} {x : Lit} (h : x ∈ filt w o) : x ∈ w.clauseL o := by
   unfold filt at h; exact (List.mem_filter.mp h).1
 
+/-- Literals above the root level are kept. -/
+theorem mem_filt_of_lvl {w : Solver} {o : Ref} {x : Lit} (hx : x ∈ w.clauseL o) (hl : 0 < w.lvl x) :
+    x ∈ filt w o := by
+  unfold filt
+  refine List.mem_filter.mpr ⟨hx, ?_⟩
+  have : w.level' x ≠ 0 := fun e => by unfold lvl at hl; unfold level' at e; rw [e] at hl; simp at hl
+  unfold rootF; simp [this]
+
 theorem filt_valid {w : Solver} {start : Ref} {Q : List Ref} (hp : SwPre w start Q) {o : Ref} (ho : o ∈ Q)
     (hg : w.arena.garbage o = false) {x : Lit} (h : x ∈ filt w o) : w.ValidLit x :=
   (hp.live o ho hg).1 x (filt_sub h)
@@ -1224,7 +1233,7 @@ theorem sweepClause_spec {w : Solver} {start : Ref} {Q : List Ref} {m : Lit → 
           rcases hab with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> simp
         refine ⟨N, Or.inl rfl, sweep_bin_inv hp hI hgA hK hxv hyv (by rw [c2]; exact hsz) (by rw [c2]; exact hlo)
           (by rw [c2]; exact hhi) hwat ?_ ?_ ?_ (Or.inr ⟨L.forced, hft, hfl, by rw [← (hscR _).1]; exact hgr,
-            by rw [← (hscR _).2]; exact hfb, fun l hl hne => ?_, Or.inr ⟨?_, ?_, ?_, ?_⟩⟩) hfr,
+            by rw [← (hscR _).2]; exact hfb, fun l hl hne => ?_, Or.inr ⟨?_, ?_, ?_, ?_, ?_⟩⟩) hfr,
           hKs.drop hI.lnew hI.dst2 (by rw [c2]; exact hlo)⟩
         · show moveAsg sc L.forced L.other true = _
           exact asg_frame_trans (moveAsg_frame sc L.forced L.other true) (by rw [hasc]; exact hI.asg)
@@ -1246,6 +1255,24 @@ theorem sweepClause_spec {w : Solver} {start : Ref} {Q : List Ref} {m : Lit → 
           · exact absurd (h1.trans h2.symm) hfo
         · rw [(hmr _).1, ite_eq_left rfl]; rw [hK]; exact hoK
         · rw [(hmr _).1, ite_eq_left rfl]; exact Ne.symm hfo
+        · -- the tight literal of the old reason is kept, so it is `L.other`
+          rw [(hmr _).1, ite_eq_left rfl]
+          obtain ⟨k1, k2, _⟩ := forced_reason hp hI hft hfl (by rw [← (hscR _).1]; exact hgr)
+            (by rw [← (hscR _).2]; exact hfb)
+          rcases hp.reasons _ hft hfl with ⟨_, hd⟩ | ⟨hb1, _⟩ | ⟨_, _, _, _, z, hz, hzne, hzl⟩
+          · rw [k1] at hd; exact absurd hd (src_ne_decision hp hI)
+          · rw [k2] at hb1; simp at hb1
+          · rw [k1] at hz
+            have hzK : z ∈ [x, y] := by
+              rw [← hK]; exact mem_filt_of_lvl hz (by rw [hzl]; exact hfl)
+            have hzo : z = L.other := by
+              simp at hfK hoK hzK
+              rcases hfK with h1 | h1 <;> rcases hoK with h2 | h2 <;> rcases hzK with h3 | h3
+              all_goals first
+                | exact h3.trans h2.symm
+                | exact absurd (h3.trans h1.symm) hzne
+                | exact absurd (h1.trans h2.symm) hfo
+            rw [← hzo]; exact hzl
       · exact Or.inl (by rw [e])
     · rw [ite_eq_right (by simp [h2])]
       have hvars : s.vars = w.vars := by have := congrArg Solver.vars hI.frame; exact this

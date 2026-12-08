@@ -118,8 +118,13 @@ theorem assignReference_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : S
     obtain ⟨j, hj, rfl⟩ := mem_litsL_iff.mp hy
     have := (le_asgAssignmentLevel s.arena s.asg.aLevel lit ref 0 (s.arena.size ref).toNat 0).2 j (Nat.zero_le _) hj hne
     unfold lvl; exact UInt32.le_iff_toNat_le.mp this
-  have hnew : s.assignmentLevel lit ref ≠ 0 → NewReason Φ s (s.assignmentLevel lit ref) false lit ref :=
-    fun _ => Or.inr (Or.inr ⟨rfl, hlive, hmem, fun y hy hne => ⟨hoth y hy hne, hge y hy hne⟩⟩)
+  have hnew : s.assignmentLevel lit ref ≠ 0 → NewReason Φ s (s.assignmentLevel lit ref) false lit ref := by
+    intro hk0
+    refine Or.inr (Or.inr ⟨rfl, hlive, hmem, fun y hy hne => ⟨hoth y hy hne, hge y hy hne⟩, ?_⟩)
+    rcases asgAssignmentLevel_attained s.arena s.asg.aLevel lit ref 0 (s.arena.size ref).toNat 0 with
+      e | ⟨j, _, hj, hne, he⟩
+    · exact absurd e hk0
+    · exact ⟨_, hcl j hj, hne, by unfold lvl; rw [he]; rfl⟩
   have hroot : s.assignmentLevel lit ref = 0 → Implied Φ [lit] := by
     intro h0
     apply Implied.unit (hs.db _ ((inDB_iff _ _).mpr (Or.inl ⟨ref, hlive, rfl⟩)))

@@ -249,7 +249,7 @@ theorem resolveReason_cnt {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : Nat}
   · rename_i hbin
     rw [eB] at hbin
     rw [eR]
-    rcases hra with ⟨_, e⟩ | ⟨b1, _⟩ | ⟨b1, b2, bd, b4⟩
+    rcases hra with ⟨_, e⟩ | ⟨b1, _⟩ | ⟨b1, b2, bd, b4, _⟩
     · exact absurd e hndec
     · rw [b1] at hbin; exact absurd hbin (by simp)
     generalize hrf : s0.reasonOf uip = ref at b2 bd b4 hndec
@@ -405,7 +405,7 @@ theorem otfs_point {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : Nat} (hb : 
   rw [eR] at hdec
   obtain ⟨hlive, hwatch, hante⟩ : s0.LiveRef (s0.reasonOf uip) ∧ uip ∈ (s0.clauseL (s0.reasonOf uip)).take 2 ∧
       ∀ x ∈ s0.clauseL (s0.reasonOf uip), x ≠ uip → s0.Ante uip x := by
-    rcases hRA with ⟨_, e⟩ | ⟨b1, _⟩ | ⟨_, b2, b3, b4⟩
+    rcases hRA with ⟨_, e⟩ | ⟨b1, _⟩ | ⟨_, b2, b3, b4, _⟩
     · exact absurd (by rw [e]; rfl) hdec
     · rw [hbin] at b1; exact absurd b1 (by simp)
     · exact ⟨b2, b3, b4⟩

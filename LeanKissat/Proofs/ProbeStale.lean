@@ -100,14 +100,18 @@ theorem withLR_reasonAt {l : Lit} (ht : s.IsTrue l) (h : s.ReasonAt l) : (withLR
   have eRo := withLR_reasonOf (T := T) (L := L) (B := B) hc hR (Or.inl ht)
   have eLive : ∀ r, (withLR s T L R B).LiveRef r ↔ s.LiveRef r := fun _ => Iff.rfl
   have eCl : ∀ r, (withLR s T L R B).clauseL r = s.clauseL r := fun _ => rfl
-  rcases h with ⟨h1, h2⟩ | ⟨h1, h2, h3⟩ | ⟨h1, h2, h3, h4⟩
+  rcases h with ⟨h1, h2⟩ | ⟨h1, h2, h3, h3'⟩ | ⟨h1, h2, h3, h4, h6⟩
   · exact Or.inl ⟨by rw [eB]; exact h1, by rw [eRo]; exact h2⟩
-  · refine Or.inr (Or.inl ⟨by rw [eB]; exact h1, by rw [eRo]; exact withLR_ante hT hc hL ht h2, ?_⟩)
-    rw [eRo, withLR_lvl hc hL (Or.inr h2.1)]; exact h3
+  · refine Or.inr (Or.inl ⟨by rw [eB]; exact h1, by rw [eRo]; exact withLR_ante hT hc hL ht h2, ?_, ?_⟩)
+    · rw [eRo, withLR_lvl hc hL (Or.inr h2.1)]; exact h3
+    · rw [eRo, withLR_lvl hc hL (Or.inr h2.1), withLR_lvl hc hL (Or.inl ht)]; exact h3'
   · refine Or.inr (Or.inr ⟨by rw [eB]; exact h1, by rw [eRo]; exact h2, by rw [eRo, eCl]; exact h3,
-      fun x hx hne => ?_⟩)
-    rw [eRo, eCl] at hx
-    exact withLR_ante hT hc hL ht (h4 x hx hne)
+      fun x hx hne => ?_, ?_⟩)
+    · rw [eRo, eCl] at hx
+      exact withLR_ante hT hc hL ht (h4 x hx hne)
+    · obtain ⟨z, hz, hzne, hzl⟩ := h6
+      refine ⟨z, by rw [eRo, eCl]; exact hz, hzne, ?_⟩
+      rw [withLR_lvl hc hL (Or.inr (h4 z hz hzne).1), withLR_lvl hc hL (Or.inl ht)]; exact hzl
 
 omit hR hB in
 theorem withLR_invSAt {P : Nat} {c : List Lit} (h : s.InvSAt P c) : (withLR s T L R B).InvSAt P c := by

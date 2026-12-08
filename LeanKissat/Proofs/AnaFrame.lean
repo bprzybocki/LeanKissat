@@ -186,11 +186,12 @@ theorem AF.sinv {Φ : (Nat → Bool) → Prop} (hs : SInv Φ s) : SInv Φ t := b
     have := hs.reasons l hl hlv
     unfold ReasonAt at *
     rw [h.reasonOf, h.binOf, h.ante, h.lvl]
-    rcases this with e | hb | ⟨b1, b2, b3, b4⟩
+    rcases this with e | hb | ⟨b1, b2, b3, b4, b6⟩
     · exact Or.inl e
     · exact Or.inr (Or.inl hb)
     · exact Or.inr (Or.inr ⟨b1, (h.liveRef _).mpr b2, by rw [h.clauseL _ b2.1]; exact b3,
-        fun x hx hne => b4 x (by rw [h.clauseL _ b2.1] at hx; exact hx) hne⟩)
+        fun x hx hne => b4 x (by rw [h.clauseL _ b2.1] at hx; exact hx) hne,
+        tight_of_lvl (congrFun h.lvl) (fun x hx => by rw [h.clauseL _ b2.1]; exact hx) b6⟩)
   refine ⟨hcore, hlevel, hws, h.arena.layout hs.layout, hreasons, ?_, ?_, ?_,
     hs.binImp.of_eq h.isTrue h.lvl h.binOf h.reasonOf⟩
   · intro l hl hlv; rw [h.isTrue] at hl; rw [h.lvl] at hlv; exact hs.roots l hl hlv
@@ -270,12 +271,13 @@ theorem AF.sinvA {Φ : (Nat → Bool) → Prop} (hs : SInvA Φ s) : SInvA Φ t :
     have := hs.reasons l hl hlv
     unfold ReasonAtA at *
     rw [h.reasonOf, h.binOf, h.ante, h.lvl]
-    rcases this with e | hb | ⟨b1, b2, ⟨d, hd, hds⟩, b4⟩
+    rcases this with e | hb | ⟨b1, b2, ⟨d, hd, hds⟩, b4, b6⟩
     · exact Or.inl e
     · exact Or.inr (Or.inl hb)
     · exact Or.inr (Or.inr ⟨b1, by rw [h.refsL]; exact b2,
         ⟨d, (h.inDB d).mpr hd, by rw [h.clauseL _ b2, h.isFalse]; exact hds⟩,
-        fun x hx hne => b4 x (by rw [h.clauseL _ b2] at hx; exact hx) hne⟩)
+        fun x hx hne => b4 x (by rw [h.clauseL _ b2] at hx; exact hx) hne,
+        tight_of_lvl (congrFun h.lvl) (fun x hx => by rw [h.clauseL _ b2]; exact hx) b6⟩)
   refine ⟨hcore, hlevel, hws, h.arena.layout hs.layout, hreasons, ?_, ?_, ?_,
     hs.binImp.of_eq h.isTrue h.lvl h.binOf h.reasonOf⟩
   · intro l hl hlv; rw [h.isTrue] at hl; rw [h.lvl] at hlv; exact hs.roots l hl hlv
@@ -289,11 +291,12 @@ theorem AF.staleOK (hs : StaleOK s) : StaleOK t := by
   refine hs.of_reasons (by funext l; rw [h.isTrue]) (by funext l; rw [h.lvl]) h.level (fun l _ _ hr => ?_)
   unfold ReasonAt at *
   rw [h.reasonOf, h.binOf, h.ante, h.lvl]
-  rcases hr with e | hb | ⟨b1, b2, b3, b4⟩
+  rcases hr with e | hb | ⟨b1, b2, b3, b4, b6⟩
   · exact Or.inl e
   · exact Or.inr (Or.inl hb)
   · exact Or.inr (Or.inr ⟨b1, (h.liveRef _).mpr b2, by rw [h.clauseL _ b2.1]; exact b3,
-      fun x hx hne => b4 x (by rw [h.clauseL _ b2.1] at hx; exact hx) hne⟩)
+      fun x hx hne => b4 x (by rw [h.clauseL _ b2.1] at hx; exact hx) hne,
+      tight_of_lvl (congrFun h.lvl) (fun x hx => by rw [h.clauseL _ b2.1]; exact hx) b6⟩)
 
 theorem AF.antecedents : t.Antecedents = s.Antecedents := by
   funext l A

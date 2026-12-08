@@ -29,7 +29,7 @@ theorem garbage_sat {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (hC : VC Φ s
   -- the candidate is no reason: its root-true literal is not false
   have hnr : NRc cand t := by
     intro x hx hx0 hb hr
-    rcases hs.reasons x hx hx0 with ⟨_, e⟩ | ⟨e, _⟩ | ⟨_, _, _, hall⟩
+    rcases hs.reasons x hx hx0 with ⟨_, e⟩ | ⟨e, _⟩ | ⟨_, _, _, hall, _⟩
     · exact ref_ne_decision hs hlive.1 (hr ▸ e)
     · rw [hb] at e; simp at e
     · rw [hr] at hall
@@ -101,7 +101,7 @@ theorem pre_spec {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (hC : VC Φ s0 t
       by unfold clauseL; rw [e1.2.1], by rw [e1.2.2.1]; exact hnp, by unfold refsL; rw [e1.2.1],
       fun l h => by unfold RootTrue IsTrue lvl at *; rw [← e1.1]; exact h,
       fun l h1 h2 => by unfold IsFalse lvl at *; rw [e1.1]; exact ⟨h1, h2⟩⟩
-    rcases hRA l hl hl0 with ⟨_, e⟩ | ⟨e, _⟩ | ⟨_, _, hmem, hall⟩
+    rcases hRA l hl hl0 with ⟨_, e⟩ | ⟨e, _⟩ | ⟨_, _, hmem, hall, _⟩
     · exact ref_ne_decision hC1.vb.inv (by unfold refsL; rw [e1.2.1]; exact hlive.1) (hr ▸ e)
     · rw [hb] at e; simp at e
     · rw [hr] at hmem hall
@@ -135,7 +135,7 @@ theorem pre_spec {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (hC : VC Φ s0 t
     · -- the only true literal of the candidate is unassigned now
       have hl1 := hB.trueTo l hl
       rw [eL2] at hl0; rw [eB2] at hb; rw [eR2] at hr
-      rcases hRA l hl1 hl0 with ⟨_, e⟩ | ⟨e, _⟩ | ⟨_, _, hmem, hall⟩
+      rcases hRA l hl1 hl0 with ⟨_, e⟩ | ⟨e, _⟩ | ⟨_, _, hmem, hall, _⟩
       · exact ref_ne_decision hC1.vb.inv (by unfold refsL; rw [e1.2.1]; exact hlive.1) (hr ▸ e)
       · rw [hb] at e; simp at e
       · rw [hr] at hmem hall

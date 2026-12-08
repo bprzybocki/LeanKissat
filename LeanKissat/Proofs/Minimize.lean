@@ -363,7 +363,7 @@ theorem minimize_call {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : Nat} (hb
     · rw [b1] at hbin; exact absurd hbin (by simp)
   · rename_i hbin
     rw [eB] at hbin
-    rcases hra with ⟨_, e⟩ | ⟨b1, _⟩ | ⟨b1, b2, bd, b4⟩
+    rcases hra with ⟨_, e⟩ | ⟨b1, _⟩ | ⟨b1, b2, bd, b4, _⟩
     · exact absurd e hndec
     · rw [b1] at hbin; exact absurd hbin (by simp)
     · have hr : s.reasonIdx (IDX lit) ∈ s0.arena.chain 0 s0.arena.sizeWards := by rw [eR]; exact b2
@@ -662,7 +662,7 @@ theorem minimize_all {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : Nat} (hb 
       have : s1.isBinaryReason idx = false := by simpa using hnb
       exact this
     have hndec : s0.reasonOf (NOT next) ≠ DECISION_REASON := by rw [reasonOf_NOT]; exact z2
-    rcases hra with ⟨_, e⟩ | ⟨b1, _⟩ | ⟨b1, b2, bd, b4⟩
+    rcases hra with ⟨_, e⟩ | ⟨b1, _⟩ | ⟨b1, b2, bd, b4, _⟩
     · exact absurd e hndec
     · rw [b1] at hnb'; exact absurd hnb' (by simp)
     have hr : s1.reasonIdx idx ∈ s0.arena.chain 0 s0.arena.sizeWards := by rw [eR]; exact b2

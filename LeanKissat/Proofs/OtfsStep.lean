@@ -19,11 +19,12 @@ include h
 theorem AF.reasonAt {l : Lit} (hr : s.ReasonAt l) : t.ReasonAt l := by
   unfold ReasonAt at *
   rw [h.reasonOf, h.binOf, h.ante, h.lvl]
-  rcases hr with e | hb | ⟨b1, b2, b3, b4⟩
+  rcases hr with e | hb | ⟨b1, b2, b3, b4, b6⟩
   · exact Or.inl e
   · exact Or.inr (Or.inl hb)
   · exact Or.inr (Or.inr ⟨b1, (h.liveRef _).mpr b2, by rw [h.clauseL _ b2.1]; exact b3,
-      fun x hx hne => b4 x (by rw [h.clauseL _ b2.1] at hx; exact hx) hne⟩)
+      fun x hx hne => b4 x (by rw [h.clauseL _ b2.1] at hx; exact hx) hne,
+      tight_of_lvl (fun x => by rw [h.lvl]) (fun x hx => by rw [h.clauseL _ b2.1]; exact hx) b6⟩)
 
 theorem AF.staleP {P : Nat} (hs : StaleP s P) : StaleP t P :=
   hs.of_reasons h.isTrue h.lvl h.trailL (fun _ _ _ hr => h.reasonAt hr)

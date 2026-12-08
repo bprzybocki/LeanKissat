@@ -84,23 +84,37 @@ def Before (s : Solver) (a b : Lit) : Prop := [a, b].Sublist s.trailL
 def Ante (s : Solver) (l x : Lit) : Prop :=
   s.IsFalse x ∧ s.lvl x ≤ s.lvl l ∧ (0 < s.lvl x → s.Before (NOT x) l)
 
+/-- Another literal of the clause `C` has the level of `l`: C's `kissat_assignment_level`
+  assigns the maximum level of the other literals of the reason (the reasons are tight). -/
+def Tight (s : Solver) (l : Lit) (C : List Lit) : Prop := ∃ x ∈ C, x ≠ l ∧ s.lvl x = s.lvl l
+
 /-- The reason of the true literal `l` justifies it. A binary reason is the other literal
   of an implied binary clause (`BinImplied`): a watched binary clause, or with
   `jumpreasons` a resolvent of watched binary clauses. A large reason clause watches the
   literal (it is one of the first two literals; `large_on_the_fly_strengthen` relies on this). -/
 def ReasonAt (s : Solver) (l : Lit) : Prop :=
   (s.binOf l = false ∧ s.reasonOf l = DECISION_REASON) ∨
-  (s.binOf l = true ∧ s.Ante l (s.reasonOf l) ∧ 0 < s.lvl (s.reasonOf l)) ∨
+  (s.binOf l = true ∧ s.Ante l (s.reasonOf l) ∧ 0 < s.lvl (s.reasonOf l) ∧ s.lvl (s.reasonOf l) = s.lvl l) ∨
   (s.binOf l = false ∧ s.LiveRef (s.reasonOf l) ∧ l ∈ (s.clauseL (s.reasonOf l)).take 2 ∧
-    ∀ x ∈ s.clauseL (s.reasonOf l), x ≠ l → s.Ante l x)
+    (∀ x ∈ s.clauseL (s.reasonOf l), x ≠ l → s.Ante l x) ∧ Tight s l (s.clauseL (s.reasonOf l)))
 
 theorem ante_congr {s t : Solver} (ha : t.asg = s.asg) {l x : Lit} : t.Ante l x ↔ s.Ante l x := by
   simp [Ante, Before, IsFalse, lvl, trailL, ha]
 
 /-- The binary case of `ReasonAt` along equal assignments. -/
-theorem binAnte_congr {s t : Solver} (ha : t.asg = s.asg) {l x : Lit} (h : s.Ante l x ∧ 0 < s.lvl x) :
-    t.Ante l x ∧ 0 < t.lvl x :=
-  ⟨(ante_congr ha).mpr h.1, by simpa [lvl, ha] using h.2⟩
+theorem binAnte_congr {s t : Solver} (ha : t.asg = s.asg) {l x : Lit}
+    (h : s.Ante l x ∧ 0 < s.lvl x ∧ s.lvl x = s.lvl l) :
+    t.Ante l x ∧ 0 < t.lvl x ∧ t.lvl x = t.lvl l :=
+  ⟨(ante_congr ha).mpr h.1, by simpa [lvl, ha] using h.2.1, by simpa [lvl, ha] using h.2.2⟩
+
+theorem tight_of_lvl {s t : Solver} (hlv : ∀ x, t.lvl x = s.lvl x) {l : Lit} {C D : List Lit}
+    (hC : ∀ x ∈ C, x ∈ D) (h : Tight s l C) : Tight t l D := by
+  obtain ⟨x, hx, hne, he⟩ := h
+  exact ⟨x, hC x hx, hne, by rw [hlv, hlv]; exact he⟩
+
+theorem tight_congr {s t : Solver} (ha : t.asg = s.asg) {l : Lit} {C D : List Lit} (hC : ∀ x ∈ C, x ∈ D)
+    (h : Tight s l C) : Tight t l D :=
+  tight_of_lvl (fun x => by simp [lvl, ha]) hC h
 
 /-- Transfer of `ReasonAt` along equal assignments and equivalent databases. -/
 theorem reasonAt_congr {s t : Solver} (ha : t.asg = s.asg)
@@ -114,27 +128,28 @@ theorem reasonAt_congr {s t : Solver} (ha : t.asg = s.asg)
   unfold ReasonAt
   rw [eR, eB]
   have eL : t.lvl = s.lvl := by funext l; simp [lvl, ha]
-  rcases h with e | ⟨b1, b3, b5⟩ | ⟨b1, b2, b3, b4⟩
+  rcases h with e | ⟨b1, b3, b5, b6⟩ | ⟨b1, b2, b3, b4, b6⟩
   · exact Or.inl e
-  · exact Or.inr (Or.inl ⟨b1, (ante_congr ha).mpr b3, by rw [eL]; exact b5⟩)
+  · exact Or.inr (Or.inl ⟨b1, (ante_congr ha).mpr b3, by rw [eL]; exact b5, by rw [eL]; exact b6⟩)
   · exact Or.inr (Or.inr ⟨b1, hl _ b2, hw _ b2 b3,
-      fun x hx hne => (ante_congr ha).mpr (b4 x ((hc _ b2 x).mp hx) hne)⟩)
+      fun x hx hne => (ante_congr ha).mpr (b4 x ((hc _ b2 x).mp hx) hne),
+      tight_congr ha (fun x hx => (hc _ b2 x).mpr hx) b6⟩)
 
 /-- `ReasonAt` where a large reason clause need not contain the literal: after on-the-fly
   strengthening removed it, the literal stays assigned until the analysis backtracks. Every
   literal of such a clause is false before the literal, so resolving on it is still sound. -/
 def ReasonAtA (s : Solver) (l : Lit) : Prop :=
   (s.binOf l = false ∧ s.reasonOf l = DECISION_REASON) ∨
-  (s.binOf l = true ∧ s.Ante l (s.reasonOf l) ∧ 0 < s.lvl (s.reasonOf l)) ∨
+  (s.binOf l = true ∧ s.Ante l (s.reasonOf l) ∧ 0 < s.lvl (s.reasonOf l) ∧ s.lvl (s.reasonOf l) = s.lvl l) ∨
   (s.binOf l = false ∧ s.reasonOf l ∈ s.refsL ∧
     (∃ d, s.InDB d ∧ ∀ x ∈ d, x = l ∨ x ∈ s.clauseL (s.reasonOf l) ∨ (s.IsFalse x ∧ s.lvl x = 0)) ∧
-    ∀ x ∈ s.clauseL (s.reasonOf l), x ≠ l → s.Ante l x)
+    (∀ x ∈ s.clauseL (s.reasonOf l), x ≠ l → s.Ante l x) ∧ Tight s l (s.clauseL (s.reasonOf l)))
 
 theorem ReasonAt.toA {s : Solver} {l : Lit} (h : s.ReasonAt l) : s.ReasonAtA l := by
-  rcases h with e | e | ⟨b1, b2, _, b4⟩
+  rcases h with e | e | ⟨b1, b2, _, b4, b6⟩
   · exact Or.inl e
   · exact Or.inr (Or.inl e)
-  · exact Or.inr (Or.inr ⟨b1, b2.1, ⟨_, Or.inl ⟨_, b2, rfl⟩, fun x hx => Or.inr (Or.inl hx)⟩, b4⟩)
+  · exact Or.inr (Or.inr ⟨b1, b2.1, ⟨_, Or.inl ⟨_, b2, rfl⟩, fun x hx => Or.inr (Or.inl hx)⟩, b4, b6⟩)
 
 theorem clauseL_take2 (s : Solver) (r : Ref) (h : 2 ≤ (s.arena.size r).toNat) :
     (s.clauseL r).take 2 = [s.arena.lit r 0, s.arena.lit r 1] := by

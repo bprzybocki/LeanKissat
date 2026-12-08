@@ -342,7 +342,7 @@ theorem rs_large {w : Solver} {start : Ref} {t : Solver} {N : List Ref} {l : Lit
 theorem reason_true_unique {w : Solver} (hc : w.Core) (hr : w.ReasonOK) {l : Lit}
     (ht : w.IsTrue l) (hl : 0 < w.lvl l) (hb : w.binOf l = false) (hd : w.reasonOf l ≠ DECISION_REASON)
     {x : Lit} (hx : x ∈ w.clauseL (w.reasonOf l)) (hxt : w.IsTrue x) : x = l := by
-  rcases hr l ht hl with ⟨_, h⟩ | ⟨h1, _⟩ | ⟨_, _, _, h4⟩
+  rcases hr l ht hl with ⟨_, h⟩ | ⟨h1, _⟩ | ⟨_, _, _, h4, _⟩
   · exact absurd h hd
   · rw [hb] at h1; simp at h1
   · apply Classical.byContradiction; intro hne

@@ -450,7 +450,7 @@ theorem shrinkAlongReason_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L :
     · -- large reason
       rename_i hbin _
       rw [eB] at hbin
-      rcases hra with ⟨_, e⟩ | ⟨b1, _⟩ | ⟨b1, b2, bd, b4⟩
+      rcases hra with ⟨_, e⟩ | ⟨b1, _⟩ | ⟨b1, b2, bd, b4, _⟩
       · exact absurd e hndec
       · rw [b1] at hbin; exact absurd hbin (by simp)
       rw [eR]

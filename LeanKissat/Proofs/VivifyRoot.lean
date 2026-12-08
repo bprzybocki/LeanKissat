@@ -237,10 +237,11 @@ theorem VB.addBin {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (h : VB Φ s0 t
     intro l hl hl0
     rw [eT] at hl; rw [eL] at hl0
     unfold ReasonAt; rw [eR, eB]
-    rcases hs.reasons l hl hl0 with e | ⟨b1, b3, b5⟩ | ⟨b1, b2, b3, b4⟩
+    rcases hs.reasons l hl hl0 with e | ⟨b1, b3, b5⟩ | ⟨b1, b2, b3, b4, b6⟩
     · exact Or.inl e
-    · exact Or.inr (Or.inl ⟨b1, (ante_congr e1).mpr b3, by rw [eL]; exact b5⟩)
-    · refine Or.inr (Or.inr ⟨b1, (eLive _).mpr b2, by rw [eCl]; exact b3, fun x hx hxl => ?_⟩)
+    · exact Or.inr (Or.inl ⟨b1, (ante_congr e1).mpr b3, by rw [eL]; exact b5.1, by rw [eL]; exact b5.2⟩)
+    · refine Or.inr (Or.inr ⟨b1, (eLive _).mpr b2, by rw [eCl]; exact b3, fun x hx hxl => ?_,
+        tight_of_lvl (fun x => by rw [eL]) (fun x hx => by rw [eCl]; exact hx) b6⟩)
       rw [eCl] at hx; exact (ante_congr e1).mpr (b4 x hx hxl)
   have hsu : SInv Φ u := by
     refine ⟨core_congr e1 e8 hs.core, levelOK_congr e1 e4 e5 e6 hs.levelOK e9, W1, by rw [e2]; exact hs.layout, hRu,

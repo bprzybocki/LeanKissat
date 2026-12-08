@@ -207,11 +207,12 @@ theorem garbage_step {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInv Φ s
     have hR := hs.reasons l htl hlv
     unfold ReasonAt at hR ⊢
     rw [eR, eBo]
-    rcases hR with e | ⟨b1, b3⟩ | ⟨b1, b2, b3, b4⟩
+    rcases hR with e | ⟨b1, b3⟩ | ⟨b1, b2, b3, b4, b6⟩
     · exact Or.inl e
     · exact Or.inr (Or.inl ⟨b1, binAnte_congr tAsg b3⟩)
     · have hne : s.reasonOf l ≠ r := hnr l htl hlv b1
-      refine Or.inr (Or.inr ⟨b1, hlive' _ b2 hne, by rw [hcl _ b2.1]; exact b3, fun x hx hxl => ?_⟩)
+      refine Or.inr (Or.inr ⟨b1, hlive' _ b2 hne, by rw [hcl _ b2.1]; exact b3, fun x hx hxl => ?_,
+        tight_congr tAsg (fun x hx => by rw [hcl _ b2.1]; exact hx) b6⟩)
       rw [hcl _ b2.1] at hx
       exact (ante_congr tAsg).mpr (b4 x hx hxl)
   have hsinv : SInv Φ t := by
@@ -705,7 +706,7 @@ theorem eager_spec {Φ : (Nat → Bool) → Prop} {t0 : Solver} {ref : Ref} (hs 
           intro y; unfold binOf isBinaryReason abit abits; rw [hP.asg, hS1.asg]
         have eRt : ∀ y, t.reasonOf y = t0.reasonOf y := by
           intro y; unfold reasonOf reasonIdx; rw [hP.asg, hS1.asg]
-        rcases hP.inv.reasons l hl hlv with ⟨_, hd⟩ | ⟨hb1, _⟩ | ⟨_, _, _, hante⟩
+        rcases hP.inv.reasons l hl hlv with ⟨_, hd⟩ | ⟨hb1, _⟩ | ⟨_, _, _, hante, _⟩
         · rw [heq] at hd
           have h1 := hP.inv.layout.mem_bounds hcr
           have h2 := hP.inv.layout.bound

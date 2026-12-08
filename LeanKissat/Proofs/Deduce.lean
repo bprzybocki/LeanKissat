@@ -938,7 +938,7 @@ namespace Solver
 theorem DBase.ante_of_antecedents {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : Nat} (hb : DBase Φ s0 L)
     {l : Lit} {A : List Lit} (hA : s0.Antecedents l A) {x : Lit} (hx : x ∈ A) : s0.Ante l x := by
   obtain ⟨ht, hl, hc⟩ := hA
-  rcases hb.inv.reasons l ht hl with ⟨eb, e⟩ | ⟨b1, b3⟩ | ⟨b1, b2, _, b4⟩
+  rcases hb.inv.reasons l ht hl with ⟨eb, e⟩ | ⟨b1, b3⟩ | ⟨b1, b2, _, b4, _⟩
   · rcases hc with ⟨b1, rfl⟩ | ⟨_, hne, _⟩
     · rw [eb] at b1; exact absurd b1 (by simp)
     · exact absurd e hne
@@ -1197,7 +1197,7 @@ theorem resolveReason_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : Nat
     rename_i hbin
     rw [eB] at hbin
     rw [eR]
-    rcases hra with ⟨_, e⟩ | ⟨b1, _⟩ | ⟨b1, b2, bd, b4⟩
+    rcases hra with ⟨_, e⟩ | ⟨b1, _⟩ | ⟨b1, b2, bd, b4, _⟩
     · exact absurd e hndec
     · rw [b1] at hbin; exact absurd hbin (by simp)
     generalize hrf : s0.reasonOf uip = ref at b2 bd b4 hndec

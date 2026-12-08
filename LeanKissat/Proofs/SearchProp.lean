@@ -226,12 +226,13 @@ theorem reasonAtA_congr {t v : Solver} (ha : t.asg = v.asg) (hr : t.refsL = v.re
   have eB : t.binOf = v.binOf := by funext l; simp [binOf, isBinaryReason, abit, abits, ha]
   unfold ReasonAtA
   rw [eR, eB]
-  rcases h with e | ⟨b1, b3⟩ | ⟨b1, b2, ⟨d, hd, hds⟩, b4⟩
+  rcases h with e | ⟨b1, b3⟩ | ⟨b1, b2, ⟨d, hd, hds⟩, b4, b6⟩
   · exact Or.inl e
   · exact Or.inr (Or.inl ⟨b1, binAnte_congr ha b3⟩)
   · obtain ⟨d', hd', hd's⟩ := hdb d hd
     refine Or.inr (Or.inr ⟨b1, by rw [hr]; exact b2, ⟨d', hd', fun x hx => ?_⟩,
-      fun x hx hne => (ante_congr ha).mpr (b4 x ((hc _ b2 x).mp hx) hne)⟩)
+      fun x hx hne => (ante_congr ha).mpr (b4 x ((hc _ b2 x).mp hx) hne),
+      tight_congr ha (fun x hx => (hc _ b2 x).mpr hx) b6⟩)
     rcases hds x (hd's x hx) with e | e | ⟨hf, h0⟩
     · exact Or.inl e
     · exact Or.inr (Or.inl ((hc _ b2 x).mpr e))

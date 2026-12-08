@@ -769,11 +769,12 @@ theorem large_next {Φ : (Nat → Bool) → Prop} {s : Solver} {L P p : Nat} {ui
     intro l htl hne hr
     unfold ReasonAt at *
     rw [eRo, eB]
-    rcases hr with e | ⟨b1, b3, b5⟩ | ⟨b1, b2, b3, b4⟩
+    rcases hr with e | ⟨b1, b3, b5⟩ | ⟨b1, b2, b3, b4, b6⟩
     · exact Or.inl e
-    · exact Or.inr (Or.inl ⟨b1, (eA _ _).mpr b3, by rw [eL]; exact b5⟩)
+    · exact Or.inr (Or.inl ⟨b1, (eA _ _).mpr b3, by rw [eL]; exact b5.1, by rw [eL]; exact b5.2⟩)
     · have hne' := hneR l htl hne b4
-      refine Or.inr (Or.inr ⟨b1, (hlive' _).mpr b2, by rw [H.cl _ b2.1 hne']; exact b3, fun x hx hxl => ?_⟩)
+      refine Or.inr (Or.inr ⟨b1, (hlive' _).mpr b2, by rw [H.cl _ b2.1 hne']; exact b3, fun x hx hxl => ?_,
+        tight_of_lvl (congrFun eL) (fun x hx => by rw [H.cl _ b2.1 hne']; exact hx) b6⟩)
       rw [H.cl _ b2.1 hne'] at hx
       exact (eA _ _).mpr (b4 x hx hxl)
   -- the invariant
@@ -787,13 +788,19 @@ theorem large_next {Φ : (Nat → Bool) → Prop} {s : Solver} {L P p : Nat} {ui
       · subst e
         rw [hR]
         refine Or.inr (Or.inr ⟨hbin, by rw [H.refs]; exact hRr, ⟨t.clauseL R, hDB, fun x hx => Or.inr (Or.inl hx)⟩,
-          fun x hx hne => (eA _ _).mpr (hante x (hDsub x hx).1 hne)⟩)
-      · rcases hs.reasons l htl hll with e1 | e1 | ⟨b1, b2, ⟨d, hd, hdp⟩, b4⟩
+          fun x hx hne => (eA _ _).mpr (hante x (hDsub x hx).1 hne), ?_⟩)
+        -- the strengthened reason keeps a literal of `uip`'s level
+        obtain ⟨y, hy, hyl⟩ := hhasL
+        have h2 := (List.mem_filter.mp (by rw [← hantL]; exact hy)).2
+        simp only [Bool.and_eq_true, bne_iff_ne, ne_eq] at h2
+        exact ⟨y, (hmemR y).mpr (hAsub y hy), h2.1, by rw [eL, hyl, hul]⟩
+      · rcases hs.reasons l htl hll with e1 | e1 | ⟨b1, b2, ⟨d, hd, hdp⟩, b4, b6⟩
         · exact Or.inl e1
-        · exact Or.inr (Or.inl ⟨e1.1, (eA _ _).mpr e1.2.1, by rw [eL]; exact e1.2.2⟩)
+        · exact Or.inr (Or.inl ⟨e1.1, (eA _ _).mpr e1.2.1, by rw [eL]; exact e1.2.2.1, by rw [eL]; exact e1.2.2.2⟩)
         · have hne' := hneR l htl e b4
           have hcl' := H.cl _ b2 hne'
-          refine Or.inr (Or.inr ⟨b1, by rw [H.refs]; exact b2, ?_, fun x hx hxl => ?_⟩)
+          refine Or.inr (Or.inr ⟨b1, by rw [H.refs]; exact b2, ?_, fun x hx hxl => ?_,
+            tight_of_lvl (congrFun eL) (fun x hx => by rw [hcl']; exact hx) b6⟩)
           · rcases hInDB' d hd with rfl | hd'
             · refine ⟨t.clauseL R, hDB, fun x hx => ?_⟩
               rcases hdp x (hDsub x hx).1 with h1 | h1 | h1

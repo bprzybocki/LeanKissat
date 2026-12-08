@@ -366,12 +366,13 @@ theorem subsume_next {Φ : (Nat → Bool) → Prop} {s t : Solver} {c : CRef} {L
     intro l htl hr
     unfold ReasonAt at *
     rw [eRo, eB]
-    rcases hr with e | ⟨b1, b3, b5⟩ | ⟨b1, b2, b3, b4⟩
+    rcases hr with e | ⟨b1, b3, b5⟩ | ⟨b1, b2, b3, b4, b6⟩
     · exact Or.inl e
-    · exact Or.inr (Or.inl ⟨b1, (eA _ _).mpr b3, by rw [eL]; exact b5⟩)
+    · exact Or.inr (Or.inl ⟨b1, (eA _ _).mpr b3, by rw [eL]; exact b5.1, by rw [eL]; exact b5.2⟩)
     · have hne : t.reasonOf l ≠ d := by
         intro e; rw [e] at b3; exact (hs.core.valCons l).2 ⟨htl, hdf l (List.mem_of_mem_take b3)⟩
-      refine Or.inr (Or.inr ⟨b1, (hlive _).mpr ⟨b2, hne⟩, by rw [hcl _ b2.1]; exact b3, fun x hx hxl => ?_⟩)
+      refine Or.inr (Or.inr ⟨b1, (hlive _).mpr ⟨b2, hne⟩, by rw [hcl _ b2.1]; exact b3, fun x hx hxl => ?_,
+        tight_of_lvl (fun x => by rw [eL]) (fun x hx => by rw [hcl _ b2.1]; exact hx) b6⟩)
       rw [hcl _ b2.1] at hx
       exact (eA _ _).mpr (b4 x hx hxl)
   have hWt : t2.WatchStruct := by
@@ -409,11 +410,12 @@ theorem subsume_next {Φ : (Nat → Bool) → Prop} {s t : Solver} {c : CRef} {L
     · rw [eT] at htl; rw [eL] at hll
       unfold ReasonAtA
       rw [eRo, eB]
-      rcases hs.reasons l htl hll with e1 | e1 | ⟨b1, b2, ⟨e, he, hep⟩, b4⟩
+      rcases hs.reasons l htl hll with e1 | e1 | ⟨b1, b2, ⟨e, he, hep⟩, b4, b6⟩
       · exact Or.inl e1
-      · exact Or.inr (Or.inl ⟨e1.1, (eA _ _).mpr e1.2.1, by rw [eL]; exact e1.2.2⟩)
+      · exact Or.inr (Or.inl ⟨e1.1, (eA _ _).mpr e1.2.1, by rw [eL]; exact e1.2.2.1, by rw [eL]; exact e1.2.2.2⟩)
       · have hcl' := hcl _ b2
-        refine Or.inr (Or.inr ⟨b1, by rw [hrefs]; exact b2, ?_, fun x hx hxl => ?_⟩)
+        refine Or.inr (Or.inr ⟨b1, by rw [hrefs]; exact b2, ?_, fun x hx hxl => ?_,
+          tight_of_lvl (fun x => by rw [eL]) (fun x hx => by rw [hcl']; exact hx) b6⟩)
         · -- a witness that is now garbage is replaced by the new conflict
           by_cases hed : e = t.clauseL d
           · subst hed

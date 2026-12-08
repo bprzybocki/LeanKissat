@@ -158,12 +158,11 @@ def failedWalk (s : Solver) (notFailed : Lit) (t unresolved : Nat) (unit : Lit) 
 termination_by t
 decreasing_by exact prevAnalyzed_lt s t p _h
 
-/-- Assign the learned units `clause[i..n)` at the root level (checking they are unassigned). -/
+/-- Assign the learned units `clause[i..n)` at the root level. -/
 def learnUnits (s : Solver) (i n : Nat) : Solver :=
   if _h : i < n then
-    let lit := s.clause.get! i
-    if s.value lit != 0 then { s with overflowed := true }   -- checked assertion
-    else (s.learnedUnit lit).learnUnits (i + 1) n
+    -- the unit is unassigned (C asserts it in `kissat_learned_unit`; `learnUnits_spec`)
+    (s.learnedUnit (s.clause.get! i)).learnUnits (i + 1) n
   else s
 termination_by n - i
 

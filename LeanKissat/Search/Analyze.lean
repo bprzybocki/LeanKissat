@@ -116,8 +116,7 @@ termination_by n - j
 def failedResolve (s : Solver) (notFailed lit : Lit) (unresolved : Nat) (unit : Lit) :
     Solver ⊕ (Solver × Nat × Lit) :=
   let idx := IDX lit
-  -- checked assertion: a resolved literal is not a decision
-  if s.reasonIdx idx == DECISION_REASON then .inl { s with overflowed := true } else
+  -- a resolved literal is not the decision (C asserts it; `reason_ne_decision`)
   if s.isBinaryReason idx then
     let other := s.reasonIdx idx
     if other == notFailed then .inl s
@@ -159,14 +158,6 @@ def failedWalk (s : Solver) (notFailed : Lit) (t unresolved : Nat) (unit : Lit) 
 termination_by t
 decreasing_by exact prevAnalyzed_lt s t p _h
 
-/-- Every trail literal of `trail[i..n)` other than `failed` has a reason. -/
-def decisionsOK (s : Solver) (failed : Lit) (i n : Nat) : Bool :=
-  if _h : i < n then
-    let x := s.asg.trail.get! i
-    (s.reasonIdx (IDX x) != DECISION_REASON || x == failed) && s.decisionsOK failed (i + 1) n
-  else true
-termination_by n - i
-
 /-- Assign the learned units `clause[i..n)` at the root level (checking they are unassigned). -/
 def learnUnits (s : Solver) (i n : Nat) : Solver :=
   if _h : i < n then
@@ -190,9 +181,7 @@ def failedLearn (s : Solver) : Solver :=
 /-- Learning the units collected by `analyze_failed_literal` and `NOT failed`. -/
 def failedFinish (s : Solver) (failed : Lit) : Solver :=
   if s.overflowed then s else
-  -- checked assertion: `failed` is the only decision on level 1
-  if !(s.value failed == VAL_TRUE && s.decisionsOK failed (s.frameTrailAt 1).toNat s.asg.trail.size) then
-    { s with overflowed := true } else
+  -- `failed` is the only decision on level 1 (C asserts the level; `failed_notFailed`)
   ({ s with clause := s.clause.push (NOT failed) } : Solver).failedLearn
 
 /-- The resolution phase of `analyze_failed_literal`. -/
@@ -570,10 +559,8 @@ def deduceLoop (s : Solver) (conflict : CRef) (otfs : Bool) (conflictSize : Nat)
     let uip := r.1
     if unresolved == 1 then
       (none, { s with clause := s.clause.set! 0 (NOT uip) })
-    else if s.reasonIdx (IDX uip) == DECISION_REASON then
-      -- checked assertion: only the 1st UIP can be the decision (stop with `unknown`)
-      (none, { s with overflowed := true })
     else
+      -- only the 1st UIP can be the decision (C asserts it; `uip_reason`)
       let s := { s with antecedentSize := 1 }
       let resolved := resolved + 1
       let idx := IDX uip

@@ -20,6 +20,27 @@ structure FInv (Φ : (Nat → Bool) → Prop) (s0 : Solver) (c : CRef) (m : Nat)
   units : ∀ x ∈ s.clause.view, Implied Φ [x] ∧ s0.ValidLit x ∧ s0.IsFalse x
   listed : Listed s
   others : ∀ i b, (b = ABits.poisoned ∨ b = ABits.removable ∨ b = ABits.shrinkable) → s.abit i b = false
+  /-- the variable of the decision of level one (`failed`) is not analyzed -/
+  nfa : ∀ f, s0.framesL[0]? = some f → ∀ l, s0.trailL[f]? = some l → s.isAnalyzed (IDX l) = false
+
+/-- `notFailed` is the negation of the decision of level one. -/
+def NF1 (s0 : Solver) (notFailed : Lit) : Prop :=
+  ∀ f, s0.framesL[0]? = some f → ∀ l, s0.trailL[f]? = some l → notFailed = NOT l
+
+/-- The decision of level one starts the level (`DecOK`). -/
+theorem DBase.dec1 {Φ : (Nat → Bool) → Prop} {s0 : Solver} (hb : DBase Φ s0 1) :
+    ∃ f, s0.framesL[0]? = some f ∧ s0.trailL[f]? = some (s0.frameDecisionAt 1) := by
+  obtain ⟨f, hf1, hf2, _⟩ := hb.inv.levelOK.dec.2 1 (by omega) (by rw [hb.level]; exact Nat.le_refl _)
+  exact ⟨f, hf1, hf2⟩
+
+theorem DBase.nf1 {Φ : (Nat → Bool) → Prop} {s0 : Solver} (hb : DBase Φ s0 1) :
+    NF1 s0 (NOT (s0.frameDecisionAt 1)) := by
+  intro f hf l hl
+  obtain ⟨f', h1, h2⟩ := hb.dec1
+  have ef : f = f' := Option.some.inj (hf.symm.trans h1)
+  subst ef
+  have el : l = s0.frameDecisionAt 1 := Option.some.inj (hl.symm.trans h2)
+  rw [el]
 
 /-- With one pending literal `lit` at position `p`, every analyzed literal is derivable from `NOT lit`. -/
 theorem failed_derive {Φ : (Nat → Bool) → Prop} {s0 : Solver} {c : CRef} (hb : DBase Φ s0 1)
@@ -96,33 +117,6 @@ namespace LeanKissat
 namespace Solver
 open Arena
 
-theorem decisionsOK_spec (s : Solver) (failed : Lit) (n : Nat) :
-    ∀ i, s.decisionsOK failed i n = true → ∀ q, i ≤ q → q < n →
-      s.reasonIdx (IDX (s.asg.trail.get! q)) ≠ DECISION_REASON ∨ s.asg.trail.get! q = failed := by
-  intro i
-  fun_induction decisionsOK s failed i n with
-  | case1 i hi x ih =>
-    intro h q hq1 hq2
-    simp only [Bool.and_eq_true, Bool.or_eq_true, bne_iff_ne, ne_eq, beq_iff_eq] at h
-    by_cases e : q = i
-    · subst e; exact h.1
-    · exact ih h.2 q (by omega) hq2
-  | case2 i hi => intro _ q hq1 hq2; omega
-
-/-- A true literal of level `L > 0` sits on the trail at or after the start of level `L`. -/
-theorem pos_ge_frame {s : Solver} (hs : s.LevelOK) {x : Lit} {p : Nat}
-    (hp : s.trailL[p]? = some x) {L : Nat} (hL : s.lvl x = L) (hpos : 0 < L) (hLe : L ≤ s.level.toNat) :
-    s.framesL[L - 1]'(by rw [hs.len]; omega) ≤ p := by
-  apply Classical.byContradiction
-  intro hlt
-  have hpl := hs.pushLe p x hp
-  rw [hL] at hpl
-  have key := countP_le_of_sorted s.framesL (L - 1) p hs.sorted (by rw [hs.len]; omega) (by omega)
-  unfold pushLevel at hpl
-  rw [key] at hpl
-  have := List.countP_le_length (p := fun f : Nat => Decidable.decide (f ≤ p)) (l := s.framesL.take (L - 1))
-  simp at this; omega
-
 theorem antecedents_of_reasonAt {s : Solver} {x : Lit} (ht : s.IsTrue x) (hl : 0 < s.lvl x) (hr : s.ReasonAtA x)
     (hnd : s.reasonOf x ≠ DECISION_REASON) :
     ∃ A, s.Antecedents x A ∧ ∀ a ∈ A, s.Ante x a := by
@@ -135,15 +129,14 @@ theorem antecedents_of_reasonAt {s : Solver} {x : Lit} (ht : s.IsTrue x) (hl : 0
     · obtain ⟨h1, h2⟩ := List.mem_filter.mp ha
       exact b4 a h1 (by simpa using h2)
 
-/-- With `failed` the only decision of level one, its negation is implied. -/
+/-- The negation of the decision of level one is implied: it is the only decision of the level
+  (`DecOK`), so every other literal of the level has a reason (`reason_ne_decision`). -/
 theorem failed_notFailed {Φ : (Nat → Bool) → Prop} {s0 : Solver} {c : CRef} (hb : DBase Φ s0 1)
-    (hc : ConflictOK s0 s0 c) {failed : Lit} (hdec : s0.decisionsOK failed (s0.frameTrailAt 1).toNat s0.asg.trail.size = true) :
-    Implied Φ [NOT failed] := by
+    (hc : ConflictOK s0 s0 c) : Implied Φ [NOT (s0.frameDecisionAt 1)] := by
   have hs := hb.inv
-  have hfr : (s0.frameTrailAt 1).toNat = s0.framesL[0]'(by rw [hs.levelOK.len, hb.level]; omega) :=
-    frameTrailAt_eq s0 hs.levelOK 0 (by rw [hb.level]; omega)
-  have hd := decisionsOK_spec s0 failed s0.asg.trail.size _ hdec
-  suffices H : ∀ n, ∀ y, s0.trailL[n]? = some (NOT y) → s0.IsFalse y → 0 < s0.lvl y → DerFalse s0 [NOT failed] y by
+  obtain ⟨f0, hf0, hd0⟩ := hb.dec1
+  suffices H : ∀ n, ∀ y, s0.trailL[n]? = some (NOT y) → s0.IsFalse y → 0 < s0.lvl y →
+      DerFalse s0 [NOT (s0.frameDecisionAt 1)] y by
     apply implied_of_derFalse hs.db hs.binImp hs.roots hs.core.valCons hs.core.lvlVar (hc.implied hs.db)
     intro y hy
     simp only [List.mem_map, List.mem_range] at hy
@@ -162,14 +155,12 @@ theorem failed_notFailed {Φ : (Nat → Bool) → Prop} {s0 : Solver} {c : CRef}
     have := hs.levelOK.trueLe (NOT y) ht
     rw [hs.core.lvlVar, hb.level] at this; exact this
   have hl1 : s0.lvl (NOT y) = 1 := by rw [hs.core.lvlVar]; omega
-  have hge := pos_ge_frame hs.levelOK hn hl1 (by omega) (by rw [hb.level]; exact Nat.le_refl _)
-  have hnlen : n < s0.asg.trail.size := by
-    have := (List.getElem?_eq_some_iff.mp hn).1; unfold trailL at this; simpa using this
-  have hget : s0.asg.trail.get! n = NOT y := by
-    unfold trailL at hn
-    rw [U32Vec.get!_eq_view, List.getD_eq_getElem?_getD, hn]; rfl
-  rcases hd n (by rw [hfr]; exact hge) hnlen with hr | hr
-  · rw [hget] at hr
+  by_cases hfn : f0 = n
+  · subst hfn
+    have e : s0.frameDecisionAt 1 = NOT y := Option.some.inj (hd0.symm.trans hn)
+    have : y = NOT (s0.frameDecisionAt 1) := by rw [e, NOT_NOT]
+    rw [this]; exact .inK (List.mem_singleton_self _)
+  · have hr := reason_ne_decision hb hn hl1 (fun f hf e => hfn ((Option.some.inj (hf0.symm.trans hf)).trans e))
     obtain ⟨A, hA, hA'⟩ := antecedents_of_reasonAt ht (by rw [hl1]; omega) (hs.reasons _ ht (by rw [hl1]; omega)) hr
     apply DerFalse.reason hA
     intro x hx
@@ -178,9 +169,6 @@ theorem failed_notFailed {Φ : (Nat → Bool) → Prop} {s0 : Solver} {c : CRef}
     · exact .root hax.1 hx0
     · obtain ⟨q, hq, hqx⟩ := hb.ante_before hn hax (by omega)
       exact ih q hq x hqx hax.1 (by omega)
-  · rw [hget] at hr
-    have : y = NOT failed := by rw [← hr, NOT_NOT]
-    subst this; exact .inK (List.mem_singleton_self _)
 
 end Solver
 end LeanKissat
@@ -196,7 +184,8 @@ theorem Resolved.mono {s0 s t : Solver} {l : Lit} (h : Resolved s0 s l)
 
 theorem FInv.push {Φ : (Nat → Bool) → Prop} {s0 : Solver} {c : CRef} {m : Nat} (hb : DBase Φ s0 1) {s : Solver} {t u : Nat}
     (h : FInv Φ s0 c m s t u) {x : Lit} (hx : s0.IsFalse x) (hxl : s0.lvl x = 1)
-    (hna : s.isAnalyzed (IDX x) = false) (hpos : ∃ q < t, s0.trailL[q]? = some (NOT x)) :
+    (hna : s.isAnalyzed (IDX x) = false) (hpos : ∃ q < t, s0.trailL[q]? = some (NOT x))
+    (hnf : ∀ f, s0.framesL[0]? = some f → ∀ l, s0.trailL[f]? = some l → x ≠ NOT l) :
     FInv Φ s0 c m (s.pushAnalyzed (IDX x)) t (u + 1) ∧
     (∀ i, s.isAnalyzed i = true → (s.pushAnalyzed (IDX x)).isAnalyzed i = true) ∧
     (s.pushAnalyzed (IDX x)).isAnalyzed (IDX x) = true ∧ (s.pushAnalyzed (IDX x)).clause = s.clause := by
@@ -211,7 +200,7 @@ theorem FInv.push {Φ : (Nat → Bool) → Prop} {s0 : Solver} {c : CRef} {m : N
   have hnew : (s.pushAnalyzed (IDX x)).isAnalyzed (IDX x) = true := by rw [hab]; simp
   refine ⟨⟨(pushAnalyzed_af s _).trans h.af, fun y hy hyl hya => ?_, fun i hi => ?_, ?_, h.tle,
     fun k hk => (h.conf k hk).imp_right (hmono _), h.units, pushAnalyzed_listed s _ hsz h.listed,
-    fun i b hb' => ?_⟩, hmono, hnew, rfl⟩
+    fun i b hb' => ?_, fun f hf l hl => ?_⟩, hmono, hnew, rfl⟩
   · rw [hab] at hya
     by_cases e : IDX x = IDX y
     · have := hb.false_same_var hx hy e.symm
@@ -242,6 +231,13 @@ theorem FInv.push {Φ : (Nat → Bool) → Prop} {s0 : Solver} {c : CRef} {m : N
   · rw [pushAnalyzed_abit s _ i hsz _ (by rcases hb' with rfl | rfl | rfl <;> simp)]
     have : b ≠ ABits.analyzed := by rcases hb' with rfl | rfl | rfl <;> decide
     simp [this]; exact h.others i b hb'
+  · rw [hab]
+    have hlT : s0.IsTrue l := hb.inv.core.trailTrue _ (List.mem_of_getElem? hl)
+    have hne : IDX x ≠ IDX l := by
+      intro e
+      have hnl : s0.IsFalse (NOT l) := (hb.inv.core.valCons l).1.mp hlT
+      exact hnf f hf l hl (hb.false_same_var hx hnl (by rw [IDX_NOT]; exact e.symm)).symm
+    rw [ite_eq_right hne]; exact h.nfa f hf l hl
 
 /-- Moving the trail pointer to the resolved literal at `p`. -/
 theorem FInv.move {Φ : (Nat → Bool) → Prop} {s0 : Solver} {c : CRef} {m : Nat} (hb : DBase Φ s0 1) {s : Solver} {t u : Nat}
@@ -261,7 +257,7 @@ theorem FInv.move {Φ : (Nat → Bool) → Prop} {s0 : Solver} {c : CRef} {m : N
   have hsplit := pendCount_split hpt h.tle hp hana (fun q h1 h2 l hl => by
     unfold anaP; rw [hgap q h1 h2 l hl]; simp)
   refine ⟨h.af, fun y hy hyl hya => ?_, h.anaAssigned, by rw [h.count, hsplit]; omega, by have := h.tle; omega,
-    h.conf, h.units, h.listed, h.others⟩
+    h.conf, h.units, h.listed, h.others, h.nfa⟩
   rcases h.ana y hy hyl hya with ⟨q, hq, hqy⟩ | hr
   · rcases Nat.lt_trichotomy q p with hlt' | heq | hgt
     · exact Or.inl ⟨q, hlt', hqy⟩
@@ -317,7 +313,7 @@ theorem FInv.post {Φ : (Nat → Bool) → Prop} {s0 : Solver} {c : CRef} {m : N
     (h : FInv Φ s0 c m s t u) : FPost Φ s0 s := ⟨h.af, h.units, h.listed, h.others⟩
 
 theorem failedInit_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {c : CRef} (hb : DBase Φ s0 1)
-    (hc : ConflictOK s0 s0 c) (notFailed : Lit) :
+    (hc : ConflictOK s0 s0 c) (notFailed : Lit) (hN : NF1 s0 notFailed) :
     ∀ (s : Solver) (i u : Nat), FInv Φ s0 c i s s0.trailL.length u → i ≤ s0.crefSize c →
       (∀ k, i ≤ k → k < s0.crefSize c → s.isAnalyzed (IDX (s0.crefLit c k)) = false) →
       (∀ k, s.crefLit c k = s0.crefLit c k) →
@@ -334,7 +330,7 @@ theorem failedInit_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {c : CRef} 
   | case2 s i u hi lit hnf idx h0 ih =>
     intro h _ hna hcl
     have hc' : FInv Φ s0 c (i + 1) s s0.trailL.length u := by
-      refine ⟨h.af, h.ana, h.anaAssigned, h.count, h.tle, fun k hk => ?_, h.units, h.listed, h.others⟩
+      refine ⟨h.af, h.ana, h.anaAssigned, h.count, h.tle, fun k hk => ?_, h.units, h.listed, h.others, h.nfa⟩
       by_cases e : k = i
       · subst e; left
         have : (s.levelIdx (IDX (s.crefLit c k)) == 0) = true := h0
@@ -358,10 +354,12 @@ theorem failedInit_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {c : CRef} 
       (by
         obtain ⟨q, hq⟩ := List.mem_iff_getElem?.mp (hb.true_on_trail hf (by omega))
         exact ⟨q, (List.getElem?_eq_some_iff.mp hq).1, hq⟩)
+      (fun f hf l hl e => hnf (by rw [hlit, e, ← hN f hf l hl]; simp))
     have hidx : idx = IDX (s0.crefLit c i) := by show IDX (s.crefLit c i) = _; rw [hcl]
     rw [← hidx] at p1 p2 p3 p4
     have hc' : FInv Φ s0 c (i + 1) (s.pushAnalyzed idx) s0.trailL.length (u + 1) := by
-      refine ⟨p1.af, p1.ana, p1.anaAssigned, p1.count, p1.tle, fun k hk => ?_, p1.units, p1.listed, p1.others⟩
+      refine ⟨p1.af, p1.ana, p1.anaAssigned, p1.count, p1.tle, fun k hk => ?_, p1.units, p1.listed, p1.others,
+        p1.nfa⟩
       by_cases e : k = i
       · subst e; rw [← hidx]; exact Or.inr p3
       · exact p1.conf k (by omega)
@@ -430,7 +428,7 @@ theorem FInv.lvl_one {Φ : (Nat → Bool) → Prop} {s0 : Solver} {c : CRef} {m 
 
 /-- The large-reason loop of the failed-literal walk. -/
 theorem failedLarge_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {c : CRef} {m : Nat} (hb : DBase Φ s0 1)
-    {t : Nat} (lit unit notFailed : Lit) (ref : Ref) (n : Nat)
+    {t : Nat} (lit unit notFailed : Lit) (hN : NF1 s0 notFailed) (ref : Ref) (n : Nat)
     (hr : ref ∈ s0.arena.chain 0 s0.arena.sizeWards) (hn : n ≤ (s0.arena.size ref).toNat)
     {p : Nat} (hp : s0.trailL[p]? = some lit) (hpt : p < t)
     (hante : ∀ k, k < n → s0.arena.lit ref k ≠ lit → s0.Ante lit (s0.arena.lit ref k)) :
@@ -498,6 +496,7 @@ theorem failedLarge_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {c : CRef}
     have hl1 := h.lvl_one hb hA.1 hl0
     obtain ⟨q, hq, hqx⟩ := hb.ante_before hp hA (by omega)
     obtain ⟨p1, p2, p3, p4⟩ := h.push hb hA.1 hl1 (by rw [← ho]; exact hc.2) ⟨q, by omega, hqx⟩
+      (fun f hf l hl e => hnf (by rw [ho, e, ← hN f hf l hl]; simp))
     rw [← ho] at p1 p2 p3 p4
     obtain ⟨a1, a2, a2', a3, a4⟩ := ih p1 (hu.imp_right (p2 _)) (fun k hk hne' => by
       by_cases e : k = j
@@ -563,7 +562,8 @@ theorem walk_unit_step {Φ : (Nat → Bool) → Prop} {s0 : Solver} {c : CRef} (
     refine ⟨⟨by rw [← hs1]; exact AF.trans_left h.af af_rfl, fun y hy hyl hya => ?_, fun i hi => h.anaAssigned i (by rw [← hana1]; exact hi),
       by rw [h.count]; unfold pendCount anaP; congr 1; funext l; rw [hana1], h.tle,
       fun k hk => by rw [hana1]; exact h.conf k hk, fun x hx => ?_, by rw [← hs1]; exact h.listed,
-      fun i b hb' => by rw [hab1]; exact h.others i b hb'⟩, Or.inr (by rw [hana1, IDX_NOT]; exact hla), hab1,
+      fun i b hb' => by rw [hab1]; exact h.others i b hb', fun f hf l hl => by rw [hana1]; exact h.nfa f hf l hl⟩,
+      Or.inr (by rw [hana1, IDX_NOT]; exact hla), hab1,
       by rw [← hs1], by rw [← hs1]⟩
     · rw [hana1] at hya
       rcases h.ana y hy hyl hya with h' | ⟨A, hA, hA'⟩
@@ -594,7 +594,7 @@ def StepOK (Φ : (Nat → Bool) → Prop) (s0 : Solver) (c : CRef) (p : Nat) : S
   | .inr (s, u, unit) => FInv Φ s0 c (s0.crefSize c) s p u ∧ (unit = INVALID_LIT ∨ s.isAnalyzed (IDX unit) = true)
 
 theorem failedResolve_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {c : CRef} (hb : DBase Φ s0 1)
-    (notFailed : Lit) {s : Solver} {t u : Nat} (h : FInv Φ s0 c (s0.crefSize c) s t u) {unit lit : Lit}
+    (notFailed : Lit) (hN : NF1 s0 notFailed) {s : Solver} {t u : Nat} (h : FInv Φ s0 c (s0.crefSize c) s t u) {unit lit : Lit}
     (hun : unit = INVALID_LIT ∨ s.isAnalyzed (IDX unit) = true) {p : Nat} (hpt : p < t)
     (hp : s0.trailL[p]? = some lit) (hla : s.isAnalyzed (IDX lit) = true)
     (hgap : ∀ q, p < q → q < t → ∀ l, s0.trailL[q]? = some l → s.isAnalyzed (IDX l) = false) :
@@ -624,10 +624,8 @@ theorem failedResolve_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {c : CRe
         omega
   unfold failedResolve
   dsimp only
-  split
-  · exact h.post.overflow
-  rename_i hdec
-  have hnd : s0.reasonOf lit ≠ DECISION_REASON := by intro e; apply hdec; rw [eR, e]; rfl
+  have hnd : s0.reasonOf lit ≠ DECISION_REASON := reason_ne_decision hb hp hll (fun f hf e => by
+    have := h.nfa f hf lit (by rw [e]; exact hp); rw [hla] at this; exact absurd this (by simp))
   split
   · -- binary reason
     rename_i hbin
@@ -637,6 +635,7 @@ theorem failedResolve_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {c : CRe
     · rw [eR]
       split
       · exact h.post
+      rename_i hnfo
       have hl0' : s0.lvl (s0.reasonOf lit) ≠ 0 := by omega
       have hl1 := h.lvl_one hb b3.1 hl0'
       obtain ⟨q, hq, hqx⟩ := hb.ante_before hp b3 (by omega)
@@ -647,6 +646,7 @@ theorem failedResolve_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {c : CRe
       · rename_i hna
         have hna' : s.isAnalyzed (IDX (s0.reasonOf lit)) = false := by simpa using hna
         obtain ⟨p1, p2, p3, _⟩ := h.push hb b3.1 hl1 hna' ⟨q, by omega, hqx⟩
+          (fun f hf l hl e => hnfo (by rw [e, ← hN f hf l hl]; simp))
         have hga := gapPush (s.pushAnalyzed (IDX (s0.reasonOf lit))) (fun i hi => by
           have hsz : (IDX (s0.reasonOf lit)).toNat < s.asg.aBits.size := by
             rw [h.af.bitsSize]; have := hb.inv.rsizes.2.1; have := hb.valid_false b3.1; unfold ValidLit at this; omega
@@ -674,7 +674,7 @@ theorem failedResolve_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {c : CRe
     have hante : ∀ k, k < (s0.arena.size (s0.reasonOf lit)).toNat → s0.arena.lit (s0.reasonOf lit) k ≠ lit →
         s0.Ante lit (s0.arena.lit (s0.reasonOf lit) k) :=
       fun k hk hne => b4 _ (lit_mem_litsL _ _ _ hk) hne
-    obtain ⟨a1, a2, a2', _, a4⟩ := failedLarge_spec hb lit unit notFailed (s0.reasonOf lit)
+    obtain ⟨a1, a2, a2', _, a4⟩ := failedLarge_spec hb lit unit notFailed hN (s0.reasonOf lit)
       (s0.arena.size (s0.reasonOf lit)).toNat hr (Nat.le_refl _) hp hpt hante s 0 u h hun
       (fun k hk => absurd hk (by omega))
     generalize s.failedLarge lit unit notFailed (s0.reasonOf lit) 0 (s0.arena.size (s0.reasonOf lit)).toNat u = R
@@ -711,7 +711,7 @@ namespace Solver
 open Arena
 
 theorem failedStep_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {c : CRef} (hb : DBase Φ s0 1)
-    (hc : ConflictOK s0 s0 c) (notFailed : Lit) {s : Solver} {t u : Nat} (h : FInv Φ s0 c (s0.crefSize c) s t u)
+    (hc : ConflictOK s0 s0 c) (notFailed : Lit) (hN : NF1 s0 notFailed) {s : Solver} {t u : Nat} (h : FInv Φ s0 c (s0.crefSize c) s t u)
     {unit : Lit} (hun : unit = INVALID_LIT ∨ s.isAnalyzed (IDX unit) = true) {p : Nat}
     (hpa : s.prevAnalyzed t = some p) :
     StepOK Φ s0 c p (s.failedStep notFailed p u unit) := by
@@ -735,14 +735,14 @@ theorem failedStep_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {c : CRef} 
   by_cases hu1 : (u == 1) = true
   · rw [ite_eq_left hu1] at w1 w3 ⊢
     rw [ite_eq_left hu1, ite_eq_left hu1] at w2
-    exact failedResolve_spec hb notFailed w1 w2 hpt hp (by unfold Solver.isAnalyzed; rw [w3]; exact hla)
+    exact failedResolve_spec hb notFailed hN w1 w2 hpt hp (by unfold Solver.isAnalyzed; rw [w3]; exact hla)
       (fun q h1 h2 l hl => by unfold Solver.isAnalyzed; rw [w3]; exact hgap' q h1 h2 l hl)
   · rw [ite_eq_right hu1] at w1 w3 ⊢
     rw [ite_eq_right hu1, ite_eq_right hu1] at w2
-    exact failedResolve_spec hb notFailed w1 w2 hpt hp hla hgap'
+    exact failedResolve_spec hb notFailed hN w1 w2 hpt hp hla hgap'
 
 theorem failedWalk_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {c : CRef} (hb : DBase Φ s0 1)
-    (hc : ConflictOK s0 s0 c) (notFailed : Lit) :
+    (hc : ConflictOK s0 s0 c) (notFailed : Lit) (hN : NF1 s0 notFailed) :
     ∀ (t : Nat) (s : Solver) (u : Nat) (unit : Lit), FInv Φ s0 c (s0.crefSize c) s t u →
       (unit = INVALID_LIT ∨ s.isAnalyzed (IDX unit) = true) →
       FPost Φ s0 (s.failedWalk notFailed t u unit) := by
@@ -754,7 +754,7 @@ theorem failedWalk_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {c : CRef} 
   split
   · exact h.post.overflow
   · rename_i p hpa
-    have hst := failedStep_spec hb hc notFailed h hun hpa
+    have hst := failedStep_spec hb hc notFailed hN h hun hpa
     generalize s.failedStep notFailed p u unit = R at hst ⊢
     cases R with
     | inl s' => exact hst
@@ -913,33 +913,20 @@ theorem learnUnits_aux (n : Nat) : ∀ (s : Solver) (i : Nat),
       c.trans (assign_arena _ _ _ _ _ _)⟩
   | case3 => exact ⟨rfl, rfl, rfl⟩
 
-theorem decisionsOK_congr {s t : Solver} (ht : t.asg.trail = s.asg.trail) (hr : t.asg.aReason = s.asg.aReason)
-    (failed : Lit) : ∀ i n, t.decisionsOK failed i n = s.decisionsOK failed i n := by
-  intro i n
-  fun_induction decisionsOK s failed i n with
-  | case1 i hi x ih => rw [decisionsOK, dite_eq_left hi, ih]; simp [reasonIdx, ht, hr, x]
-  | case2 i hi => rw [decisionsOK, dite_eq_right hi]
-
-end Solver
-end LeanKissat
-
-namespace LeanKissat
-namespace Solver
-open Arena
-
-theorem failedCollect_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} (h : FPre Φ s c) (notFailed : Lit) :
+theorem failedCollect_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} (h : FPre Φ s c) (notFailed : Lit)
+    (hN : NF1 s notFailed) :
     FPost Φ s (s.failedCollect c notFailed) := by
   have hb : DBase Φ s 1 := ⟨h.inv.toA, h.level, by omega⟩
   have hcv : s.clause.view = [] := List.eq_nil_of_length_eq_zero (by simp [h.clauseEmpty])
   have hF0 : FInv Φ s c 0 s s.trailL.length 0 := by
     refine ⟨AF.refl _, fun y _ _ hy => ?_, fun i hi => ?_, ?_, Nat.le_refl _, fun k hk => absurd hk (by omega),
       fun x hx => by rw [hcv] at hx; simp at hx, h.listed, fun i b hb' => h.clean i b
-        (by rcases hb' with rfl | rfl | rfl <;> simp [AnaBit])⟩
+        (by rcases hb' with rfl | rfl | rfl <;> simp [AnaBit]), fun _ _ _ _ => h.clean _ _ anaBit_analyzed⟩
     · rw [show s.isAnalyzed (IDX y) = false from h.clean _ _ anaBit_analyzed] at hy; simp at hy
     · rw [show s.isAnalyzed i = false from h.clean _ _ anaBit_analyzed] at hi; simp at hi
     · unfold pendCount; symm; rw [List.countP_eq_zero]; intro l _
       unfold anaP; rw [show s.isAnalyzed (IDX l) = false from h.clean _ _ anaBit_analyzed]; simp
-  obtain ⟨i1, i2⟩ := failedInit_spec hb h.conflict notFailed s 0 0 hF0 (Nat.zero_le _)
+  obtain ⟨i1, i2⟩ := failedInit_spec hb h.conflict notFailed hN s 0 0 hF0 (Nat.zero_le _)
     (fun k _ _ => h.clean _ _ anaBit_analyzed) (fun _ => rfl)
   unfold failedCollect
   generalize s.failedInit c notFailed (s.crefSize c) 0 0 = R at i1 i2 ⊢
@@ -952,7 +939,7 @@ theorem failedCollect_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef
     have htr : s1.asg.trail.size = s.trailL.length := by
       unfold trailL; rw [k1.af.trail]; simp
     rw [htr]
-    exact failedWalk_spec hb h.conflict _ _ s1 u INVALID_LIT k1 (Or.inl rfl)
+    exact failedWalk_spec hb h.conflict _ hN _ s1 u INVALID_LIT k1 (Or.inl rfl)
 
 end Solver
 end LeanKissat
@@ -978,18 +965,10 @@ theorem failedFinish_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {c : CRef
   unfold failedFinish
   split
   · left; assumption
-  split
-  · left; rfl
-  rename_i hov hchk
-  have hchk' : (s.value failed == VAL_TRUE && s.decisionsOK failed (s.frameTrailAt 1).toNat s.asg.trail.size) = true := by
-    simpa using hchk
-  simp only [Bool.and_eq_true, beq_iff_eq] at hchk'
-  obtain ⟨hft, hdec⟩ := hchk'
-  have hdec0 : s0.decisionsOK failed (s0.frameTrailAt 1).toNat s0.asg.trail.size = true := by
-    rw [← decisionsOK_congr hp.af.trail hp.af.aReason, ← hdec]
-    unfold frameTrailAt; rw [hp.af.frameTrail, hp.af.trail]
-  have himp : Implied Φ [NOT failed] := failed_notFailed hb h.conflict hdec0
-  have hft0 : s0.IsTrue failed := by unfold IsTrue; rw [← hp.af.values]; exact hft
+  rename_i hov
+  have himp : Implied Φ [NOT failed] := by rw [← hfd]; exact failed_notFailed hb h.conflict
+  have hft0 : s0.IsTrue failed := by
+    rw [← hfd]; obtain ⟨_, _, hd0⟩ := hb.dec1; exact hb.inv.core.trailTrue _ (List.mem_of_getElem? hd0)
   have hvf : s0.ValidLit (NOT failed) := by
     have := hb.inv.rsizes.valid hft0; unfold ValidLit at *; rw [IDX_NOT]; exact this
   have hs1 : SInv Φ s := hp.af.sinv h.inv
@@ -1125,7 +1104,7 @@ namespace Solver
 
 theorem analyzeFailedLiteral_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} (h : FPre Φ s c) :
     (s.analyzeFailedLiteral c).overflowed = true ∨ FOut Φ s (s.analyzeFailedLiteral c) :=
-  failedFinish_spec h (failedCollect_spec h _)
+  failedFinish_spec h (failedCollect_spec h _ (DBase.nf1 ⟨h.inv.toA, h.level, by omega⟩))
 
 end Solver
 end LeanKissat

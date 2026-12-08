@@ -1229,6 +1229,62 @@ theorem resolveReason_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : Nat
       · exact Or.inl h'
       · exact Or.inr ⟨_, b4 _ (lit_mem_litsL _ _ _ hk) hne, rfl⟩
 
+/-- A true literal of level `L > 0` sits on the trail at or after the start of level `L`. -/
+theorem pos_ge_frame {s : Solver} (hs : s.LevelOK) {x : Lit} {p : Nat}
+    (hp : s.trailL[p]? = some x) {L : Nat} (hL : s.lvl x = L) (hpos : 0 < L) (hLe : L ≤ s.level.toNat) :
+    s.framesL[L - 1]'(by rw [hs.len]; omega) ≤ p := by
+  apply Classical.byContradiction
+  intro hlt
+  have hpl := hs.pushLe p x hp
+  rw [hL] at hpl
+  have key := countP_le_of_sorted s.framesL (L - 1) p hs.sorted (by rw [hs.len]; omega) (by omega)
+  unfold pushLevel at hpl
+  rw [key] at hpl
+  have := List.countP_le_length (p := fun f : Nat => Decidable.decide (f ≤ p)) (l := s.framesL.take (L - 1))
+  simp at this; omega
+
+/-- A literal of positive level that does not start its level has a reason: the decision
+  invariant (`DecOK`) puts a decision at the start of its level, and a binary reason is a
+  literal. -/
+theorem reason_ne_decision {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : Nat} (hb : DBase Φ s0 L) {l : Lit}
+    {p : Nat} (hp : s0.trailL[p]? = some l) (hL : s0.lvl l = L)
+    (hnf : ∀ f, s0.framesL[L - 1]? = some f → f ≠ p) : s0.reasonOf l ≠ DECISION_REASON := by
+  intro hr
+  have hlT : s0.IsTrue l := hb.inv.core.trailTrue _ (List.mem_of_getElem? hp)
+  have hpos : 0 < s0.lvl l := by rw [hL]; exact hb.pos
+  cases hbin : s0.binOf l
+  · obtain ⟨f, hf1, hf2⟩ := hb.inv.levelOK.dec.1 l hlT hpos hbin hr
+    rw [hL] at hf1
+    exact hnf f hf1 (nodup_pos_unique hb.trail_nodup hf2 hp)
+  · rcases hb.inv.reasons l hlT hpos with ⟨hb0, _⟩ | ⟨_, hante, _⟩ | ⟨hb0, _⟩
+    · rw [hb0] at hbin; exact absurd hbin (by simp)
+    · have hv := hb.valid_false hante.1
+      rw [hr] at hv; unfold ValidLit at hv
+      have := hb.inv.ws.varsBound
+      have e : (IDX DECISION_REASON).toNat = 2147483647 := by decide
+      omega
+    · rw [hb0] at hbin; exact absurd hbin (by simp)
+
+/-- Only the first UIP can be the decision: with an analyzed conflict-level literal below `p`,
+  the literal at `p` does not start the conflict level. -/
+theorem uip_reason {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : Nat} (hb : DBase Φ s0 L) {s : Solver}
+    {uip : Lit} {p : Nat} (hp : s0.trailL[p]? = some uip) (hL : s0.lvl uip = L)
+    (h1 : 1 ≤ pendCount s0 s L p) : s0.reasonOf uip ≠ DECISION_REASON := by
+  apply reason_ne_decision hb hp hL
+  intro f hf e
+  subst e
+  unfold pendCount at h1
+  obtain ⟨x, hx, hax⟩ := List.countP_pos_iff.mp h1
+  obtain ⟨q, hq⟩ := List.mem_iff_getElem?.mp hx
+  rw [List.getElem?_take] at hq
+  by_cases hqf : q < f
+  · rw [ite_eq_left hqf] at hq
+    have hxL : s0.lvl x = L := by unfold anaP at hax; simp at hax; exact hax.2
+    have hge := pos_ge_frame hb.inv.levelOK hq hxL hb.pos (by rw [hb.level]; exact Nat.le_refl _)
+    have e2 := (List.getElem?_eq_some_iff.mp hf).2
+    omega
+  · rw [ite_eq_right hqf] at hq; exact absurd hq (by simp)
+
 /-- One round of `deduceLoop` (at `t ≠ 0`). -/
 def deduceRound (s : Solver) (conflict : CRef) (otfs : Bool) (conflictSize : Nat)
     (unresolved resolved : Nat) (t : Nat) : Option CRef × Solver :=
@@ -1236,8 +1292,6 @@ def deduceRound (s : Solver) (conflict : CRef) (otfs : Bool) (conflictSize : Nat
     let uip := r.1
     if unresolved == 1 then
       (none, { s with clause := s.clause.set! 0 (NOT uip) })
-    else if s.reasonIdx (IDX uip) == DECISION_REASON then
-      (none, { s with overflowed := true })
     else
       let s := { s with antecedentSize := 1 }
       let resolved := resolved + 1
@@ -1304,9 +1358,14 @@ theorem deduceLoop_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : Nat} (
         rw [List.getElem?_set_self this]
       · intro y hy; rw [view_set_drop_one] at hy; exact h.tail y hy
       · exact derive_final hb h hpt hp (by rw [h.count] at hcnt; omega) hgap
-    split
-    · exact ⟨rfl, Or.inl rfl⟩
-    rename_i h1 hdec
+    rename_i h1
+    have hdec : ¬ (s.reasonIdx (IDX uip) == DECISION_REASON) = true := by
+      have e : s.reasonIdx (IDX uip) = s0.reasonOf uip := by
+        show s.reasonOf uip = s0.reasonOf uip; rw [h.af.reasonOf]
+      rw [e]
+      have hne : unres ≠ 1 := by intro e; apply h1; simp [e]
+      have := uip_reason hb hp huip.2 (s := s) (by rw [h.count] at hu hne; omega)
+      simpa using this
     simp only [Bool.false_and, Bool.false_eq_true, ite_false]
     generalize hR : ({ s with antecedentSize := 1 } : Solver).resolveReason uip unres = R
     have h1i : DInv s0 L { s with antecedentSize := 1 } t unres := h.ante 1

@@ -705,12 +705,16 @@ theorem deduceLoop_specO {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : Nat} 
         rw [List.getElem?_set_self this]
       · intro y hy; rw [view_set_drop_one] at hy; exact h.tail y hy
       · exact derive_final hb h hpt hp (by rw [h.count] at hcnt; omega) hgap
-    split
-    · exact Or.inl ⟨rfl, Or.inl rfl⟩
-    rename_i h1 hdec
+    rename_i h1
     have hu2 : 2 ≤ unres := by
       have : unres ≠ 1 := by intro e; apply h1; simp [e]
       omega
+    have hdec : ¬ (s.reasonIdx (IDX uip) == DECISION_REASON) = true := by
+      have e : s.reasonIdx (IDX uip) = s0.reasonOf uip := by
+        show s.reasonOf uip = s0.reasonOf uip; rw [h.af.reasonOf]
+      rw [e]
+      have := uip_reason hb hp huip.2 (s := s) (by rw [h.count] at hu2; omega)
+      simpa using this
     have hUS := uip_strict hb hd hP hp huip
     have hpP := hUS.1
     have hRA := hUS.2

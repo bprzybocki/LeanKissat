@@ -114,7 +114,7 @@ theorem levelOK_withAssign {W : Solver} (hc : W.Core) (hl : W.LevelOK) (hrs : W.
     by rw [eFr, eProp]; exact hl.framesLe, by rw [htr, eProp]; have := hl.propLe; simp; omega,
     by rw [eFr]; exact hl.strict, fun f hf => by
       rw [eFr] at hf; rw [htr]; have := hl.framesLt f hf; simp; omega, hl.frames0, hl.fsz,
-    decOK_withAssign hc hl.dec hrs hx hun hnd, hl.usz, hl.uin⟩
+    decOK_withAssign hc hl.dec hrs hx hun hnd, hl.usz, hl.uin, tpos_withAssign hc hl.tpos hx hun (trail_size_lt hc hrs)⟩
   · intro l ht
     rw [hlvl, eLev]
     split

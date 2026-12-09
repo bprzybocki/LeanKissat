@@ -105,7 +105,7 @@ theorem RenX.np {R : RenMap} {a b : Solver} (h : RenX R a b) (v : Bool) :
   have hs : stripRen { b with notPorted := v } = stripRen { a with notPorted := v } := by
     show { stripRen b with notPorted := v } = { stripRen a with notPorted := v }; rw [h.strip]
   exact ⟨hs, h.vars, h.val, h.lvl, h.atrail, h.bits, h.bitsF, h.reason, h.trail, h.trailK, h.asz, h.unassigned, h.unflushed,
-    h.ent, h.entK, h.words, h.wsz, h.flags, h.fsize, h.fhi, h.vz, h.ahi, h.entA, h.fdec⟩
+    h.ent, h.entK, h.words, h.wsz, h.flags, h.fsize, h.fhi, h.vz, h.ahi, h.entA, h.fdec, h.tsz⟩
 
 theorem RenX.trail_get {R : RenMap} {a b : Solver} (h : RenX R a b) {i : Nat} (hi : i < a.asg.trail.size) :
     b.asg.trail.get! i = R.rL (a.asg.trail.get! i) ∧ R.KA (a.asg.trail.get! i) := by
@@ -329,7 +329,7 @@ theorem RenX.setR {R : RenMap} {a b : Solver} (h : RenX R a b) {f : Lit} (hf : R
   have hbsz : (IDX (R.rL f)).toNat < b.asg.aReason.size := by rw [hρ]; exact Nat.lt_of_lt_of_le hk.2.1 h.asz.2.2.1
   refine ⟨h.strip, h.vars, h.val, h.lvl, h.atrail, h.bits, h.bitsF, fun v hv hfx => ?_, h.trail, h.trailK,
     ⟨h.asz.1, h.asz.2.1, by simpa using h.asz.2.2.1, h.asz.2.2.2⟩, h.unassigned, h.unflushed, h.ent, h.entK,
-    h.words, h.wsz, h.flags, h.fsize, h.fhi, h.vz, h.ahi, h.entA, h.fdec⟩
+    h.words, h.wsz, h.flags, h.fsize, h.fhi, h.vz, h.ahi, h.entA, h.fdec, h.tsz⟩
   have g1 : (b.asg.aReason.set! (IDX (R.rL f)).toNat d).get! v =
       if (IDX (R.rL f)).toNat = v then d else b.asg.aReason.get! v := by
     rw [U32Vec.get!_set!]
@@ -729,7 +729,7 @@ theorem RenX.fin {R : RenMap} {a b : Solver} (h : RenX R a b) (x y : Ref) (z : A
       { stripRen a with firstReducible := x, lastIrredundant := y, lastLearned := z }
     rw [h.strip]
   exact ⟨hs, h.vars, h.val, h.lvl, h.atrail, h.bits, h.bitsF, h.reason, h.trail, h.trailK, h.asz, h.unassigned, h.unflushed,
-    h.ent, h.entK, h.words, h.wsz, h.flags, h.fsize, h.fhi, h.vz, h.ahi, h.entA, h.fdec⟩
+    h.ent, h.entK, h.words, h.wsz, h.flags, h.fsize, h.fhi, h.vz, h.ahi, h.entA, h.fdec, h.tsz⟩
 
 /-- `move_redundant_clauses_to_the_end` on renamed states (`start = 0`). -/
 theorem move_ren {R : RenMap} {w : Solver} {Q : List Ref} {t u : Solver} {N : List Ref} {ref : Ref}

@@ -145,6 +145,7 @@ structure Ren (R : RenMap) (a b : Solver) : Prop where
   /-- the decisions of kept unfixed variables are renamed (`compact_frames`) -/
   fdec : ∀ L, 0 < L → L < a.frameDecision.size → R.KA (a.frameDecision.get! L) →
     b.frameDecision.get! L = R.rL (a.frameDecision.get! L)
+  tsz : b.asg.aLevel.size ≤ b.asg.aTrail.size
 
 
 /-- `Ren` without the arena. -/
@@ -180,20 +181,21 @@ structure RenX (R : RenMap) (a b : Solver) : Prop where
   /-- the decisions of kept unfixed variables are renamed (`compact_frames`) -/
   fdec : ∀ L, 0 < L → L < a.frameDecision.size → R.KA (a.frameDecision.get! L) →
     b.frameDecision.get! L = R.rL (a.frameDecision.get! L)
+  tsz : b.asg.aLevel.size ≤ b.asg.aTrail.size
 
 theorem Ren.toX {R : RenMap} {a b : Solver} (h : Ren R a b) : RenX R a b :=
   ⟨h.strip, h.vars, h.val, h.lvl, h.atrail, h.bits, h.bitsF, h.reason, h.trail, h.trailK, h.asz, h.unassigned, h.unflushed,
-    h.ent, h.entK, h.words, h.wsz, h.flags, h.fsize, h.fhi, h.vz, h.ahi, h.entA, h.fdec⟩
+    h.ent, h.entK, h.words, h.wsz, h.flags, h.fsize, h.fhi, h.vz, h.ahi, h.entA, h.fdec, h.tsz⟩
 
 theorem RenX.toRen {R : RenMap} {a b : Solver} (h : RenX R a b) (ha : ArenaRen R a.arena b.arena) : Ren R a b :=
   ⟨h.strip, h.vars, h.val, h.lvl, h.atrail, h.bits, h.bitsF, h.reason, h.trail, h.trailK, h.asz, h.unassigned, h.unflushed,
-    ha, h.ent, h.entK, h.words, h.wsz, h.flags, h.fsize, h.fhi, h.vz, h.ahi, h.entA, h.fdec⟩
+    ha, h.ent, h.entK, h.words, h.wsz, h.flags, h.fsize, h.fhi, h.vz, h.ahi, h.entA, h.fdec, h.tsz⟩
 
 /-- `RenX` only depends on the non-arena fields. -/
 theorem RenX.arena {R : RenMap} {a b : Solver} (h : RenX R a b) (A B : Arena) :
     RenX R { a with arena := A } { b with arena := B } :=
   ⟨h.strip, h.vars, h.val, h.lvl, h.atrail, h.bits, h.bitsF, h.reason, h.trail, h.trailK, h.asz, h.unassigned, h.unflushed,
-    h.ent, h.entK, h.words, h.wsz, h.flags, h.fsize, h.fhi, h.vz, h.ahi, h.entA, h.fdec⟩
+    h.ent, h.entK, h.words, h.wsz, h.flags, h.fsize, h.fhi, h.vz, h.ahi, h.entA, h.fdec, h.tsz⟩
 
 end Solver
 end LeanKissat

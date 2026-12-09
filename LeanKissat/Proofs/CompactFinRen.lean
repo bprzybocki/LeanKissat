@@ -554,6 +554,7 @@ theorem finalize_ren {u u3 a2 : Solver} {st : U32Vec × ByteArray × U32Vec × L
       ∃ i < a2.asg.trail.size, (IDX (a2.asg.trail.get! i)).toNat = j)
     (hsz : 2 * u.vars.toNat ≤ a2.asg.values.size ∧ u.vars.toNat ≤ a2.asg.aLevel.size ∧
       u.vars.toNat ≤ a2.asg.aReason.size ∧ u.vars.toNat ≤ a2.asg.aBits.size)
+    (htsz : a2.asg.aLevel.size ≤ a2.asg.aTrail.size)
     (hfs : u.vars.toNat ≤ u3.flags.size) (hws : 2 * u.vars.toNat ≤ a2.watches.size)
     (hne : cntK u.flags u.vars.toNat ≠ u.vars.toNat)
     (hfu : ∀ j < u.vars.toNat, keepV u.flags j = true → fixF u.flags j = false →
@@ -679,7 +680,8 @@ theorem finalize_ren {u u3 a2 : Solver} {st : U32Vec × ByteArray × U32Vec × L
     intro y; unfold watchesOf; rw [f4, Sw, hvn, getElem!_shrinkA]
   refine ⟨?_, ⟨by rw [hav, hRn], by rw [f5, hRn', hvn]⟩, fun y => ?_, fun v hv => ?_, fun v hv _ => ?_,
     fun v hv _ => ?_, fun v => ?_, fun v hv hfv => ?_, ?_, htrK, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
-    fun v hv => ?_, ?_, ?_, ?_, ?_, hP.wat.nmv, ?_⟩
+    fun v hv => ?_, ?_, ?_, ?_, ?_, hP.wat.nmv, ?_,
+    by rw [fA.1, fA.2.1, U32Vec.size_shrink, U32Vec.size_shrink, cL.1, cT.1]; omega⟩
   · -- strip
     rw [f7, Ss]
     have := congrArg stripRen hsC; exact this
@@ -884,6 +886,7 @@ theorem finalize_ren_same {u u3 a2 : Solver} {st : U32Vec × ByteArray × U32Vec
     (htrK : ∀ x ∈ a2.trailL, R.KA x)
     (hsz : 2 * u.vars.toNat ≤ a2.asg.values.size ∧ u.vars.toNat ≤ a2.asg.aLevel.size ∧
       u.vars.toNat ≤ a2.asg.aReason.size ∧ u.vars.toNat ≤ a2.asg.aBits.size)
+    (htsz : a2.asg.aLevel.size ≤ a2.asg.aTrail.size)
     (hfs : u.vars.toNat ≤ u3.flags.size) (hws : 2 * u.vars.toNat ≤ a2.watches.size)
     (hv0 : ∀ j, 2 * u.vars.toNat ≤ j → a2.asg.values.get! j = 0)
     (hbr : ∀ v < u.vars.toNat, fixF u.flags v = false → (a2.asg.aBits.get! v &&& ABits.binary != 0) = true →
@@ -947,7 +950,7 @@ theorem finalize_ren_same {u u3 a2 : Solver} {st : U32Vec × ByteArray × U32Vec
   have hKA : ∀ L : Lit, R.KA L → (IDX L).toNat < u.vars.toNat := fun L h => ((hRK _).mp h.1).1
   refine ⟨?_, ⟨by rw [hav, hRn], by rw [h4, hRn']⟩, fun y => ?_, fun v hv => ?_, fun v hv _ => ?_,
     fun v hv _ => ?_, fun v => Or.inr ⟨v, by rw [hasg]⟩, fun v hv _ => ?_, ?_, htrK, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
-    fun v hv => ?_, ?_, ?_, ?_, ?_, hP.wat.nmv, fun L _ _ hk => ?_⟩
+    fun v hv => ?_, ?_, ?_, ?_, ?_, hP.wat.nmv, fun L _ _ hk => ?_, by rw [hasg]; exact htsz⟩
   rotate_right
   · have e : u3.frameDecision = a2.frameDecision := by have := congrArg Solver.frameDecision hsC; exact this
     rw [e, hrL _ (hKA _ hk)]

@@ -443,7 +443,7 @@ theorem minimizeDeduced_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : N
       rw [← hs2]
       exact AF.trans_left h.af ⟨rfl, rfl, rfl, rfl, rfl, fun _ => rfl, rfl, Arena.Same.refl _,
         rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hus,
-        fun hU v hv => hU v (by rw [← hst v]; exact hv)⟩
+        fun hU v hv => hU v (by rw [← hst v]; exact hv), rfl⟩
     have l2 : Listed s2 := by rw [← hs2]; exact hl0
     have nr2 : ∀ i, s2.isRem i = false := by intro i; rw [← hs2]; exact h.others i _ (Or.inr (Or.inl rfl))
     have ns2 : ∀ i, s2.isSh i = false := by intro i; rw [← hs2]; exact h.others i _ (Or.inr (Or.inr rfl))

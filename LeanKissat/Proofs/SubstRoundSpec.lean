@@ -173,7 +173,8 @@ theorem round_after {s s1 : Solver} {repr : Array UInt32} {A : Arena} (hP : S1Pr
     RAOut Φ s1 (roundTail s1 repr) := by
   have hY := hP.shd
   have hc1 : s1.Core := core_congr (t := s1) (v := { s1 with arena := A }) rfl rfl hY.inv.core
-  have hL1 : s1.LevelOK := { hY.inv.levelOK with }
+  have hT1 : s1.TPos := TPos.congr (s := { s1 with arena := A }) rfl hY.inv.levelOK.tpos
+  have hL1 : s1.LevelOK := { hY.inv.levelOK with tpos := hT1 }
   have hU1 : UnitsOK s1 := hY.act.units
   have hI1 : ImportOK s1 := hY.imp
   have hA1 : ActF s1.flags s1.asg s1.vars.toNat := hY.act.core
@@ -338,7 +339,7 @@ theorem round_after {s s1 : Solver} {repr : Array UInt32} {A : Arena} (hP : S1Pr
     refine ⟨hR, fun l hl hne => ?_, hesz, hun1, fun j hj he => (hej1 j hj he).1, hA1, hc1, hL1, hP.level, hU1, hI1,
       hv30, fun r hr x hx => validLit_lt ((hP.large.live r hr).2.2 x hx), hbin1,
       fun x hx => validLit_lt (hY.inv.rsizes.valid hx), b2, b5, b6, b7, b8,
-      core_congr (t := s2) (v := sh s2) rfl rfl b1.shd.inv.core, { b1.shd.inv.levelOK with }, b1.level, b10, b11,
+      core_congr (t := s2) (v := sh s2) rfl rfl b1.shd.inv.core, { b1.shd.inv.levelOK with tpos := (TPos.congr (s := sh s2) rfl b1.shd.inv.levelOK.tpos : s2.TPos) }, b1.level, b10, b11,
       hSC, hSC.exp, L1, hC⟩
     have hk : (IDX l).toNat < e.size := by rw [hesz, IDX_toNat]; omega
     have hLl : rpA repr (LIT (IDX l)) ≠ LIT (IDX l) := by

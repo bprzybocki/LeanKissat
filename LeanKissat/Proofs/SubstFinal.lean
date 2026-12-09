@@ -160,7 +160,8 @@ theorem bst_final {t : Solver} (hB : BSt Φ t) (hN : NoFF t) :
       framesLe := fun f hf => by
         have : f ∈ t.framesL := hf
         rw [hL0] at this; simp at this
-      propLe := Nat.zero_le _ }
+      propLe := Nat.zero_le _
+      tpos := TPos.congr (s := sh t) rfl hY.inv.levelOK.tpos }
   have hsu : SInv Φ ({ ({ t with watches := W, arena := A } : Solver) with
       largeClausesWatchedAfterBinaryClauses := true, propagate := 0 } : Solver) := by
     refine ⟨core_congr (t := ({ ({ t with watches := W, arena := A } : Solver) with

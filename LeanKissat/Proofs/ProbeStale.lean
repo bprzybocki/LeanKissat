@@ -68,11 +68,13 @@ theorem withLR_core (hLs : L.size = s.asg.aLevel.size) : (withLR s T L R B).Core
   · unfold Sizes; dsimp only; rw [hLs]; exact hc.sizes
   · intro j; exact hc.domain j
 
-theorem withLR_levelOK (hl : s.LevelOK) : (withLR s T L R B).LevelOK := by
+theorem withLR_levelOK (hl : s.LevelOK) (hLs : L.size = s.asg.aLevel.size) : (withLR s T L R B).LevelOK := by
   have eFr : (withLR s T L R B).framesL = s.framesL := rfl
   have eP : (withLR s T L R B).pushLevel = s.pushLevel := rfl
   refine ⟨fun l ht => ?_, fun p l hp => ?_, hl.sorted, hl.len, hl.framesLe, by rw [withLR_trailL hT]; exact hl.propLe,
-    hl.strict, by rw [withLR_trailL hT]; exact hl.framesLt, hl.frames0, hl.fsz, ?_, hl.usz, hl.uin⟩
+    hl.strict, by rw [withLR_trailL hT]; exact hl.framesLt, hl.frames0, hl.fsz, ?_, hl.usz, hl.uin,
+    TPos.of_eq (by show L.size ≤ s.asg.aTrail.size; rw [hLs]; exact hl.tpos.size) (withLR_trailL hT)
+      (fun l hm => withLR_lvl hc hL (Or.inl (hc.trailTrue l hm))) (fun _ _ => rfl) hl.tpos⟩
   rotate_left 2
   · obtain ⟨D1, D2⟩ := hl.dec
     refine ⟨fun l ht hp hb hr => ?_, fun L' h0 hLn => ?_⟩
@@ -133,7 +135,7 @@ theorem withLR_invSAt {P : Nat} {c : List Lit} (h : s.InvSAt P c) : (withLR s T 
 
 theorem withLR_sinv {Φ : (Nat → Bool) → Prop} (hs : SInv Φ s) (hLs : L.size = s.asg.aLevel.size)
     (hRs : R.size = s.asg.aReason.size) (hBs : B.size = s.asg.aBits.size) : SInv Φ (withLR s T L R B) := by
-  refine ⟨withLR_core hT hc hL hLs, withLR_levelOK hT hc hL hR hB hs.levelOK,
+  refine ⟨withLR_core hT hc hL hLs, withLR_levelOK hT hc hL hR hB hs.levelOK hLs,
     WatchStruct.congr (s := s) rfl rfl rfl rfl hs.ws, hs.layout, fun l ht hl => ?_, fun l ht hl => ?_, ?_, hs.db, fun l ht hl hb => ?_⟩
   · rw [withLR_isTrue] at ht; rw [withLR_lvl hc hL (Or.inl ht)] at hl
     exact withLR_reasonAt hT hc hL hR hB ht (hs.reasons l ht hl)

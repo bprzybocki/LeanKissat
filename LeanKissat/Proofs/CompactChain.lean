@@ -621,7 +621,8 @@ theorem CmpPre.swout {Φ : (Nat → Bool) → Prop} {u : Solver} {Q : List Ref} 
       ∃ i < t.asg.trail.size, (IDX (t.asg.trail.get! i)).toNat = j) ∧
     (2 * u.vars.toNat ≤ t.asg.values.size ∧ u.vars.toNat ≤ t.asg.aLevel.size ∧
       u.vars.toNat ≤ t.asg.aReason.size ∧ u.vars.toNat ≤ t.asg.aBits.size) ∧
-    2 * u.vars.toNat ≤ t.watches.size ∧ (∀ j, 2 * u.vars.toNat ≤ j → t.asg.values.get! j = 0) := by
+    2 * u.vars.toNat ≤ t.watches.size ∧ (∀ j, 2 * u.vars.toNat ≤ j → t.asg.values.get! j = 0) ∧
+    t.asg.aLevel.size ≤ t.asg.aTrail.size := by
   have hn := h.sinv.ws.varsBound
   have hws := h.sinv.ws
   have hc := h.sinv.core
@@ -656,7 +657,8 @@ theorem CmpPre.swout {Φ : (Nat → Bool) → Prop} {u : Solver} {Q : List Ref} 
   have hs4 : u.vars.toNat ≤ t.asg.aBits.size := by rw [hO.rsz.2, eA1]; exact hrs.2.1
   have hs5 : 2 * u.vars.toNat ≤ t.watches.size := by rw [hO.wsz, E2]; exact hws.watchesSize
   refine ⟨eV, by rw [eF, hfA], by rw [eF, hfX], ?_, fun x hx => ?_, by rw [eTL]; exact hrs.2.2.2.1,
-    fun j hj hf ha => ?_, ⟨hs1, hs2, hs3, hs4⟩, hs5, fun j hj => by rw [eVal]; exact hrs.2.2.1 j hj⟩
+    fun j hj hf ha => ?_, ⟨hs1, hs2, hs3, hs4⟩, hs5, fun j hj => by rw [eVal]; exact hrs.2.2.1 j hj,
+    by rw [hO.asg, eA1]; exact h.sinv.levelOK.tpos.size⟩
   · obtain ⟨P, hP, _, hT, _⟩ := hO.chain
     rw [LayoutTo_zero hP, List.nil_append] at hT
     exact hT
@@ -843,7 +845,7 @@ theorem collect_ren {Φ : (Nat → Bool) → Prop} {u : Solver} {Q : List Ref} (
   · left; exact hnpLb u3 (by rw [stripC_np hPost.strip]; exact hnpa)
   simp only at hres hPost hO hrN hiK ⊢
   subst hres
-  obtain ⟨sV, sA, sX, sCh, sTr, sNd, sOn, sSz, sWs, sV0⟩ := h.swout hO id
+  obtain ⟨sV, sA, sX, sCh, sTr, sNd, sOn, sSz, sWs, sV0, sTs⟩ := h.swout hO id
   have hPost' := hPost
   unfold refsL at hPost'
   rw [sCh] at hPost'
@@ -864,9 +866,9 @@ theorem collect_ren {Φ : (Nat → Bool) → Prop} {u : Solver} {Q : List Ref} (
   have hRen4 : Ren (compactRen u.flags u.vars.toNat hn ({ u3 with exportMap := clearExport u3 } : Solver).mapLiteral)
       a2 (u3.finalizeCompactingP st.2.2.2.2 st.2.2.2.1) := by
     by_cases hall : cntK u.flags u.vars.toNat = u.vars.toNat
-    · exact finalize_ren_same hI h.em rfl h.el h.fna hik1 hik2 hik3 hfa hfx hPost' sV sA sX sCh hO.shr sTr sSz hfs sWs
+    · exact finalize_ren_same hI h.em rfl h.el h.fna hik1 hik2 hik3 hfa hfx hPost' sV sA sX sCh hO.shr sTr sSz sTs hfs sWs
         sV0 (h.swout_br hO) hhi h.act.bound hall
-    · exact finalize_ren hI h.em rfl h.el h.fna hik1 hik2 hik3 hfa hfx hPost' sV sA sX sCh hO.shr sTr sNd sOn sSz
+    · exact finalize_ren hI h.em rfl h.el h.fna hik1 hik2 hik3 hfa hfx hPost' sV sA sX sCh hO.shr sTr sNd sOn sSz sTs
         hfs sWs hall (by rw [hik5]; exact hfu)
   have hMc : ∀ x, (IDX x).toNat < u.vars.toNat → ({ u3 with exportMap := clearExport u3 } : Solver).mapLiteral x =
       if keepV u.flags (IDX x).toNat then newLit u.flags x else INVALID_LIT :=

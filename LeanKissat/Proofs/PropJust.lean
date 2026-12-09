@@ -66,13 +66,14 @@ structure JCtx (Φ : (Nat → Bool) → Prop) (s0 : Solver) : Prop where
   sizes : s0.ReasonSizes
   binImp : BinImplied Φ s0
   dec : s0.DecOK
+  tpos : s0.TPos
 
 def JustInv (Φ : (Nat → Bool) → Prop) (s0 : Solver) (st : PS) : Prop :=
   (V s0 st).ReasonOK ∧ RootImplied Φ (V s0 st) ∧ (V s0 st).ReasonSizes ∧ BinImplied Φ (V s0 st) ∧
-    (V s0 st).DecOK
+    (V s0 st).DecOK ∧ (V s0 st).TPos
 
 theorem JustInv.init {Φ : (Nat → Bool) → Prop} {s0 : Solver} (h : JCtx Φ s0) (cold : Solver) :
-    JustInv Φ s0 (PS.init s0 cold) := ⟨h.reasons, h.roots, h.sizes, h.binImp, h.dec⟩
+    JustInv Φ s0 (PS.init s0 cold) := ⟨h.reasons, h.roots, h.sizes, h.binImp, h.dec, h.tpos⟩
 
 /-- Database clauses of the virtual solver are implied. -/
 theorem RunInv.dbImplied {Φ : (Nat → Bool) → Prop} {s0 : Solver} {i : Nat} {n : Lit} {st : PS}
@@ -104,9 +105,10 @@ theorem JustInv.arena {Φ : (Nat → Bool) → Prop} {s0 : Solver} {i : Nat} {n 
   have eR : (V s0 st').reasonOf = (V s0 st).reasonOf := by funext l; simp [reasonOf, reasonIdx, V, ha]
   have eW : (V s0 st').BinWatched = (V s0 st).BinWatched := rfl
   have eS : (V s0 st').ReasonSizes = (V s0 st).ReasonSizes := by simp [ReasonSizes, trailL, V, ha]
-  obtain ⟨h1, h2, h3, h4, h5⟩ := h
+  obtain ⟨h1, h2, h3, h4, h5, h6⟩ := h
   refine ⟨?_, ?_, by rw [eS]; exact h3, h4.congr (by simp [V, ha]),
-    DecOK.congr (t := V s0 st') (s := V s0 st) (by simp [V, ha]) rfl rfl rfl h5⟩
+    DecOK.congr (t := V s0 st') (s := V s0 st) (by simp [V, ha]) rfl rfl rfl h5,
+    TPos.congr (t := V s0 st') (s := V s0 st) (by simp [V, ha]) h6⟩
   · intro l hl hlv
     rw [eT] at hl; rw [eL] at hlv
     exact reasonAt_congr (by simp [V, ha]) (fun r h => (hlive r).mpr h)
@@ -188,8 +190,8 @@ theorem JustInv.assign {Φ : (Nat → Bool) → Prop} {s0 : Solver} {i : Nat} {n
   rw [V_withAssign]
   generalize hW : V s0 st = W at hx hun hnew
   have hc : W.Core := hW ▸ hr.core
-  obtain ⟨h1, h2, h3, h4, h5⟩ := h
-  rw [hW] at h1 h2 h3 h4 h5
+  obtain ⟨h1, h2, h3, h4, h5, h6⟩ := h
+  rw [hW] at h1 h2 h3 h4 h5 h6
   have hs := hc.sizes
   have hold : ∀ l, (W.withAssign probing k bb x rr).IsTrue l → l ≠ x → W.IsTrue l ∧ IDX l ≠ IDX x := by
     intro l hl hne
@@ -211,7 +213,8 @@ theorem JustInv.assign {Φ : (Nat → Bool) → Prop} {s0 : Solver} {i : Nat} {n
   have eW : (W.withAssign probing k bb x rr).BinWatched = W.BinWatched := rfl
   have eLive : (W.withAssign probing k bb x rr).LiveRef = W.LiveRef := rfl
   have eCl : (W.withAssign probing k bb x rr).clauseL = W.clauseL := rfl
-  refine ⟨?_, ?_, assign_reasonSizes h3 hc hx hun, ?_, decOK_withAssign hc h5 h3 hx hun hnd⟩
+  refine ⟨?_, ?_, assign_reasonSizes h3 hc hx hun, ?_, decOK_withAssign hc h5 h3 hx hun hnd,
+    tpos_withAssign hc h6 hx hun (trail_size_lt hc h3)⟩
   · intro l hl hlv
     unfold ReasonAt
     rw [eLive, eCl]

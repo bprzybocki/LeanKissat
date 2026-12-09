@@ -441,7 +441,7 @@ theorem promoteClause_af (t : Solver) (r : Ref) (g : UInt32) (hl : t.arena.Layou
   split
   · exact AF.refl t
   · exact ⟨rfl, rfl, rfl, rfl, rfl, fun _ => rfl, rfl, setGlue_same hl hr g, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-      rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun h => h⟩
+      rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun h => h, rfl⟩
 
 theorem recomputeAndPromote_spec (s : Solver) (r : Ref) (hl : s.arena.Layout)
     (hr : r ∈ s.arena.chain 0 s.arena.sizeWards) :
@@ -513,7 +513,7 @@ def DLR (s : Solver) (V : Nat) (cand : Ref) (K B : List Lit) (red0 : Bool) (R : 
 
 theorem af_with_clause (u : Solver) (c : U32Vec) : AF { u with clause := c } u :=
   ⟨rfl, rfl, rfl, rfl, rfl, fun _ => rfl, rfl, Arena.Same.refl _, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-   rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun h => h⟩
+   rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun h => h, rfl⟩
 
 theorem view_take_succ (A : U32Vec) {i : Nat} (hi : i < A.size) :
     A.view.take (i + 1) = A.view.take i ++ [A.get! i] := by

@@ -33,6 +33,7 @@ structure Fresh (s : Solver) : Prop where
   frameUsed : s.frameUsed.size = 1
   usedZero : ∀ j, s.frameUsed.get! j = 0
   levels : s.levels.size = 0
+  tsz : s.asg.aLevel.size ≤ s.asg.aTrail.size
 
 theorem Fresh.entries {s : Solver} (h : s.Fresh) (l : Lit) : s.entries l = [] := by
   unfold Solver.entries watchesOf
@@ -79,7 +80,8 @@ theorem Fresh.sinv {Φ : (Nat → Bool) → Prop} {s : Solver} (h : s.Fresh) :
       by rw [hTr, h.propagate]; exact Nat.le_refl _, by rw [hFr]; simp, fun f hf => by rw [hFr] at hf; simp at hf,
       by rw [h.frameTrail]; exact Nat.le_refl _, by rw [h.frameDecision, h.frameTrail],
       ⟨fun l e => absurd e (hT l), fun L h0 hL => absurd hL (by rw [h.level]; simp; omega)⟩,
-      by rw [h.frameUsed, h.frameTrail], fun v hv => absurd (h.usedZero v) hv⟩,
+      by rw [h.frameUsed, h.frameTrail], fun v hv => absurd (h.usedZero v) hv,
+      ⟨h.tsz, fun p l hp => by rw [hTr] at hp; simp at hp⟩⟩,
     ⟨fun l => by unfold watchesOf; have := h.watches l.toNat
                  rw [show ((s.watches[l.toNat]! : WVec)).data.toList = [] from
                    List.eq_nil_of_length_eq_zero (by simpa using this)]; trivial,
@@ -409,6 +411,7 @@ structure AFr (t s : Solver) : Prop where
   li : LKey t = LKey s
   frameUsed : t.frameUsed = s.frameUsed
   levels : t.levels = s.levels
+  aTrail : t.asg.aTrail = s.asg.aTrail
 
 theorem AFr.refl (s : Solver) : AFr s s := by constructor <;> rfl
 theorem AFr.trans {a b c : Solver} (h1 : AFr a b) (h2 : AFr b c) : AFr a c :=
@@ -423,7 +426,7 @@ theorem AFr.trans {a b c : Solver} (h1 : AFr a b) (h2 : AFr b c) : AFr a c :=
    h1.outOfResources.trans h2.outOfResources, h1.notPorted.trans h2.notPorted, h1.probing.trans h2.probing,
    h1.ll.trans h2.ll, h1.unflushed.trans h2.unflushed, h1.exportMap.trans h2.exportMap, h1.extend.trans h2.extend,
    h1.extended.trans h2.extended, h1.eliminated.trans h2.eliminated, h1.etrail.trans h2.etrail, h1.li.trans h2.li,
-   h1.frameUsed.trans h2.frameUsed, h1.levels.trans h2.levels⟩
+   h1.frameUsed.trans h2.frameUsed, h1.levels.trans h2.levels, h1.aTrail.trans h2.aTrail⟩
 
 macro "afr_rfl" : tactic => `(tactic| (constructor <;> rfl))
 
@@ -778,6 +781,7 @@ structure Grown (t s : Solver) (n : Nat) : Prop where
   hpos : n ≤ t.scores.pos.size
   qssz : t.queue.stamps.size = t.queue.prev.size
   qsstamp : t.queue.searchStamp = 0
+  tsz : t.asg.aLevel.size ≤ t.asg.aTrail.size
 
 theorem resizeLinks_stamps (q : Queue) (m : Nat) : (q.resizeLinks m).stamps = Queue.resizeVec q.stamps m 0 := by
   cases q; rfl
@@ -799,7 +803,7 @@ theorem increaseSize_empty (s : Solver) (n : Nat) (hn : n < 2 ^ 30) (ha : s.asg 
         rw [hq]; exact Queue.QL.empty rfl rfl rfl (fun i hi => absurd hi (Nat.not_lt_zero i))
           (fun i hi => absurd hi (Nat.not_lt_zero i)),
       by rw [hh]; try rfl,
-      by rw [hh]; try rfl, by omega, by rw [hq]; rfl, by rw [hq]; rfl⟩
+      by rw [hh]; try rfl, by omega, by rw [hq]; rfl, by rw [hq]; rfl, by simp [ha]⟩
     · intro j; rw [ha]; exact e0 j
     · simp [ha]; try rfl
     · intro j; rw [ha]; exact e0 j
@@ -815,7 +819,7 @@ theorem increaseSize_empty (s : Solver) (n : Nat) (hn : n < 2 ^ 30) (ha : s.asg 
       by rw [hq]; rfl, by rw [hq]; rfl, ?_, ?_, fun A hA => by rw [hq]; exact Queue.QL.init_resize n hA,
       by rw [hh]; exact r1, by rw [hh]; exact r2, by rw [hh]; exact r3,
       by rw [hq, resizeLinks_stamps, (Queue.resizeLinks_fields _ _).1, Queue.resizeVec_size, Queue.resizeVec_size],
-      by rw [hq]; rfl⟩
+      by rw [hq]; rfl, by rw [growU32_size, growU32_size]; simp [ha]⟩
     · intro j; exact growBytes_zero _ _ (by rw [ha]; exact e0) j
     · rw [growBytes_size]; omega
     · simp [ha]; try rfl
@@ -1064,7 +1068,7 @@ theorem init_reserve_spec (opts : Options) (n : Nat) (hn : n < 2 ^ 30) (ht : opt
     by rw [a1.propagate, m3.propagate, f5]; exact i14,
     by rw [a1.unflushed, m3.asg]; exact G.unflushed, hext3, by rw [a1.frameUsed, m3.frameUsed, G.ifr.frameUsed]; exact i13u,
     fun j => by rw [a1.frameUsed, m3.frameUsed, G.ifr.frameUsed]; exact i13z j,
-    by rw [a1.levels, m3.levels, G.ifr.levels]; exact i13l⟩,
+    by rw [a1.levels, m3.levels, G.ifr.levels]; exact i13l, by rw [a1.aLevel, a1.aTrail, m3.asg]; exact G.tsz⟩,
     himp, hexp, hv3, a3, by rw [a1.options, m3.options, g1], by rw [a1.clause, m3.clause, f6]; exact i15,
     fun j => by rw [a1.marks, m3.marks]; exact G.marks j, by rw [a1.marks, m3.marks]; exact G.marksSize,
     by rw [a1.inconsistent, m3.inconsistent, f7]; exact i16, by rw [a1.watching, m3.watching, f8]; exact i17,
@@ -1150,7 +1154,7 @@ theorem init_reserve_lazy (opts : Options) (n : Nat) (hn : n < 2 ^ 30) (ht : opt
         have iE : s0.eliminated.size = 0 := by rw [← hs0]; rfl
         rw [G.ifr.eliminated]; exact ByteArray.get!_oob _ _ (by rw [iE]; omega),
       by rw [G.ifr.eliminated, ← hs0]; rfl⟩, by rw [G.ifr.frameUsed]; exact i13u,
-    fun j => by rw [G.ifr.frameUsed]; exact i13z j, by rw [G.ifr.levels]; exact i13l⟩,
+    fun j => by rw [G.ifr.frameUsed]; exact i13z j, by rw [G.ifr.levels]; exact i13l, G.tsz⟩,
     ⟨fun e he => absurd he (hnI e), fun e _ he => absurd he (hnI e)⟩, fun v hv => by rw [hv1] at hv; omega, hv1,
     fun v hv => absurd hv (by omega), g1,
     by rw [G.ifr.clause]; exact i15, G.marks, by omega, by rw [G.ifr.inconsistent]; exact i16,

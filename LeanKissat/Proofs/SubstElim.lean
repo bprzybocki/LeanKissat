@@ -358,7 +358,9 @@ variable {Φ : (Nat → Bool) → Prop}
 
 theorem sinv_unassigned {s : Solver} (h : SInv Φ s) (u : UInt32) :
     SInv Φ { s with asg := { s.asg with unassigned := u } } :=
-  { h with core := { h.core with }, levelOK := { h.levelOK with }, ws := { h.ws with } }
+  have hT : TPos { s with asg := { s.asg with unassigned := u } } :=
+    TPos.of_eq (s := s) h.levelOK.tpos.size rfl (fun _ _ => rfl) (fun _ _ => rfl) h.levelOK.tpos
+  { h with core := { h.core with }, levelOK := { h.levelOK with tpos := hT }, ws := { h.ws with } }
 
 /-- The hypotheses on the eliminated variable. -/
 structure ElimPre (Y : Solver) (x : UInt32) : Prop where

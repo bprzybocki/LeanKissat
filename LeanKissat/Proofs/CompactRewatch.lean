@@ -445,7 +445,7 @@ theorem rewatch_ren {R : RenMap} {a b : Solver} (hR : Ren R a b) (hl : a.arena.L
     fun v hv => by rw [ef, efb]; exact hR.flags v hv, by rw [efb]; exact hR.fsize,
     fun v hv => by rw [efb]; exact hR.fhi v hv, fun j hj => by rw [eb]; exact hR.vz j hj,
     fun v hv => by rw [efb]; exact hR.ahi v hv, wren.entA,
-    fun L h0 hL hk => by rw [efd] at hL hk ⊢; rw [efdb]; exact hR.fdec L h0 hL hk⟩
+    fun L h0 hL hk => by rw [efd] at hL hk ⊢; rw [efdb]; exact hR.fdec L h0 hL hk, by rw [eb]; exact hR.tsz⟩
   · rw [hchA] at hr
     obtain ⟨c1, c2, c3, _⟩ := hR.arena.cl r hr
     obtain ⟨r1, r2⟩ := rel r hr

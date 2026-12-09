@@ -810,7 +810,7 @@ theorem propagateLiteral_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {i : N
   case lv =>
     have hL := hctx.levelOK
     refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, by rw [hfrs.frameUsed, hfrs.frameTrail]; exact hL.usz,
-      hL.uin.congr hfrs.frameUsed hfrs.levels⟩
+      hL.uin.congr hfrs.frameUsed hfrs.levels, ?_⟩
     · intro l hl; rw [hfrs.level]; exact hlvlT l hl
     · intro p' l hp
       rw [hpush]
@@ -833,7 +833,8 @@ theorem propagateLiteral_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {i : N
     · rw [hfrs.frameTrail]; exact hL.frames0
     · rw [hfrs.frameDecision, hfrs.frameTrail]; exact hL.fsz
     · exact DecOK.congr (t := s1) (s := V s st) (by rw [ea]; rfl) hfrs.frameTrail hfrs.frameDecision hfrs.level
-        hJ.2.2.2.2
+        hJ.2.2.2.2.1
+    · exact TPos.congr (t := s1) (s := V s st) (by rw [ea]; rfl) hJ.2.2.2.2.2
   case ws =>
     have hwsa := hW.wsa
     refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, fun a b => by

@@ -53,7 +53,7 @@ theorem NW.of_lf {Φ : (Nat → Bool) → Prop} {S t u : Solver} (h : NW Φ S t)
     by rw [eTr]; exact h.trail, by rw [f5]; exact h.prop, by rw [f1]; exact h.unfl, hwords, hlarge,
     fun a b hab => ?_, by rw [f6]; exact h.delayed, by rw [f12]; exact hwsz, by rw [f12]; exact h.varsBound,
     hcnt, fun r hr => ?_, fun r hr => ?_, fun a b hab hfb => (eT a).mpr (hbinRoot a b hab ((eF b).mp hfb)),
-    fun i b hb => by unfold abit abits; rw [f1]; exact h.clean i b hb, by rw [f15]; exact h.clauseEmpty, by rw [lf_levels hlf]; exact h.levelsEmpty,
+    fun i b hb => by unfold abit abits; rw [f1]; exact h.clean i b hb, by rw [f15]; exact h.clauseEmpty, by rw [lf_levels hlf]; exact h.levelsEmpty, by rw [lf_shrinkable hlf]; exact h.shrinkEmpty,
     by rw [Flg.inconsistent hF]; exact h.incons, by rw [f14]; exact h.watching, h.imp.flg hF,
     h.marks.congr f7 f12, hll,
     h.act.of_mem hact f1 f12 f9 f10 f11 hfx (lfTuple_ukey hlf) (fun c hc x hx => Or.inl ((hdb c hc).2 x hx)),

@@ -833,7 +833,7 @@ theorem propagateLiteralI_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {i : 
     at hcorr hR hW hJ hU hNw hBo hCf hfr hbits hvs1 hact1 hactR
   have hfr' : Frame st.s s := by
     refine hfr.trans ?_
-    rw [← hcold]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    rw [← hcold]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   generalize propLoop ig false s.probing jump lv (NOT lit) (s.watches[(NOT lit).toNat]!) 0 0
     s.asg s.arena s.delayed cold (1 + cacheLines (UInt64.ofNat (s.watches[(NOT lit).toNat]!).size))
     none = R at hcorr
@@ -1252,6 +1252,7 @@ structure PPOut (Φ : (Nat → Bool) → Prop) (s : Solver) (cand : Ref) (t : So
   conf : ∀ x, c = some x → ConflictOK t t x ∧ x ≠ .large cand
   trail : ∃ ext, t.trailL = s.trailL ++ ext
   levels : t.levels = s.levels
+  shrinkable : t.shrinkable = s.shrinkable
 
 theorem probingPropI_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (cand : Ref) (hs : SInv Φ s)
     (hr0 : ∀ c, s.InDB c → s.InvSAt 0 c) (hu : s.asg.unflushed = 0) (hbo : BinOK s s.BinWatched)
@@ -1270,12 +1271,12 @@ theorem probingPropI_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (cand : Re
   have hp2 : s2.propagate = s.propagate := T.frame.propagate
   have hS : SInv Φ ({ s2 with propagate := i } : Solver) := T.inv.setProp (by rw [hp2]; exact T.ij) T.jle
   have hfl : Flg s2 = Flg s := (frame_flg T.frame).trans rfl
-  refine ⟨Same.sinv (s := { s2 with propagate := i }) ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ hS, hl2, T.frame.frameTrail, T.frame.frameDecision,
+  refine ⟨Same.sinv (s := { s2 with propagate := i }) ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ hS, hl2, T.frame.frameTrail, T.frame.frameDecision,
     T.frame.analyzed, T.frame.clause, T.frame.marks, T.frame.lastLearned, hfl, T.frame.notPorted, T.bits,
     T.db.congr' rfl rfl rfl rfl rfl rfl,
     T.r0, T.unfl, T.ij, T.done, T.act, T.bok, T.top, T.newR, T.newL,
     fun l h1 h2 hb => T.newNR l h1 h2 hb cand rfl, T.oldR,
-    fun x hx => ⟨(T.conf x hx).1, (T.conf x hx).2 cand rfl⟩, T.trail, T.frame.levels⟩
+    fun x hx => ⟨(T.conf x hx).1, (T.conf x hx).2 cand rfl⟩, T.trail, T.frame.levels, T.frame.shrinkable⟩
 
 end Solver
 end LeanKissat

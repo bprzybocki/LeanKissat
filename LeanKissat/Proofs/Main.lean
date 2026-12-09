@@ -236,7 +236,7 @@ theorem reserved_impBase {Φ : (Nat → Bool) → Prop} {opts : Options} {n : Na
       ⟨fun r hr _ => absurd (Or.inl ⟨r, hr, rfl⟩) (hf.not_inDB _),
         ⟨fun r hr _ => absurd (Or.inl ⟨r, hr, rfl⟩) (hf.not_inDB _), Or.inl hr.fr⟩,
         fun r hr => absurd (Or.inl ⟨r, hr, rfl⟩) (hf.not_inDB _),
-        fun a b hab => absurd (Or.inr ⟨a, b, hab, rfl⟩) (hf.not_inDB _)⟩, hf.levels⟩, hf.level,
+        fun a b hab => absurd (Or.inr ⟨a, b, hab, rfl⟩) (hf.not_inDB _)⟩, hf.levels, hf.shrinkable⟩, hf.level,
     by rw [hf.propagate, hf.trailL]; rfl, hr.marks, hr.cs, hr.ct, hr.csh, hr.inconsistent, ?_, hr.ll⟩
   obtain ⟨n1, n2, n3⟩ := hr.notFlagged
   intro h; unfold Flagged at h; rw [n1, n2, n3] at h; simp at h

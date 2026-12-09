@@ -223,7 +223,7 @@ theorem g_searchInv {Φ : (Nat → Bool) → Prop} (hn : s.vars.toNat ≤ ns.toN
     ImportOK.congr rfl rfl rfl rfl h.imp, ⟨fun j => by rw [g_marks]; exact h.marks.1 j, ?_⟩,
     LLOK.congr rfl rfl h.ll, g_actInv s ns hn h.act,
     ⟨h.x.li.congr rfl rfl, FROK.congr (s := s) rfl rfl h.x.fr, h.x.taut, fun a b hab => h.x.btaut a b (by rw [← g_binWatched s ns]; exact hab)⟩,
-    h.levelsEmpty⟩
+    h.levelsEmpty, h.shrinkEmpty⟩
   · rw [g_inDB] at hc; exact (g_invSAt s ns _ c).mpr (h.invS c hc)
   · unfold abit abits; rw [g_aBits]; exact h.clean i b hb
   · show 2 * s.vars.toNat ≤ (growBytes s.marks (2 * ns.toNat)).size

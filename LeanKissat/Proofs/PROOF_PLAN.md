@@ -602,8 +602,10 @@ Code changes for provability (behavior-preserving, difftested `--plain`, `--basi
   The trail walk starts at `max_trail` without checks: `assigned[idx].trail` is the trail
   position of every assigned literal above the root (`TPos`, a `LevelOK` field kept by assigning,
   backtracking and compaction), and `next_block` takes the maximum over the block
-  (`nextBlock_mt`).
-* Further checked assertion added (unreachable in practice, difftested): the shrinkable
-  stack is empty when a block is shrunk (`minimize_and_shrink_block`).
+  (`nextBlock_mt`). The shrinkable stack is empty when a block is shrunk
+  (`minimize_and_shrink_block` asserts it): it is empty between analyses (`shrinkEmpty` in the
+  search invariants, threaded like `levelsEmpty`), analysis and minimization do not touch it,
+  and every shrunk block ends with `reset_shrinkable` or `mark_shrinkable_as_removable`
+  (`DInv.sempty`, `BPre.sempty`).
 * `Proofs/Minimize.lean`: `minimize_all` (the minimization recursion keeps `removable` marks
   justified).

@@ -381,7 +381,7 @@ theorem VB.rewatch {Φ : (Nat → Bool) → Prop} {s0 b : Solver} (h : VB Φ s0 
   refine ⟨⟨hsu, fun c hc' => ?_, by rw [g2]; exact h.unfl, fun q l hq => ?_, fun j hj1 hj2 => ?_,
     fun l hl hl0 hb' hr => ?_, fun l hl hl0 hb' => ?_, by rw [Flg.watching hfl]; exact h.watching,
     by rw [Flg.inconsistent hfl]; exact h.incons, h.imp.flg hfl, h.ll.congr g11 hrefs, ?_, h.cont.trans ?_, hxu,
-    by rw [anaSide_levels g3]; exact h.levelsEmpty⟩,
+    by rw [anaSide_levels g3]; exact h.levelsEmpty, by rw [anaSide_shrinkable g3]; exact h.shrinkEmpty⟩,
     ⟨g2, anaSide_keepLi g3, g4, g5, g6, g7, hrefs⟩, by rw [hclc]; exact hperm2, hlive⟩
   · rcases hInDB c hc' with h1 | rfl
     · rw [invSAt_congr g2 g7]; exact h.r0 c h1

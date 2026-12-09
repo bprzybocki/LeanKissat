@@ -280,15 +280,16 @@ structure BTS (r s : Solver) : Prop where
   frameDecision : r.frameDecision = s.frameDecision
   frameUsed : r.frameUsed = s.frameUsed
   levels : r.levels = s.levels
+  shrinkable : r.shrinkable = s.shrinkable
 
-theorem BTS.refl (s : Solver) : BTS s s := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+theorem BTS.refl (s : Solver) : BTS s s := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 theorem BTS.trans {a b c : Solver} (h1 : BTS a b) (h2 : BTS b c) : BTS a c :=
   ⟨h1.arena.trans h2.arena, h1.watches.trans h2.watches, h1.delayed.trans h2.delayed,
    h1.vars.trans h2.vars, h1.frameTrail.trans h2.frameTrail, h1.options.trans h2.options,
    h1.importLit.trans h2.importLit, h1.inconsistent.trans h2.inconsistent, h1.c0.trans h2.c0,
    h1.c1.trans h2.c1, h1.flags.trans h2.flags, h1.frameDecision.trans h2.frameDecision,
-   h1.frameUsed.trans h2.frameUsed, h1.levels.trans h2.levels⟩
+   h1.frameUsed.trans h2.frameUsed, h1.levels.trans h2.levels, h1.shrinkable.trans h2.shrinkable⟩
 
 theorem backtrackLoop_s (a : Asg) (s : Solver) (newLevel : UInt32) (p q stop : Nat) :
     BTS (backtrackLoop a s newLevel p q stop).2.1 s := by
@@ -299,9 +300,9 @@ theorem backtrackLoop_s (a : Asg) (s : Solver) (newLevel : UInt32) (p q stop : N
     simp only [s']
     split
     · split
-      · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+      · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
       · exact BTS.refl _
-    · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   | case3 => exact BTS.refl _
 
 end Solver
@@ -458,7 +459,7 @@ theorem backtrack_specQ {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInvA 
   have tA : t.asg = { af with trail := af.trail.shrink q } := by rw [ht]; rfl
   have tL : t.level = newLevel := by rw [ht]; rfl
   have tP : t.propagate = N := by rw [ht]; rfl
-  have tS : BTS t s2 := by rw [ht]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  have tS : BTS t s2 := by rw [ht]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   have tFr : t.frameTrail = s.frameTrail.shrink (newLevel.toNat + 1) := by
     rw [(tS.trans bs).frameTrail]; rfl
   have tFd : t.frameDecision = s.frameDecision.shrink (newLevel.toNat + 1) := by

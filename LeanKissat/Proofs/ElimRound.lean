@@ -19,7 +19,7 @@ theorem SearchInv.lowerProp {s : Solver} (hs : SearchInv Φ s) (hl0 : s.level = 
   ⟨hs.inv.lowerProp hl0 (Nat.le_trans hq hs.inv.levelOK.propLe), fun c hc => invSAt_mono (hs.invS c hc) hq,
     hs.clean, hs.clauseEmpty, hs.incons, hs.watching, hs.imp, hs.marks, hs.ll,
     ActInv.of_key (s := s) (actKey_eq rfl rfl rfl rfl rfl rfl rfl rfl (fun _ => Iff.rfl) rfl rfl) hs.act,
-    XInv.congr (s := s) rfl rfl rfl hs.x, hs.levelsEmpty⟩
+    XInv.congr (s := s) rfl rfl rfl hs.x, hs.levelsEmpty, hs.shrinkEmpty⟩
 
 /-- Rewinding the propagation position to the base of the invariant once all irredundant large
   clauses are connected. -/

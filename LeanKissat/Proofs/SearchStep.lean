@@ -130,7 +130,7 @@ theorem backtrack0_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (h : SearchI
     fun e => h.incons (by rw [← Flg.inconsistent hflg]; exact e), by rw [Flg.watching hflg]; exact h.watching,
     h.imp.flg hflg, h.marks.congr (auxSide_marks bx) (Flg.vars hflg),
     h.ll.congr (auxSide_ll bx) (by unfold refsL; rw [auxSide_arena bx]), b5.actInv (ukey_of_sides ba bx) h.act,
-    h.x.congr (auxSide_arena bx) (xSide_watches by') (xSide_li by'), by rw [anaSide_levels ba]; exact h.levelsEmpty⟩,
+    h.x.congr (auxSide_arena bx) (xSide_watches by') (xSide_li by'), by rw [anaSide_levels ba]; exact h.levelsEmpty, by rw [anaSide_shrinkable ba]; exact h.shrinkEmpty⟩,
     b5.irrMono, b2⟩
   unfold abit abits; rw [b5.aBits]; exact h.clean i b hb
 
@@ -178,7 +178,7 @@ theorem backtrackLe_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (h : Search
     fun e => h.incons (by rw [← Flg.inconsistent hflg]; exact e), by rw [Flg.watching hflg]; exact h.watching,
     h.imp.flg hflg, h.marks.congr (auxSide_marks bx) (Flg.vars hflg),
     h.ll.congr (auxSide_ll bx) (by unfold refsL; rw [auxSide_arena bx]), b5.actInv (ukey_of_sides ba bx) h.act,
-    h.x.congr (auxSide_arena bx) (xSide_watches by') (xSide_li by'), by rw [anaSide_levels ba]; exact h.levelsEmpty⟩,
+    h.x.congr (auxSide_arena bx) (xSide_watches by') (xSide_li by'), by rw [anaSide_levels ba]; exact h.levelsEmpty, by rw [anaSide_shrinkable ba]; exact h.shrinkEmpty⟩,
     b5.irrMono⟩
   unfold abit abits; rw [b5.aBits]; exact h.clean i b hb
 
@@ -294,7 +294,7 @@ theorem updateScores_sf (s : Solver) (hn : s.vars.toNat < 2 ^ 30) : SFr s.update
     have := (updateScores_spec s hn rfl hA.bound hD.toW s.stable hD.vq).2
     rw [e]; exact this
   have hf : SFrF s.updateScores s := by
-    rw [e]; exact ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    rw [e]; exact ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   exact hf.sfr hd
 
 theorem initAverages_sf (u : Solver) : SFr u.initAverages u := by unfold initAverages; sf_rfl
@@ -332,7 +332,7 @@ theorem updateModeLimit_q (s : Solver) (d : UInt64) :
 
 /-- Resetting the search cursor (`kissat_reset_search_of_queue`, on a non-empty queue). -/
 theorem resetSearch_sf (s : Solver) (hu : s.asg.unassigned ≠ 0) : SFr { s with queue := s.queue.resetSearch } s :=
-  ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun hA hD => by
+  ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun hA hD => by
     obtain ⟨v, hv, h1, _⟩ := hA.exists_active hu
     exact ⟨Queue.resetSearch_ok hD.queue, hD.qsize, hD.wf, hD.hsize, hD.hvars, hD.sound, hD.complete,
       hD.vq.resetSearch ⟨v, hv, h1⟩ s.vars.toNat_lt, hD.ssize⟩, rfl, rfl⟩
@@ -391,12 +391,12 @@ theorem toFocusedSwitch_sf (s : Solver) (d : UInt64) (hu : s.asg.unassigned ≠ 
       queue := (({ s with stable := false } : Solver).updateModeLimit d).queue.resetSearch } : Solver) s := by
   obtain ⟨q1, q2, -, -, -, q6⟩ := updateModeLimit_q ({ s with stable := false } : Solver) d
   have h1 : SFrF ({ s with stable := false } : Solver) s :=
-    ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   have h2 : SFrF (({ s with stable := false } : Solver).updateModeLimit d) s := (updateModeLimit_sf _ d).fields.trans h1
   have h3 : SFrF ({ (({ s with stable := false } : Solver).updateModeLimit d) with
       queue := (({ s with stable := false } : Solver).updateModeLimit d).queue.resetSearch } : Solver)
       (({ s with stable := false } : Solver).updateModeLimit d) :=
-    ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   have hF := h3.trans h2
   refine hF.sfr (fun hA hD => ?_)
   change DecF s.flags s.asg s.vars.toNat ((({ s with stable := false } : Solver).updateModeLimit d).queue.resetSearch)
@@ -408,7 +408,7 @@ theorem toFocusedSwitch_sf (s : Solver) (d : UInt64) (hu : s.asg.unassigned ≠ 
     hD.vq.resetSearch ⟨v, hv, h1⟩ s.vars.toNat_lt, hD.ssize⟩
 
 theorem switchPre_sf (s : Solver) : SFr (switchPre s) s :=
-  ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, rfl, rfl, DecStep.of_eq rfl rfl rfl,
+  ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, rfl, rfl, DecStep.of_eq rfl rfl rfl,
     rfl, rfl⟩
 
 theorem switchSearchMode_sf (s : Solver) (hn : s.vars.toNat < 2 ^ 30) (hu : s.asg.unassigned ≠ 0) :
@@ -421,7 +421,7 @@ theorem switchSearchMode_sf (s : Solver) (hn : s.vars.toNat < 2 ^ 30) (hu : s.as
   · exact (updateFocusedRestartLimit_sf _).trans ((toFocusedSwitch_sf (switchPre s) _ hu).trans (switchPre_sf s))
   · -- to stable mode: `kissat_update_scores` puts every active variable on the heap
     refine toStable_sf s _ _ ?_ ?_ ?_ ?_ ?_ ?_ hn
-    · exact ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    · exact ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
     all_goals rfl
 
 
@@ -474,7 +474,7 @@ theorem reorderFocused_sf (s : Solver) : SFr s.reorderFocused s := by
   have hact := sortActive_act s s.computeWeights
   unfold reorderFocused
   dsimp only [Id.run]
-  refine ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun hA hD => ?_, rfl, rfl⟩
+  refine ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun hA hD => ?_, rfl, rfl⟩
   refine dec_of_queue2 hD ?_
   apply forIn_range_inv' (fun q : Queue => Queue.QOK (goodV s.flags s.asg s.vars.toNat) q ∧
     q.prev.size = s.queue.prev.size ∧ q.next.size = s.queue.next.size ∧
@@ -504,7 +504,7 @@ theorem dec_of_heap {f : U32Vec} {a : Asg} {n : Nat} {q : Queue} {h h' : Heap} {
 theorem reorderStable_sf (s : Solver) : SFr s.reorderStable s := by
   unfold reorderStable rescaleScores
   dsimp only [Id.run]
-  refine ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun hA hD => ?_, rfl, rfl⟩
+  refine ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun hA hD => ?_, rfl, rfl⟩
   refine dec_of_heap hD ?_
   have hYf : ({ s with scores := (rescalePair s.scores s.scinc).1, scinc := (rescalePair s.scores s.scinc).2 } : Solver).flags = s.flags := rfl
   have hact := sortActive_act ({ s with scores := (rescalePair s.scores s.scinc).1, scinc := (rescalePair s.scores s.scinc).2 } : Solver) s.computeWeights
@@ -559,9 +559,10 @@ theorem searchProp_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (h : SearchI
   obtain ⟨q1, q2, q3, q4, q5, q6⟩ := searchPropagate_side h.inv h.invS
   obtain ⟨-, -, -, nf1, nf2, nf3⟩ := searchPropagate_nf h.inv h.invS
   have hlvs := searchPropagate_levels h.inv h.invS
-  generalize s.searchPropagate = R at sp q1 q2 q3 q4 q5 q6 hib hex hxt hx1 hx2 hx3 nf1 nf2 nf3 hli hlvs ⊢
+  have hshv := searchPropagate_shrinkable h.inv h.invS
+  generalize s.searchPropagate = R at sp q1 q2 q3 q4 q5 q6 hib hex hxt hx1 hx2 hx3 nf1 nf2 nf3 hli hlvs hshv ⊢
   obtain ⟨t, res⟩ := R
-  dsimp only at sp q1 q2 q3 q4 q5 q6 hib hex hxt hx1 hx2 hx3 nf1 nf2 nf3 hli hlvs ⊢
+  dsimp only at sp q1 q2 q3 q4 q5 q6 hib hex hxt hx1 hx2 hx3 nf1 nf2 nf3 hli hlvs hshv ⊢
   have hX : XInv t := h.x.of_dbrel sp.db hli
   have himp : ImportOK t := h.imp.congr sp.importLit hib sp.vars hex (h9 := sp.options)
   have hmk : MarksClean t := h.marks.congr nf1 sp.vars
@@ -571,12 +572,12 @@ theorem searchProp_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (h : SearchI
   · obtain ⟨n1, n2⟩ := sp.none hn
     refine ⟨⟨sp.inv, n2, clean_of_bits q4 h.clean, by rw [q1]; exact h.clauseEmpty,
       fun e => h.incons (by rw [← q5 hn]; exact e), by rw [q2]; exact h.watching, himp, hmk, hll, hact, hX,
-      by rw [hlvs]; exact h.levelsEmpty⟩, n1⟩
+      by rw [hlvs]; exact h.levelsEmpty, by rw [hshv]; exact h.shrinkEmpty⟩, n1⟩
   · obtain ⟨g1, g2, g3, g4, g5, g6⟩ := sp.some c hc
     have hfr : t.framesL = s.framesL := by unfold framesL; rw [sp.frameTrail]
     refine ⟨⟨⟨sp.inv.toA, StaleOK.of_sinv sp.inv,
       StaleC.of_strict sp.inv.core sp.inv.reasons c (fun k hk => ConflictOK.lit_false g1 hk), g1, ⟨_, fun f hf => ?_, g4⟩, sp.inv.levelLt, by rw [q2]; exact h.watching⟩,
-      clean_of_bits q4 h.clean, by rw [q1]; exact h.clauseEmpty, hmk, hll, by rw [hlvs]; exact h.levelsEmpty⟩,
+      clean_of_bits q4 h.clean, by rw [q1]; exact h.clauseEmpty, hmk, hll, by rw [hlvs]; exact h.levelsEmpty, by rw [hshv]; exact h.shrinkEmpty⟩,
       fun e => ?_, himp, hmk, hll, hact, hX⟩
     · rw [hfr] at hf; have := h.inv.levelOK.framesLe f hf; omega
     · rcases q6 e with e' | e'
@@ -608,7 +609,7 @@ theorem searchAnalyze_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef
   · right
     refine ⟨⟨co.inv, co.invS, co.clean, co.clauseEmpty, fun e => hinc (by rw [← Flg.inconsistent co.incons]; exact e),
       by rw [Flg.watching co.incons]; exact hA.cpre.watching, 
-      himp.flg co.incons, hmk.congr co.marks (Flg.vars co.incons), co.ll hll, co.act hact, co.x hx, co.levelsEmpty⟩,
+      himp.flg co.incons, hmk.congr co.marks (Flg.vars co.incons), co.ll hll, co.act hact, co.x hx, co.levelsEmpty, co.shrinkEmpty⟩,
       ⟨co.mono, IMap.of_flg co.incons⟩,
       by rw [Flg.inconsistent co.incons]; exact analyze_cons s c h0⟩
 
@@ -1118,7 +1119,7 @@ namespace Solver
 theorem flushTrail_sfr {x y : Solver} (h : SFr x y) : SFr x.flushTrail y.flushTrail := by
   have ha := h.same.asg
   refine ⟨⟨by simp [flushTrail, ha], h.same.arena, h.same.watches, h.same.delayed, h.same.vars, h.same.level,
-    h.same.frameTrail, rfl, h.same.options, h.same.frameDecision, h.same.frameUsed, h.same.levels⟩, h.clause, ?_, by simp [flushTrail, ha], h.marks, h.ll, h.act, h.fx,
+    h.same.frameTrail, rfl, h.same.options, h.same.frameDecision, h.same.frameUsed, h.same.levels, h.same.shrinkable⟩, h.clause, ?_, by simp [flushTrail, ha], h.marks, h.ll, h.act, h.fx,
     h.dec.congr (actKey_eq (s := y) rfl rfl rfl rfl rfl rfl rfl rfl (fun _ => Iff.rfl) rfl rfl) rfl rfl rfl, h.units, h.li⟩
   have := h.flg; simp only [Flg, flushTrail] at this ⊢; exact this
 
@@ -1146,7 +1147,7 @@ theorem uct_sfr {x y : Solver} (h : SFr x y) (c : Option CRef) (f cc cc' : Bool)
     by_cases hz : (x'.level == 0) = true
     · rw [ite_eq_left hz, ite_eq_left (by rw [← hl']; exact hz)]
       refine ⟨⟨h1.same.asg, h1.same.arena, h1.same.watches, h1.same.delayed, h1.same.vars, h1.same.level,
-        h1.same.frameTrail, h1.same.propagate, h1.same.options, h1.same.frameDecision, h1.same.frameUsed, h1.same.levels⟩, h1.clause, ?_, h1.bits, h1.marks, h1.ll, h1.act,
+        h1.same.frameTrail, h1.same.propagate, h1.same.options, h1.same.frameDecision, h1.same.frameUsed, h1.same.levels, h1.same.shrinkable⟩, h1.clause, ?_, h1.bits, h1.marks, h1.ll, h1.act,
         h1.fx, h1.dec, h1.units, h1.li⟩
       have := h1.flg; simp only [Flg, Prod.mk.injEq] at this ⊢; exact ⟨this.1, trivial, this.2.2⟩
     · rw [ite_eq_right hz, ite_eq_right (by rw [← hl']; exact hz)]; exact h1
@@ -1210,7 +1211,7 @@ theorem SFr.astepPre {Φ : (Nat → Bool) → Prop} {s t : Solver} {c : CRef} (h
     by rw [hS.level]; exact hcp.levelLt, by rw [hw]; exact hcp.watching⟩,
     fun i b hb => by unfold abit abits; rw [hq.bits]; exact h.clean i b hb, by rw [hq.clause]; exact h.clauseEmpty,
     h.marks.congr hq.marks hS.vars, h.ll.congr hq.ll (by unfold refsL; rw [hS.arena]),
-    by rw [hS.levels]; exact h.levelsEmpty⟩
+    by rw [hS.levels]; exact h.levelsEmpty, by rw [hS.shrinkable]; exact h.shrinkEmpty⟩
   · rw [show t.framesL = s.framesL by unfold framesL; rw [hS.frameTrail]]; exact hPle
   · rw [invSAt_congr hS.asg hS.frameTrail]; exact hPinv d ((hS.inDB d).mp hd)
 

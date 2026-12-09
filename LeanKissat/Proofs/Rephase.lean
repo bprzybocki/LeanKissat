@@ -28,7 +28,7 @@ theorem searchInv_phase {Φ : (Nat → Bool) → Prop} (s : Solver) (p : ByteArr
     SearchInv Φ { s with asg := { s.asg with phaseSaved := p } } :=
   ⟨sinv_phase s p hs.inv, hs.invS, hs.clean, hs.clauseEmpty, hs.incons, hs.watching, hs.imp, hs.marks,
    hs.ll, ActInv.of_key (s := s) (actKey_eq rfl rfl rfl rfl rfl rfl rfl rfl (fun _ => Iff.rfl) rfl rfl) hs.act,
-   hs.x.congr (s := s) rfl rfl rfl, hs.levelsEmpty⟩
+   hs.x.congr (s := s) rfl rfl rfl, hs.levelsEmpty, hs.shrinkEmpty⟩
 
 theorem irrMono_phase (s : Solver) (p : ByteArray) : IrrMono s { s with asg := { s.asg with phaseSaved := p } } :=
   ⟨fun d hd => Or.inr ⟨d, hd, fun _ h => Or.inl h⟩, fun _ h => h⟩

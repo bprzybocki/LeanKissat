@@ -688,7 +688,7 @@ theorem deduceLoop_specO {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : Nat} 
       subst h1'
       refine Or.inl ⟨rfl, ⟨⟨AF.trans_left h.af af_rfl, ⟨uip, ?_, huT, huip.2, huip.1⟩, ?_, ?_,
         h.others, h.list, fun y hy => by rw [view_set_drop_one] at hy; exact h.cin y hy,
-        h.ucnt.congr (view_set_drop_one _ _) rfl rfl⟩, fun i hi => hi⟩⟩
+        h.ucnt.congr (view_set_drop_one _ _) rfl rfl, h.sempty⟩, fun i hi => hi⟩⟩
       · rw [U32Vec.view_set!]
         have : 0 < s.clause.view.length := by have := h.csize; simp; omega
         rw [List.getElem?_set_self this]
@@ -824,6 +824,7 @@ structure APreO (Φ : (Nat → Bool) → Prop) (s : Solver) (c : CRef) (L : Nat)
   hasL : ∃ k, k < s.crefSize c ∧ s.lvl (s.crefLit c k) = L
   stp : StaleC s c
   levelsEmpty : s.levels.size = 0
+  shrinkEmpty : s.shrinkable.size = 0
 
 theorem APreO.pre {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} {L : Nat} (h : APreO Φ s c L) :
     ∀ k, k < s.crefSize c → PreA s L s.trailL.length (s.crefLit c k) := by
@@ -864,8 +865,9 @@ theorem deduceFirstUip_specO {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CR
   refine ⟨P, hP, ?_⟩
   obtain ⟨f1, c1, a1, l1⟩ := deduce_s1 hb.inv.layout h.conflict
   have lv1 := dfuS1_levels s c
+  have sh1 := dfuS1_shrinkable s c
   rw [deduceFirstUip_eq]
-  generalize dfuS1 s c = s1 at f1 c1 a1 l1 lv1 ⊢
+  generalize dfuS1 s c = s1 at f1 c1 a1 l1 lv1 sh1 ⊢
   generalize hs2 : ({ s1 with clause := s1.clause.push INVALID_LIT, antecedentSize := 0, resolventSize := 0 } : Solver) = s2
   have f2 : AF s2 s := by rw [← hs2]; exact AF.trans_left f1 af_rfl
   have c2 : s2.clause = s1.clause.push INVALID_LIT := by rw [← hs2]
@@ -882,7 +884,7 @@ theorem deduceFirstUip_specO {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CR
   have hD2 : DInv s L s2 s.trailL.length 0 := by
     refine ⟨f2, by rw [c2]; simp, ?_, ?_, ?_, ?_, Nat.le_refl _, ?_, ?_, ?_,
       ⟨by rw [hcl]; simp, by rw [hlv]; simp, fun v hv => by rw [hlv] at hv; simp at hv,
-        fun v hv => by rw [hlv] at hv; simp at hv⟩⟩
+        fun v hv => by rw [hlv] at hv; simp at hv⟩, by rw [← hs2]; show s1.shrinkable.size = 0; rw [sh1]; exact h.shrinkEmpty⟩
     · intro y hy; rw [hcl] at hy; simp at hy
     · intro y _ _ ha; rw [hna] at ha; exact absurd ha (by simp)
     · intro i ha; rw [hna] at ha; exact absurd ha (by simp)

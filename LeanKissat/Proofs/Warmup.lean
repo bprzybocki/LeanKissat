@@ -29,6 +29,7 @@ structure WS (Φ : (Nat → Bool) → Prop) (u s : Solver) : Prop where
   act : ActInv s
   x : XInv s
   levels : s.levels = u.levels
+  shrinkable : s.shrinkable = u.shrinkable
 
 theorem WS.sfr {Φ : (Nat → Bool) → Prop} {u s t : Solver} (h : WS Φ u s) (hf : SFr t s) : WS Φ u t :=
   ⟨hf.same.sinv h.inv, fun c hc => by
@@ -36,7 +37,7 @@ theorem WS.sfr {Φ : (Nat → Bool) → Prop} {u s t : Solver} (h : WS Φ u s) (
     by rw [hf.same.asg]; exact h.unfl, h.mono.trans hf.irrMono, fun j => by rw [hf.bits]; exact h.bits j,
     hf.clause.trans h.clause, hf.flg.trans h.flg, hf.marks.trans h.marks, hf.ll.trans h.ll,
     by unfold refsL; rw [hf.same.arena]; exact h.refs, h.act.of_dec hf.act hf.same.asg hf.same.vars hf.same.inDB hf.dec hf.fx hf.ukey,
-    h.x.congr hf.same.arena hf.same.watches hf.li, hf.same.levels.trans h.levels⟩
+    h.x.congr hf.same.arena hf.same.watches hf.li, hf.same.levels.trans h.levels, hf.same.shrinkable.trans h.shrinkable⟩
 
 theorem propagateBeyondLoop_lkey (bound : Nat) : ∀ (s : Solver) (i : Nat),
     LKey (propagateBeyondLoop bound s i).1 = LKey s := by
@@ -80,7 +81,7 @@ theorem decideOnW_spec {Φ : (Nat → Bool) → Prop} {u s W : Solver} (h : WS �
   refine ⟨p1, p2, ?_, h.mono.trans p3, h.bits.trans p4, by rw [p6, hS.clause]; exact h.clause,
     by rw [p7, hS.flg]; exact h.flg, by rw [assign_marks]; exact hS.marks.trans h.marks,
     by rw [assign_lastLearned]; exact hS.ll.trans h.ll, ?_, ?_, ?_,
-    by rw [assign_levels]; exact hS.same.levels.trans h.levels⟩
+    by rw [assign_levels]; exact hS.same.levels.trans h.levels, by rw [assign_shrinkable]; exact hS.same.shrinkable.trans h.shrinkable⟩
   rotate_left 2
   · have hWf : actF W.flags = actF s.flags := hS.act
     have hs1 : ActInv ({ s with level := s.level + 1 } : Solver) :=
@@ -146,7 +147,7 @@ theorem pbc_spec {Φ : (Nat → Bool) → Prop} {u s : Solver} (h : WS Φ u s) :
       ActInv.of_key (s := r) (actKey_eq rfl rfl rfl rfl rfl rfl rfl rfl (fun _ => Iff.rfl) rfl rfl) (hw0.act.of_step l9 l2.vars l4 l2.extend l2.importLit l2.importBits),
       (hw0.x.of_dbrel l4 (by
         have := propagateBeyondLoop_lkey s.vars.toNat { s with ticks := 0 } s.propagate
-        rw [hR] at this; exact this)).congr (s := r) rfl rfl rfl, l2.levels.trans hw0.levels⟩
+        rw [hR] at this; exact this)).congr (s := r) rfl rfl rfl, l2.levels.trans hw0.levels, l2.shrinkable.trans hw0.shrinkable⟩
   exact ⟨hW.sfr (by sf_rfl), l8⟩
 
 theorem warmupLoop_spec {Φ : (Nat → Bool) → Prop} {u : Solver} (hk : WarmKeep) :
@@ -172,7 +173,7 @@ theorem WS.searchInv {Φ : (Nat → Bool) → Prop} {u t : Solver} (h : WS Φ u 
   ⟨h.inv, hinv, clean_of_bits h.bits hS.clean, by rw [h.clause]; exact hS.clauseEmpty,
     fun e => hS.incons (by rw [← Flg.inconsistent h.flg]; exact e), by rw [Flg.watching h.flg]; exact hS.watching,
     hS.imp.flg h.flg, hS.marks.congr h.marks (Flg.vars h.flg), hS.ll.congr h.ll h.refs,
-    h.act, h.x, by rw [h.levels]; exact hS.levelsEmpty⟩
+    h.act, h.x, by rw [h.levels]; exact hS.levelsEmpty, by rw [h.shrinkable]; exact hS.shrinkEmpty⟩
 
 /-- Without unflushed units the first decision level starts at trail position `0`. -/
 theorem frames0_zero {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInv Φ s) (hu : s.asg.unflushed = 0)
@@ -215,7 +216,7 @@ theorem warmup_spec {Φ : (Nat → Bool) → Prop} {u : Solver} (hk : WarmKeep) 
     exact UInt32.toNat_inj.mp (by rw [← hcnt]; rfl)
   have hWu : WS Φ u u :=
     ⟨hS.inv, fun c hc => by have := hS.invS c hc; unfold InvS at this; rw [hp] at this; exact this, hu0,
-      IrrMono.refl _, BitsShrink.refl _, rfl, rfl, rfl, rfl, rfl, hS.act, hS.x, rfl⟩
+      IrrMono.refl _, BitsShrink.refl _, rfl, rfl, rfl, rfl, rfl, hS.act, hS.x, rfl, rfl⟩
   unfold warmup
   dsimp only
   have hs1 : SFr (INC! ({ u with warming := true } : Solver) warmups) u := by sf_rfl
@@ -269,7 +270,7 @@ theorem warmup_spec {Φ : (Nat → Bool) → Prop} {u : Solver} (hk : WarmKeep) 
         (anaSide_clause ba).trans hw.clause, (flg_of_anaSide ba).trans hw.flg,
         (auxSide_marks bx).trans hw.marks, (auxSide_ll bx).trans hw.ll,
         by unfold refsL; rw [auxSide_arena bx]; exact hw.refs, b5.actInv (ukey_of_sides ba bx) hw.act,
-        hw.x.congr (auxSide_arena bx) (xSide_watches by') (xSide_li by'), (anaSide_levels ba).trans hw.levels⟩
+        hw.x.congr (auxSide_arena bx) (xSide_watches by') (xSide_li by'), (anaSide_levels ba).trans hw.levels, (anaSide_shrinkable ba).trans hw.shrinkable⟩
     exact hfin t (hWt.searchInv hS b4) (IMono.of hWt.mono hWt.flg) (by rw [Flg.inconsistent hWt.flg]; exact hc) b2 htt hp0
 
 /-- `kissat_walk` (with or without warming up). -/

@@ -152,7 +152,7 @@ theorem searchInv_bin' {Φ : (Nat → Bool) → Prop} {Y T : Solver} (hY : Searc
       (by rw [hS]) (by rw [hS]) (by rw [hS]),
     hY.marks.congr (by rw [hS]) hV, hll, hact',
     ⟨fun r hr => absurd hr (hnl r), ⟨fun c hc => absurd hc (hnl c), hfr⟩, fun r hr => absurd hr (hnl r), hbt⟩,
-    by rw [show T.levels = Y.levels by rw [hS]]; exact hY.levelsEmpty⟩
+    by rw [show T.levels = Y.levels by rw [hS]]; exact hY.levelsEmpty, by rw [show T.shrinkable = Y.shrinkable by rw [hS]]; exact hY.shrinkEmpty⟩
   · have := hY.inv.rsizes; unfold ReasonSizes at *; rw [hA, hV, show T.trailL = Y.trailL by unfold trailL; rw [hA]]
     exact this
   · obtain ⟨a, b, hab', rfl⟩ := hdb c hc; exact himp a b hab'

@@ -87,7 +87,7 @@ theorem meF_same (s : Solver) (x : UInt32) : Same (meF s x) s := by
   exact ⟨e (·.asg) (fun _ => rfl), e (·.arena) (fun _ => rfl), e (·.watches) (fun _ => rfl),
     e (·.delayed) (fun _ => rfl), e (·.vars) (fun _ => rfl), e (·.level) (fun _ => rfl),
     e (·.frameTrail) (fun _ => rfl), e (·.propagate) (fun _ => rfl), e (·.options) (fun _ => rfl),
-    e (·.frameDecision) (fun _ => rfl), e (·.frameUsed) (fun _ => rfl), e (·.levels) (fun _ => rfl)⟩
+    e (·.frameDecision) (fun _ => rfl), e (·.frameUsed) (fun _ => rfl), e (·.levels) (fun _ => rfl), e (·.shrinkable) (fun _ => rfl)⟩
 
 end Fields
 
@@ -533,7 +533,7 @@ theorem markElim_searchInv {Y : Solver} (hY : SearchInv Φ Y) {x : UInt32} (hP :
     ⟨by rw [hE], by rw [hE]; exact m.arena, by rw [hE]; exact m.watches, by rw [hE]; exact m.delayed,
       by rw [hE]; exact m.vars, by rw [hE]; exact m.level, by rw [hE]; exact m.frameTrail, by rw [hE]; exact m.propagate,
       by rw [hE]; exact m.options, by rw [hE]; exact m.frameDecision, by rw [hE]; exact m.frameUsed,
-      by rw [hE]; exact m.levels⟩
+      by rw [hE]; exact m.levels, by rw [hE]; exact m.shrinkable⟩
   have hSZ := sinv_unassigned hY.inv (Y.asg.unassigned - 1)
   have hfl : (Y.markEliminatedVariable x).flags = (meF Y x).flags := by rw [hE]
   have has : (Y.markEliminatedVariable x).asg = { Y.asg with unassigned := Y.asg.unassigned - 1 } := by rw [hE]
@@ -545,7 +545,7 @@ theorem markElim_searchInv {Y : Solver} (hY : SearchInv Φ Y) {x : UInt32} (hP :
     ?_, ?_, ⟨?_, fun c hc l hl hlt => ?_, ?_, markElim_unitsOK hY.imp hY.act.units hA hY.inv.core hv30 hP,
       markElim_extAct hY.imp hY.act.units hA hY.inv.core hv30 hP hY.act.ext⟩,
     hY.x.congr (s := Y) hSame.arena hSame.watches (by rw [hE]; exact g LKey (fun _ => rfl)),
-    by rw [hSame.levels]; exact hY.levelsEmpty⟩
+    by rw [hSame.levels]; exact hY.levelsEmpty, by rw [hSame.shrinkable]; exact hY.shrinkEmpty⟩
   · unfold InvS; rw [hSame.invSAt, hSame.propagate]; exact hY.invS c ((hSame.inDB c).mp hc)
   · unfold abit abits; rw [has]; exact hY.clean i b hb
   · rw [hE]; rw [g (·.clause) (fun _ => rfl)]; exact hY.clauseEmpty
@@ -593,7 +593,7 @@ theorem searchInv_push {s : Solver} (hs : SearchInv Φ s) {b : Bool} {l : Lit} (
   have hab := exportLiteral_natAbs s l h0
   have hS := hs.imp.2.2.1
   have hsame : Same { s with extend := s.extend.push ⟨b, s.exportLiteral l⟩ } s :=
-    ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   have hmem : ∀ y ∈ (s.extend.push ⟨b, s.exportLiteral l⟩).toList, y ∈ s.extend.toList ∨ y = ⟨b, s.exportLiteral l⟩ := by
     intro y hy; simpa using hy
   have himpb : s.ImpBit (s.exportMap.get! (IDX l).toNat).toNat := by
@@ -603,7 +603,7 @@ theorem searchInv_push {s : Solver} (hs : SearchInv Φ s) {b : Bool} {l : Lit} (
   refine ⟨hsame.sinv hs.inv, fun c hc => hs.invS c hc, hs.clean, hs.clauseEmpty, hs.incons, hs.watching,
     ⟨hs.imp.1, hs.imp.2.1, ⟨hS.1, fun y hy => ?_, fun y hy hy' => ?_, hS.2.2.2.1, hS.2.2.2.2.1, hS.2.2.2.2.2.1,
       hS.2.2.2.2.2.2⟩, hs.imp.2.2.2.1, hs.imp.2.2.2.2⟩, hs.marks, hs.ll,
-    ⟨hs.act.core, hs.act.db, hs.act.dec, hs.act.units, fun y hy hI hlt => ?_⟩, hs.x.congr (s := s) rfl rfl rfl, hs.levelsEmpty⟩
+    ⟨hs.act.core, hs.act.db, hs.act.dec, hs.act.units, fun y hy hI hlt => ?_⟩, hs.x.congr (s := s) rfl rfl rfl, hs.levelsEmpty, hs.shrinkEmpty⟩
   · rcases hmem y hy with h | rfl
     · exact hS.2.1 y h
     · exact ⟨exportLiteral_ne s l h0, by show s.ImpBit (s.exportLiteral l).natAbs; rw [hab]; exact himpb⟩

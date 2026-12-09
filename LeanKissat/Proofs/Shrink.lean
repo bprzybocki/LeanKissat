@@ -1292,6 +1292,7 @@ structure BPre (s0 s : Solver) : Prop where
   noSh : ∀ i, s.isSh i = false
   lits : ∀ q, q < s.clause.size → s.clause.get! q ≠ INVALID_LIT →
     s0.IsFalse (s.clause.get! q) ∧ 0 < s0.lvl (s.clause.get! q)
+  sempty : s.shrinkable.size = 0
 
 /-- The result of processing one block. -/
 def BOut (s0 s t : Solver) (b e : Nat) (n w : Nat) : Prop :=
@@ -1320,14 +1321,11 @@ theorem shrinkBlock_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : Nat} 
     BOut s0 s (s.shrinkBlock b e level maxTrail).2 b e (s.shrinkBlock b e level maxTrail).1 level.toNat := by
   unfold shrinkBlock
   simp only
-  split
-  · exact ⟨h, rfl, fun _ h => h, Or.inl ⟨rfl, rfl⟩⟩
-  rename_i hpos
   have hlitsv : ∀ (t : Solver), t.clause.view = s.clause.view → ∀ q, t.clause.get! q = s.clause.get! q := by
     intro t ht q; rw [U32Vec.get!_eq_view, U32Vec.get!_eq_view, ht]
   have hsizev : ∀ (t : Solver), t.clause.view = s.clause.view → t.clause.size = s.clause.size := by
     intro t ht; rw [← U32Vec.length_view, ← U32Vec.length_view, ht]
-  have hse0 : s.shrinkable.size = 0 := by simpa using hpos
+  have hse0 : s.shrinkable.size = 0 := h.sempty
   have hse : s.shrinkable.view = [] := by
     apply List.eq_nil_of_length_eq_zero; rw [U32Vec.length_view]; exact hse0
   -- C: the block literals are on the trail, at the positions recorded in `assigned`
@@ -1374,7 +1372,7 @@ theorem shrinkBlock_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : Nat} 
     intro t ht hrm
     obtain ⟨r1, r2, r3, r4, r5, r6, _, r8⟩ := resetShrinkable_spec hb ht
     have hv : t.resetShrinkable.clause.view = s.clause.view := by rw [r3, ht.clause]
-    refine ⟨⟨r1, by rw [hv]; exact r6, r8, r4, fun q hq hne => ?_⟩, hsizev _ hv,
+    refine ⟨⟨r1, by rw [hv]; exact r6, r8, r4, fun q hq hne => ?_, by rw [← U32Vec.length_view, r5]; rfl⟩, hsizev _ hv,
       fun i hi => by rw [r2]; exact hrm i hi, Or.inl ⟨rfl, hv⟩⟩
     rw [hlitsv _ hv] at hne ⊢; exact h.lits q (by rw [← hsizev _ hv]; exact hq) hne
   have hinv : ShInv s0 s.clause.view s1 maxTrail (e - b) := by
@@ -1396,7 +1394,7 @@ theorem shrinkBlock_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : Nat} 
     (fun q hq1 hq2 => by rw [hlitsv _ hv2]; exact o3 _ (hall q hq1 hq2))
   have hnu : s0.IsFalse (NOT uip) := (hb.inv.core.valCons uip).1.mp u1
   have hnul : 0 < s0.lvl (NOT uip) := by rw [hb.inv.core.lvlVar]; exact u2
-  refine ⟨⟨w1, w4, w8, w6, fun q hq hne => ?_⟩, by rw [w2, hsizev _ hv2], fun i hi => w5 i (o2 i (i4 i hi)),
+  refine ⟨⟨w1, w4, w8, w6, fun q hq hne => ?_, by rw [← U32Vec.length_view, w7]; rfl⟩, by rw [w2, hsizev _ hv2], fun i hi => w5 i (o2 i (i4 i hi)),
     Or.inr ⟨?_, NOT uip, hnu, hnul, by rw [hb.inv.core.lvlVar]; exact o5 uip u3,
       fun q => by rw [w3, hlitsv _ hv2]⟩⟩
   · rw [w3] at hne ⊢
@@ -1437,7 +1435,7 @@ theorem minimizeTop_block {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : Nat}
 
 theorem BPre.of_mf {s0 s t : Solver} (h : BPre s0 s) (hm : MF t s) (hg : Good s0 t s.clause.view) : BPre s0 t := by
   refine ⟨hm.af.trans h.af, by rw [hm.clause]; exact hg, hm.listed h.listed, fun i => ?_,
-    fun q hq hne => by rw [hm.clause] at hq hne ⊢; exact h.lits q hq hne⟩
+    fun q hq hne => by rw [hm.clause] at hq hne ⊢; exact h.lits q hq hne, by rw [hm.shList]; exact h.sempty⟩
   have := hm.shrinkable i; unfold isSh; rw [this]; exact h.noSh i
 
 theorem minimizeBlockLoop_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : Nat} (hb : DBase Φ s0 L) (e : Nat) :
@@ -1485,7 +1483,7 @@ theorem minimizeBlockLoop_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L :
     have hpre2 : BPre s0 s2 := by
       have hb' := BPre.of_mf h t1 t2
       refine ⟨by rw [← hs2]; exact AF.trans_left hb'.af af_rfl, ?_, by rw [← hs2]; exact hb'.listed,
-        by rw [← hs2]; exact hb'.noSh, fun q hq hne' => ?_⟩
+        by rw [← hs2]; exact hb'.noSh, fun q hq hne' => ?_, by rw [← hs2]; exact hb'.sempty⟩
       · have hg : Good s0 s2 s.clause.view := by rw [← hs2]; exact t2
         apply Good.replace hg
         intro y hy hyf hyl
@@ -2002,6 +2000,7 @@ structure ShrinkOut (s0 s t : Solver) : Prop where
   noPoison : ∀ i, t.abit i ABits.poisoned = false
   lits : ∀ y ∈ t.clause.view, y ≠ INVALID_LIT ∧ s0.IsFalse y ∧ 0 < s0.lvl y
   rem : ∀ i, s.isRem i = true → t.isRem i = true
+  sempty : t.shrinkable.size = 0
 
 theorem filter_inv_head : ∀ (l : List Lit), l.getD 0 0 ≠ INVALID_LIT →
     (l.filter (fun x => x != INVALID_LIT))[0]? = l[0]?
@@ -2104,7 +2103,7 @@ theorem shrinkClause_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : Nat}
   obtain ⟨r1, r2, r3, r4, r5, r6, r7, r8⟩ := resetPoisoned_spec s2 li2
   have hsh2 : ∀ i, s2.isSh i = s1.isSh i := by intro i; rw [e2]; rfl
   have hshl : s2.shrinkable = s1.shrinkable := by rw [e2]
-  refine ⟨⟨r1.trans (a2.trans l1.af), ?_, r8, fun i => ?_, r4, ?_, ?_⟩, by rw [r3, hv]; exact hshape.1,
+  refine ⟨⟨r1.trans (a2.trans l1.af), ?_, r8, fun i => ?_, r4, ?_, ?_, by rw [r7, hshl]; exact l1.sempty⟩, by rw [r3, hv]; exact hshape.1,
     by rw [r3, hv]; exact hshape.2.1, by rw [r3, hv]; exact hshape.2.2⟩
   · rw [r3]; exact g2.mono_mf (fun j => by rw [r2])
   · unfold isSh; rw [r5 i _ (Or.inr (Or.inl rfl))]; show s2.isSh i = false; rw [hsh2]; exact l1.noSh i

@@ -13,6 +13,9 @@ def anaSide (s : Solver) := (s.clause, s.analyzed, s.removable, s.poisoned, s.sh
   s.conflictLit0, s.conflictLit1, s.importLit, s.importBits, s.vars, s.notPorted, s.exportMap, s.extend, s.extended,
   s.eliminated, s.etrail, LKey s)
 
+theorem anaSide_levels {s t : Solver} (h : anaSide t = anaSide s) : t.levels = s.levels :=
+  congrArg (fun x => x.2.2.2.2.2.2.1) h
+
 theorem anaSide_li {s t : Solver} (h : anaSide t = anaSide s) : LKey t = LKey s :=
   congrArg (fun x => x.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2) h
 
@@ -143,9 +146,9 @@ theorem updateTargetAndBestPhases_same (s : Solver) : Same s.updateTargetAndBest
     intro f hf
     unfold updateTargetAndBestPhases saveTargetPhases saveBestPhases
     split
-    · exact hf s ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    · exact hf s ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
     · dsimp only
-      split <;> split <;> exact hf _ ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+      split <;> split <;> exact hf _ ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   exact h (fun t => Same t s) (fun t ht => ht)
 
 theorem updateTargetAndBestPhases_flags (s : Solver) : s.updateTargetAndBestPhases.flags = s.flags := by

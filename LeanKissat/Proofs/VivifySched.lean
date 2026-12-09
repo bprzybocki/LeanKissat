@@ -48,12 +48,12 @@ theorem NW.of_lf {Φ : (Nat → Bool) → Prop} {S t u : Solver} (h : NW Φ S t)
   have eT : ∀ l, u.IsTrue l ↔ t.IsTrue l := fun l => by simp [IsTrue, f1]
   have eTr : u.trailL = t.trailL := by unfold trailL; rw [f1]
   have hcore : u.Core := core_congr f1 f12 h.core
-  refine ⟨hcore, levelOK_congr f1 f3 f4 f5 h.levelOK (lf_frameDecision hlf), hlay,
+  refine ⟨hcore, levelOK_congr f1 f3 f4 f5 h.levelOK (lf_frameDecision hlf) (lf_frameUsed hlf) (lf_levels hlf), hlay,
     rootImplied_transfer f1 h.roots, ?_, fun c hc => (hdb c hc).1, by rw [f3]; exact h.level,
     by rw [eTr]; exact h.trail, by rw [f5]; exact h.prop, by rw [f1]; exact h.unfl, hwords, hlarge,
     fun a b hab => ?_, by rw [f6]; exact h.delayed, by rw [f12]; exact hwsz, by rw [f12]; exact h.varsBound,
     hcnt, fun r hr => ?_, fun r hr => ?_, fun a b hab hfb => (eT a).mpr (hbinRoot a b hab ((eF b).mp hfb)),
-    fun i b hb => by unfold abit abits; rw [f1]; exact h.clean i b hb, by rw [f15]; exact h.clauseEmpty,
+    fun i b hb => by unfold abit abits; rw [f1]; exact h.clean i b hb, by rw [f15]; exact h.clauseEmpty, by rw [lf_levels hlf]; exact h.levelsEmpty,
     by rw [Flg.inconsistent hF]; exact h.incons, by rw [f14]; exact h.watching, h.imp.flg hF,
     h.marks.congr f7 f12, hll,
     h.act.of_mem hact f1 f12 f9 f10 f11 hfx (lfTuple_ukey hlf) (fun c hc x hx => Or.inl ((hdb c hc).2 x hx)),

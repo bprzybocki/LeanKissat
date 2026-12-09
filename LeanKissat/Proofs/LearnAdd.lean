@@ -15,7 +15,9 @@ theorem sinv_extend {Φ : (Nat → Bool) → Prop} {s t : Solver} (hs : SInv Φ 
     (hW : t.WatchStruct) (hL : t.arena.Layout)
     (hlive : ∀ x, s.LiveRef x → t.LiveRef x) (hcl : ∀ x, s.LiveRef x → t.clauseL x = s.clauseL x)
     (hbin : ∀ a b, s.BinWatched a b → t.BinWatched a b) (hdb : ∀ c, t.InDB c → s.InDB c ∨ Implied Φ c)
-    (hfd : t.frameDecision = s.frameDecision := by first | rfl | assumption) :
+    (hfd : t.frameDecision = s.frameDecision := by first | rfl | assumption)
+    (hfu : t.frameUsed = s.frameUsed := by first | rfl | assumption)
+    (hlvs : t.levels = s.levels := by first | rfl | assumption) :
     SInv Φ t := by
   have hcore : t.Core := by
     have e1 : ∀ l, t.IsTrue l ↔ s.IsTrue l := by intro l; simp [IsTrue, ha]
@@ -37,7 +39,8 @@ theorem sinv_extend {Φ : (Nat → Bool) → Prop} {s t : Solver} (hs : SInv Φ 
     have eFr : t.framesL = s.framesL := by simp [framesL, hf]
     have eP : t.pushLevel = s.pushLevel := by funext p; simp [pushLevel, eFr]
     have hl := hs.levelOK
-    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, DecOK.congr ha hf hfd hlev hl.dec⟩
+    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, DecOK.congr ha hf hfd hlev hl.dec, by rw [hfu, hf]; exact hl.usz,
+      hl.uin.congr hfu hlvs⟩
     · rw [eT, eL, hlev]; exact hl.trueLe
     · rw [eTr, eL, eP]; exact hl.pushLe
     · rw [eFr]; exact hl.sorted
@@ -72,9 +75,11 @@ theorem sinv_extendA {Φ : (Nat → Bool) → Prop} {s t : Solver} (hs : SInvA �
     (hcl : ∀ x, x ∈ s.refsL → ∀ y, y ∈ t.clauseL x ↔ y ∈ s.clauseL x)
     (hdbM : ∀ c, s.InDB c → ∃ c', t.InDB c' ∧ ∀ x ∈ c', x ∈ c)
     (hdb : ∀ c, t.InDB c → s.InDB c ∨ Implied Φ c)
-    (hfd : t.frameDecision = s.frameDecision := by first | rfl | assumption) :
+    (hfd : t.frameDecision = s.frameDecision := by first | rfl | assumption)
+    (hfu : t.frameUsed = s.frameUsed := by first | rfl | assumption)
+    (hlvs : t.levels = s.levels := by first | rfl | assumption) :
     SInvA Φ t := by
-  have hlvl : t.LevelOK := levelOK_congr ha hlev hf hp hs.levelOK hfd
+  have hlvl : t.LevelOK := levelOK_congr ha hlev hf hp hs.levelOK hfd hfu hlvs
   have eT : t.IsTrue = s.IsTrue := by funext l; simp [IsTrue, ha]
   have eL : t.lvl = s.lvl := by funext l; simp [lvl, ha]
   refine ⟨core_congr ha hv hs.core, hlvl, hW, hL, fun l hlt hlv => ?_, rootImplied_transfer ha hs.roots, ?_, ?_,
@@ -97,15 +102,15 @@ open Arena
 
 def quietTuple (s : Solver) := (s.asg, s.arena, s.watches, s.delayed, s.vars, s.level, s.frameTrail,
   s.propagate, s.options, anaSide s, s.marks, s.lastLearned, s.flags, s.queue, s.scores, s.stable, s.units,
-  s.frameDecision)
+  s.frameDecision, s.frameUsed)
 
 theorem Quiet.of_tuple {t s : Solver} (h : quietTuple t = quietTuple s) : Quiet t s := by
   simp only [quietTuple, Prod.mk.injEq] at h
-  obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17, h18⟩ := h
-  exact ⟨⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h18⟩, h10, h11, h12, by rw [h13], h17, h14, h15, h16, by rw [h13]⟩
+  obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17, h18, h19⟩ := h
+  exact ⟨⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h18, h19, anaSide_levels h10⟩, h10, h11, h12, by rw [h13], h17, h14, h15, h16, by rw [h13]⟩
 
 theorem incClause_quiet (s : Solver) (o r b : Bool) : Quiet (s.incClause o r b) s :=
-  ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, ⟨rfl, rfl, rfl, rfl⟩⟩
+  ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, ⟨rfl, rfl, rfl, rfl⟩⟩
 
 /-- The bookkeeping after watching a new redundant clause. -/
 def nlcTail (t : Solver) (res : Ref) : Solver :=
@@ -118,7 +123,7 @@ theorem nlcTail_quiet (t : Solver) (res : Ref) : Quiet (nlcTail t res) { t with 
   unfold nlcTail nlcFr
   apply (incClause_quiet _ _ _ _).trans
   split
-  · exact ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, ⟨rfl, rfl, rfl, rfl⟩⟩
+  · exact ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, ⟨rfl, rfl, rfl, rfl⟩⟩
   · exact Quiet.refl _
 
 theorem nlcTail_lkey (t : Solver) (res : Ref) :
@@ -219,6 +224,8 @@ theorem newLargeClause_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SI
   have f7 : t0.vars = s.vars := by rw [← hT]; rfl
   have f8 : t0.options = s.options := by rw [← hT]; rfl
   have f9 : t0.frameDecision = s.frameDecision := by rw [← hT]; rfl
+  have f10 : t0.frameUsed = s.frameUsed := by rw [← hT]; rfl
+  have f11 : t0.levels = s.levels := by rw [← hT]; rfl
   have hdb : ∀ c, t0.InDB c ↔ s.InDB c ∨ c = lits.view := by
     intro c
     unfold InDB
@@ -237,7 +244,7 @@ theorem newLargeClause_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SI
     (fun c hc => by rcases (hdb c).mp hc with h | rfl; exact Or.inl h; exact Or.inr himp)
   have hq := nlcTail_quiet t0 res
   have hS : Same (nlcTail t0 res) t0 := let h := hq.same
-    ⟨h.asg, h.arena, h.watches, h.delayed, h.vars, h.level, h.frameTrail, h.propagate, h.options, h.frameDecision⟩
+    ⟨h.asg, h.arena, h.watches, h.delayed, h.vars, h.level, h.frameTrail, h.propagate, h.options, h.frameDecision, h.frameUsed, h.levels⟩
   have hmono : IrrMono s t0 := by
     apply IrrMono.of_large
     · intro r hr hred
@@ -373,6 +380,9 @@ theorem markAddedLiteral_options (s : Solver) (lit : Lit) : (s.markAddedLiteral 
 theorem markAddedLiteral_frameDecision (s : Solver) (lit : Lit) :
     (s.markAddedLiteral lit).frameDecision = s.frameDecision := by
   rfl
+theorem markAddedLiteral_frameUsed (s : Solver) (lit : Lit) :
+    (s.markAddedLiteral lit).frameUsed = s.frameUsed := by
+  rfl
 theorem markAddedLiteral_clause (s : Solver) (lit : Lit) : (s.markAddedLiteral lit).clause = s.clause := by
   rfl
 theorem markAddedLiteral_analyzed (s : Solver) (lit : Lit) : (s.markAddedLiteral lit).analyzed = s.analyzed := by
@@ -437,7 +447,7 @@ theorem markAddedLiteral_quiet (s : Solver) (lit : Lit) : Quiet (s.markAddedLite
   ⟨⟨markAddedLiteral_asg s lit, markAddedLiteral_arena s lit, markAddedLiteral_watches s lit,
     markAddedLiteral_delayed s lit, markAddedLiteral_vars s lit, markAddedLiteral_level s lit,
     markAddedLiteral_frameTrail s lit, markAddedLiteral_propagate s lit, markAddedLiteral_options s lit,
-    markAddedLiteral_frameDecision s lit⟩,
+    markAddedLiteral_frameDecision s lit, markAddedLiteral_frameUsed s lit, markAddedLiteral_levels s lit⟩,
    markAddedLiteral_ana s lit, rfl, rfl, actF_markAddedLiteral s lit, markAddedLiteral_units s lit, rfl, rfl, rfl,
    fxS_markAddedLiteral s lit⟩
 

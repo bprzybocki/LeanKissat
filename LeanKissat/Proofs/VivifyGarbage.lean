@@ -17,7 +17,7 @@ open Arena
 theorem SInv.arena_sub {Φ : (Nat → Bool) → Prop} {t u : Solver} (hs : SInv Φ t)
     (ha : u.asg = t.asg) (hw : u.watches = t.watches) (hd : u.delayed = t.delayed) (hv : u.vars = t.vars)
     (hl : u.level = t.level) (hft : u.frameTrail = t.frameTrail) (hp : u.propagate = t.propagate)
-    (hfd : u.frameDecision = t.frameDecision)
+    (hfd : u.frameDecision = t.frameDecision) (hfu : u.frameUsed = t.frameUsed) (hlvs : u.levels = t.levels)
     (hlay : u.arena.Layout) (hrefs : u.refsL = t.refsL)
     (hcl : ∀ r ∈ t.refsL, u.arena.size r = t.arena.size r ∧ u.arena.litsL r = t.arena.litsL r ∧
       u.arena.searched r = t.arena.searched r)
@@ -83,7 +83,7 @@ theorem SInv.arena_sub {Φ : (Nat → Bool) → Prop} {t u : Solver} (hs : SInv 
       rw [hclL _ b2.1] at hx
       exact (eA _ _).mpr (b4 x hx hxl)
   have hsu : SInv Φ u := by
-    refine ⟨core_congr ha hv hs.core, levelOK_congr ha hl hft hp hs.levelOK hfd, hWu, hlay, hRu,
+    refine ⟨core_congr ha hv hs.core, levelOK_congr ha hl hft hp hs.levelOK hfd hfu hlvs, hWu, hlay, hRu,
       rootImplied_transfer ha hs.roots, ?_, fun c hc => hs.db c (hInDB c hc), hs.binImp.congr ha⟩
     have := hs.rsizes
     unfold ReasonSizes at *; rw [hv, ha, eTr]; exact this
@@ -93,7 +93,8 @@ theorem SInv.arena_sub {Φ : (Nat → Bool) → Prop} {t u : Solver} (hs : SInv 
 theorem VB.arena_sub {Φ : (Nat → Bool) → Prop} {s0 t u : Solver} (h : VB Φ s0 t)
     (ha : u.asg = t.asg) (hw : u.watches = t.watches) (hd : u.delayed = t.delayed) (hv : u.vars = t.vars)
     (hl : u.level = t.level) (hft : u.frameTrail = t.frameTrail) (hp : u.propagate = t.propagate)
-    (hfd : u.frameDecision = t.frameDecision) (hf : Flg u = Flg t)
+    (hfd : u.frameDecision = t.frameDecision) (hfu : u.frameUsed = t.frameUsed) (hlvs : u.levels = t.levels)
+    (hf : Flg u = Flg t)
     (hlay : u.arena.Layout) (hrefs : u.refsL = t.refsL)
     (hcl : ∀ r ∈ t.refsL, u.arena.size r = t.arena.size r ∧ u.arena.litsL r = t.arena.litsL r ∧
       u.arena.searched r = t.arena.searched r)
@@ -102,7 +103,7 @@ theorem VB.arena_sub {Φ : (Nat → Bool) → Prop} {s0 t u : Solver} (h : VB Φ
       u.LiveRef (t.reasonOf l))
     (hact : ActInv u) (hll : u.lastLearned = t.lastLearned) (hcov : Cont Φ t Φ u) (hx : XInv u) : VB Φ s0 u := by
   have hs := h.inv
-  obtain ⟨hsu, hInDB⟩ := hs.arena_sub ha hw hd hv hl hft hp hfd hlay hrefs hcl hlive hreason
+  obtain ⟨hsu, hInDB⟩ := hs.arena_sub ha hw hd hv hl hft hp hfd hfu hlvs hlay hrefs hcl hlive hreason
   have eT : u.IsTrue = t.IsTrue := by funext l; simp [IsTrue, ha]
   have eL : u.lvl = t.lvl := by funext l; simp [lvl, ha]
   have eTr : u.trailL = t.trailL := by simp [trailL, ha]
@@ -113,7 +114,8 @@ theorem VB.arena_sub {Φ : (Nat → Bool) → Prop} {s0 t u : Solver} (h : VB Φ
   have eBW : u.BinWatched = t.BinWatched := by funext a b; unfold BinWatched; rw [hent]
   refine ⟨hsu, fun c hc => ?_, by rw [ha]; exact h.unfl, fun q l hq => ?_, fun j hj1 hj2 => ?_,
     fun l hl hl0 hb hr => ?_, fun l hl hl0 hb => ?_, by rw [Flg.watching hf]; exact h.watching,
-    by rw [Flg.inconsistent hf]; exact h.incons, h.imp.flg hf, h.ll.congr hll hrefs, hact, h.cont.trans hcov, hx⟩
+    by rw [Flg.inconsistent hf]; exact h.incons, h.imp.flg hf, h.ll.congr hll hrefs, hact, h.cont.trans hcov, hx,
+    by rw [hlvs]; exact h.levelsEmpty⟩
   · rw [invSAt_congr ha hft]; exact h.r0 c (hInDB c hc)
   · rw [eTr] at hq; rw [eL, eP]; exact h.ord q l hq
   · rw [hl] at hj2; rw [hfd, eT, eL]; exact h.fd j hj1 hj2
@@ -223,7 +225,7 @@ theorem VB.garbage {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (h : VB Φ s0 
           unfold BinWatched entries watchesOf at *; rw [G.watches]; exact hab
       · unfold RootTrue IsTrue lvl at *; rw [f1]; exact hl
     · exact hcov
-  refine h.arena_sub f1 G.watches f6 f12 f3 f4 f5 (lf_frameDecision G.lf) G.flg G.layout G.refs G.arena
+  refine h.arena_sub f1 G.watches f6 f12 f3 f4 f5 (lf_frameDecision G.lf) (lf_frameUsed G.lf) (lf_levels G.lf) G.flg G.layout G.refs G.arena
     (fun r hr => ((G.live r).mp hr).1) (fun l hl hl0 hb hnd => ?_) hact f8 hcont
     (h.x.of_new (lfTuple_li G.lf) (fun r hr => ⟨((G.live r).mp hr).1, G.red r ((G.live r).mp hr).1.1⟩)
       (fun x hx => by rw [G.refs]; exact hx) (fun c hc => Or.inl (hInDB c hc)))
@@ -427,7 +429,7 @@ theorem vivifySubsumed_spec {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (h : 
       · have hr1 : r ∈ u.arena.chain 0 u.arena.sizeWards := by
           show r ∈ u.refsL; rw [G.refs]; exact hsub.1.1
         have hA := promoteClause_af u r (u.arena.glue cand) G.layout hr1
-        exact ⟨hV1.of_af hA, hK1.trans (KeepA.of_af hA (promoteClause_asg _ _ _) (promoteClause_ana _ _ _))⟩
+        exact ⟨hV1.of_af hA (anaSide_levels (promoteClause_ana _ _ _)), hK1.trans (KeepA.of_af hA (promoteClause_asg _ _ _) (promoteClause_ana _ _ _))⟩
       · exact ⟨hV1, hK1⟩
   rw [ite_eq_right hred]
   have hred' : t.arena.redundant cand = false := by simpa using hred
@@ -482,6 +484,14 @@ theorem vivifySubsumed_spec {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (h : 
   have wfd : w.frameDecision = t.frameDecision := by
     have e1 := congrArg Solver.frameDecision P1
     have e2 := lf_frameDecision G.lf
+    exact e1.trans e2
+  have wfu : w.frameUsed = t.frameUsed := by
+    have e1 := congrArg Solver.frameUsed P1
+    have e2 := lf_frameUsed G.lf
+    exact e1.trans e2
+  have wlv : w.levels = t.levels := by
+    have e1 := congrArg Solver.levels P1
+    have e2 := lf_levels G.lf
     exact e1.trans e2
   have wf : Flg w = Flg t := (congrArg Flg P1).trans G.flg
   have wan : anaSide w = anaSide { t with lastIrredundant := w.lastIrredundant } :=
@@ -563,7 +573,7 @@ theorem vivifySubsumed_spec {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (h : 
       exact h.x.fr.le c (hwl c hc).1 (by rw [← hwr c hc hne]; exact hcr)
     · rw [P6]; show u1.firstReducible = INVALID_REF ∨ u1.firstReducible ∈ w.refsL
       rw [LKey.fr hk1, wrefs]; exact h.x.fr.bnd
-  refine ⟨h.arena_sub wa ww wd wv wl wft wp wfd wf (by rw [wA]; exact H.layout) wrefs wcl
+  refine ⟨h.arena_sub wa ww wd wv wl wft wp wfd wfu wlv wf (by rw [wA]; exact H.layout) wrefs wcl
     (fun x hx => ((G.live x).mp ((wlive x).mp hx)).1) (fun l hl hl0 hb hnd => ?_) hact wll hcont hxw,
     ⟨wa, wan, wm, wl, wp, wft, wrefs⟩⟩
   obtain ⟨_, hlive, _⟩ : t.binOf l = false ∧ t.LiveRef (t.reasonOf l) ∧ _ := by

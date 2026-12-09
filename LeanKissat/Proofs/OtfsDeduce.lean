@@ -699,7 +699,7 @@ theorem deduceLoop_specO {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : Nat} 
       have h1' : unres = 1 := by simpa using h1
       subst h1'
       refine Or.inl ⟨rfl, Or.inr ⟨⟨AF.trans_left h.af af_rfl, ⟨uip, ?_, huT, huip.2, huip.1⟩, ?_, ?_,
-        h.others, h.list⟩, fun i hi => hi⟩⟩
+        h.others, h.list, fun y hy => by rw [view_set_drop_one] at hy; exact h.cin y hy⟩, fun i hi => hi⟩⟩
       · rw [U32Vec.view_set!]
         have : 0 < s.clause.view.length := by have := h.csize; simp; omega
         rw [List.getElem?_set_self this]
@@ -889,13 +889,14 @@ theorem deduceFirstUip_specO {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CR
   have hna : ∀ i, s2.isAnalyzed i = false := by
     intro i; show s2.abit i ABits.analyzed = false; rw [a2]; exact h.clean i _ (Or.inl rfl)
   have hD2 : DInv s L s2 s.trailL.length 0 := by
-    refine ⟨f2, by rw [c2]; simp, ?_, ?_, ?_, ?_, Nat.le_refl _, ?_, ?_⟩
+    refine ⟨f2, by rw [c2]; simp, ?_, ?_, ?_, ?_, Nat.le_refl _, ?_, ?_, ?_⟩
     · intro y hy; rw [hcl] at hy; simp at hy
     · intro y _ _ ha; rw [hna] at ha; exact absurd ha (by simp)
     · intro i ha; rw [hna] at ha; exact absurd ha (by simp)
     · unfold pendCount; symm; rw [List.countP_eq_zero]; intro x _; unfold anaP; rw [hna]; simp
     · intro i b hb'; rw [a2]; exact h.clean i b (Or.inr hb')
     · intro i ha; rw [hna] at ha; exact absurd ha (by simp)
+    · intro y hy; rw [hcl] at hy; simp at hy
   have hC2 : DCnt s2 0 := by
     refine ⟨?_, by rw [hcl]; simp⟩
     rw [hcl, ← hs2]; rfl

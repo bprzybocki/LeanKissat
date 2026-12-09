@@ -507,7 +507,7 @@ theorem bin_next {Φ : (Nat → Bool) → Prop} {s : Solver} {L P p : Nat} {uip 
       rw [hcl _ b2.1] at hx
       exact (eA _ _).mpr (b4 x hx hxl)
   have hinvA : SInvA Φ t := by
-    refine ⟨core_congr F.asg F.vars hs.core, levelOK_congr F.asg F.level F.frameTrail F.propagate hs.levelOK F.frameDecision, hWt,
+    refine ⟨core_congr F.asg F.vars hs.core, levelOK_congr F.asg F.level F.frameTrail F.propagate hs.levelOK F.frameDecision F.frameUsed F.levels, hWt,
       hlay, fun l htl hll => ?_, rootImplied_transfer F.asg hs.roots, ?_, fun d hd => ?_, hs.binImp.congr F.asg⟩
     · rw [eT] at htl; rw [eL] at hll
       unfold ReasonAtA
@@ -579,7 +579,7 @@ theorem bin_next {Φ : (Nat → Bool) → Prop} {s : Solver} {L P p : Nat} {uip 
     intro d hd
     have hlvt : t.level.toNat = L := by rw [F.level, hlev]
     have hc := core_congr F.asg F.vars hs.core
-    have hlo := levelOK_congr F.asg F.level F.frameTrail F.propagate hs.levelOK F.frameDecision
+    have hlo := levelOK_congr F.asg F.level F.frameTrail F.propagate hs.levelOK F.frameDecision F.frameUsed F.levels
     obtain ⟨y, hy, hyL⟩ := hhasL
     rw [hab] at hy
     have key : ∀ x z, (x = a ∧ z = b) ∨ (x = b ∧ z = a) → t.InvSAt (t.framesL[L - 1]!) [x, z] := by

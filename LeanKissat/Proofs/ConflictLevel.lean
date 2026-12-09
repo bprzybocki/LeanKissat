@@ -393,6 +393,8 @@ theorem conflict_move {Φ : (Nat → Bool) → Prop} {s t : Solver} {c : CRef} {
     have eFr : t2.framesL = t.framesL := by unfold framesL; rw [mr.frameTrail]
     have hinv2 : SInvA Φ t2 := by
       have _hfd := mr.frameDecision
+      have _hfu := mr.frameUsed
+      have _hlv := anaSide_levels mr.ana
       apply sinv_extendA (s := t) M.inv mr.asg mr.vars mr.level mr.frameTrail mr.propagate mr.ws mr.layout
         (by unfold refsL; exact mr.write.chain) ?_ ?_ ?_
       · intro x hx y

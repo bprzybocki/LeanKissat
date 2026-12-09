@@ -265,8 +265,8 @@ theorem bumpAnalyzed_frame (s : Solver) :
     AF s.bumpAnalyzed { s with queue := s.bumpAnalyzed.queue, scores := s.bumpAnalyzed.scores } ∧ anaSide s.bumpAnalyzed = anaSide s ∧ (∀ i b, s.bumpAnalyzed.abit i b = s.abit i b) ∧
     Same s.bumpAnalyzed s := by
   rcases bumpAnalyzed_cases s with ⟨q, e⟩ | ⟨h, f, e⟩
-  · rw [e]; exact ⟨af_rfl, rfl, fun _ _ => rfl, ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩⟩
-  · rw [e]; exact ⟨af_rfl, rfl, fun _ _ => rfl, ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩⟩
+  · rw [e]; exact ⟨af_rfl, rfl, fun _ _ => rfl, ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩⟩
+  · rw [e]; exact ⟨af_rfl, rfl, fun _ _ => rfl, ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩⟩
 
 theorem finishAnalysis_spec (s : Solver) (hl : Listed s) :
     AF s.finishAnalysis { s with queue := s.finishAnalysis.queue, scores := s.finishAnalysis.scores } ∧ (∀ i, s.finishAnalysis.isAnalyzed i = false) ∧
@@ -344,8 +344,54 @@ structure AOut (Φ : (Nat → Bool) → Prop) (s0 t : Solver) : Prop where
   act : ActInv s0 → ActInv t
   x : XInv s0 → XInv t
   stable : t.stable = s0.stable
+  /-- `reset_levels` -/
+  levelsEmpty : t.levels.size = 0
 
 /-- Resetting after learning. -/
+theorem zeroUsed_size (levels : U32Vec) (n : Nat) : ∀ (fu : U32Vec) (i : Nat),
+    (zeroUsed levels fu i n).size = fu.size := by
+  intro fu i
+  fun_induction zeroUsed levels fu i n with
+  | case1 fu i hi ih => rw [ih]; simp
+  | case2 => rfl
+
+/-- `zeroUsed` keeps a nonzero counter only off the cleared levels. -/
+theorem zeroUsed_get (levels : U32Vec) (n v : Nat) : ∀ (fu : U32Vec) (i : Nat),
+    (zeroUsed levels fu i n).get! v ≠ 0 → fu.get! v ≠ 0 ∧ ∀ j, i ≤ j → j < n → (levels.get! j).toNat ≠ v := by
+  intro fu i
+  fun_induction zeroUsed levels fu i n with
+  | case1 fu i hi ih =>
+    intro h
+    obtain ⟨h1, h2⟩ := ih h
+    rw [U32Vec.get!_set!] at h1
+    split at h1
+    · exact absurd rfl h1
+    · rename_i hne
+      refine ⟨h1, fun j hj1 hj2 => ?_⟩
+      by_cases e : j = i
+      · subst e
+        intro e'
+        refine hne ⟨e', Classical.byContradiction fun hv => h1 ?_⟩
+        rw [U32Vec.get!_eq, dite_eq_right hv]
+      · exact h2 j (by omega) hj2
+  | case2 => intro h; exact ⟨h, fun j hj1 hj2 => by omega⟩
+
+/-- `reset_levels` clears every counted level, so no counter stays nonzero. -/
+theorem resetLevels_usedIn (s : Solver) (h : s.UsedIn) : s.resetLevels.UsedIn := by
+  intro v hv
+  exfalso
+  obtain ⟨h1, h2⟩ := zeroUsed_get s.levels s.levels.size v s.frameUsed 0 hv
+  obtain ⟨y, hy, e⟩ := List.mem_map.mp (h v h1)
+  obtain ⟨j, hj, hjy⟩ := mem_view_pos _ _ hy
+  exact h2 j (Nat.zero_le _) hj (by rw [hjy, e])
+
+theorem resetLevels_af (s : Solver) : AF s.resetLevels s :=
+  ⟨rfl, rfl, rfl, rfl, rfl, fun _ => rfl, rfl, Arena.Same.refl _, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
+    zeroUsed_size _ _ _ _, resetLevels_usedIn s⟩
+
+theorem resetLevels_levels (s : Solver) : s.resetLevels.levels.size = 0 := by
+  unfold resetLevels; simp [U32Vec.clear, U32Vec.size_shrink]
+
 theorem resetAnalysis_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInv Φ s) (hinv : ∀ c, s.InDB c → s.InvS c)
     (hl : Listed s) (hother : ∀ i b, (b = ABits.poisoned ∨ b = ABits.shrinkable) → s.abit i b = false) :
     AOut Φ s s.resetAnalysisButNotAnalyzedLiterals ∧
@@ -355,21 +401,23 @@ theorem resetAnalysis_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SIn
   obtain ⟨r1, r2, r3, _, r5, r6, r7, _⟩ := resetRemovable_spec s hl
   unfold resetAnalysisButNotAnalyzedLiterals
   generalize s.resetRemovable = s1 at r1 r2 r3 r5 r6 r7
-  have e : AF ({ s1.resetLevels with clause := s1.resetLevels.clause.clear } : Solver) s1 := by
-    unfold resetLevels; exact af_rfl
+  have e : AF ({ s1.resetLevels with clause := s1.resetLevels.clause.clear } : Solver) s1 :=
+    AF.trans (b := s1.resetLevels) af_rfl (resetLevels_af s1)
   have hab : ∀ i b, ({ s1.resetLevels with clause := s1.resetLevels.clause.clear } : Solver).abit i b = s1.abit i b := by
     intro i b; unfold resetLevels; rfl
   have hana2 : ({ s1.resetLevels with clause := s1.resetLevels.clause.clear } : Solver).analyzed = s1.analyzed := by
     unfold resetLevels; rfl
   have hcl2 : ({ s1.resetLevels with clause := s1.resetLevels.clause.clear } : Solver).clause.size = 0 := by
     unfold resetLevels; simp [U32Vec.clear, U32Vec.size_shrink]
-  generalize ({ s1.resetLevels with clause := s1.resetLevels.clause.clear } : Solver) = s2 at e hab hana2 hcl2
+  have hlv2 : ({ s1.resetLevels with clause := s1.resetLevels.clause.clear } : Solver).levels.size = 0 :=
+    resetLevels_levels s1
+  generalize ({ s1.resetLevels with clause := s1.resetLevels.clause.clear } : Solver) = s2 at e hab hana2 hcl2 hlv2
   have hAF : AF s2 s := e.trans r1
   have hbit : ∀ i b, AnaBit b → b ≠ ABits.removable → s2.abit i b = s.abit i b := by
     intro i b hb hne; rw [hab, r3 i b hne hb]
   have hrem : ∀ i, s2.abit i ABits.removable = false := by intro i; rw [hab]; exact r2 i
   refine ⟨⟨hAF.sinv hs, fun c hc => ?_, ?_, fun i b hb' => ?_, hcl2, hAF.flg, hAF.irrMono, hAF.marks, fun hl => hl.congr hAF.ll hAF.refsL,
-    fun r hr => by rw [hAF.refsL]; exact hr, ActInv.of_key hAF.actKey, XInv.of_af hAF, hAF.stable⟩,
+    fun r hr => by rw [hAF.refsL]; exact hr, ActInv.of_key hAF.actKey, XInv.of_af hAF, hAF.stable, hlv2⟩,
     fun i => hbit i _ anaBit_analyzed (by decide),
     by rw [hana2, r5], hAF⟩
   · unfold InvS; rw [hAF.invSAt, hAF.propagate]; exact hinv c ((hAF.inDB c).mp hc)
@@ -656,7 +704,7 @@ theorem learnDeduced_of {Φ : (Nat → Bool) → Prop} {s0 : Solver} {c : CRef} 
         have hy' := M.lits y hy
         rw [M.af.act]; exact act_of_false ha.core hb.inv.core (hb.valid_false hy'.1) hy'.1 hy'.2)
         (ActInv.of_key M.af.actKey ha)), fun hx => r.x (lo.x (XInv.of_af M.af hx)),
-      r.stable.trans (lo.stable.trans M.af.stable)⟩
+      r.stable.trans (lo.stable.trans M.af.stable), r.levelsEmpty⟩
 
 theorem learnDeduced_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {c : CRef} {L : Nat} (hA : APre Φ s0 c L)
     (hS0 : SInvA Φ s0) (hst0 : StaleOK s0) (hP : ∀ d, s0.InDB d → s0.InvSAt (s0.framesL[L - 1]!) d) (hw : s0.watching = true)
@@ -680,6 +728,7 @@ structure AStepPre (Φ : (Nat → Bool) → Prop) (s : Solver) (c : CRef) : Prop
   clauseEmpty : s.clause.size = 0
   marks : MarksClean s
   ll : LLOK s
+  levelsEmpty : s.levels.size = 0
 
 /-- The search invariants after a successful analysis. -/
 structure CleanOut (Φ : (Nat → Bool) → Prop) (s0 t : Solver) : Prop where
@@ -695,6 +744,7 @@ structure CleanOut (Φ : (Nat → Bool) → Prop) (s0 t : Solver) : Prop where
   act : ActInv s0 → ActInv t
   x : XInv s0 → XInv t
   stable : t.stable = s0.stable
+  levelsEmpty : t.levels.size = 0
 
 theorem finish_flags (s : Solver) :
     s.finishAnalysis.overflowed = s.overflowed ∧ s.finishAnalysis.outOfResources = s.outOfResources := by
@@ -720,9 +770,9 @@ theorem listed_of_clean {s : Solver} (h : ∀ i b, AnaBit b → s.abit i b = fal
 
 /-- The finishing step turns an analysis result into a clean state. -/
 theorem finish_clean {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (h : AOut Φ s0 t) : CleanOut Φ s0 t.finishAnalysis := by
-  obtain ⟨f1, f2, f3, f4, _, f6⟩ := finishAnalysis_spec t h.listed
+  obtain ⟨f1, f2, f3, f4, f5, f6⟩ := finishAnalysis_spec t h.listed
   generalize hm : ({ t with queue := t.finishAnalysis.queue, scores := t.finishAnalysis.scores } : Solver) = m at f1
-  have hS : Same m t := by rw [← hm]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  have hS : Same m t := by rw [← hm]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   have hflg : Flg m = Flg t := by rw [← hm]; rfl
   have hmk : m.marks = t.marks := by rw [← hm]
   have hll : m.lastLearned = t.lastLearned := by rw [← hm]
@@ -735,7 +785,8 @@ theorem finish_clean {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (h : AOut Φ
     f1.marks.trans (hmk.trans h.marks), fun hl => (h.ll hl).congr (f1.ll.trans hll) (f1.refsL.trans hrf),
     fun r hr => by rw [f1.refsL, hrf]; exact h.refs r hr, fun ha => ActInv.of_key f1.actKey (hact (h.act ha)),
     fun hx => XInv.of_af f1 ((h.x hx).congr (s := t) hS.arena hS.watches (by rw [← hm])),
-    f1.stable.trans ((show m.stable = t.stable by rw [← hm]).trans h.stable)⟩
+    f1.stable.trans ((show m.stable = t.stable by rw [← hm]).trans h.stable),
+    by rw [show t.finishAnalysis.levels = t.levels from congrArg (fun x => x.2.2.2.2.1) f5]; exact h.levelsEmpty⟩
   · unfold InvS; rw [f1.invSAt, f6, hS.invSAt]
     exact h.invS c ((hS.inDB c).mp ((f1.inDB c).mp hc))
   · by_cases e : b = ABits.analyzed
@@ -786,15 +837,16 @@ theorem resetAnalysis_af (s : Solver) (hl : Listed s) :
     AF s.resetAnalysisButNotAnalyzedLiterals s ∧ s.resetAnalysisButNotAnalyzedLiterals.clause.size = 0 ∧
     (∀ i, s.resetAnalysisButNotAnalyzedLiterals.abit i ABits.removable = false) ∧
     (∀ i b, AnaBit b → b ≠ ABits.removable → s.resetAnalysisButNotAnalyzedLiterals.abit i b = s.abit i b) ∧
-    s.resetAnalysisButNotAnalyzedLiterals.analyzed = s.analyzed := by
+    s.resetAnalysisButNotAnalyzedLiterals.analyzed = s.analyzed ∧
+    s.resetAnalysisButNotAnalyzedLiterals.levels.size = 0 := by
   obtain ⟨r1, r2, r3, _, r5, _, _, _⟩ := resetRemovable_spec s hl
   unfold resetAnalysisButNotAnalyzedLiterals
   generalize s.resetRemovable = s1 at r1 r2 r3 r5
-  have e : AF ({ s1.resetLevels with clause := s1.resetLevels.clause.clear } : Solver) s1 := by
-    unfold resetLevels; exact af_rfl
+  have e : AF ({ s1.resetLevels with clause := s1.resetLevels.clause.clear } : Solver) s1 :=
+    AF.trans (b := s1.resetLevels) af_rfl (resetLevels_af s1)
   refine ⟨e.trans r1, by unfold resetLevels; simp [U32Vec.clear, U32Vec.size_shrink], fun i => by
     unfold resetLevels; exact r2 i, fun i b hb hne => by unfold resetLevels; exact r3 i b hne hb, by
-    unfold resetLevels; exact r5⟩
+    unfold resetLevels; exact r5, resetLevels_levels s1⟩
 
 theorem incConflicts_af (s : Solver) : AF (INC! s conflicts) s := af_rfl
 
@@ -829,7 +881,7 @@ theorem CRel.trans {a b c : Solver} (h1 : CRel a b) (h2 : CRel b c) : CRel a c :
 theorem CRel.cleanOut {Φ : (Nat → Bool) → Prop} {s t u : Solver} (h1 : CRel s t) (h2 : CleanOut Φ t u) : CleanOut Φ s u :=
   ⟨h2.inv, h2.invS, h2.clean, h2.clauseEmpty, h2.incons.trans h1.incons, h1.mono.trans h2.mono,
    h2.marks.trans h1.marks, fun h => h2.ll (h1.ll h), fun r hr => h2.refs r (h1.refs r hr), fun h => h2.act (h1.act h),
-   fun h => h2.x (h1.x h), h2.stable.trans h1.stable⟩
+   fun h => h2.x (h1.x h), h2.stable.trans h1.stable, h2.levelsEmpty⟩
 
 theorem AF.crel {t s : Solver} (h : AF t s) : CRel s t :=
   ⟨h.flg, h.irrMono, h.marks, fun hl => hl.congr h.ll h.refsL, fun r hr => by rw [h.refsL]; exact hr,
@@ -848,9 +900,9 @@ theorem otfs_finish {Φ : (Nat → Bool) → Prop} {s3 t : Solver} {c : CRef} {L
     (hlisted : Listed t) (hoth : ∀ i b, (b = ABits.poisoned ∨ b = ABits.shrinkable) → t.abit i b = false)
     (hmk : MarksClean t) (hll : LLOK t) :
     AStepPre Φ (otfsNext t) c ∧ CRel t (otfsNext t) := by
-  obtain ⟨r1, r2, r3, r4, r5⟩ := resetAnalysis_af t hlisted
+  obtain ⟨r1, r2, r3, r4, r5, r6⟩ := resetAnalysis_af t hlisted
   unfold otfsNext
-  generalize t.resetAnalysisButNotAnalyzedLiterals = t5 at r1 r2 r3 r4 r5
+  generalize t.resetAnalysisButNotAnalyzedLiterals = t5 at r1 r2 r3 r4 r5 r6
   -- the bits after the reset
   have hb5 : ∀ i b, AnaBit b → t5.abit i b = true → b = ABits.analyzed ∧ t.isAnalyzed i = true := by
     intro i b hb hi
@@ -882,9 +934,12 @@ theorem otfs_finish {Φ : (Nat → Bool) → Prop} {s3 t : Solver} {c : CRef} {L
   have hab7 : ∀ i b, t7.abit i b = t5.abit i b := by intro i b; unfold abit abits; rw [a7asg]
   have hl7 : Listed t7 := Listed.of_le hl5 (fun i b _ h' => by rw [← hab7]; exact h')
     (by rw [anaRest_of_ana a7ana])
-  obtain ⟨f1, f2, f3, f4, _, _⟩ := finishAnalysis_spec t7 hl7
+  obtain ⟨f1, f2, f3, f4, f5, _⟩ := finishAnalysis_spec t7 hl7
+  have hlv7 : t7.finishAnalysis.levels.size = 0 := by
+    rw [show t7.finishAnalysis.levels = t7.levels from congrArg (fun x => x.2.2.2.2.1) f5, anaSide_levels a7ana]
+    exact r6
   generalize hm : ({ t7 with queue := t7.finishAnalysis.queue, scores := t7.finishAnalysis.scores } : Solver) = m at f1
-  have hS : Same m t7 := by rw [← hm]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  have hS : Same m t7 := by rw [← hm]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   have hmc : m.conflictLit0 = t7.conflictLit0 ∧ m.conflictLit1 = t7.conflictLit1 := by rw [← hm]; exact ⟨rfl, rfl⟩
   -- the invariants for `t7`, `m` and the result
   have hinv7 := A7.sinvA N.inv
@@ -918,7 +973,7 @@ theorem otfs_finish {Φ : (Nat → Bool) → Prop} {s3 t : Solver} {c : CRef} {L
   refine ⟨⟨⟨hinvu, f1.staleOK (hS.staleOK hst7), f1.staleC hcfm hstpm, f1.conflictOK hcfm,
     ⟨_, hfr2, fun d hd => ?_⟩, by rw [f1.level, hS.level, A7.level]; exact hlt,
     by rw [f1.watching, show m.watching = t7.watching by rw [← hm], A7.watching]; exact hw⟩,
-    fun i b hb => ?_, ?_, hmk.congr hcr.marks (Flg.vars hcr.incons), hcr.ll hll⟩, hcr⟩
+    fun i b hb => ?_, ?_, hmk.congr hcr.marks (Flg.vars hcr.incons), hcr.ll hll, hlv7⟩, hcr⟩
   · rw [← hfr1, show t7.finishAnalysis.framesL = t.framesL by unfold framesL; rw [f1.frameTrail, hS.frameTrail, A7.frameTrail],
       f1.invSAt, hS.invSAt, A7.invSAt]
     exact N.invP d ((A7.inDB d).mp ((hS.inDB d).mp ((f1.inDB d).mp hd)))
@@ -975,7 +1030,7 @@ theorem analyzeStep_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} 
         (by rcases hb with rfl | rfl | rfl <;> simp [AnaBit]), by rw [hcl]; exact h.clauseEmpty, hinc, lo.mono,
         lo.marks, lo.ll, lo.refs, lo.act (fun y hy => by
           rw [show s.clause.view = [] from List.eq_nil_of_length_eq_zero (by simp [h.clauseEmpty])] at hy
-          simp at hy), lo.x, lo.stable⟩
+          simp at hy), lo.x, lo.stable, by rw [anaRest_levels lo.rest]; exact h.levelsEmpty⟩
     · have : forced = false := h1; rw [this] at hf; exact absurd hf (by simp)
   rename_i hf
   have hff : forced = false := by simpa using hf
@@ -1026,7 +1081,8 @@ theorem analyzeStep_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} 
         hap.mono.trans fo.mono, fo.marks.trans hap.marks,
         fun hl => hl.congr (fo.ll.trans hap.ll) (by rw [fo.refs, hap.refs]),
         fun r hr => by rw [fo.refs, hap.refs]; exact hr, fun ha => fo.act (hap.act ha), fun hx => fo.x (hap.x hx),
-        fo.stable.trans hap.stable⟩
+        fo.stable.trans hap.stable,
+        by rw [analyzeFailedLiteral_levels, anaSide_levels hap.ana]; exact h.levelsEmpty⟩
   · -- first-UIP deduction
     rename_i h1
     have hL2 : 2 ≤ cl.toNat := by
@@ -1090,7 +1146,7 @@ namespace Solver
 open Arena
 
 theorem modifyAverages_quiet (s : Solver) (f : Averages → Averages) : Quiet (s.modifyAverages f) s :=
-  ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, ⟨rfl, rfl, rfl, rfl⟩⟩
+  ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, ⟨rfl, rfl, rfl, rfl⟩⟩
 
 theorem Quiet.astepPre {Φ : (Nat → Bool) → Prop} {s t : Solver} {c : CRef} (h : AStepPre Φ s c) (hq : Quiet t s)
     (hc01 : t.conflictLit0 = s.conflictLit0 ∧ t.conflictLit1 = s.conflictLit1) : AStepPre Φ t c := by
@@ -1115,7 +1171,8 @@ theorem Quiet.astepPre {Φ : (Nat → Bool) → Prop} {s t : Solver} {c : CRef} 
   obtain ⟨P, hPle, hPinv⟩ := hcp.wi
   refine ⟨⟨hS.sinvA hcp.inv, hS.staleOK hcp.stale, hcp.stp.same hS.same' hc01, hconf, ⟨P, ?_, fun d hd => ?_⟩, by rw [hS.level]; exact hcp.levelLt, by rw [hw]; exact hcp.watching⟩,
     fun i b hb => by rw [hq.abit]; exact h.clean i b hb, by rw [hq.clause]; exact h.clauseEmpty,
-    h.marks.congr hq.marks hS.vars, h.ll.congr hq.ll (by unfold refsL; rw [hS.arena])⟩
+    h.marks.congr hq.marks hS.vars, h.ll.congr hq.ll (by unfold refsL; rw [hS.arena]),
+    by rw [hS.levels]; exact h.levelsEmpty⟩
   · rw [show t.framesL = s.framesL by unfold framesL; rw [hS.frameTrail]]; exact hPle
   · rw [invSAt_congr hS.asg hS.frameTrail]; exact hPinv d ((hS.inDB d).mp hd)
 

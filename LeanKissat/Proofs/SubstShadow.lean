@@ -116,7 +116,7 @@ theorem searchInv_bin' {Φ : (Nat → Bool) → Prop} {Y T : Solver} (hY : Searc
     · exact absurd hr (hnl r)
     · exact h
   have hlv : T.level = 0 := by rw [hS]; exact hl0
-  have hL : T.LevelOK := levelOK_congr hA (by rw [hS]) (by rw [hS]) (by rw [hS]) hY.inv.levelOK (by rw [hS])
+  have hL : T.LevelOK := levelOK_congr hA (by rw [hS]) (by rw [hS]) (by rw [hS]) hY.inv.levelOK (by rw [hS]) (by rw [hS]) (by rw [hS])
   have hcore : T.Core := core_congr hA hV hY.inv.core
   have hvac : ∀ l, T.IsTrue l → ¬ 0 < T.lvl l := by
     intro l ht hp; have := hL.trueLe l ht; rw [hlv] at this; simp at this; omega
@@ -151,7 +151,8 @@ theorem searchInv_bin' {Φ : (Nat → Bool) → Prop} {Y T : Solver} (hY : Searc
     by rw [hS]; exact hY.watching, hY.imp.congr (by rw [hS]) (by rw [hS]) hV (by rw [hS]) (by rw [hS]) (by rw [hS])
       (by rw [hS]) (by rw [hS]) (by rw [hS]),
     hY.marks.congr (by rw [hS]) hV, hll, hact',
-    ⟨fun r hr => absurd hr (hnl r), ⟨fun c hc => absurd hc (hnl c), hfr⟩, fun r hr => absurd hr (hnl r), hbt⟩⟩
+    ⟨fun r hr => absurd hr (hnl r), ⟨fun c hc => absurd hc (hnl c), hfr⟩, fun r hr => absurd hr (hnl r), hbt⟩,
+    by rw [show T.levels = Y.levels by rw [hS]]; exact hY.levelsEmpty⟩
   · have := hY.inv.rsizes; unfold ReasonSizes at *; rw [hA, hV, show T.trailL = Y.trailL by unfold trailL; rw [hA]]
     exact this
   · obtain ⟨a, b, hab', rfl⟩ := hdb c hc; exact himp a b hab'

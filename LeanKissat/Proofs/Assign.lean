@@ -140,6 +140,24 @@ theorem assign_arena (s : Solver) (probing : Bool) (level : UInt32) (binary : Bo
   unfold Solver.assign
   split <;> simp [markFixedLiteral_arena]
 
+theorem markFixedLiteral_levels (s : Solver) (lit : Lit) : (s.markFixedLiteral lit).levels = s.levels := by
+  simp [markFixedLiteral, deactivateVariable, setVarFlag]
+  split <;> rfl
+
+theorem markFixedLiteral_frameUsed (s : Solver) (lit : Lit) : (s.markFixedLiteral lit).frameUsed = s.frameUsed := by
+  simp [markFixedLiteral, deactivateVariable, setVarFlag]
+  split <;> rfl
+
+theorem assign_levels (s : Solver) (probing : Bool) (level : UInt32) (binary : Bool) (lit : Lit)
+    (reason : UInt32) : (s.assign probing level binary lit reason).levels = s.levels := by
+  unfold Solver.assign
+  split <;> simp [markFixedLiteral_levels]
+
+theorem assign_frameUsed (s : Solver) (probing : Bool) (level : UInt32) (binary : Bool) (lit : Lit)
+    (reason : UInt32) : (s.assign probing level binary lit reason).frameUsed = s.frameUsed := by
+  unfold Solver.assign
+  split <;> simp [markFixedLiteral_frameUsed]
+
 theorem assign_watches (s : Solver) (probing : Bool) (level : UInt32) (binary : Bool) (lit : Lit)
     (reason : UInt32) : (s.assign probing level binary lit reason).watches = s.watches := by
   unfold Solver.assign

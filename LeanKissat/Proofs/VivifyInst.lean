@@ -653,7 +653,7 @@ theorem instBinary_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {cand : Ref
   -- the state with the new clause
   obtain ⟨hC1, hC2, hC3⟩ := push2_spec p.clause a b
   generalize hCe : (p.clause.clear.push a).push b = C at hC1 hC2 hC3
-  have hVp' : VB Φ s0 { p with clause := C } := hVp.of_af (af_with_ac p p.analyzed C)
+  have hVp' : VB Φ s0 { p with clause := C } := hVp.of_af (af_with_ac p p.analyzed C) rfl
   have hnew : (if ({ p with clause := C } : Solver).arena.redundant cand = true then
       (({ p with clause := C } : Solver).newRedundantClause 1).2 else ({ p with clause := C } : Solver).newIrredundantClause.2) =
       ({ p with clause := C } : Solver).newBinaryClauseAux false true a b := by

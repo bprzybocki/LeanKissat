@@ -218,7 +218,7 @@ theorem garbage_step {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInv Φ s
   have hsinv : SInv Φ t := by
     refine ⟨core_congr tAsg (by rw [← ht]) hs.core, ?_, hws, by rw [tA]; exact G.layout hl, hreas, ?_, ?_,
       fun c hc => hs.db c (hdb c hc), hs.binImp.congr tAsg⟩
-    · exact levelOK_congr tAsg (by rw [← ht]) (by rw [← ht]) (by rw [← ht]) hs.levelOK (by rw [← ht])
+    · exact levelOK_congr tAsg (by rw [← ht]) (by rw [← ht]) (by rw [← ht]) hs.levelOK (by rw [← ht]) (by rw [← ht]) (by rw [← ht])
     · rw [← ht]; exact hs.roots
     · rw [← ht]; exact hs.rsizes
   refine ⟨hsinv, fun c hc => ?_, ?_, by rw [tA]; exact G, by rw [tA]; exact hg, hdb⟩
@@ -578,7 +578,7 @@ theorem SubInv.step {Φ : (Nat → Bool) → Prop} {t1 t : Solver} (h : SubInv �
   have hl := h.inv.layout
   generalize hu : t.markClauseAsGarbage c = u at g1 g2 g3 G eq g6 ⊢
   have hS : Same { u with lastLearned := u.lastLearned.set! i INVALID_REF } u :=
-    ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   have uAsg : u.asg = t.asg := by rw [eq]
   have uAna : anaSide u = anaSide t := by rw [eq]; rfl
   have uMk : u.marks = t.marks := by rw [eq]
@@ -631,7 +631,7 @@ theorem eager_spec {Φ : (Nat → Bool) → Prop} {t0 : Solver} {ref : Ref} (hs 
   refine id_bind_inv (P := EOut Φ t0) (Q := fun x => x = t1) rfl ?_
   intro x hx; subst hx
   -- facts on the marked state `x`
-  have hS1 : Same x t0 := by rw [m1]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  have hS1 : Same x t0 := by rw [m1]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   have x1 : x.clause = t0.clause := by rw [m1]
   have x2 : x.lastLearned = t0.lastLearned := by rw [m1]
   have x3 : anaSide x = anaSide t0 := by rw [m1]; rfl
@@ -738,7 +738,7 @@ theorem eager_spec {Φ : (Nat → Bool) → Prop} {t0 : Solver} {ref : Ref} (hs 
   obtain ⟨u1, u2, u3⟩ := unmarkLoop_spec t2
   generalize (forIn (m := Id) [:t2.clause.size] t2 (fun i (t : Solver) =>
       pure (ForInStep.yield { t with marks := t.marks.set! (t.clause.get! i).toNat 0 }))) = t3 at u1 u2 u3 ⊢
-  have hS3 : Same t3 t2 := by rw [u1]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  have hS3 : Same t3 t2 := by rw [u1]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   have hcl2 : t2.clause = t0.clause := by
     have := hP.ana.trans x3; simp only [anaSide, Prod.mk.injEq] at this; exact this.1
   have hmk3 : t3.marks = t0.marks := by
@@ -780,7 +780,7 @@ theorem eager_spec {Φ : (Nat → Bool) → Prop} {t0 : Solver} {ref : Ref} (hs 
       (by rw [u1])
   split
   · show EOut Φ t0 t3.flushLastLearned
-    have hS4 : Same t3.flushLastLearned t3 := by rw [flushLastLearned_eq]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    have hS4 : Same t3.flushLastLearned t3 := by rw [flushLastLearned_eq]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
     refine ⟨hS4.sinv hsinv3, fun c hc => ?_, hmono3.trans (IrrMono.of_eq hS4.asg hS4.arena hS4.watches),
       hS4.asg.trans hasg3, by rw [flushLastLearned_eq]; exact hana3, by rw [flushLastLearned_eq]; exact hmk3,
       by unfold refsL; rw [hS4.arena]; exact hrefs3, flushLastLearned_llok hll3 ?_, by rw [flushLastLearned_eq]; exact FQ.trans (t := t3) ⟨rfl, rfl, rfl, rfl, unitsKey_eq rfl rfl rfl rfl⟩ hflags3,
@@ -893,7 +893,7 @@ theorem LOut.trans_eout {Φ : (Nat → Bool) → Prop} {s t u : Solver} (h : LOu
 theorem LOut.insertLL {Φ : (Nat → Bool) → Prop} {s t : Solver} {r : Ref} (h : LOut Φ s t)
     (hr : r ∈ t.refsL) (hl : LLOK t) : LOut Φ s (t.insertLastLearned r) := by
   have hS : Same (t.insertLastLearned r) t := by
-    rw [insertLastLearned_eq]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    rw [insertLastLearned_eq]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   refine h.trans_eout ⟨hS.sinv h.inv, fun c hc => ?_, IrrMono.of_eq hS.asg hS.arena hS.watches, hS.asg,
     by rw [insertLastLearned_eq]; rfl, by rw [insertLastLearned_eq], by unfold refsL; rw [hS.arena],
     insertLastLearned_llok hr hl, by rw [insertLastLearned_eq]; exact ⟨rfl, rfl, rfl, rfl, unitsKey_eq rfl rfl rfl rfl⟩, fun c hc => (hS.inDB c).mp hc,

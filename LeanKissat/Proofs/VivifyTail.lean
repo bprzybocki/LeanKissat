@@ -204,7 +204,7 @@ theorem vivifyTail_spec {Φ : (Nat → Bool) → Prop} {s0 u : Solver} {levelAft
     exact Or.inr (Or.inl ⟨by rw [r2, hi], hu, by rw [r3, hl0]⟩)
   · -- the round state
     obtain ⟨x1, ⟨a, ea⟩, x3, x4⟩ := reset_spec w hA
-    have hVx : VB Φ s0 w.resetVivifyAnalyzed := hV.of_af x1
+    have hVx : VB Φ s0 w.resetVivifyAnalyzed := hV.of_af x1 (by rw [ea])
     have hclx : ∀ v b, AnaBit b → w.resetVivifyAnalyzed.abit v b = false := by
       intro v b hb
       by_cases e : b = ABits.analyzed

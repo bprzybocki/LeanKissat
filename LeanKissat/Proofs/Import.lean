@@ -30,6 +30,9 @@ structure Fresh (s : Solver) : Prop where
   unflushed : s.asg.unflushed = 0
   ext0 : s.extend = #[] ∧ s.extended = false ∧ s.etrail.size = 0 ∧ (∀ i, s.eliminated.get! i = 0) ∧
     s.eliminated.size = 0
+  frameUsed : s.frameUsed.size = 1
+  usedZero : ∀ j, s.frameUsed.get! j = 0
+  levels : s.levels.size = 0
 
 theorem Fresh.entries {s : Solver} (h : s.Fresh) (l : Lit) : s.entries l = [] := by
   unfold Solver.entries watchesOf
@@ -75,7 +78,8 @@ theorem Fresh.sinv {Φ : (Nat → Bool) → Prop} {s : Solver} (h : s.Fresh) :
       by rw [hFr, h.level]; rfl, fun f hf => by rw [hFr] at hf; simp at hf,
       by rw [hTr, h.propagate]; exact Nat.le_refl _, by rw [hFr]; simp, fun f hf => by rw [hFr] at hf; simp at hf,
       by rw [h.frameTrail]; exact Nat.le_refl _, by rw [h.frameDecision, h.frameTrail],
-      ⟨fun l e => absurd e (hT l), fun L h0 hL => absurd hL (by rw [h.level]; simp; omega)⟩⟩,
+      ⟨fun l e => absurd e (hT l), fun L h0 hL => absurd hL (by rw [h.level]; simp; omega)⟩,
+      by rw [h.frameUsed, h.frameTrail], fun v hv => absurd (h.usedZero v) hv⟩,
     ⟨fun l => by unfold watchesOf; have := h.watches l.toNat
                  rw [show ((s.watches[l.toNat]! : WVec)).data.toList = [] from
                    List.eq_nil_of_length_eq_zero (by simpa using this)]; trivial,
@@ -190,6 +194,8 @@ structure IFr (t s : Solver) : Prop where
   eliminated : t.eliminated = s.eliminated
   etrail : t.etrail = s.etrail
   fr : t.firstReducible = s.firstReducible
+  frameUsed : t.frameUsed = s.frameUsed
+  levels : t.levels = s.levels
 
 theorem IFr.refl (s : Solver) : IFr s s := by constructor <;> rfl
 theorem IFr.trans {a b c : Solver} (h1 : IFr a b) (h2 : IFr b c) : IFr a c :=
@@ -202,7 +208,8 @@ theorem IFr.trans {a b c : Solver} (h1 : IFr a b) (h2 : IFr b c) : IFr a c :=
    h1.ct.trans h2.ct, h1.csh.trans h2.csh, h1.overflowed.trans h2.overflowed,
    h1.outOfResources.trans h2.outOfResources, h1.notPorted.trans h2.notPorted, h1.ll.trans h2.ll,
    h1.queue.trans h2.queue, h1.scores.trans h2.scores, h1.extend.trans h2.extend, h1.extended.trans h2.extended,
- h1.eliminated.trans h2.eliminated, h1.etrail.trans h2.etrail, h1.fr.trans h2.fr⟩
+ h1.eliminated.trans h2.eliminated, h1.etrail.trans h2.etrail, h1.fr.trans h2.fr,
+ h1.frameUsed.trans h2.frameUsed, h1.levels.trans h2.levels⟩
 
 macro "ifr_rfl" : tactic => `(tactic| (constructor <;> rfl))
 
@@ -400,8 +407,10 @@ structure AFr (t s : Solver) : Prop where
   eliminated : t.eliminated = s.eliminated
   etrail : t.etrail = s.etrail
   li : LKey t = LKey s
+  frameUsed : t.frameUsed = s.frameUsed
+  levels : t.levels = s.levels
 
-theorem AFr.refl (s : Solver) : AFr s s := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+theorem AFr.refl (s : Solver) : AFr s s := by constructor <;> rfl
 theorem AFr.trans {a b c : Solver} (h1 : AFr a b) (h2 : AFr b c) : AFr a c :=
   ⟨h1.values.trans h2.values, h1.trail.trans h2.trail, h1.aLevel.trans h2.aLevel, h1.aReason.trans h2.aReason,
    h1.aBits.trans h2.aBits, h1.arena.trans h2.arena, h1.watches.trans h2.watches, h1.delayed.trans h2.delayed,
@@ -413,7 +422,8 @@ theorem AFr.trans {a b c : Solver} (h1 : AFr a b) (h2 : AFr b c) : AFr a c :=
    h1.cs.trans h2.cs, h1.ct.trans h2.ct, h1.csh.trans h2.csh, h1.overflowed.trans h2.overflowed,
    h1.outOfResources.trans h2.outOfResources, h1.notPorted.trans h2.notPorted, h1.probing.trans h2.probing,
    h1.ll.trans h2.ll, h1.unflushed.trans h2.unflushed, h1.exportMap.trans h2.exportMap, h1.extend.trans h2.extend,
-   h1.extended.trans h2.extended, h1.eliminated.trans h2.eliminated, h1.etrail.trans h2.etrail, h1.li.trans h2.li⟩
+   h1.extended.trans h2.extended, h1.eliminated.trans h2.eliminated, h1.etrail.trans h2.etrail, h1.li.trans h2.li,
+   h1.frameUsed.trans h2.frameUsed, h1.levels.trans h2.levels⟩
 
 macro "afr_rfl" : tactic => `(tactic| (constructor <;> rfl))
 
@@ -889,6 +899,10 @@ theorem init_reserve_spec (opts : Options) (n : Nat) (hn : n < 2 ^ 30) (ht : opt
   have i12 : s0.level = 0 := by rw [← hs0]; rfl
   have i13 : s0.frameTrail.size = 1 := by rw [← hs0]; rfl
   have i13d : s0.frameDecision.size = 1 := by rw [← hs0]; rfl
+  have i13u : s0.frameUsed.size = 1 := by rw [← hs0]; rfl
+  have i13z : ∀ j, s0.frameUsed.get! j = 0 := by
+    intro j; rw [← hs0]; show (U32Vec.empty.push 0).get! j = 0; rw [U32Vec.get!_push]; split <;> (try split) <;> rfl
+  have i13l : s0.levels.size = 0 := by rw [← hs0]; rfl
   have i14 : s0.propagate = 0 := by rw [← hs0]; rfl
   have i15 : s0.clause.size = 0 := by rw [← hs0]; rfl
   have i16 : s0.inconsistent = false := by rw [← hs0]; rfl
@@ -1048,7 +1062,9 @@ theorem init_reserve_spec (opts : Options) (n : Nat) (hn : n < 2 ^ 30) (ht : opt
     by rw [a1.delayed, m3.delayed, f2]; exact i11, by rw [a1.level, m3.level, f3]; exact i12,
     by rw [a1.frameTrail, m3.frameTrail, f4]; exact i13, by rw [a1.frameDecision, m3.frameDecision, f4d]; exact i13d,
     by rw [a1.propagate, m3.propagate, f5]; exact i14,
-    by rw [a1.unflushed, m3.asg]; exact G.unflushed, hext3⟩,
+    by rw [a1.unflushed, m3.asg]; exact G.unflushed, hext3, by rw [a1.frameUsed, m3.frameUsed, G.ifr.frameUsed]; exact i13u,
+    fun j => by rw [a1.frameUsed, m3.frameUsed, G.ifr.frameUsed]; exact i13z j,
+    by rw [a1.levels, m3.levels, G.ifr.levels]; exact i13l⟩,
     himp, hexp, hv3, a3, by rw [a1.options, m3.options, g1], by rw [a1.clause, m3.clause, f6]; exact i15,
     fun j => by rw [a1.marks, m3.marks]; exact G.marks j, by rw [a1.marks, m3.marks]; exact G.marksSize,
     by rw [a1.inconsistent, m3.inconsistent, f7]; exact i16, by rw [a1.watching, m3.watching, f8]; exact i17,
@@ -1084,6 +1100,10 @@ theorem init_reserve_lazy (opts : Options) (n : Nat) (hn : n < 2 ^ 30) (ht : opt
   have i12 : s0.level = 0 := by rw [← hs0]; rfl
   have i13 : s0.frameTrail.size = 1 := by rw [← hs0]; rfl
   have i13d : s0.frameDecision.size = 1 := by rw [← hs0]; rfl
+  have i13u : s0.frameUsed.size = 1 := by rw [← hs0]; rfl
+  have i13z : ∀ j, s0.frameUsed.get! j = 0 := by
+    intro j; rw [← hs0]; show (U32Vec.empty.push 0).get! j = 0; rw [U32Vec.get!_push]; split <;> (try split) <;> rfl
+  have i13l : s0.levels.size = 0 := by rw [← hs0]; rfl
   have i14 : s0.propagate = 0 := by rw [← hs0]; rfl
   have i15 : s0.clause.size = 0 := by rw [← hs0]; rfl
   have i16 : s0.inconsistent = false := by rw [← hs0]; rfl
@@ -1129,7 +1149,8 @@ theorem init_reserve_lazy (opts : Options) (n : Nat) (hn : n < 2 ^ 30) (ht : opt
       fun i => by
         have iE : s0.eliminated.size = 0 := by rw [← hs0]; rfl
         rw [G.ifr.eliminated]; exact ByteArray.get!_oob _ _ (by rw [iE]; omega),
-      by rw [G.ifr.eliminated, ← hs0]; rfl⟩⟩,
+      by rw [G.ifr.eliminated, ← hs0]; rfl⟩, by rw [G.ifr.frameUsed]; exact i13u,
+    fun j => by rw [G.ifr.frameUsed]; exact i13z j, by rw [G.ifr.levels]; exact i13l⟩,
     ⟨fun e he => absurd he (hnI e), fun e _ he => absurd he (hnI e)⟩, fun v hv => by rw [hv1] at hv; omega, hv1,
     fun v hv => absurd hv (by omega), g1,
     by rw [G.ifr.clause]; exact i15, G.marks, by omega, by rw [G.ifr.inconsistent]; exact i16,
@@ -1171,7 +1192,7 @@ theorem nlcTailG_quiet (t : Solver) (orig red : Bool) (res : Ref) (lits : U32Vec
   · split
     · unfold nlcFr
       split
-      · exact ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, ⟨rfl, rfl, rfl, rfl⟩⟩
+      · exact ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, ⟨rfl, rfl, rfl, rfl⟩⟩
       · exact Quiet.refl _
     · have := markAddedLiterals_quiet lits.toArray.toList t
       unfold markAddedLiterals; rw [Array.foldl_toList] at this
@@ -1236,6 +1257,8 @@ theorem newLargeClause_specG {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : S
   have f5 : t0.propagate = s.propagate := by rw [← hT]; rfl
   have f6 : t0.frameTrail = s.frameTrail := by rw [← hT]; rfl
   have _f6d : t0.frameDecision = s.frameDecision := by rw [← hT]; rfl
+  have _f6u : t0.frameUsed = s.frameUsed := by rw [← hT]; rfl
+  have _f6l : t0.levels = s.levels := by rw [← hT]; rfl
   have f7 : t0.vars = s.vars := by rw [← hT]; rfl
   have f8 : t0.options = s.options := by rw [← hT]; rfl
   have f9 : t0.marks = s.marks := by rw [← hT]; rfl
@@ -1265,11 +1288,11 @@ theorem newLargeClause_specG {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : S
     · intro l hl; simpa [RootTrue, IsTrue, lvl, f1] using hl
   obtain ⟨hq, hqm⟩ := nlcTailG_quiet t0 orig red res lits
   have hS0 : Same (nlcK t0 red res) t0 := by
-    unfold nlcK; split <;> exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    unfold nlcK; split <;> exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   have hS : Same (nlcTailG t0 orig red res lits) t0 := ⟨hq.same.asg.trans hS0.asg, hq.same.arena.trans hS0.arena,
     hq.same.watches.trans hS0.watches, hq.same.delayed.trans hS0.delayed, hq.same.vars.trans hS0.vars,
     hq.same.level.trans hS0.level, hq.same.frameTrail.trans hS0.frameTrail, hq.same.propagate.trans hS0.propagate,
-    hq.same.options.trans hS0.options, hq.same.frameDecision.trans hS0.frameDecision⟩
+    hq.same.options.trans hS0.options, hq.same.frameDecision.trans hS0.frameDecision, hq.same.frameUsed.trans hS0.frameUsed, hq.same.levels.trans hS0.levels⟩
   have f3' : anaSide (nlcK t0 red res) = anaSide (nlcK s red res) := by
     rw [← hT]; unfold nlcK; split <;> rfl
   refine ⟨hS.sinv hs0, ?_, ?_, ?_, fun c => (hS.inDB c).trans (hdb c), by rw [hS.asg, f1], by rw [hq.ana, f3'],
@@ -1304,7 +1327,7 @@ theorem newLargeClause_xinv {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SI
     rw [← hT]; exact ⟨rfl, rfl⟩
   obtain ⟨hq, -⟩ := nlcTailG_quiet t0 orig red res lits
   have hS0 : Same (nlcK t0 red res) t0 := by
-    unfold nlcK; split <;> exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    unfold nlcK; split <;> exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   have hSa : (nlcTailG t0 orig red res lits).arena = t0.arena := hq.same.arena.trans hS0.arena
   have hSw : (nlcTailG t0 orig red res lits).watches = t0.watches := hq.same.watches.trans hS0.watches
   have hk := anaSide_li hq.ana

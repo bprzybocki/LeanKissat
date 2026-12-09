@@ -456,10 +456,10 @@ theorem SearchInv.setFRL {s : Solver} (hs : SearchInv Φ s) (a b : Ref) (L : Arr
     (hx : XInv { s with firstReducible := a, lastIrredundant := b, lastLearned := L }) :
     SearchInv Φ { s with firstReducible := a, lastIrredundant := b, lastLearned := L } := by
   have hsame : Same { s with firstReducible := a, lastIrredundant := b, lastLearned := L } s :=
-    ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   exact ⟨hsame.sinv hs.inv, fun c hc => hs.invS c hc, fun i b hb => hs.clean i b hb, hs.clauseEmpty,
     hs.incons, hs.watching, hs.imp.congr rfl rfl rfl rfl, hs.marks, hL,
-    hs.act.of_dec rfl rfl rfl (fun _ => Iff.rfl) (DecStep.of_eq rfl rfl rfl) rfl rfl, hx⟩
+    hs.act.of_dec rfl rfl rfl (fun _ => Iff.rfl) (DecStep.of_eq rfl rfl rfl) rfl rfl, hx, hs.levelsEmpty⟩
 
 /-- `SearchInv.of_arena` with the last learned clauses given directly. -/
 theorem SearchInv.of_arena' {Y : Solver} (hY : SearchInv Φ Y) (hl0 : Y.level = 0)
@@ -631,7 +631,7 @@ theorem SInv.lowerProp {s : Solver} (hs : SInv Φ s) (hl0 : s.level = 0) {i : Na
   have hL := hs.levelOK
   refine Same'.sinv (t := { s with propagate := i }) (s := s) ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ hs
     ⟨hL.trueLe, hL.pushLe, hL.sorted, hL.len, fun f hf => ?_, h2, hL.strict, hL.framesLt, hL.frames0, hL.fsz,
-      hL.dec⟩
+      hL.dec, hL.usz, hL.uin⟩
   have hlen := hL.len
   rw [hl0] at hlen
   have : s.framesL = [] := List.eq_nil_of_length_eq_zero hlen

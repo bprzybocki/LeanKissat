@@ -35,6 +35,15 @@ theorem DecOK.of_eq {s t : Solver} (hT : t.IsTrue = s.IsTrue)
   · rw [hlev] at hL'
     rw [hF, hTr, hD, hL]; exact D2 L h0 hL'
 
+/-- The `used` counters of the frames are nonzero only on levels listed in `levels`: conflict
+  analysis increments `FRAME (level).used` and records the level when it was zero, and
+  `reset_levels` clears the listed counters (analyze.c). -/
+def UsedIn (s : Solver) : Prop := ∀ v, s.frameUsed.get! v ≠ 0 → v ∈ s.levels.view.map UInt32.toNat
+
+theorem UsedIn.congr {s t : Solver} (hu : t.frameUsed = s.frameUsed) (hl : t.levels = s.levels)
+    (h : s.UsedIn) : t.UsedIn := by
+  unfold UsedIn; rw [hu, hl]; exact h
+
 /-- Level bookkeeping (trail positions, frames, propagation pointer). -/
 structure LevelOK (s : Solver) : Prop where
   /-- true literals have level at most the current level -/
@@ -60,6 +69,10 @@ structure LevelOK (s : Solver) : Prop where
   fsz : s.frameDecision.size = s.frameTrail.size
   /-- the decisions are the literals at the frame starts -/
   dec : s.DecOK
+  /-- the `used` counters are parallel to the frames -/
+  usz : s.frameUsed.size = s.frameTrail.size
+  /-- the `used` counters are nonzero only on listed levels -/
+  uin : s.UsedIn
 
 /-- Positions at or after the propagation pointer were pushed at the current level. -/
 theorem LevelOK.pushLevel_cur {s : Solver} (h : s.LevelOK) {p : Nat} (hp : s.propagate ≤ p) :

@@ -318,12 +318,10 @@ def shrinkAlongLarge (s : Solver) (level : UInt32) (uip : Lit) (ref : Ref) : Nat
 def shrinkAlongReason (s : Solver) (level : UInt32) (uip : Lit) (resolveLarge : Bool) :
     Nat × Bool × Solver :=
   let idx := IDX uip
-  if s.reasonIdx idx == DECISION_REASON then (0, true, s)  -- checked assertion: never a decision
-  else if s.isBinaryReason idx then
+  if s.isBinaryReason idx then
     let (tmp, s) := s.shrinkLiteral level (s.reasonIdx idx)
-    -- C ignores `tmp < 0` here: a binary reason literal is always on the same level, so
-    -- `shrink_literal` cannot fail; failing explicitly keeps the result sound regardless.
-    ((if tmp > 0 then 1 else 0), Decidable.decide (tmp < 0), s)
+    -- `shrink_along_binary` ignores `tmp < 0`: the reason literal is on the level of `uip`
+    ((if tmp > 0 then 1 else 0), false, s)
   else if resolveLarge then s.shrinkAlongLarge level uip (s.reasonIdx idx)
   else (0, true, s)
 
@@ -391,10 +389,7 @@ def shrinkBlock (s : Solver) (beginBlock endBlock : Nat) (level : UInt32) (maxTr
   if !(Decidable.decide (maxTrail < s.asg.trail.size) && s.shrinkable.size == 0 &&
       s.blockPositionsOK beginBlock endBlock maxTrail)
   then (0, s) else
-  let before := s.shrinkable.size
   let s := s.shrinkBlockLits level beginBlock endBlock
-  -- checked assertion: every block literal became shrinkable
-  if s.shrinkable.size != before + opened then (0, s.resetShrinkable) else
   let resolveLarge := s.options.shrink > 1
   let (uip, failed, s2) := s.shrinkBlockLoop level resolveLarge opened (maxTrail + 1)
   if failed then (0, s2.resetShrinkable)

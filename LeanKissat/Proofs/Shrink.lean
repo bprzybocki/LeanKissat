@@ -62,7 +62,10 @@ theorem shrinkLiteral_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : Nat
     ((s.shrinkLiteral level lit).1 = 1 → s.isSh (IDX lit) = false ∧ s0.lvl lit ≠ 0) ∧
     ((s.shrinkLiteral level lit).1 = 0 ∨ (s.shrinkLiteral level lit).1 = 1 ∨
       (s.shrinkLiteral level lit).1 = -1) ∧
-    ((s.shrinkLiteral level lit).1 = 1 → level.toNat ≤ s0.lvl lit) := by
+    ((s.shrinkLiteral level lit).1 = 1 → level.toNat ≤ s0.lvl lit) ∧
+    ((s.shrinkLiteral level lit).1 = -1 → s0.lvl lit < level.toNat) ∧
+    (0 < s0.lvl lit → level.toNat ≤ s0.lvl lit → s.isSh (IDX lit) = false →
+      (s.shrinkLiteral level lit).1 = 1) := by
   have hsz : (IDX lit).toNat < s.asg.aBits.size := by
     rw [hs.bitsSize]; have := hb.inv.rsizes.2.1; have := hb.valid_false hf; unfold ValidLit at this; omega
   have hmin := (minimize_all hb B false s.options.minimizedepth).1 s lit 1
@@ -73,37 +76,43 @@ theorem shrinkLiteral_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : Nat
     have := (levelIdx_eq_zero s lit).mp h0
     rw [hs.lvl] at this
     exact ⟨SF.refl _, hg, fun i => by simp, by simp, fun _ => Or.inl this, fun h => absurd h (by simp),
-      Or.inl rfl, fun h => absurd h (by simp)⟩
+      Or.inl rfl, fun h => absurd h (by simp), fun h => absurd h (by simp), fun h _ _ => absurd this (by omega)⟩
   split
   · rename_i _ hsh
     exact ⟨SF.refl _, hg, fun i => by simp, by simp, fun _ => Or.inr (Or.inl hsh),
-      fun h => absurd h (by simp), Or.inl rfl, fun h => absurd h (by simp)⟩
+      fun h => absurd h (by simp), Or.inl rfl, fun h => absurd h (by simp), fun h => absurd h (by simp),
+      fun _ _ hn => by unfold isSh at hn; rw [hn] at hsh; exact absurd hsh (by simp)⟩
   split
-  · split
-    · rename_i _ _ _ hr
+  · rename_i _ _ hlt0
+    have hlt' : s0.lvl lit < level.toNat := by
+      rw [← hs.lvl]; have := hlt0; rw [UInt32.lt_iff_toNat_lt] at this; exact this
+    split
+    · rename_i hr
       exact ⟨SF.refl _, hg, fun i => by simp, by simp, fun _ => Or.inr (Or.inr hr),
-        fun h => absurd h (by simp), Or.inl rfl, fun h => absurd h (by simp)⟩
+        fun h => absurd h (by simp), Or.inl rfl, fun h => absurd h (by simp), fun h => absurd h (by simp),
+        fun _ h _ => absurd hlt' (by omega)⟩
     split
     · obtain ⟨m1, m2, _, m4⟩ := hmin hs hg hf
       unfold minimizeLiteralTop
       simp only [Bool.false_eq_true, ite_false]
       split
       · rename_i hok
-        refine ⟨m1.sf, m2, fun i => by rw [show (s.minimizeLiteral false s.options.minimizedepth lit 1).2.isSh i = s.isSh i from m1.shrinkable i]; simp, by simp [m1.shList], fun _ => ?_, fun h => absurd h (by simp), Or.inl rfl, fun h => absurd h (by simp)⟩
+        refine ⟨m1.sf, m2, fun i => by rw [show (s.minimizeLiteral false s.options.minimizedepth lit 1).2.isSh i = s.isSh i from m1.shrinkable i]; simp, by simp [m1.shList], fun _ => ?_, fun h => absurd h (by simp), Or.inl rfl, fun h => absurd h (by simp), fun h => absurd h (by simp), fun _ h _ => absurd hlt' (by omega)⟩
         · rcases m4 hok with h | ⟨_, h⟩ | ⟨h, _⟩
           · exact Or.inl h
           · exact Or.inr (Or.inr h)
           · omega
-      · exact ⟨m1.sf, m2, fun i => by rw [show (s.minimizeLiteral false s.options.minimizedepth lit 1).2.isSh i = s.isSh i from m1.shrinkable i]; simp, by simp [m1.shList], fun h => absurd h (by simp), fun h => absurd h (by simp), Or.inr (Or.inr rfl), fun h => absurd h (by simp)⟩
+      · exact ⟨m1.sf, m2, fun i => by rw [show (s.minimizeLiteral false s.options.minimizedepth lit 1).2.isSh i = s.isSh i from m1.shrinkable i]; simp, by simp [m1.shList], fun h => absurd h (by simp), fun h => absurd h (by simp), Or.inr (Or.inr rfl), fun h => absurd h (by simp), fun _ => hlt', fun _ h _ => absurd hlt' (by omega)⟩
     · exact ⟨SF.refl _, hg, fun i => by simp, by simp, fun h => absurd h (by simp),
-        fun h => absurd h (by simp), Or.inr (Or.inr rfl), fun h => absurd h (by simp)⟩
+        fun h => absurd h (by simp), Or.inr (Or.inr rfl), fun h => absurd h (by simp), fun _ => hlt',
+        fun _ h _ => absurd hlt' (by omega)⟩
   · rename_i h0 hsh hlt
     obtain ⟨p1, p2, p3, p4, _⟩ := pushShrinkable_spec s (IDX lit) hsz
     have hl0 : s0.lvl lit ≠ 0 := fun e => h0 ((levelIdx_eq_zero s lit).mpr (by rw [hs.lvl]; exact e))
     refine ⟨p1, hg.mono_mf (fun j => by rw [p2]), fun i => by rw [p3]; simp, by rw [p4]; simp,
       fun h => absurd h (by simp), fun _ => ⟨by
         have : s.abit (IDX lit) ABits.shrinkable = false := by simpa using hsh
-        exact this, hl0⟩, Or.inr (Or.inl rfl), fun _ => ?_⟩
+        exact this, hl0⟩, Or.inr (Or.inl rfl), fun _ => ?_, fun h => absurd h (by simp), fun _ _ _ => rfl⟩
     rw [← hs.lvl]
     have : ¬ s.levelIdx (IDX lit) < level := hlt
     rw [UInt32.lt_iff_toNat_lt] at this
@@ -152,7 +161,7 @@ theorem ShInv.shrinkLit {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : Nat} (
     ((s.shrinkLiteral level x).1 = 0 ∨ (s.shrinkLiteral level x).1 = 1 ∨
       (s.shrinkLiteral level x).1 = -1) ∧
     (∀ i, s.isRem i = true → (s.shrinkLiteral level x).2.isRem i = true) := by
-  obtain ⟨r1, r2, r3, r4, r5, r6, r7, r8⟩ := shrinkLiteral_spec hb B s level x h.af (h.clause ▸ h.good) hx
+  obtain ⟨r1, r2, r3, r4, r5, r6, r7, r8, _, _⟩ := shrinkLiteral_spec hb B s level x h.af (h.clause ▸ h.good) hx
   generalize s.shrinkLiteral level x = R at r1 r2 r3 r4 r5 r6 r7 r8 ⊢
   obtain ⟨tmp, s'⟩ := R
   simp only at r1 r2 r3 r4 r5 r6 r7 r8 ⊢
@@ -396,7 +405,7 @@ theorem ShInv.ticks {s0 : Solver} {B : List Lit} {s : Solver} {t o : Nat} (h : S
 theorem shrinkAlongReason_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : Nat} (hb : DBase Φ s0 L)
     {B : List Lit} {s : Solver} {t opened : Nat} (h : ShInv s0 B s t opened) (level : UInt32)
     {uip : Lit} {p : Nat} (hp : s0.trailL[p]? = some uip) (hpt : p ≤ t) (hl : 0 < s0.lvl uip)
-    (resolveLarge : Bool) :
+    (hlu : s0.lvl uip = level.toNat) (hndec : s0.reasonOf uip ≠ DECISION_REASON) (resolveLarge : Bool) :
     ShInv s0 B (s.shrinkAlongReason level uip resolveLarge).2.2 t
       (opened + (s.shrinkAlongReason level uip resolveLarge).1) ∧
     ((s.shrinkAlongReason level uip resolveLarge).2.1 = false →
@@ -418,23 +427,17 @@ theorem shrinkAlongReason_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L :
   unfold shrinkAlongReason
   simp only
   split
-  · -- decision: fails
-    exact ⟨by simpa using h, fun hf => absurd hf (by simp), fun j hj => hj, fun j hj => hj,
-      fun j hj => Or.inl hj⟩
-  rename_i hdec
-  have hndec : s0.reasonOf uip ≠ DECISION_REASON := by
-    intro e; apply hdec; rw [eR, e]; rfl
-  split
   · -- binary
     rename_i hbin
     rw [eB] at hbin
-    rcases hra with ⟨_, e⟩ | ⟨b1, b3, _⟩ | ⟨b1, _⟩
+    rcases hra with ⟨_, e⟩ | ⟨b1, b3, _, b6⟩ | ⟨b1, _⟩
     · exact absurd e hndec
     · rw [eR]
       obtain ⟨a1, a2, a3, a4, a5, a6, a7⟩ := h.shrinkLit hb level b3.1 (hpos _ b3)
-      generalize s.shrinkLiteral level (s0.reasonOf uip) = R at a1 a2 a3 a4 a5 a6 a7 ⊢
+      have a8 := (shrinkLiteral_spec hb B s level (s0.reasonOf uip) h.af (h.clause ▸ h.good) b3.1).2.2.2.2.2.2.2.2.1
+      generalize s.shrinkLiteral level (s0.reasonOf uip) = R at a1 a2 a3 a4 a5 a6 a7 a8 ⊢
       obtain ⟨tmp, s'⟩ := R
-      simp only at a1 a2 a3 a4 a5 a6 a7 ⊢
+      simp only at a1 a2 a3 a4 a5 a6 a7 a8 ⊢
       have e : opened + (if tmp = 1 then 1 else 0) = opened + (if tmp > 0 then 1 else 0) := by
         rcases a6 with h0 | h0 | h0 <;> rw [h0] <;> simp
       rw [e] at a1
@@ -446,7 +449,7 @@ theorem shrinkAlongReason_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L :
         rcases a6 with h0 | h0 | h0
         · exact Or.inl h0
         · exact Or.inr h0
-        · rw [h0] at hf; simp at hf
+        · have := a8 h0; omega
       rcases h0 with h0 | h0
       · rcases a2 h0 with h' | h' | h'
         · exact Or.inl h'
@@ -529,6 +532,27 @@ def ShLvl (s0 s : Solver) (w : Nat) : Prop := ∀ y, s.isSh (IDX y) = true → s
 theorem lvl_of_idx (s : Solver) {x y : Lit} (h : IDX y = IDX x) : s.lvl y = s.lvl x := by
   unfold lvl; rw [h]
 
+/-- `reason_ne_decision` on any positive level `W`: a trail literal that does not start its
+  level is not a decision (`DecOK`). -/
+theorem reason_ne_decision_lvl {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : Nat} (hb : DBase Φ s0 L)
+    {l : Lit} {p W : Nat} (hp : s0.trailL[p]? = some l) (hL : s0.lvl l = W) (hW : 0 < W)
+    (hnf : ∀ f, s0.framesL[W - 1]? = some f → f ≠ p) : s0.reasonOf l ≠ DECISION_REASON := by
+  intro hr
+  have hlT : s0.IsTrue l := hb.inv.core.trailTrue _ (List.mem_of_getElem? hp)
+  have hpos : 0 < s0.lvl l := by rw [hL]; exact hW
+  cases hbin : s0.binOf l
+  · obtain ⟨f, hf1, hf2⟩ := hb.inv.levelOK.dec.1 l hlT hpos hbin hr
+    rw [hL] at hf1
+    exact hnf f hf1 (nodup_pos_unique hb.trail_nodup hf2 hp)
+  · rcases hb.inv.reasons l hlT hpos with ⟨hb0, _⟩ | ⟨_, hante, _⟩ | ⟨hb0, _⟩
+    · rw [hb0] at hbin; exact absurd hbin (by simp)
+    · have hv := hb.valid_false hante.1
+      rw [hr] at hv; unfold ValidLit at hv
+      have := hb.inv.ws.varsBound
+      have e : (IDX DECISION_REASON).toNat = 2147483647 := by decide
+      omega
+    · rw [hb0] at hbin; exact absurd hbin (by simp)
+
 theorem shrinkBlockLoop_pos (s : Solver) (level : UInt32) (rl : Bool) (opened t : Nat) :
     s.shrinkBlockLoop level rl opened (t + 1) =
       (if opened == 1 then ((s.findShrinkable t).1, false, s)
@@ -580,7 +604,27 @@ theorem shrinkBlockLoop_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : N
       · exact hr
     · rename_i h1
       have h1' : opened ≠ 1 := by intro e; apply h1; simp [e]
-      obtain ⟨r1, r2, r3, r4, r5⟩ := shrinkAlongReason_spec hb h level hp hpt hul rl
+      have hlu : s0.lvl uip = level.toNat := hlv uip hsh
+      have hcp : 1 ≤ (s0.trailL.take p).countP (fun l => s.isSh (IDX l)) := by
+        have := h.count; rw [hcnt] at this; omega
+      -- C: `assert (a->reason != DECISION_REASON)`: another shrinkable literal of the block level
+      -- lies below `uip` on the trail, so `uip` does not start its level
+      have hndec : s0.reasonOf uip ≠ DECISION_REASON := by
+        obtain ⟨y, hy, hay⟩ := List.countP_pos_iff.mp hcp
+        obtain ⟨q, hq⟩ := List.mem_iff_getElem?.mp hy
+        rw [List.getElem?_take] at hq
+        by_cases hqp : q < p
+        · rw [ite_eq_left hqp] at hq
+          have hyl : s0.lvl y = level.toNat := hlv y hay
+          apply reason_ne_decision_lvl hb hp hlu (by omega)
+          intro f hf e; subst e
+          have hle : level.toNat ≤ s0.level.toNat := by
+            have := hb.inv.levelOK.trueLe uip huT; omega
+          have hge := pos_ge_frame hb.inv.levelOK hq hyl (by omega) hle
+          have e2 := (List.getElem?_eq_some_iff.mp hf).2
+          omega
+        · rw [ite_eq_right hqp] at hq; exact absurd hq (by simp)
+      obtain ⟨r1, r2, r3, r4, r5⟩ := shrinkAlongReason_spec hb h level hp hpt hul hlu hndec rl
       generalize s.shrinkAlongReason level uip rl = R at r1 r2 r3 r4 r5 ⊢
       obtain ⟨o, failed, s'⟩ := R
       simp only at r1 r2 r3 r4 r5 ⊢
@@ -594,8 +638,6 @@ theorem shrinkBlockLoop_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : N
       rename_i hfl
       have hfl' : failed = false := by simpa using hfl
       have hres := r2 hfl'
-      have hcp : 1 ≤ (s0.trailL.take p).countP (fun l => s.isSh (IDX l)) := by
-        have := h.count; rw [hcnt] at this; omega
       have hp1 : 1 ≤ p := by
         apply Nat.pos_of_ne_zero; intro e; subst e; simp at hcp
       -- no shrinkable literal of `s'` strictly between `p` and `t`
@@ -800,63 +842,69 @@ theorem shrinkBlockLits_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : N
     (B : List Lit) (level : UInt32) (t b0 e : Nat)
     (hpre : ∀ q, b0 ≤ q → q < e → B.getD q 0 ≠ INVALID_LIT → s0.IsFalse (B.getD q 0) ∧
       (0 < s0.lvl (B.getD q 0) → ∃ p, p ≤ t ∧ s0.trailL[p]? = some (NOT (B.getD q 0))))
-    (hlv : ∀ q, b0 ≤ q → q < e → B.getD q 0 ≠ INVALID_LIT → s0.lvl (B.getD q 0) ≤ level.toNat) :
+    (hlv : ∀ q, b0 ≤ q → q < e → B.getD q 0 ≠ INVALID_LIT → s0.lvl (B.getD q 0) ≤ level.toNat)
+    (hval : ∀ q, b0 ≤ q → q < e → B.getD q 0 ≠ INVALID_LIT ∧ 0 < s0.lvl (B.getD q 0) ∧
+      level.toNat ≤ s0.lvl (B.getD q 0))
+    (hdist : ∀ q1 q2, b0 ≤ q1 → q1 < q2 → q2 < e → IDX (B.getD q1 0) ≠ IDX (B.getD q2 0)) :
     ∀ (s : Solver) (p : Nat), b0 ≤ p → ShInv s0 B s t s.shrinkable.view.length → ShLvl s0 s level.toNat →
+    (∀ q, p ≤ q → q < e → s.isSh (IDX (B.getD q 0)) = false) →
     ShInv s0 B (s.shrinkBlockLits level p e) t (s.shrinkBlockLits level p e).shrinkable.view.length ∧
-    (∃ N, (s.shrinkBlockLits level p e).shrinkable.view = s.shrinkable.view ++ N ∧ N.length ≤ e - p ∧
-      (N.length = e - p → ∀ q, p ≤ q → q < e →
-        (s.shrinkBlockLits level p e).isSh (IDX (s.clause.get! q)) = true)) ∧
+    (∃ N, (s.shrinkBlockLits level p e).shrinkable.view = s.shrinkable.view ++ N ∧ N.length = e - p ∧
+      ∀ q, p ≤ q → q < e → (s.shrinkBlockLits level p e).isSh (IDX (s.clause.get! q)) = true) ∧
     (∀ j, s.isSh j = true → (s.shrinkBlockLits level p e).isSh j = true) ∧
     (∀ j, s.isRem j = true → (s.shrinkBlockLits level p e).isRem j = true) ∧
     (s.shrinkBlockLits level p e).clause = s.clause ∧ ShLvl s0 (s.shrinkBlockLits level p e) level.toNat := by
   intro s p
   fun_induction shrinkBlockLits s level p e with
   | case1 s p hp lit s' ih =>
-    intro hbp h hL
+    intro hbp h hL hfree
     have hlit : lit = B.getD p 0 := by
       show s.clause.get! p = _; rw [U32Vec.get!_eq_view, h.clause]
-    by_cases hinv : lit = INVALID_LIT
-    · have hs' : s' = s := by simp [s', hinv]
-      rw [hs'] at ih ⊢
-      obtain ⟨i1, ⟨N, n1, n2, n3⟩, i3, i4, i5, i6⟩ := ih (by omega) h hL
-      refine ⟨i1, ⟨N, n1, by omega, fun hl => by omega⟩, i3, i4, i5, i6⟩
-    · obtain ⟨hf, hpos⟩ := hpre p hbp hp (by rw [← hlit]; exact hinv)
-      rw [← hlit] at hf hpos
-      obtain ⟨r1, r2, r3, r4, r5, r6, r7⟩ := h.shrinkLit hb level hf hpos
-      obtain ⟨_, _, _, r4', _⟩ := shrinkLiteral_spec hb B s level lit h.af (h.clause ▸ h.good) hf
-      have hs' : s' = (s.shrinkLiteral level lit).2 := by simp [s', hinv]
-      have hcl : s'.clause = s.clause := by
-        rw [hs']; exact (shrinkLiteral_spec hb B s level lit h.af (h.clause ▸ h.good) hf).1.clause
-      have hlen : s'.shrinkable.view.length =
-          s.shrinkable.view.length + (if (s.shrinkLiteral level lit).1 = 1 then 1 else 0) := by
-        rw [hs', r4']; split <;> simp
-      have h' : ShInv s0 B s' t s'.shrinkable.view.length := by rw [hlen, hs']; exact r1
-      have hL' : ShLvl s0 s' level.toNat := by
-        intro y hy; rw [hs'] at hy
-        rcases r4 _ hy with hold | ⟨he, hle⟩
-        · exact hL y hold
-        · rw [lvl_of_idx s0 he]
-          have := hlv p hbp hp (by rw [← hlit]; exact hinv); rw [← hlit] at this; omega
-      obtain ⟨i1, ⟨N, n1, n2, n3⟩, i3, i4, i5, i6⟩ := ih (by omega) h' hL'
-      refine ⟨i1, ⟨(if (s.shrinkLiteral level lit).1 = 1 then [IDX lit] else []) ++ N, ?_, ?_, ?_⟩,
-        fun j hj => i3 j (by rw [hs']; exact r5 j hj), fun j hj => i4 j (by rw [hs']; exact r7 j hj),
-        by rw [i5, hcl], i6⟩
-      · rw [n1, hs', r4', List.append_assoc]
-      · split <;> simp <;> omega
-      · intro hl q hq1 hq2
-        have h1 : (s.shrinkLiteral level lit).1 = 1 := by
-          by_cases hc : (s.shrinkLiteral level lit).1 = 1
-          · exact hc
-          · rw [ite_eq_right hc] at hl; simp at hl; omega
-        rw [ite_eq_left h1] at hl; simp at hl
-        by_cases eq : q = p
-        · subst eq
-          exact i3 _ (by rw [hs']; exact r3 h1)
-        · rw [← hcl]; exact n3 (by omega) q (by omega) hq2
+    obtain ⟨hv1, hv2, hv3⟩ := hval p hbp hp
+    have hinv : lit ≠ INVALID_LIT := by rw [hlit]; exact hv1
+    obtain ⟨hf, hpos⟩ := hpre p hbp hp hv1
+    rw [← hlit] at hf hpos hv2 hv3
+    obtain ⟨r1, r2, r3, r4, r5, r6, r7⟩ := h.shrinkLit hb level hf hpos
+    obtain ⟨_, _, _, r4', _, _, _, _, _, r10⟩ := shrinkLiteral_spec hb B s level lit h.af (h.clause ▸ h.good) hf
+    -- C: `assert (tmp > 0)` in `push_literals_of_block`
+    have h1 : (s.shrinkLiteral level lit).1 = 1 :=
+      r10 hv2 hv3 (by rw [hlit]; exact hfree p (Nat.le_refl _) hp)
+    have hs' : s' = (s.shrinkLiteral level lit).2 := by simp [s', hinv]
+    have hcl : s'.clause = s.clause := by
+      rw [hs']; exact (shrinkLiteral_spec hb B s level lit h.af (h.clause ▸ h.good) hf).1.clause
+    have hlen : s'.shrinkable.view.length =
+        s.shrinkable.view.length + (if (s.shrinkLiteral level lit).1 = 1 then 1 else 0) := by
+      rw [hs', r4']; split <;> simp
+    have h' : ShInv s0 B s' t s'.shrinkable.view.length := by rw [hlen, hs']; exact r1
+    have hL' : ShLvl s0 s' level.toNat := by
+      intro y hy; rw [hs'] at hy
+      rcases r4 _ hy with hold | ⟨he, hle⟩
+      · exact hL y hold
+      · rw [lvl_of_idx s0 he]
+        have := hlv p hbp hp (by rw [← hlit]; exact hinv); rw [← hlit] at this; omega
+    have hfree' : ∀ q, p + 1 ≤ q → q < e → s'.isSh (IDX (B.getD q 0)) = false := by
+      intro q hq1 hq2
+      cases hc : s'.isSh (IDX (B.getD q 0))
+      · rfl
+      · rw [hs'] at hc
+        rcases r4 _ hc with hold | ⟨he, _⟩
+        · rw [hfree q (by omega) hq2] at hold; exact absurd hold (by simp)
+        · exact (hdist p q hbp (by omega) hq2 (by rw [he, hlit])).elim
+    obtain ⟨i1, ⟨N, n1, n2, n3⟩, i3, i4, i5, i6⟩ := ih (by omega) h' hL' hfree'
+    refine ⟨i1, ⟨[IDX lit] ++ N, ?_, ?_, ?_⟩,
+      fun j hj => i3 j (by rw [hs']; exact r5 j hj), fun j hj => i4 j (by rw [hs']; exact r7 j hj),
+      by rw [i5, hcl], i6⟩
+    · rw [n1, hs', r4', ite_eq_left h1, List.append_assoc]
+    · simp only [List.length_append, List.length_singleton]; omega
+    · intro q hq1 hq2
+      by_cases eq : q = p
+      · subst eq
+        exact i3 _ (by rw [hs']; exact r3 h1)
+      · rw [← hcl]; exact n3 q (by omega) hq2
   | case2 s p hp =>
-    intro _ h hL
-    exact ⟨h, ⟨[], by simp, by simp, fun hl q hq1 hq2 => absurd hq2 (by omega)⟩, fun j hj => hj,
-      fun j hj => hj, rfl, hL⟩
+    intro _ h hL _
+    exact ⟨h, ⟨[], by simp, by simp only [List.length_nil]; omega, fun q hq1 hq2 => absurd hq2 (by omega)⟩,
+      fun j hj => hj, fun j hj => hj, rfl, hL⟩
 
 end Solver
 end LeanKissat
@@ -1296,7 +1344,9 @@ theorem BPre.shInv {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : Nat} (_hb :
 
 theorem shrinkBlock_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : Nat} (hb : DBase Φ s0 L)
     {s : Solver} (h : BPre s0 s) {b e : Nat} (hbe : b + 2 ≤ e) (hes : e ≤ s.clause.size)
-    (level : UInt32) (maxTrail : Nat) (hlv : ∀ q, b ≤ q → q < e → s0.lvl (s.clause.get! q) ≤ level.toNat) :
+    (level : UInt32) (maxTrail : Nat) (hlv : ∀ q, b ≤ q → q < e → s0.lvl (s.clause.get! q) = level.toNat)
+    (hval : ∀ q, b ≤ q → q < e → s.clause.get! q ≠ INVALID_LIT)
+    (hdist : ∀ q1 q2, b ≤ q1 → q1 < q2 → q2 < e → s.clause.get! q1 ≠ s.clause.get! q2) :
     BOut s0 s (s.shrinkBlock b e level maxTrail).2 b e (s.shrinkBlock b e level maxTrail).1 level.toNat := by
   unfold shrinkBlock
   simp only
@@ -1323,11 +1373,19 @@ theorem shrinkBlock_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : Nat} 
     refine ⟨hf, fun _ => ?_⟩
     obtain ⟨_, p1, p2, p3⟩ := hps q hqb hq
     exact ⟨_, p1, trail_pos_of_check hb h.af hf p2 p3⟩
-  obtain ⟨i1, ⟨N, n1, n2, n3⟩, i3, i4, i5, i6⟩ :=
+  obtain ⟨i1, ⟨N, n1, hlen, hall⟩, i3, i4, i5, i6⟩ :=
     shrinkBlockLits_spec hb s.clause.view level maxTrail b e hpre
-      (fun q hqb hq _ => by rw [← U32Vec.get!_eq_view]; exact hlv q hqb hq) s b (Nat.le_refl _)
-      (h.shInv hb hse hmt') (fun y hy => by rw [h.noSh] at hy; simp at hy)
-  generalize s.shrinkBlockLits level b e = s1 at i1 n1 n3 i3 i4 i5 i6 ⊢
+      (fun q hqb hq _ => by rw [← U32Vec.get!_eq_view]; exact Nat.le_of_eq (hlv q hqb hq))
+      (fun q hqb hq => by
+        rw [← U32Vec.get!_eq_view]
+        exact ⟨hval q hqb hq, (h.lits q (by omega) (hval q hqb hq)).2, Nat.le_of_eq (hlv q hqb hq).symm⟩)
+      (fun q1 q2 h1 h12 h2 e' => by
+        rw [← U32Vec.get!_eq_view, ← U32Vec.get!_eq_view] at e'
+        exact hdist q1 q2 h1 h12 h2 (hb.false_same_var (h.lits q2 (by omega) (hval q2 (by omega) h2)).1
+          (h.lits q1 (by omega) (hval q1 h1 (by omega))).1 e'))
+      s b (Nat.le_refl _)
+      (h.shInv hb hse hmt') (fun y hy => by rw [h.noSh] at hy; simp at hy) (fun q _ _ => h.noSh _)
+  generalize s.shrinkBlockLits level b e = s1 at i1 n1 hall i3 i4 i5 i6 ⊢
   rw [hse, List.nil_append] at n1
   have hres : ∀ (t : Solver), ShFin s0 s.clause.view t → (∀ i, s.isRem i = true → t.isRem i = true) →
       BOut s0 s t.resetShrinkable b e 0 level.toNat := by
@@ -1337,13 +1395,6 @@ theorem shrinkBlock_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : Nat} 
     refine ⟨⟨r1, by rw [hv]; exact r6, r8, r4, fun q hq hne => ?_⟩, hsizev _ hv,
       fun i hi => by rw [r2]; exact hrm i hi, Or.inl ⟨rfl, hv⟩⟩
     rw [hlitsv _ hv] at hne ⊢; exact h.lits q (by rw [← hsizev _ hv]; exact hq) hne
-  split
-  · exact hres s1 i1.fin i4
-  rename_i hsz
-  have hlen : N.length = e - b := by
-    have : s1.shrinkable.size = s.shrinkable.size + (e - b) := by simpa using hsz
-    rw [← U32Vec.length_view, ← U32Vec.length_view s.shrinkable, n1, hse] at this; simpa using this
-  have hall := n3 hlen
   have hinv : ShInv s0 s.clause.view s1 maxTrail (e - b) := by
     have := i1; rw [n1, hlen] at this; exact this
   have hout := shrinkBlockLoop_spec hb s.clause.view level (s1.options.shrink > 1) maxTrail
@@ -1615,7 +1666,8 @@ theorem minimizeAndShrinkBlock_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver}
     · omega
     · exact h'
   obtain ⟨o1, o2, o3, o4⟩ := shrinkBlock_spec hb h hbe hes level maxTrail
-    (fun q h1 h2 => by rw [hI.pre q h2, nb3' q h1 h2]; exact Nat.le_refl _)
+    (fun q h1 h2 => by rw [hI.pre q h2]; exact nb3' q h1 h2) (fun q _ h2 => hpre q h2)
+    (fun q1 q2 _ h12 h2 => hI.dist q1 q2 h12 (by omega) (hpre q1 (by omega)))
   generalize s.shrinkBlock b E level maxTrail = R at o1 o2 o3 o4 ⊢
   obtain ⟨n, s1⟩ := R
   simp only at o1 o2 o3 o4 ⊢

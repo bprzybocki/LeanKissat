@@ -232,7 +232,7 @@ theorem g_searchInv {Φ : (Nat → Bool) → Prop} (hn : s.vars.toNat ≤ ns.toN
 theorem ImpBase.grown {Φ : (Nat → Bool) → Prop} (hn : s.vars.toNat ≤ ns.toNat) (h : ImpBase Φ s) :
     ImpBase Φ (grownS s ns) :=
   ⟨g_searchInv s ns hn h.search, h.level, h.prop, fun j => by rw [g_marks]; exact h.marks j, h.cs, h.ct, h.csh,
-    h.incons, h.flags, h.llInv⟩
+    h.incons, h.flags, h.llInv, h.fr⟩
 
 end G
 

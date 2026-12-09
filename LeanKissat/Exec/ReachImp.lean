@@ -299,7 +299,8 @@ theorem addClauseBody_specG {Φ : (Nat → Bool) → Prop} {base s : Solver} {c 
   rcases o5 with o | o | ⟨g, gz⟩
   · exact Or.inl o
   · exact Or.inr (Or.inl o)
-  · exact Or.inr (Or.inr ⟨g.rebase hflg1 hmono1 k3.ll (fun hx => hx.congr k3.arena k3.watches k3.li), gz.trans hsz1⟩)
+  · exact Or.inr (Or.inr ⟨g.rebase hflg1 hmono1 k3.ll (fun hx => hx.congr k3.arena k3.watches k3.li)
+      (congrArg Prod.snd k3.li), gz.trans hsz1⟩)
 
 
 
@@ -347,7 +348,7 @@ theorem addClauseEnd_specG {Φ : (Nat → Bool) → Prop} {base s : Solver} {c :
         by rw [← ht]; exact g.levelsEmpty, by rw [← ht]; exact g.shrinkEmpty⟩,
       by rw [hS.level]; exact g.level, by rw [hS.propagate, g.prop]; simp [trailL, hS.asg],
       fun j => by rw [← ht]; exact e3 j, by rw [← ht], by rw [← ht], by rw [← ht],
-      by rw [tI]; exact Flg.inconsistent g.flg ▸ hb.incons, ?_, hllt⟩, g.mono.trans hmono,
+      by rw [tI]; exact Flg.inconsistent g.flg ▸ hb.incons, ?_, hllt, by rw [← ht]; exact g.fr.trans hb.fr⟩, g.mono.trans hmono,
       g.cov.mono hmono g.inv.core (hS.sinv g.inv).core (fun l _ => by rw [cnfLit_congr til]), hszT.trans gz, hflg⟩
     · unfold InvS; rw [hS.invSAt, hS.propagate]; exact g.invS d ((hS.inDB d).mp hd)
     · unfold abit abits; rw [hS.asg]; exact g.clean i b hb'

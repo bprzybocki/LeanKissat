@@ -167,7 +167,7 @@ theorem newVar_baseG {Φ : (Nat → Bool) → Prop} (hs : GStr g) (hr : Room g)
         (hb.search.act.core.hi _ (Nat.le_refl _)).1 (hb.search.act.core.hi _ (Nat.le_refl _)).2 hs.noElim)
       (newVar_extActG hs.noElim hs.imp hb.search.imp.2.2.1 hb.search.act.ext e ST _ hni),
     hb.search.x.congr (s := g) rfl rfl rfl, hb.search.levelsEmpty, hb.search.shrinkEmpty⟩,
-    hb.level, hb.prop, hb.marks, hb.cs, hb.ct, hb.csh, hb.incons, hb.flags, hb.llInv⟩
+    hb.level, hb.prop, hb.marks, hb.cs, hb.ct, hb.csh, hb.incons, hb.flags, hb.llInv, hb.fr⟩
 
 theorem newVar_gs (EM : U32Vec) (hs : GStr g) (hv : g.vars.toNat + 1 ≤ g.size.toNat) (he1 : 1 ≤ e)
     (he2 : e ≤ 2 ^ 30 - 1) (hni : ¬ g.Imported e) :
@@ -470,7 +470,7 @@ theorem adj0_impBase {Φ : (Nat → Bool) → Prop} (hb : ImpBase Φ s) : ImpBas
   exact ⟨⟨hS.sinv hsi.inv, fun c hc => (hS.invSAt _ c).mpr (hsi.invS c ((hS.inDB c).mp hc)), hsi.clean,
     hsi.clauseEmpty, hsi.incons, hsi.watching, adj0_importOK s hsi.imp, hsi.marks, hsi.ll,
     ⟨hsi.act.core, hsi.act.db, hsi.act.dec, adj0_unitsOK s hsi.act.units, adj0_extAct s hsi.act.ext⟩,
-    XInv.congr (s := s) rfl rfl rfl hsi.x, hsi.levelsEmpty, hsi.shrinkEmpty⟩, hb.level, hb.prop, hb.marks, hb.cs, hb.ct, hb.csh, hb.incons, hb.flags, hb.llInv⟩
+    XInv.congr (s := s) rfl rfl rfl hsi.x, hsi.levelsEmpty, hsi.shrinkEmpty⟩, hb.level, hb.prop, hb.marks, hb.cs, hb.ct, hb.csh, hb.incons, hb.flags, hb.llInv, hb.fr⟩
 
 theorem adj0_gstr (hs : GStr s) : GStr (adj0 s) := by
   refine ⟨hs.cap.mono (by sz_rfl) rfl, hs.vle, ⟨fun e he => ?_, ?_⟩, ?_, ?_, fun e he => ?_, ?_⟩

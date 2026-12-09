@@ -171,7 +171,13 @@ Code changes for provability (behavior-preserving, difftested `--plain`, `--basi
   clause addition. The lucky decision preconditions and the root-conflict check were removed
   (2026-12-09, audit A18/A19): `LuckyI` (the trail is propagated and `LvlExact`, every literal's
   level is at least its push level, so backtracking keeps nothing), `analyze_level1`, and
-  `SearchPre` records level 0 with a propagated trail (`Stage.root`).
+  `SearchPre` records level 0 with a propagated trail (`Stage.root`). The conflict check of the
+  uniform assignment was removed (2026-12-09, audit A20; `LuckySem`): with no live redundant large
+  clause (`first_reducible` invalid: import adds irredundant clauses only, `ImpBase.fr`, and lucky
+  learns units only, `IrrMonoI`, `analyze_level1`), `no_all_*_clauses` make `luckyModel s0 pos`
+  (root values, `pos` elsewhere) a model of `LModels s0` (`luckyModel_sat`), `SearchInv (LModels s0)`
+  holds at the start (`SearchInv.lmodels`), and every decision is true under it (`DecT`), so a
+  conflict is impossible (`no_conflict`, from `ana_sem` in `TrailSem`).
 * Reduce (2026-11-23, done): `reduce_ok : ReduceOK Φ Solver.reduce` (`RedMain`), so
   `solveCNF_unsat_sound`/`solveCNF_sat_sound` (`Soundness`) hold under `PlainConfig` and
   `CNF.ValidVars F` alone. Files: `RadixMem` (radix sort keeps its elements), `RedFlush`

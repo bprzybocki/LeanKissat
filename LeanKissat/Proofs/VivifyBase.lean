@@ -345,17 +345,6 @@ theorem VB.assume {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (h : VB Φ s0 t
 
 /-! ### Propagating with the candidate ignored -/
 
-theorem ref_lt_of_mem {a : Arena} (hl : a.Layout) {r : Ref} (hr : r ∈ a.chain 0 a.sizeWards) :
-    r.toNat < 2 ^ 31 := by
-  obtain ⟨_, h2, _⟩ := (layoutFrom_iff.mp hl.chain).mem_bounds r hr
-  have := wardsOfClause_pos (a.ext r); have := hl.bound; omega
-
-theorem ref_ne_decision {Φ : (Nat → Bool) → Prop} {t : Solver} (hs : SInv Φ t) {r : Ref} (hr : r ∈ t.refsL) :
-    r ≠ DECISION_REASON := by
-  intro e
-  have := ref_lt_of_mem hs.layout hr
-  rw [e] at this; unfold DECISION_REASON at this; simp at this
-
 /-- The fields of the state after probing propagation (relative to the state before). -/
 structure PR (t u : Solver) (cand : Ref) (c : Option CRef) : Prop where
   level : u.level = t.level

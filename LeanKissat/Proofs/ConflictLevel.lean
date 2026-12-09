@@ -112,7 +112,7 @@ structure APost (Φ : (Nat → Bool) → Prop) (s : Solver) (c : CRef) (t : Solv
 /-- Result of `oneLiteralOnConflictLevel`. -/
 def COut (Φ : (Nat → Bool) → Prop) (s : Solver) (c : CRef) (r : Bool × UInt32 × Solver) : Prop :=
   (r.1 = false ∧ r.2.1 = 0 ∧ r.2.2.inconsistent = true ∧ ¬ ∃ β, Φ β) ∨
-  (r.1 = true ∧ LOut Φ s r.2.2 ∧ r.2.2.clause = s.clause ∧ r.2.2.level < s.level) ∨
+  (r.1 = true ∧ LOut Φ s r.2.2 ∧ r.2.2.clause = s.clause ∧ r.2.2.level < s.level ∧ LKey r.2.2 = LKey s) ∨
   (r.1 = false ∧ 0 < r.2.1.toNat ∧ APost Φ s c r.2.2 r.2.1 ∧ r.2.1 ≤ s.level)
 
 end Solver
@@ -720,7 +720,7 @@ theorem oneLiteralOnConflictLevel_spec {Φ : (Nat → Bool) → Prop} {s : Solve
       (∀ i b, AnaBit b → u.abit i b = true → s4.abit i b = true) → anaSide u = anaSide s4 →
       IrrMono s4 u → u.marks = s4.marks → u.lastLearned = s4.lastLearned → u.arena = s4.arena →
       (ActInv s4 → ActInv u) → u.stable = s4.stable → u.level = s4.level →
-      LOut Φ s u ∧ u.clause = s.clause ∧ u.level < s.level := by
+      LOut Φ s u ∧ u.clause = s.clause ∧ u.level < s.level ∧ LKey u = LKey s := by
     intro u hu hinvP hprop hdb hbit hana hmu hum hul hua hau hus hlu
     have hlr : ∀ r, u.LiveRef r → u.arena.redundant r = false → s4.LiveRef r ∧ s4.arena.redundant r = false := by
       intro r hr hred
@@ -733,13 +733,14 @@ theorem oneLiteralOnConflictLevel_spec {Φ : (Nat → Bool) → Prop} {s : Solve
       fun hx => (hx4 hx).of_new (anaSide_li hana) (LiveSub.of_arena hua) (fun x hx => by unfold refsL at *; rw [hua]; exact hx)
         (fun d hd => Or.inl ((hdb d).mp hd)),
       hus.trans (hst4.trans (d1.hq.2.2.1.trans (hstT2.trans hstT)))⟩,
-      ?_, ?_⟩
+      ?_, ?_, ?_⟩
     · unfold InvS; rw [hprop]; exact hinvP _ d b1.levelOK.propLe (b3 d ((hdb d).mp hd))
     · rw [anaRest_of_ana hana, anaRest_of_ana hana4]
     · have := hana.trans hana4; simp only [anaSide, Prod.mk.injEq] at this; exact this.1
     · rw [hlu, b2, UInt32.lt_iff_toNat_lt]
       have := UInt32.le_iff_toNat_le.mp hle
       omega
+    · exact anaSide_li (hana.trans hana4)
   cases c with
   | binConflict =>
     obtain ⟨hb, _, _⟩ := M2.conflict

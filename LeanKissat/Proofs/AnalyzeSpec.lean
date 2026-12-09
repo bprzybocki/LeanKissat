@@ -1021,7 +1021,7 @@ theorem analyzeStep_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} 
   · -- forced (or flagged)
     rename_i hf
     refine ⟨fun e => by simp at e, Or.inl rfl, fun _ => ?_⟩
-    rcases hco with ⟨h1, _⟩ | ⟨_, lo, hcl, -⟩ | ⟨h1, _⟩
+    rcases hco with ⟨h1, _⟩ | ⟨_, lo, hcl, -, -⟩ | ⟨h1, _⟩
     · have : forced = false := h1; rw [this] at hf; exact absurd hf (by simp)
     · right; right
       have hcl1 : ∀ i b, AnaBit b → s1.abit i b = false := by
@@ -1300,11 +1300,26 @@ theorem finishAnalysis_level (s : Solver) : s.finishAnalysis.level = s.level := 
     rw [← h1]; unfold resetOnlyAnalyzedLiterals; exact hc _ _ _ _ _
   · rfl
 
-/-- One analysis step on decision level one finishes, on the root level. -/
+/-- `finish_analysis` keeps `first_reducible`. -/
+theorem finishAnalysis_fr (s : Solver) : s.finishAnalysis.firstReducible = s.firstReducible := by
+  unfold finishAnalysis
+  split
+  · have q2 : anaSide (if (!s.probing && s.options.bump != 0) = true then s.bumpAnalyzed else s) = anaSide s := by
+      split
+      · exact (bumpAnalyzed_frame s).2.1
+      · rfl
+    generalize (if (!s.probing && s.options.bump != 0) = true then s.bumpAnalyzed else s) = s1 at q2
+    have := (clearBitsUp_gen s1.analyzed ABits.analyzed anaBit_analyzed s1.analyzed.size s1 0).2.1
+    show (s1.clearBitsUp s1.analyzed ABits.analyzed 0 s1.analyzed.size).firstReducible = _
+    exact congrArg Prod.snd ((anaSide_li this).trans (anaSide_li q2))
+  · rfl
+
+/-- One analysis step on decision level one finishes, on the root level, keeping `first_reducible`. -/
 theorem analyzeStep_level1 {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} (h : AStepPre Φ s c)
     (h1 : s.level = 1) :
     ((s.analyzeStep c).1 = .inl 1 ∨ (s.analyzeStep c).1 = .inl (-1)) ∧
-    ((s.analyzeStep c).1 = .inl 1 → (s.analyzeStep c).2.level = 0) := by
+    ((s.analyzeStep c).1 = .inl 1 → (s.analyzeStep c).2.level = 0 ∧
+      (s.analyzeStep c).2.firstReducible = s.firstReducible) := by
   have hco := oneLiteralOnConflictLevel_spec h.cpre
   unfold analyzeStep
   generalize s.oneLiteralOnConflictLevel c = R at hco ⊢
@@ -1313,20 +1328,25 @@ theorem analyzeStep_level1 {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef
   split
   · rename_i hf
     refine ⟨Or.inl rfl, fun _ => ?_⟩
-    rw [finishAnalysis_level]
-    rcases hco with ⟨h1', _⟩ | ⟨_, _, _, hlt⟩ | ⟨h1', _⟩
+    rw [finishAnalysis_level, finishAnalysis_fr]
+    rcases hco with ⟨h1', _⟩ | ⟨_, _, _, hlt, hk⟩ | ⟨h1', _⟩
     · simp [show forced = false from h1'] at hf
     · rw [h1] at hlt
       have := UInt32.lt_iff_toNat_lt.mp hlt
       simp only [UInt32.toNat_one] at this
-      exact UInt32.toNat_inj.mp (by simp only [UInt32.toNat_zero]; omega)
+      exact ⟨UInt32.toNat_inj.mp (by simp only [UInt32.toNat_zero]; omega), congrArg Prod.snd hk⟩
     · simp [show forced = false from h1'] at hf
   rename_i hf
   split
   · exact ⟨Or.inr rfl, fun e => by simp at e⟩
   rename_i h0
   split
-  · exact ⟨Or.inl rfl, fun _ => by rw [finishAnalysis_level, analyzeFailedLiteral_level]⟩
+  · refine ⟨Or.inl rfl, fun _ => ⟨by rw [finishAnalysis_level, analyzeFailedLiteral_level], ?_⟩⟩
+    rw [finishAnalysis_fr, analyzeFailedLiteral_fr]
+    rcases hco with ⟨_, h0', _⟩ | ⟨hf', _⟩ | ⟨_, _, hap, -⟩
+    · exact absurd (by simp [show cl = 0 from h0']) h0
+    · exact absurd (by simp [show forced = true from hf']) hf
+    · exact congrArg Prod.snd (anaSide_li hap.ana)
   rename_i h1c
   exfalso
   rcases hco with ⟨_, h0', _⟩ | ⟨hf', _⟩ | ⟨_, hpos, _, hle⟩
@@ -1339,9 +1359,10 @@ theorem analyzeStep_level1 {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef
     exact h1c (by simp [this])
 
 /-- Analyzing a conflict on decision level one ends on the root level (`assert (!solver->level)`
-  after `kissat_analyze` in `lucky.c`). -/
+  after `kissat_analyze` in `lucky.c`) and learns units only, so it keeps `first_reducible`. -/
 theorem analyze_level1 {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} (h : AStepPre Φ s c)
-    (h1 : s.level = 1) : (s.analyze c).1 = 0 → (s.analyze c).2.level = 0 := by
+    (h1 : s.level = 1) : (s.analyze c).1 = 0 → (s.analyze c).2.level = 0 ∧
+      (s.analyze c).2.firstReducible = s.firstReducible := by
   unfold analyze
   split
   · intro e; simp at e
@@ -1358,14 +1379,16 @@ theorem analyze_level1 {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} (h
   have hA1 := hq.astepPre h hc01
   have hl1 : s1.level = 1 := by rw [hq.same.level]; exact h1
   obtain ⟨hr, hlev⟩ := analyzeStep_level1 hA1 hl1
-  have key : 0 < (s1.analyzeLoop c).1 → (s1.analyzeLoop c).2.level = 0 := by
+  have hfr1 : s1.firstReducible = s.firstReducible := congrArg Prod.snd (anaSide_li hq.ana)
+  have key : 0 < (s1.analyzeLoop c).1 → (s1.analyzeLoop c).2.level = 0 ∧
+      (s1.analyzeLoop c).2.firstReducible = s.firstReducible := by
     rw [analyzeLoop]
     split
     · rename_i r' t' heq
       rw [heq] at hr hlev
       intro e
       rcases hr with hr | hr
-      · cases hr; exact hlev rfl
+      · cases hr; exact ⟨(hlev rfl).1, (hlev rfl).2.trans hfr1⟩
       · cases hr; simp at e
     · rename_i c' t' heq
       rw [heq] at hr; rcases hr with hr | hr <;> cases hr

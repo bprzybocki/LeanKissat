@@ -187,9 +187,11 @@ Code changes for provability (behavior-preserving, difftested `--plain`, `--basi
   clause watched twice (`WatchStruct.live` unchanged).
   Proven, not checked: `first_reducible` is a clause reference (`XInv.fr`, `layout_split_mem`),
   the watch lists of the literals ≥ 2·vars are empty (`WatchStruct.high`, `high_entries`), and the
-  garbage candidates are redundant, non-reason and at or after `start` (`sorted_cands`).
-  Checked conditions (`notPorted`, unknown; never fail in reachable states):
-  `mark_reason_clauses` sees no level-0 trail literal (C assert); propagation after backtracking
+  garbage candidates are redundant, non-reason and at or after `start` (`sorted_cands`), and
+  `mark_reason_clauses` sees no level-0 trail literal (C asserts it): it runs with
+  `unflushed = 0`, and `unflushed` counts the root-level trail literals (`flushed_lvl_pos`,
+  `ColPre.uf`, `SwPre.upos`; the reduce entry receives `level = 0 → unflushed = 0`).
+  Checked conditions (`notPorted`, unknown; never fail in reachable states): propagation after backtracking
   has no conflict (C assert); `update_large_reason` moves the reason of the forced literal from the
   old position, `forced`/`other` valid, not binary (C asserts, strengthened); swept clauses have
   more than one literal (C assert).

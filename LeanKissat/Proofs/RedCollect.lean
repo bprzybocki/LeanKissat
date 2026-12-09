@@ -95,6 +95,8 @@ structure ColPre (Φ : (Nat → Bool) → Prop) (u : Solver) (start : Ref) (P Q 
   rb : ∀ l, u.IsTrue l → 0 < u.lvl l → u.binOf l = false → u.reasonOf l ≠ DECISION_REASON →
     start ≤ u.reasonOf l → u.arena.reason (u.reasonOf l) = true
   empty : ∀ l, ¬ (IDX l).toNat < u.vars.toNat → u.entries l = []
+  /-- the trail is flushed (`kissat_mark_reason_clauses` asserts `!solver->unflushed`) -/
+  uf : u.asg.unflushed = 0
 
 theorem fixedValue_not_true {s : Solver} {l : Lit} (h : s.IsTrue l ∧ 0 < s.lvl l ∨ s.IsFalse l) :
     vTrue (s.fixedValue l) = false := by
@@ -136,7 +138,8 @@ theorem swPre_of {Φ : (Nat → Bool) → Prop} {u : Solver} {start : Ref} {P Q 
   refine ⟨by rw [e1]; exact h.sinv.layout, by rw [e1]; exact h.lq, fun r hr hg => ?_, fun l ht hl => ?_,
     fun l ht hl hb hd hs => ?_, core_congr e2 e3 h.sinv.core, f3, by rw [f2, e3]; exact hW.watchesSize,
     by rw [e3]; exact hW.varsBound, by rw [e3, e2]; exact ⟨hRS.1, hRS.2.1⟩,
-    ⟨P, by rw [e1]; exact h.lp, by unfold refsL; rw [e1]; exact h.refs⟩⟩
+    ⟨P, by rw [e1]; exact h.lp, by unfold refsL; rw [e1]; exact h.refs⟩,
+    fun l hl => by rw [hL]; exact flushed_lvl_pos hRS h.uf l (by simpa [trailL, e2] using hl)⟩
   · rw [e1] at hg
     have hl : u.LiveRef r := ⟨by rw [h.refs]; simp [hr], hg⟩
     obtain ⟨_, hnd, _, _, _, _, hv⟩ := hW.live r hl
@@ -1185,10 +1188,8 @@ theorem move_np (s : Solver) (ref : Ref) (h : s.notPorted = true) :
       | case1 t i hi idx r t' ih =>
         intro ht; rw [markReasonLoop, ite_eq_left hi]; dsimp only; apply ih
         simp only [t']; split
-        · rfl
-        · split
-          · exact ht
-          · exact ht
+        · exact ht
+        · exact ht
       | case2 t i hi => intro ht; rw [markReasonLoop, ite_eq_right hi]; exact ht
     exact this _ _ _ h
   rw [moveIrrLoop_eq m.arena.words m.arena.sizeWards m
@@ -1240,9 +1241,7 @@ theorem move_incons (s : Solver) (ref : Ref) :
     | case1 t i hi idx r t' ih =>
       rw [markReasonLoop, ite_eq_left hi]; dsimp only
       refine Eq.trans ih ?_
-      simp only [t']; split
-      · rfl
-      · split <;> rfl
+      simp only [t']; split <;> rfl
     | case2 t i hi => rw [markReasonLoop, ite_eq_right hi]
   unfold moveRedundantClausesToTheEnd
   dsimp only

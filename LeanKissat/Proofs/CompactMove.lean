@@ -143,8 +143,7 @@ theorem setReason_key (w : UInt32) (m : Bool) :
 
 /-- Marking the reason clauses of renamed states. -/
 theorem markReasonLoop_couple {R : RenMap} (start : Ref) (mark : Bool) (n : Nat) (t : Solver)
-    (hch : ∀ j < n, t.asg.aLevel.get! (IDX (t.asg.trail.get! j)).toNat ≠ 0 →
-      t.isBinaryReason (IDX (t.asg.trail.get! j)) = false →
+    (hch : ∀ j < n, t.isBinaryReason (IDX (t.asg.trail.get! j)) = false →
       t.reasonIdx (IDX (t.asg.trail.get! j)) ≠ DECISION_REASON → ¬ t.reasonIdx (IDX (t.asg.trail.get! j)) < start →
       t.reasonIdx (IDX (t.asg.trail.get! j)) ∈ t.arena.chain 0 t.arena.sizeWards) (hn : n ≤ t.asg.trail.size)
     (hl : t.arena.Layout) (hshr : ∀ x ∈ t.arena.chain 0 t.arena.sizeWards, t.arena.shrunken x = false) :
@@ -171,15 +170,9 @@ theorem markReasonLoop_couple {R : RenMap} (start : Ref) (mark : Bool) (n : Nat)
     have hlay : sa.arena.Layout := hS.layout hl
     have hshr' : ∀ x ∈ sa.arena.chain 0 sa.arena.sizeWards, sa.arena.shrunken x = false := by
       intro x hx; rw [hS.chain] at hx; rw [(hS.flags hx).2.2]; exact hshr x hx
-    have elv : (sb.levelIdx (IDX (sb.asg.trail.get! i)) == 0) = (sa.levelIdx (IDX (sa.asg.trail.get! i)) == 0) := by
-      unfold levelIdx; rw [et, eL]
     have ebin : sb.isBinaryReason (IDX (sb.asg.trail.get! i)) = sa.isBinaryReason (IDX (sa.asg.trail.get! i)) := by
       unfold isBinaryReason abit abits; rw [et, eB]
-    rw [elv]
-    by_cases h0 : (sa.levelIdx (IDX (sa.asg.trail.get! i)) == 0) = true
-    · rw [ite_eq_left h0, ite_eq_left h0]
-      exact ih _ _ _ (by omega) hasg hS (hX.np true) hA
-    rw [ite_eq_right h0, ite_eq_right h0, ebin]
+    rw [ebin]
     by_cases hb : sa.isBinaryReason (IDX (sa.asg.trail.get! i)) = true
     · rw [ite_eq_left (by simp [hb]), ite_eq_left (by simp [hb])]
       exact ih _ _ _ (by omega) hasg hS hX hA
@@ -195,8 +188,6 @@ theorem markReasonLoop_couple {R : RenMap} (start : Ref) (mark : Bool) (n : Nat)
       ite_eq_right (by simp only [Bool.or_eq_true] at hd ⊢; simpa [hb] using hd)]
     have hrc : sa.reasonIdx (IDX (sa.asg.trail.get! i)) ∈ sa.arena.chain 0 sa.arena.sizeWards := by
       rw [hS.chain]
-      have h1 : t.asg.aLevel.get! (IDX (t.asg.trail.get! i)).toNat ≠ 0 := by
-        rw [← hasg]; simpa [levelIdx] using h0
       have h2 : t.isBinaryReason (IDX (t.asg.trail.get! i)) = false := by
         simp only [isBinaryReason, abit, abits, ← hasg]; simpa [isBinaryReason, abit, abits] using hb
       simp only [Bool.or_eq_true, beq_iff_eq, not_or, decide_eq_true_eq] at hd
@@ -204,7 +195,7 @@ theorem markReasonLoop_couple {R : RenMap} (start : Ref) (mark : Bool) (n : Nat)
         simp only [reasonIdx, ← hasg]; exact hd.1
       have h4 : ¬ t.reasonIdx (IDX (t.asg.trail.get! i)) < start := by
         simp only [reasonIdx, ← hasg]; exact hd.2
-      have := hch i hi h1 h2 h3 h4
+      have := hch i hi h2 h3 h4
       simp only [reasonIdx, hasg] at this ⊢; exact this
     have hA' := hA.setWord0 hlay hrc hshr' _ (fun w => setReason_key w mark)
     exact ih _ _ _ (by omega) hasg (hS.trans (setReason_same hlay hrc mark)) (hX.arena _ _) hA'
@@ -741,15 +732,18 @@ theorem move_ren {R : RenMap} {w : Solver} {Q : List Ref} {t u : Solver} {N : Li
   rw [LayoutTo_zero hPt, List.nil_append] at hcht
   have hshr : ∀ x ∈ t.arena.chain 0 t.arena.sizeWards, t.arena.shrunken x = false := by
     intro x hx; exact hO.shr x (by rw [← hcht]; exact hx)
-  have hch' : ∀ j < t.asg.trail.size, t.asg.aLevel.get! (IDX (t.asg.trail.get! j)).toNat ≠ 0 →
-      t.isBinaryReason (IDX (t.asg.trail.get! j)) = false →
+  have hch' : ∀ j < t.asg.trail.size, t.isBinaryReason (IDX (t.asg.trail.get! j)) = false →
       t.reasonIdx (IDX (t.asg.trail.get! j)) ≠ DECISION_REASON → ¬ t.reasonIdx (IDX (t.asg.trail.get! j)) < ref →
       t.reasonIdx (IDX (t.asg.trail.get! j)) ∈ t.arena.chain 0 t.arena.sizeWards := by
-    intro j hj e1 e2 e3 e4
+    intro j hj e2 e3 e4
     have hl : t.asg.trail.get! j ∈ t.trailL := U32Vec.get!_mem_view _ _ hj
-    have e1' : (t.asg.aLevel.get! (IDX (t.asg.trail.get! j)).toNat).toNat ≠ 0 :=
-      fun e => e1 (UInt32.toNat_inj.mp (by rw [e]; rfl))
-    refine hch _ hl ⟨Nat.pos_of_ne_zero e1', e2, e3, ?_⟩
+    have hpos : 0 < t.lvl (t.asg.trail.get! j) := by
+      have hv : t.asg.aLevel = w.asg.aLevel ∧ t.asg.trail = w.asg.trail := by
+        constructor <;> rw [hO.asg]
+      have eL : t.lvl (t.asg.trail.get! j) = w.lvl (t.asg.trail.get! j) := by simp [lvl, hv.1]
+      have eTr : t.trailL = w.trailL := by simp [trailL, hv.2]
+      rw [eL]; exact hp.upos _ (by rw [← eTr]; exact hl)
+    refine hch _ hl ⟨hpos, e2, e3, ?_⟩
     show ref ≤ t.reasonIdx (IDX (t.asg.trail.get! j))
     rw [UInt32.lt_iff_toNat_lt] at e4; rw [UInt32.le_iff_toNat_le]; omega
   obtain ⟨m1, m2, m3, m4⟩ := markReasonLoop_couple (R := R) ref true t.asg.trail.size t hch' (Nat.le_refl _)

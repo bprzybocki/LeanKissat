@@ -129,7 +129,7 @@ theorem markedR_chain {s0 : Solver} {Φ : (Nat → Bool) → Prop} (hs : SInv Φ
   (reason_live hs.reasons (hs.core.trailTrue l hl) hm.1 hm.2.1 hm.2.2.1).1
 
 theorem markReasonLoop_spec {Φ : (Nat → Bool) → Prop} (start : Ref) (mark : Bool) (n : Nat) (s0 : Solver)
-    (hs : SInv Φ s0) (hn : n ≤ s0.asg.trail.size) :
+    (hs : SInv Φ s0) (hn : n ≤ s0.asg.trail.size) (hpos : ∀ l ∈ s0.trailL, 0 < s0.lvl l) :
     ∀ s i, RFN s s0 → (∀ j l, j < i → s0.trailL[j]? = some l → MarkedR s0 start l →
       s.arena.reason (s0.reasonOf l) = mark) →
     RFN (markReasonLoop start mark n s i) s0 ∧
@@ -144,8 +144,6 @@ theorem markReasonLoop_spec {Φ : (Nat → Bool) → Prop} (start : Ref) (mark :
     have ha := hR.asg
     have hlit : s0.trailL[i]? = some (s.asg.trail.get! i) := by
       rw [ha]; exact trailL_getElem? s0 i (by omega)
-    have hlvl : s.levelIdx idx = s0.asg.aLevel.get! (IDX (s.asg.trail.get! i)).toNat := by
-      show s.asg.aLevel.get! (IDX (s.asg.trail.get! i)).toNat = _; rw [ha]
     have hrf : s.reasonIdx idx = s0.reasonOf (s.asg.trail.get! i) := by
       show s.asg.aReason.get! (IDX (s.asg.trail.get! i)).toNat = s0.asg.aReason.get! (IDX (s.asg.trail.get! i)).toNat
       rw [ha]
@@ -159,53 +157,43 @@ theorem markReasonLoop_spec {Φ : (Nat → Bool) → Prop} (start : Ref) (mark :
         s'.arena.reason (s0.reasonOf l) = mark := by
       simp only [s']
       split
-      · rename_i hz
-        refine ⟨⟨by rw [← hR.strip]; rfl, hR.arena⟩, fun j l hj hjl hm => ?_⟩
+      · rename_i hc
+        refine ⟨hR, fun j l hj hjl hm => ?_⟩
         by_cases e : j = i
         · subst e; rw [hlit] at hjl; cases hjl
-          exfalso; have := hm.1; unfold lvl at this; rw [← hlvl] at this; simp at hz; rw [hz] at this
-          simp at this
+          exfalso
+          obtain ⟨_, hb, hd, hst⟩ := hm
+          rw [hbf, hrf'] at hc
+          simp only [Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq] at hc
+          rcases hc with (hc | hc) | hc
+          · rw [hb] at hc; simp at hc
+          · exact hd hc
+          · exact absurd hst (by rw [UInt32.le_iff_toNat_le]; rw [UInt32.lt_iff_toNat_lt] at hc; omega)
         · exact hP j l (by omega) hjl hm
-      · split
-        · rename_i _ hc
-          refine ⟨hR, fun j l hj hjl hm => ?_⟩
+      · rename_i hc
+        -- a genuine reason clause
+        have hmem : s.asg.trail.get! i ∈ s0.trailL := List.mem_of_getElem? hlit
+        have hmi : MarkedR s0 start (s.asg.trail.get! i) := by
+          rw [hbf, hrf'] at hc
+          simp only [Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq, not_or] at hc
+          exact ⟨hpos _ hmem, by simpa using hc.1.1, hc.1.2,
+            by rw [UInt32.le_iff_toNat_le]; rw [UInt32.lt_iff_toNat_lt] at hc; omega⟩
+        have hch := markedR_chain hs hmem hmi
+        have hlayS : s.arena.Layout := hR.arena.layout hs.layout
+        have hchS : s.reasonIdx idx ∈ s.arena.chain 0 s.arena.sizeWards := by rw [hR.arena.chain, hrf]; exact hch
+        refine ⟨⟨by rw [← hR.strip]; rfl, hR.arena.trans (setReason_same hlayS hchS mark)⟩,
+          fun j l hj hjl hm => ?_⟩
+        have hmemj : l ∈ s0.trailL := List.mem_of_getElem? hjl
+        have hchj : s0.reasonOf l ∈ s.arena.chain 0 s.arena.sizeWards := by
+          rw [hR.arena.chain]; exact markedR_chain hs hmemj hm
+        show (s.arena.setReason (s.reasonIdx idx) mark).reason _ = mark
+        rw [setReason_reason _ hlayS hchS hchj]
+        split
+        · rfl
+        · rename_i hne
           by_cases e : j = i
-          · subst e; rw [hlit] at hjl; cases hjl
-            exfalso
-            obtain ⟨_, hb, hd, hst⟩ := hm
-            rw [hbf, hrf'] at hc
-            simp only [Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq] at hc
-            rcases hc with (hc | hc) | hc
-            · rw [hb] at hc; simp at hc
-            · exact hd hc
-            · exact absurd hst (by rw [UInt32.le_iff_toNat_le]; rw [UInt32.lt_iff_toNat_lt] at hc; omega)
+          · subst e; rw [hlit] at hjl; cases hjl; exact absurd hrf.symm hne
           · exact hP j l (by omega) hjl hm
-        · rename_i hz hc
-          -- a genuine reason clause
-          have hmi : MarkedR s0 start (s.asg.trail.get! i) := by
-            rw [hbf, hrf'] at hc
-            simp only [Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq, not_or] at hc
-            refine ⟨?_, by simpa using hc.1.1, hc.1.2, by rw [UInt32.le_iff_toNat_le]; rw [UInt32.lt_iff_toNat_lt] at hc; omega⟩
-            unfold lvl; rw [← hlvl]
-            apply Nat.pos_of_ne_zero; intro e; apply hz; simp only [beq_iff_eq]
-            exact UInt32.toNat_inj.mp (by simpa using e)
-          have hmem : s.asg.trail.get! i ∈ s0.trailL := List.mem_of_getElem? hlit
-          have hch := markedR_chain hs hmem hmi
-          have hlayS : s.arena.Layout := hR.arena.layout hs.layout
-          have hchS : s.reasonIdx idx ∈ s.arena.chain 0 s.arena.sizeWards := by rw [hR.arena.chain, hrf]; exact hch
-          refine ⟨⟨by rw [← hR.strip]; rfl, hR.arena.trans (setReason_same hlayS hchS mark)⟩,
-            fun j l hj hjl hm => ?_⟩
-          have hmemj : l ∈ s0.trailL := List.mem_of_getElem? hjl
-          have hchj : s0.reasonOf l ∈ s.arena.chain 0 s.arena.sizeWards := by
-            rw [hR.arena.chain]; exact markedR_chain hs hmemj hm
-          show (s.arena.setReason (s.reasonIdx idx) mark).reason _ = mark
-          rw [setReason_reason _ hlayS hchS hchj]
-          split
-          · rfl
-          · rename_i hne
-            by_cases e : j = i
-            · subst e; rw [hlit] at hjl; cases hjl; exact absurd hrf.symm hne
-            · exact hP j l (by omega) hjl hm
     exact ih hstep.1 hstep.2
   | case2 s i hi =>
     intro hR hP
@@ -213,10 +201,11 @@ theorem markReasonLoop_spec {Φ : (Nat → Bool) → Prop} (start : Ref) (mark :
     exact ⟨hR, fun j l hj hjl hm => hP j l (by omega) hjl hm⟩
 
 theorem markReasonClauses_spec {Φ : (Nat → Bool) → Prop} (s : Solver) (start : Ref) (mark : Bool)
-    (hs : SInv Φ s) :
+    (hs : SInv Φ s) (huf : s.asg.unflushed = 0) :
     RFN (s.markReasonClauses start mark) s ∧
     ∀ l, s.IsTrue l → MarkedR s start l → (s.markReasonClauses start mark).arena.reason (s.reasonOf l) = mark := by
-  obtain ⟨h1, h2⟩ := markReasonLoop_spec start mark s.asg.trail.size s hs (Nat.le_refl _) s 0 (RFN.refl s)
+  obtain ⟨h1, h2⟩ := markReasonLoop_spec start mark s.asg.trail.size s hs (Nat.le_refl _)
+    (flushed_lvl_pos hs.rsizes huf) s 0 (RFN.refl s)
     (fun j l hj => absurd hj (by omega))
   refine ⟨h1, fun l ht hm => ?_⟩
   rcases hs.core.trueOnTrail l ht with hl | hl
@@ -748,7 +737,8 @@ theorem gsame_colPre {Φ : (Nat → Bool) → Prop} {u v : Solver} {start : Ref}
   have hwQ := fun x (hx : x ∈ Q) => (show x ∈ u.refsL by rw [h.refs]; simp [hx])
   refine ⟨⟨hsv, fun c hc => ?_, by rw [eP, hTr]; exact h.prop,
     h.lp.congr_ss (fun x hx => h2.ext hl x (hwP x hx)), by rw [eRefs]; exact h.refs,
-    ?_, fun l ht hl' hb hd hst => ?_, fun l hl' => by rw [eE]; exact h.empty l (by rw [← ev]; exact hl')⟩,
+    ?_, fun l ht hl' hb hd hst => ?_, fun l hl' => by rw [eE]; exact h.empty l (by rw [← ev]; exact hl'),
+    by rw [ea]; exact h.uf⟩,
     ?_, fun i b _ => by unfold abit abits; rw [ea], eCl, hflg, hdbV⟩
   · unfold InvS; rw [hInvS, eP]; exact h.invS c (hdbV c hc)
   · have hsw : v.arena.sizeWards = u.arena.sizeWards := by simp [sizeWards, h2.wsize]

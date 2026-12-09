@@ -641,23 +641,12 @@ theorem learnDeduced_of {Φ : (Nat → Bool) → Prop} {s0 : Solver} {c : CRef} 
     (hconf : ConflictOK s0 s0 c)
     (hS0 : SInvA Φ s0) (hst0 : StaleOK s0) (hP : ∀ d, s0.InDB d → s0.InvSAt (s0.framesL[L - 1]!) d) (hw : s0.watching = true)
     (hmk : MarksClean s0) (hll : LLOK s0) {s1 : Solver}
-    (hd : s1.overflowed = true ∨
-      (DFinal s0 L s1 ∧ ∀ k, k < s0.crefSize c → DerFalse s0 s1.clause.view (s0.crefLit c k))) :
+    (hd : DFinal s0 L s1 ∧ ∀ k, k < s0.crefSize c → DerFalse s0 s1.clause.view (s0.crefLit c k)) :
     s1.learnDeduced.overflowed = true ∨ s1.learnDeduced.outOfResources = true ∨ AOut Φ s0 s1.learnDeduced := by
   unfold learnDeduced
-  split
-  · left; assumption
-  rename_i hov1
-  rcases hd with h' | ⟨hDF, hder⟩
-  · exact absurd h' hov1
-  have MV := minimizeDeduced_spec hb hDF
-  dsimp only
-  generalize s1.minimizeDeduced = s2 at MV ⊢
-  split
-  · left; assumption
-  rename_i hov2
-  rcases MV with h' | M0
-  · exact absurd h' hov2
+  obtain ⟨hDF, hder⟩ := hd
+  have M0 := minimizeDeduced_spec hb hDF
+  generalize s1.minimizeDeduced = s2 at M0 ⊢
   have M := analyzeReasonSideLiterals_mout M0
   generalize s2.analyzeReasonSideLiterals = s2 at M ⊢
   have hlev : s2.level.toNat = L := by rw [M.af.level, hb.level]
@@ -705,14 +694,6 @@ theorem learnDeduced_of {Φ : (Nat → Bool) → Prop} {s0 : Solver} {c : CRef} 
         rw [M.af.act]; exact act_of_false ha.core hb.inv.core (hb.valid_false hy'.1) hy'.1 hy'.2)
         (ActInv.of_key M.af.actKey ha)), fun hx => r.x (lo.x (XInv.of_af M.af hx)),
       r.stable.trans (lo.stable.trans M.af.stable), r.levelsEmpty⟩
-
-theorem learnDeduced_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {c : CRef} {L : Nat} (hA : APre Φ s0 c L)
-    (hS0 : SInvA Φ s0) (hst0 : StaleOK s0) (hP : ∀ d, s0.InDB d → s0.InvSAt (s0.framesL[L - 1]!) d) (hw : s0.watching = true)
-    (hmk : MarksClean s0) (hll : LLOK s0) :
-    (s0.deduceFirstUipClause c).2.learnDeduced.overflowed = true ∨
-    (s0.deduceFirstUipClause c).2.learnDeduced.outOfResources = true ∨
-    AOut Φ s0 (s0.deduceFirstUipClause c).2.learnDeduced :=
-  learnDeduced_of hA.base hA.conflict hS0 hst0 hP hw hmk hll (deduceFirstUip_spec hA).2
 
 end Solver
 end LeanKissat
@@ -1090,7 +1071,7 @@ theorem analyzeStep_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} 
       have : cl.toNat ≠ 1 := fun e => this (UInt32.toNat_inj.mp (by simpa using e))
       omega
     have hA : APreO Φ s1 c cl.toNat := ⟨⟨hap.inv, by rw [hap.level], hpos⟩, hap.conflict, hclean1,
-      by rw [hcl1]; exact h.clauseEmpty, hap.hasL, hap.stp⟩
+      by rw [hcl1]; exact h.clauseEmpty, hap.hasL, hap.stp, by rw [anaSide_levels hap.ana]; exact h.levelsEmpty⟩
     have hcr1 : CRel s s1 := ⟨flg_of_anaSide hap.ana, hap.mono, hap.marks, fun hl => hl.congr hap.ll hap.refs,
       fun r hr => by rw [hap.refs]; exact hr, hap.act, hap.x, hap.stable⟩
     obtain ⟨P, hP, hD⟩ := deduceFirstUip_specO hA

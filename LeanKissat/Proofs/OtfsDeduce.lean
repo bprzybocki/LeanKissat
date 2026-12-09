@@ -271,18 +271,6 @@ end LeanKissat
 namespace LeanKissat
 namespace Solver
 
-theorem SInvA.trail_le {Φ : (Nat → Bool) → Prop} {s : Solver} (h : SInvA Φ s) :
-    s.trailL.length ≤ s.vars.toNat := by
-  have hnd := h.rsizes.nodup
-  have := nodup_length_le s.vars.toNat ((s.trailL.map IDX).map UInt32.toNat)
-    (List.Pairwise.map UInt32.toNat (fun a b hab e => hab (UInt32.toNat_inj.mp e)) hnd)
-    (by
-      intro x hx
-      simp only [List.map_map, List.mem_map, Function.comp] at hx
-      obtain ⟨l, hl, rfl⟩ := hx
-      exact h.rsizes.valid (h.core.trailTrue l hl))
-  simpa using this
-
 /-- The non-root literals of the reason of `uip` other than `uip`. -/
 def antL (s0 : Solver) (uip : Lit) : List Lit :=
   (s0.clauseL (s0.reasonOf uip)).filter (fun x => x != uip && s0.lvl x != 0)
@@ -491,7 +479,7 @@ def otfsTail (s : Solver) (conflict : CRef) (conflictSize resolved : Nat) (uip :
 
 /-- The outcome of the deduction loop with on-the-fly strengthening. -/
 def DOutO (s0 : Solver) (L : Nat) (c : CRef) (cs : Nat) (P : Nat) (s : Solver) (r : Option CRef × Solver) : Prop :=
-  (r.1 = none ∧ (r.2.overflowed = true ∨ (DFinal s0 L r.2 ∧ ∀ i, s.isAnalyzed i = true → r.2.isAnalyzed i = true))) ∨
+  (r.1 = none ∧ (DFinal s0 L r.2 ∧ ∀ i, s.isAnalyzed i = true → r.2.isAnalyzed i = true)) ∨
   (∃ s3 uip p u rr, OPoint s0 L s3 uip p u ∧ p < P ∧ (∀ i, s.isAnalyzed i = true → s3.isAnalyzed i = true) ∧
     (rr = 1 → s3.resolventSize.toNat < cs → ∀ x ∈ antL s0 uip, x ∈ confL s0 c) ∧
     r = otfsTail s3 c cs rr uip)
@@ -698,8 +686,9 @@ theorem deduceLoop_specO {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : Nat} 
       rename_i h1
       have h1' : unres = 1 := by simpa using h1
       subst h1'
-      refine Or.inl ⟨rfl, Or.inr ⟨⟨AF.trans_left h.af af_rfl, ⟨uip, ?_, huT, huip.2, huip.1⟩, ?_, ?_,
-        h.others, h.list, fun y hy => by rw [view_set_drop_one] at hy; exact h.cin y hy⟩, fun i hi => hi⟩⟩
+      refine Or.inl ⟨rfl, ⟨⟨AF.trans_left h.af af_rfl, ⟨uip, ?_, huT, huip.2, huip.1⟩, ?_, ?_,
+        h.others, h.list, fun y hy => by rw [view_set_drop_one] at hy; exact h.cin y hy,
+        h.ucnt.congr (view_set_drop_one _ _) rfl rfl⟩, fun i hi => hi⟩⟩
       · rw [U32Vec.view_set!]
         have : 0 < s.clause.view.length := by have := h.csize; simp; omega
         rw [List.getElem?_set_self this]
@@ -739,10 +728,8 @@ theorem deduceLoop_specO {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : Nat} 
         (fun y hf hl ha => (hd.next hb hp hpP n5) y hf hl ha)
         (fun x hx => (hcov x hx).imp_right (n4 _)) (fun e => absurd e (by omega))⟩ : Nonempty _)
       rcases o with ⟨o1, o2⟩ | ⟨s3', uip', p', u', rr, O', hp', hm', hs', he'⟩
-      · refine Or.inl ⟨o1, ?_⟩
-        rcases o2 with o2 | ⟨o2, o3⟩
-        · exact Or.inl o2
-        · exact Or.inr ⟨o2, fun i hi => o3 i (n4 i hi)⟩
+      · obtain ⟨o2, o3⟩ := o2
+        exact Or.inl ⟨o1, o2, fun i hi => o3 i (n4 i hi)⟩
       · exact Or.inr ⟨s3', uip', p', u', rr, O', hp', fun i hi => hm' i (n4 i hi), hs', he'⟩
 
 end Solver
@@ -836,6 +823,7 @@ structure APreO (Φ : (Nat → Bool) → Prop) (s : Solver) (c : CRef) (L : Nat)
   clauseEmpty : s.clause.size = 0
   hasL : ∃ k, k < s.crefSize c ∧ s.lvl (s.crefLit c k) = L
   stp : StaleC s c
+  levelsEmpty : s.levels.size = 0
 
 theorem APreO.pre {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} {L : Nat} (h : APreO Φ s c L) :
     ∀ k, k < s.crefSize c → PreA s L s.trailL.length (s.crefLit c k) := by
@@ -864,9 +852,8 @@ theorem mem_confL {s : Solver} {c : CRef} {x : Lit} : x ∈ confL s c ↔ ∃ k 
 
 theorem deduceFirstUip_specO {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} {L : Nat} (h : APreO Φ s c L) :
     ∃ P, StaleP s P ∧
-    (((s.deduceFirstUipClause c).1 = none ∧ ((s.deduceFirstUipClause c).2.overflowed = true ∨
-      (DFinal s L (s.deduceFirstUipClause c).2 ∧
-        ∀ k, k < s.crefSize c → DerFalse s (s.deduceFirstUipClause c).2.clause.view (s.crefLit c k)))) ∨
+    (((s.deduceFirstUipClause c).1 = none ∧ (DFinal s L (s.deduceFirstUipClause c).2 ∧
+        ∀ k, k < s.crefSize c → DerFalse s (s.deduceFirstUipClause c).2.clause.view (s.crefLit c k))) ∨
     (∃ s3 uip p u rr, OPoint s L s3 uip p u ∧ p < P ∧
       (∀ x ∈ confL s c, s.lvl x = 0 ∨ s3.isAnalyzed (IDX x) = true) ∧
       (rr = 1 → s3.resolventSize.toNat < ((confL s c).filter (fun x => s.lvl x != 0)).length →
@@ -876,8 +863,9 @@ theorem deduceFirstUip_specO {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CR
   obtain ⟨P, hP, hcP⟩ := h.stp
   refine ⟨P, hP, ?_⟩
   obtain ⟨f1, c1, a1, l1⟩ := deduce_s1 hb.inv.layout h.conflict
+  have lv1 := dfuS1_levels s c
   rw [deduceFirstUip_eq]
-  generalize dfuS1 s c = s1 at f1 c1 a1 l1 ⊢
+  generalize dfuS1 s c = s1 at f1 c1 a1 l1 lv1 ⊢
   generalize hs2 : ({ s1 with clause := s1.clause.push INVALID_LIT, antecedentSize := 0, resolventSize := 0 } : Solver) = s2
   have f2 : AF s2 s := by rw [← hs2]; exact AF.trans_left f1 af_rfl
   have c2 : s2.clause = s1.clause.push INVALID_LIT := by rw [← hs2]
@@ -888,8 +876,13 @@ theorem deduceFirstUip_specO {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CR
     rw [this]; rfl
   have hna : ∀ i, s2.isAnalyzed i = false := by
     intro i; show s2.abit i ABits.analyzed = false; rw [a2]; exact h.clean i _ (Or.inl rfl)
+  have hlv : s2.levels.view = [] := by
+    have e : s2.levels = s.levels := by rw [← hs2]; exact lv1
+    exact List.eq_nil_of_length_eq_zero (by rw [e]; simp [h.levelsEmpty])
   have hD2 : DInv s L s2 s.trailL.length 0 := by
-    refine ⟨f2, by rw [c2]; simp, ?_, ?_, ?_, ?_, Nat.le_refl _, ?_, ?_, ?_⟩
+    refine ⟨f2, by rw [c2]; simp, ?_, ?_, ?_, ?_, Nat.le_refl _, ?_, ?_, ?_,
+      ⟨by rw [hcl]; simp, by rw [hlv]; simp, fun v hv => by rw [hlv] at hv; simp at hv,
+        fun v hv => by rw [hlv] at hv; simp at hv⟩⟩
     · intro y hy; rw [hcl] at hy; simp at hy
     · intro y _ _ ha; rw [hna] at ha; exact absurd ha (by simp)
     · intro i ha; rw [hna] at ha; exact absurd ha (by simp)
@@ -943,17 +936,15 @@ theorem deduceFirstUip_specO {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CR
   have hO := deduceLoop_specO hb c (s3.options.otfs != 0) cs P hP hcs (confL_nodup hb.inv h.conflict) hcf
     s.trailL.length s3 unres 0 d1 e1 hu hdpos hcov (fun _ => ⟨rfl, honly⟩)
   rcases hO with ⟨o1, o2⟩ | ⟨s4, uip, p, u, rr, O, hpP, hm, hsub, he⟩
-  · refine Or.inl ⟨o1, ?_⟩
-    rcases o2 with o2 | ⟨o2, o3⟩
-    · exact Or.inl o2
-    · refine Or.inr ⟨o2, fun k hk => ?_⟩
-      rcases d2 k (Nat.zero_le _) hk with h0 | ha
-      · exact .root (h.conflict.lit_false hk) h0
-      · have hf := h.conflict.lit_false hk
-        have hl : 0 < s.lvl (s.crefLit c k) := by
-          obtain ⟨y, hy, hfy, hly⟩ := d1.anaAssigned _ ha
-          have := hb.false_same_var hf hfy hy; rw [← this]; exact hly
-        exact o2.der _ hf hl (o3 _ ha)
+  · obtain ⟨o2, o3⟩ := o2
+    refine Or.inl ⟨o1, o2, fun k hk => ?_⟩
+    rcases d2 k (Nat.zero_le _) hk with h0 | ha
+    · exact .root (h.conflict.lit_false hk) h0
+    · have hf := h.conflict.lit_false hk
+      have hl : 0 < s.lvl (s.crefLit c k) := by
+        obtain ⟨y, hy, hfy, hly⟩ := d1.anaAssigned _ ha
+        have := hb.false_same_var hf hfy hy; rw [← this]; exact hly
+      exact o2.der _ hf hl (o3 _ ha)
   · refine Or.inr ⟨s4, uip, p, u, rr, O, hpP, fun x hx => (hcov x hx).imp_right (hm _), ?_, ?_⟩
     · rw [← hcs]; exact hsub
     · rw [he, hcs]

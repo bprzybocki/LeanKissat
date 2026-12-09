@@ -102,7 +102,7 @@ Proven (no `sorry`):
   new propagation pointer, reasons keep trail order).
 * `Derive`: `DerFalse` (literals derivable from a clause by reasons) ⇒ the clause is implied.
 * `ArenaSame`/`AnaFrame`/`AnaBits`: analysis bookkeeping frame (`AF`), header-bit writes.
-* `Deduce`: `deduceFirstUip_spec` (first-UIP clause; every conflict literal is derivable).
+* `Deduce`: `deduceFirstUip_specO` (first-UIP clause; every conflict literal is derivable).
 Code changes for provability (behavior-preserving, difftested): recursive helpers for the
 deduction loops (`analyzeReasonLits`, `analyzeConflictLits`, `resolveReason`), fuel exhaustion in
 `analyzeLoop` sets `overflowed` (unknown) instead of returning garbage/UNSAT; `deduceLoop` and
@@ -111,11 +111,14 @@ not a decision".
 * `Minimize`/`Shrink`/`SortSpec`/`Analysis`: sorting, minimization (`minimizeClause`, all
   `shrink` values) and shrinking keep the `removable` marks justified (`Good`); every deduced
   literal is derivable from the final clause (`minimizeDeduced_spec`), whose literals are false
-  with positive level; every set analysis bit is on its stack (`Listed`).
+  with positive level; every set analysis bit is on its stack (`Listed`). The level sort
+  (`sortDeducedClause_spec`) needs no check: deduction keeps the `used` counters of the listed
+  levels equal to the number of deduced literals on each level (`UCnt`), so the bucket positions
+  tile the clause and the counters are restored.
 Code changes for provability (behavior-preserving, difftested `--plain`, `--basic`,
 `--shrink=0..2`, `--minimize=0`): recursive `minimizeDown`, `sortWrite` (sorting split into
 `sortStarts`/`sortWrite`/`sortRestore`), `U32Vec.replicate` via `pushN`, functional
-`analyzeStep` (`minimizeDeduced`, `learnDeduced`, `finishAnalysis`; flagged states skip learning).
+`analyzeStep` (`minimizeDeduced`, `learnDeduced`, `finishAnalysis`).
 * Learning (done, `learnClause_spec` in `Eager`): `AssignSInv` (`assign_sinv`: assignments outside propagation),
   `BacktrackConflict` (`backtrackAfterConflict_spec`), `LearnSpec` (`learnedClauseOK_spec`),
   `Allocate` (`allocate_layout`: arena append keeps the layout), `WatchAdd` (watch-list pushes,

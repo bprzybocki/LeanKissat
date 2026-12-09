@@ -549,7 +549,7 @@ def resolveReason (s : Solver) (uip : Lit) (unresolved : Nat) : Nat × Solver :=
   conflict produced by on-the-fly strengthening. It recurses on C's trail pointer `t`, which
   moves backwards in every round. At `t = 0` C's `*--t` would read before the trail; this
   boundary is unreachable, since an analyzed literal on the conflict level remains below `t`
-  (`deduceLoop_spec`). -/
+  (`deduceLoop_specO`). -/
 def deduceLoop (s : Solver) (conflict : CRef) (otfs : Bool) (conflictSize : Nat)
     (unresolved resolved : Nat) (t : Nat) : Option CRef × Solver :=
   if ht : t = 0 then (none, s) else
@@ -594,27 +594,6 @@ def deduceFirstUipClause (s : Solver) (conflict : CRef) : Option CRef × Solver 
 
 /-! ### `analyze.c` -/
 
-/-- Every literal of `c` occurs in `shadow` (`c[0]` at position 0, `c[i]` at `written[i-1]`). -/
-def sortedOK (c shadow : U32Vec) (written : Array Nat) (i : Nat) : Bool :=
-  if _h : i < c.size then
-    written[i - 1]! < shadow.size && shadow.get! written[i - 1]! == c.get! i &&
-      sortedOK c shadow written (i + 1)
-  else true
-termination_by c.size - i
-
-/-- No entry of `c[i..)` is `INVALID_LIT`. -/
-def allValid (c : U32Vec) (i : Nat) : Bool :=
-  if _h : i < c.size then c.get! i != INVALID_LIT && allValid c (i + 1) else true
-termination_by c.size - i
-
-/-- Install the sorted clause after the checked assertion that it contains the deduced one
-  and every one of its positions was filled. -/
-def sortFinish (s : Solver) (shadow : U32Vec) (starts : U32Vec) (written : Array Nat) : Solver :=
-  if 0 < shadow.size && shadow.get! 0 == s.clause.get! 0 && sortedOK s.clause shadow written 1 &&
-    allValid shadow 0 then
-    { s with clause := shadow, frameUsed := starts }
-  else { s with frameUsed := starts, overflowed := true }
-
 /-- Start positions of the levels of `sort_deduced_clause`: the first loop over `levels[0..p)`
   from the end (decreasing level), `pos` the next free position. -/
 def sortStarts (levels : Array UInt32) : Nat → U32Vec → UInt32 → U32Vec
@@ -625,14 +604,13 @@ def sortStarts (levels : Array UInt32) : Nat → U32Vec → UInt32 → U32Vec
     sortStarts levels p (starts.set! level.toNat pos) (pos + used)
 
 /-- The literal distribution loop of `sort_deduced_clause` over `clause[i..n)`. -/
-def sortWrite (s : Solver) (starts shadow : U32Vec) (written : Array Nat) (i n : Nat) :
-    U32Vec × U32Vec × Array Nat :=
+def sortWrite (s : Solver) (starts shadow : U32Vec) (i n : Nat) : U32Vec × U32Vec :=
   if _h : i < n then
     let lit := s.clause.get! i
     let level := s.level' lit
     let p := starts.get! level.toNat
-    sortWrite s (starts.set! level.toNat (p + 1)) (shadow.set! p.toNat lit) (written.push p.toNat) (i + 1) n
-  else (starts, shadow, written)
+    sortWrite s (starts.set! level.toNat (p + 1)) (shadow.set! p.toNat lit) (i + 1) n
+  else (starts, shadow)
 termination_by n - i
 
 /-- Restore the `used` counters after `sort_deduced_clause` (its last loop: the end position of
@@ -647,14 +625,14 @@ def sortRestore (levels : Array UInt32) : Nat → U32Vec → UInt32 → U32Vec
 /-- The sorted copy of the deduced clause (`sort_deduced_clause`): sort literals by decreasing
   level, keeping the relative order within a level (levels are distinct, so any sort of
   `levels` gives C's result of `sort_levels`; the sorted copy is local, as only the set of
-  `levels` is read afterwards). Returns `(shadow, used counters, written positions)`. -/
-def sortShadow (s : Solver) (frameUsed : U32Vec) : U32Vec × U32Vec × Array Nat :=
+  `levels` is read afterwards). Returns `(shadow, used counters)`. -/
+def sortShadow (s : Solver) (frameUsed : U32Vec) : U32Vec × U32Vec :=
   let levels := s.levels.toArray.mergeSort
   let starts := sortStarts levels levels.size frameUsed 1
   let n := s.clause.size
   let shadow := (U32Vec.replicate n INVALID_LIT).set! 0 (s.clause.get! 0)
-  let (starts, shadow, written) := s.sortWrite starts shadow (Array.emptyWithCapacity n) 1 n
-  (shadow, sortRestore levels levels.size starts 1, written)
+  let (starts, shadow) := s.sortWrite starts shadow 1 n
+  (shadow, sortRestore levels levels.size starts 1)
 
 /-- Port of `sort_deduced_clause` (analyze.c), see `sortShadow`. -/
 def sortDeducedClause (s : Solver) : Solver :=
@@ -662,8 +640,8 @@ def sortDeducedClause (s : Solver) : Solver :=
   -- would be copied by its first write.
   let frameUsed := s.frameUsed
   let s := { s with frameUsed := .empty }
-  let (shadow, starts, written) := s.sortShadow frameUsed
-  sortFinish s shadow starts written
+  let (shadow, starts) := s.sortShadow frameUsed
+  { s with clause := shadow, frameUsed := starts }
 
 /-- Port of `reset_levels` (analyze.c). -/
 def zeroUsed (levels : U32Vec) (fu : U32Vec) (i n : Nat) : U32Vec :=
@@ -765,21 +743,13 @@ def updateTierLimits (s : Solver) : Solver :=
 /-- Sorting, minimization and shrinking of a deduced clause (in `kissat_analyze`). -/
 def minimizeDeduced (s : Solver) : Solver :=
   if s.options.minimize != 0 then
-    let s := s.sortDeducedClause
-    if s.overflowed then s   -- checked assertion failed: stop with `unknown`
-    else
-      let s := s.minimizeClause
-      if s.options.shrink != 0 then s.shrinkClause else s
+    let s := s.sortDeducedClause.minimizeClause
+    if s.options.shrink != 0 then s.shrinkClause else s
   else s
 
-/-- Learning the deduced clause (the non-OTFS branch of `kissat_analyze`). A state flagged
-  `overflowed` (deduction or sorting stopped) skips learning; the search then stops with
-  `unknown`. -/
+/-- Learning the deduced clause (the non-OTFS branch of `kissat_analyze`). -/
 def learnDeduced (s : Solver) : Solver :=
-  if s.overflowed then s else
-  let s := s.minimizeDeduced
-  if s.overflowed then s else
-  s.analyzeReasonSideLiterals.learnClause.resetAnalysisButNotAnalyzedLiterals
+  s.minimizeDeduced.analyzeReasonSideLiterals.learnClause.resetAnalysisButNotAnalyzedLiterals
 
 /-- Bumping and resetting the analyzed literals at the end of an analysis round. -/
 def finishAnalysis (s : Solver) : Solver :=

@@ -248,14 +248,15 @@ theorem Stage.searchInv {base s : Solver} {P : List (Literal Nat)} (hst : Stage 
 
 /-- A literal phase is on the root level with a propagated trail. -/
 theorem Stage.root {Φ : (Nat → Bool) → Prop} {base s : Solver} {P : List (Literal Nat)} (hst : Stage Φ base s P) :
-    s.level = 0 ∧ s.propagate = s.trailL.length := by
+    s.level = 0 ∧ s.propagate = s.trailL.length ∧ s.firstReducible = INVALID_REF := by
   obtain ⟨hb, -, hP⟩ := hst
   have hS := hP.same
-  exact ⟨by rw [hS.level]; exact hb.level, by rw [hS.propagate, hb.prop]; unfold trailL; rw [hS.asg]⟩
+  exact ⟨by rw [hS.level]; exact hb.level, by rw [hS.propagate, hb.prop]; unfold trailL; rw [hS.asg],
+    by rw [hP.cfr]; exact hb.fr⟩
 
 theorem RI.final {s : Solver} (h : RI s) :
     s.nSearches = 0 ∧ (s.clause.size = 0 → ¬ Flagged s → s.inconsistent = false →
-      SearchInv NoModel s ∧ s.level = 0 ∧ s.propagate = s.trailL.length) := by
+      SearchInv NoModel s ∧ s.level = 0 ∧ s.propagate = s.trailL.length ∧ s.firstReducible = INVALID_REF) := by
   refine ⟨h.1, fun hc hnf hni => ?_⟩
   rcases h.2 with hf | hi | ⟨base, P, hst⟩
   · exact absurd hf hnf
@@ -278,7 +279,7 @@ theorem appReach_ri {s : Solver} (h : AppReach s) : Solver.RI s := by
 theorem appReach_inv {s : Solver} (h : AppReach s) :
     s.nSearches = 0 ∧
     (s.clause.size = 0 → ¬ Solver.Flagged s → s.inconsistent = false → Solver.SearchInv (fun _ => False) s ∧
-      s.level = 0 ∧ s.propagate = s.trailL.length) :=
+      s.level = 0 ∧ s.propagate = s.trailL.length ∧ s.firstReducible = INVALID_REF) :=
   (appReach_ri h).final
 
 end LeanKissat

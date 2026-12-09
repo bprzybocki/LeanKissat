@@ -92,7 +92,7 @@ theorem ImpBase.of_afr {Φ : (Nat → Bool) → Prop} {s t : Solver} (hb : ImpBa
     by rw [hA.level]; exact hb.level, by rw [hA.propagate, htr]; exact hb.prop,
     fun j => by rw [hA.marks]; exact hb.marks j, by rw [hA.cs]; exact hb.cs, by rw [hA.ct]; exact hb.ct,
     by rw [hA.csh]; exact hb.csh, by rw [hA.inconsistent]; exact hb.incons, fun hf => hb.flags ?_,
-    by rw [hA.ll]; exact hb.llInv⟩
+    by rw [hA.ll]; exact hb.llInv, (congrArg Prod.snd hA.li).trans hb.fr⟩
   · unfold InvS; rw [hS.invSAt, hS.propagate]
     exact hb.search.invS c ((hS.inDB c).mp hc)
   · unfold abit abits; rw [hA.aBits]; exact hb.search.clean i b hb'

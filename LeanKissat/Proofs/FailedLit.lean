@@ -1440,3 +1440,89 @@ theorem analyzeFailedLiteral_shrinkable (s : Solver) (c : CRef) :
 
 end Solver
 end LeanKissat
+
+namespace LeanKissat
+namespace Solver
+
+/-! ### The failed-literal analysis keeps `first_reducible` (it learns units only) -/
+
+theorem failedInit_fr (c : CRef) (nf : Lit) (size : Nat) : ∀ (s : Solver) (i u : Nat),
+    (s.failedInit c nf size i u).2.2.firstReducible = s.firstReducible := by
+  intro s i u
+  fun_induction failedInit s c nf size i u
+  all_goals first | rfl | (rename_i ih; rw [ih]; rfl) | (rename_i ih; exact ih)
+
+theorem failedLarge_fr (lit unit nf : Lit) (ref : Ref) (n : Nat) : ∀ (s : Solver) (j u : Nat),
+    (s.failedLarge lit unit nf ref j n u).2.2.firstReducible = s.firstReducible := by
+  intro s j u
+  fun_induction failedLarge s lit unit nf ref j n u
+  all_goals first | rfl | (rename_i ih; rw [ih]; rfl) | (rename_i ih; exact ih)
+
+theorem failedResolve_fr (s : Solver) (nf lit : Lit) (u : Nat) (unit : Lit) :
+    (resState (s.failedResolve nf lit u unit)).firstReducible = s.firstReducible := by
+  unfold failedResolve
+  dsimp only
+  split
+  · split
+    · rfl
+    · split <;> rfl
+  · have := failedLarge_fr lit unit nf (s.reasonIdx (IDX lit)) (s.arena.size (s.reasonIdx (IDX lit))).toNat s 0 u
+    generalize s.failedLarge lit unit nf (s.reasonIdx (IDX lit)) 0 (s.arena.size (s.reasonIdx (IDX lit))).toNat u = R at this ⊢
+    obtain ⟨stop, u', r⟩ := R
+    dsimp only at this ⊢
+    split <;> exact this
+
+theorem failedStep_fr (s : Solver) (nf : Lit) (p u : Nat) (unit : Lit) :
+    (resState (s.failedStep nf p u unit)).firstReducible = s.firstReducible := by
+  unfold failedStep
+  dsimp only
+  split
+  · exact failedResolve_fr _ _ _ _ _
+  · exact failedResolve_fr _ _ _ _ _
+
+theorem failedWalk_fr (nf : Lit) : ∀ (s : Solver) (t u : Nat) (unit : Lit),
+    (s.failedWalk nf t u unit).firstReducible = s.firstReducible := by
+  intro s t u unit
+  fun_induction failedWalk s nf t u unit with
+  | case1 => rfl
+  | case2 s t u unit p hp s' hs =>
+    have := failedStep_fr s nf p u unit
+    rw [hs] at this; exact this
+  | case3 s t u unit p hp s' u' unit' hs ih =>
+    have := failedStep_fr s nf p u unit
+    rw [hs] at this; rw [ih]; exact this
+
+theorem failedCollect_fr (s : Solver) (c : CRef) (nf : Lit) :
+    (s.failedCollect c nf).firstReducible = s.firstReducible := by
+  unfold failedCollect
+  have := failedInit_fr c nf (s.crefSize c) s 0 0
+  generalize s.failedInit c nf (s.crefSize c) 0 0 = R at this ⊢
+  obtain ⟨done, u, r⟩ := R
+  dsimp only at this ⊢
+  split
+  · exact this
+  · rw [failedWalk_fr]; exact this
+
+theorem failedLearn_fr (s : Solver) : s.failedLearn.firstReducible = s.firstReducible := by
+  unfold failedLearn
+  dsimp only
+  have h1 : (if !s.probing then s.updateLearned 0 1 else s).firstReducible = s.firstReducible := by
+    split
+    · exact congrArg Prod.snd (anaSide_li (updateLearned_quiet s 0 1).ana)
+    · rfl
+  generalize (if !s.probing then s.updateLearned 0 1 else s) = s1 at h1
+  have h2 : (s1.backtrackWithoutUpdatingPhases 0).firstReducible = s1.firstReducible :=
+    congrArg Prod.snd (anaSide_li (backtrack_anaSide s1 0))
+  generalize s1.backtrackWithoutUpdatingPhases 0 = s2 at h2
+  have h3 := congrArg Prod.snd (learnUnits_wl s2.clause.size s2 0).2
+  generalize s2.learnUnits 0 s2.clause.size = s3 at h3
+  split <;> (show s3.firstReducible = s.firstReducible; rw [show s3.firstReducible = s2.firstReducible from h3, h2, h1])
+
+theorem analyzeFailedLiteral_fr (s : Solver) (c : CRef) :
+    (s.analyzeFailedLiteral c).firstReducible = s.firstReducible := by
+  unfold analyzeFailedLiteral failedFinish
+  rw [failedLearn_fr]
+  exact failedCollect_fr s c _
+
+end Solver
+end LeanKissat

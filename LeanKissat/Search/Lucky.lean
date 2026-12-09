@@ -6,23 +6,33 @@ Lucky phases (`lucky.c`).
 namespace LeanKissat
 namespace Solver
 
+/-- The literals `i, i+1, ..., n-1` of clause `ref` contain one of the polarity opposite to `neg`
+  (positive for `no_all_negative_clauses`) that is not false (`VALUE (lit) >= 0`). -/
+def largeHasOtherPolarity (s : Solver) (negative : Bool) (ref : Ref) (n : Nat) (i : Nat) : Bool :=
+  if i < n then
+    let lit := s.arena.lit ref i
+    let wrongSign := if negative then !NEGATED lit else NEGATED lit
+    if wrongSign && !vFalse (s.value lit) then true
+    else largeHasOtherPolarity s negative ref n (i + 1)
+  else false
+termination_by n - i
+
+/-- The large-clause loop of `no_all_negative_clauses` / `no_all_positive_clauses` over the
+  clauses `refs` (in arena order, up to the last irredundant clause `last`): whether some
+  irredundant clause has all literals of polarity `negative` (or false). -/
+def existsLargeAllPolarityL (s : Solver) (negative : Bool) (last : Ref) : List Ref → Bool
+  | [] => false
+  | ref :: refs =>
+    if last != INVALID_REF && last < ref then false
+    else if s.arena.redundant ref || s.arena.garbage ref then
+      existsLargeAllPolarityL s negative last refs
+    else if !s.largeHasOtherPolarity negative ref (s.arena.size ref).toNat 0 then true
+    else existsLargeAllPolarityL s negative last refs
+
 /-- Shared large-clause check of `no_all_negative_clauses` / `no_all_positive_clauses`:
   some irredundant large clause has all literals of polarity `neg` (or false). -/
-def existsLargeAllPolarity (s : Solver) (negative : Bool) : Bool := Id.run do
-  let last := s.lastIrredundant
-  for ref in s.arena.clauseRefsFrom 0 do
-    if last != INVALID_REF && last < ref then break
-    if s.arena.redundant ref then continue
-    if s.arena.garbage ref then continue
-    let mut ok := false   -- found a literal of the other polarity that is not false
-    for i in [0:(s.arena.size ref).toNat] do
-      let lit := s.arena.lit ref i
-      let wrongSign := if negative then !NEGATED lit else NEGATED lit
-      if wrongSign && !vFalse (s.value lit) then
-        ok := true
-        break
-    if !ok then return true
-  return false
+def existsLargeAllPolarity (s : Solver) (negative : Bool) : Bool :=
+  s.existsLargeAllPolarityL negative s.lastIrredundant (s.arena.clauseRefsFrom 0).toList
 
 /-- The binary watches of `ws` from position `p` in `no_all_negative_clauses` (`negative`) and
   `no_all_positive_clauses` (lucky.c): whether one has an active other literal of that polarity
@@ -38,23 +48,25 @@ def luckyBinScan (s : Solver) (negative : Bool) (ws : WVec) (p : Nat) : Bool :=
   else false
 termination_by ws.size - p
 
-/-- Port of `no_all_negative_clauses` (lucky.c). -/
-def noAllNegativeClauses (s : Solver) : Bool := Id.run do
-  if s.existsLargeAllPolarity true then return false
-  for i in [0:s.vars.toNat] do
+/-- The binary-clause loop of `no_all_negative_clauses` (`negative`) / `no_all_positive_clauses`
+  over the variables `i, ..., n-1`: whether an active variable has a binary clause with both
+  literals of polarity `negative` and active. -/
+def luckyBinAny (s : Solver) (negative : Bool) (n : Nat) (i : Nat) : Bool :=
+  if i < n then
     let idx := UInt32.ofNat i
-    if !s.isActive idx then continue
-    if s.luckyBinScan true (s.watchesOf (NOT (LIT idx))) 0 then return false
-  return true
+    if s.isActive idx && s.luckyBinScan negative (s.watchesOf (if negative then NOT (LIT idx) else LIT idx)) 0 then
+      true
+    else luckyBinAny s negative n (i + 1)
+  else false
+termination_by n - i
+
+/-- Port of `no_all_negative_clauses` (lucky.c). -/
+def noAllNegativeClauses (s : Solver) : Bool :=
+  !s.existsLargeAllPolarity true && !s.luckyBinAny true s.vars.toNat 0
 
 /-- Port of `no_all_positive_clauses` (lucky.c). -/
-def noAllPositiveClauses (s : Solver) : Bool := Id.run do
-  if s.existsLargeAllPolarity false then return false
-  for i in [0:s.vars.toNat] do
-    let idx := UInt32.ofNat i
-    if !s.isActive idx then continue
-    if s.luckyBinScan false (s.watchesOf (LIT idx)) 0 then return false
-  return true
+def noAllPositiveClauses (s : Solver) : Bool :=
+  !s.existsLargeAllPolarity false && !s.luckyBinAny false s.vars.toNat 0
 
 /-- The second polarity after a conflict on a decision level above one. The assumed literal is
   unassigned (C asserts it in `kissat_internal_assume`); lucky assigns in order, so backtracking
@@ -131,11 +143,9 @@ def luckyAssignLoop (positive : Bool) (n : Nat) (s : Solver) (i : Nat) : Solver 
     else if s.value (LIT idx) != 0 then luckyAssignLoop positive n s (i + 1)
     else
       let s := s.internalAssume (if positive then LIT idx else NOT (LIT idx))
-      match s.probingPropagate none true with
-      -- DEVIATION: C asserts that no conflict occurs here (the polarity check above
-      -- guarantees it). If it ever did, we stop with `unknown` instead of claiming SAT.
-      | (s, some _) => { s with notPorted := true }
-      | (s, none) => luckyAssignLoop positive n s (i + 1)
+      -- C asserts that no conflict occurs (`no_all_negative_clauses` / `no_all_positive_clauses`
+      -- guarantee it, `luckyAssignLoop_spec`) and ignores the propagation result
+      luckyAssignLoop positive n (s.probingPropagate none true).1 (i + 1)
   else s
 termination_by n - i
 
@@ -149,15 +159,9 @@ def luckyAssignAll (s : Solver) (positive : Bool) : Solver :=
 
 /-- The two `*_satisfiable` phases assigning all variables to the same polarity. -/
 def luckyAssignPhase (s : Solver) : UInt32 × Solver :=
-  let (res, s) :=
-    if s.noAllNegativeClauses then
-      let s := s.luckyAssignAll true
-      ((if s.notPorted then 0 else 10 : UInt32), s)
-    else (0, s)
-  if res == 0 && !s.notPorted && s.noAllPositiveClauses then
-    let s := s.luckyAssignAll false
-    ((if s.notPorted then 0 else 10 : UInt32), s)
-  else (res, s)
+  if s.noAllNegativeClauses then (10, s.luckyAssignAll true)
+  else if s.noAllPositiveClauses then (10, s.luckyAssignAll false)
+  else (0, s)
 
 /-- The four `forward/backward_false/true_satisfiable` phases. -/
 def luckySatPhases (s : Solver) : UInt32 × Solver :=
@@ -181,8 +185,6 @@ def lucky (s : Solver) : UInt32 × Solver :=
   let s := { s with probing := true }
   match s.luckyAssignPhase with
   | (res, s) =>
-    if s.notPorted then (0, { s with probing := false })
-    else
     match (if res == 0 then s.luckySatPhases else (res, s)) with
     | (res, s) =>
       -- ASSERT (checked): a lucky assignment is complete and propagated (C claims `SAT`

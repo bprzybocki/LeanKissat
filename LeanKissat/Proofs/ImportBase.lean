@@ -173,6 +173,8 @@ structure ImpBase (Φ : (Nat → Bool) → Prop) (s : Solver) : Prop where
   incons : s.inconsistent = false
   flags : ¬ Flagged s
   llInv : ∀ i, i < s.lastLearned.size → s.lastLearned[i]! = INVALID_REF
+  /-- only irredundant clauses are added -/
+  fr : s.firstReducible = INVALID_REF
 
 /-! ### Importing a new external variable -/
 
@@ -262,7 +264,7 @@ theorem newVar_base {Φ : (Nat → Bool) → Prop} (hs : ImpStruct N base) (he1 
         (hb.search.act.core.hi _ (Nat.le_refl _)).1 (hb.search.act.core.hi _ (Nat.le_refl _)).2 hs.noElim)
       (newVar_extAct hs hb.search.imp.2.2.1 hb.search.act.ext e ST _ hni),
     hb.search.x.congr (s := base) rfl rfl rfl, hb.search.levelsEmpty, hb.search.shrinkEmpty⟩,
-    hb.level, hb.prop, hb.marks, hb.cs, hb.ct, hb.csh, hb.incons, hb.flags, hb.llInv⟩
+    hb.level, hb.prop, hb.marks, hb.cs, hb.ct, hb.csh, hb.incons, hb.flags, hb.llInv, hb.fr⟩
 
 theorem newVar_struct (hs : ImpStruct N base) (he1 : 1 ≤ e) (he2 : e ≤ N) (hni : ¬ base.Imported e) :
     ImpStruct N (newVar base (newIL base e) (newIB base e) ST EM) := by

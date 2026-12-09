@@ -114,12 +114,14 @@ structure BodyGood (Φ : (Nat → Bool) → Prop) (base u : Solver) (c : CNF.Cla
   x : XInv base → XInv u
   levelsEmpty : u.levels.size = 0
   shrinkEmpty : u.shrinkable.size = 0
+  fr : u.firstReducible = base.firstReducible
 
 theorem BodyGood.rebase {Φ : (Nat → Bool) → Prop} {base base1 u : Solver} {c : CNF.Clause Nat}
     (h : BodyGood Φ base1 u c) (hf : Flg base1 = Flg base) (hm : IrrMono base base1)
-    (hl : base1.lastLearned = base.lastLearned) (hx1 : XInv base → XInv base1) : BodyGood Φ base u c :=
+    (hl : base1.lastLearned = base.lastLearned) (hx1 : XInv base → XInv base1)
+    (hfr : base1.firstReducible = base.firstReducible) : BodyGood Φ base u c :=
   ⟨h.inv, h.invS, h.prop, h.level, h.clean, h.flg.trans hf, h.notFlagged, hm.trans h.mono, h.cov, h.ll.trans hl, h.act,
-    fun h0 => h.x (hx1 h0), h.levelsEmpty, h.shrinkEmpty⟩
+    fun h0 => h.x (hx1 h0), h.levelsEmpty, h.shrinkEmpty, h.fr.trans hfr⟩
 
 theorem LitPhase.noTaut {base s : Solver} {P : List (Literal Nat)} (h : LitPhase base s P) :
     NoTaut s.clause.view := fun x hx hn => by
@@ -159,7 +161,7 @@ theorem LitPhase.good {Φ : (Nat → Bool) → Prop} {base s : Solver} {P : List
   refine ⟨hS.sinv hb.search.inv, fun d hd => ?_, ?_, by rw [hS.level]; exact hb.level,
     fun i b hb' => by unfold abit abits; rw [hS.asg]; exact hb.search.clean i b hb', h.flg, ?_,
     IrrMono.of_eq hS.asg hS.arena hS.watches, hc, by rw [h.cfr], h.act hb.search.act, h.xinv,
-    by rw [hS.levels]; exact hb.search.levelsEmpty, by rw [hS.shrinkable]; exact hb.search.shrinkEmpty⟩
+    by rw [hS.levels]; exact hb.search.levelsEmpty, by rw [hS.shrinkable]; exact hb.search.shrinkEmpty, by rw [h.cfr]⟩
   · unfold InvS; rw [hS.invSAt, hS.propagate]; exact hb.search.invS d ((hS.inDB d).mp hd)
   · rw [hS.propagate, hb.prop]; simp [trailL, hS.asg]
   · intro hf; apply hb.flags; unfold Flagged at *; rw [← eo, ← eoor, ← enp]; exact hf
@@ -205,7 +207,7 @@ theorem body_propagate {Φ : (Nat → Bool) → Prop} {base s u : Solver} {c : C
     (hmono : IrrMono base u) (hcov : CovC u c) (hcl : u.clause = s.clause) (hmk : u.marks = s.marks)
     (hil : u.importLit = s.importLit) (hib0 : u.importBits = s.importBits)
     (hll : u.lastLearned = base.lastLearned) (hact' : ActInv u) (hsz : SzMono u s) (hxu : XInv base → XInv u)
-    (hlvu : u.levels.size = 0) (hshu : u.shrinkable.size = 0) :
+    (hlvu : u.levels.size = 0) (hshu : u.shrinkable.size = 0) (hfrU : u.firstReducible = base.firstReducible) :
     BodyOut Φ base s u.searchPropagate.1 c := by
   have sp := searchPropagate_spec hu hinv
   have hlvs := searchPropagate_levels hu hinv
@@ -237,7 +239,8 @@ theorem body_propagate {Φ : (Nat → Bool) → Prop} {base s u : Solver} {c : C
       simp only [Flg, sp.options, q5 rfl, q2, q3, sp.importLit, hib, sp.vars, hex, hxt, hx1, hx2, hx3]
     refine ⟨⟨sp.inv, p2, p1, by rw [sp.level, hlev], clean_of_bits q4 hclean, hflg'.trans hflg, ?_,
       hmono.trans sp.db.irrMono, hcov', n5.trans hll, hact'.of_step sp.act sp.vars sp.db hxt sp.importLit hib,
-      fun hx => (hxu hx).of_dbrel sp.db hliP, by rw [hlvs]; exact hlvu, by rw [hshv]; exact hshu⟩, hsz'.trans hsz⟩
+      fun hx => (hxu hx).of_dbrel sp.db hliP, by rw [hlvs]; exact hlvu, by rw [hshv]; exact hshu,
+      (congrArg Prod.snd hliP).trans hfrU⟩, hsz'.trans hsz⟩
     intro hf; apply hnf; unfold Flagged at *; rw [n1, n2, n3] at hf; exact hf
 
 theorem body_unit {Φ : (Nat → Bool) → Prop} {base s : Solver} {c : CNF.Clause Nat} (hb : ImpBase Φ base)
@@ -313,6 +316,7 @@ theorem body_unit {Φ : (Nat → Bool) → Prop} {base s : Solver} {c : CNF.Clau
       (assign_lkey _ _ _ _ _ _)
   · rw [assign_levels, hS.levels]; exact hb.search.levelsEmpty
   · rw [assign_shrinkable, hS.shrinkable]; exact hb.search.shrinkEmpty
+  · rw [assign_firstReducible]; rw [h.cfr]
 
 theorem newOriginalClause_eq (s : Solver) (h0 : s.asg.values.get! (s.clause.get! 0).toNat = 0)
     (h1 : s.asg.values.get! (s.clause.get! 1).toNat = 0) :
@@ -494,7 +498,8 @@ theorem body_main {Φ : (Nat → Bool) → Prop} {base s : Solver} {c : CNF.Clau
     have hibT : t.importBits = s.importBits := Flg.importBits hflT
     refine ⟨hcl, hmk, hilT, hibT, Or.inr (Or.inr ⟨⟨hTS.sinv n1, fun d hd => ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
       by rw [← hT, (newBinaryClauseAux_aux s true true a b).2.1]; rw [h.cfr], hactT, hxT,
-      by rw [anaSide_levels (hq.ana.trans n5), h.same.levels]; exact hb.search.levelsEmpty, by rw [anaSide_shrinkable (hq.ana.trans n5), h.same.shrinkable]; exact hb.search.shrinkEmpty⟩, hszB⟩)⟩
+      by rw [anaSide_levels (hq.ana.trans n5), h.same.levels]; exact hb.search.levelsEmpty, by rw [anaSide_shrinkable (hq.ana.trans n5), h.same.shrinkable]; exact hb.search.shrinkEmpty,
+      (congrArg Prod.snd (anaSide_li (hq.ana.trans n5))).trans (by rw [h.cfr])⟩, hszB⟩)⟩
     · have hd0 := (hTS.inDB d).mp hd
       unfold InvS; rw [invSAt_congr hta (hTS.frameTrail.trans n8), hTS.propagate, n7]
       rcases (n2 d).mp hd0 with hold | rfl | rfl
@@ -568,7 +573,8 @@ theorem body_main {Φ : (Nat → Bool) → Prop} {base s : Solver} {c : CNF.Clau
           · exact Or.inl hold
           · right; intro x hx; exact hactS' x hx), fun hx => gx (h.xinv hx) h.noTaut,
         by rw [(anaSide_levels g7).trans (by rw [ite_eq_right (by simp)]), h.same.levels]
-           exact hb.search.levelsEmpty, by rw [(anaSide_shrinkable g7).trans (by rw [ite_eq_right (by simp)]), h.same.shrinkable]; exact hb.search.shrinkEmpty⟩, hszL⟩)⟩
+           exact hb.search.levelsEmpty, by rw [(anaSide_shrinkable g7).trans (by rw [ite_eq_right (by simp)]), h.same.shrinkable]; exact hb.search.shrinkEmpty,
+        (congrArg Prod.snd (anaSide_li g7)).trans (by rw [ite_eq_right (by simp)]; show s.firstReducible = _; rw [h.cfr])⟩, hszL⟩)⟩
       · unfold InvS; rw [invSAt_congr g6 g10, g9]
         rcases (g5 d).mp hd with hold | rfl
         · exact hsinvS d hold
@@ -662,7 +668,8 @@ theorem addClauseBody_spec {Φ : (Nat → Bool) → Prop} {N : Nat} {base s : So
   rcases o5 with o | o | ⟨g, gz⟩
   · exact Or.inl o
   · exact Or.inr (Or.inl o)
-  · exact Or.inr (Or.inr ⟨g.rebase hflg1 hmono1 k3.ll (fun hx => hx.congr k3.arena k3.watches k3.li), gz.trans hsz1⟩)
+  · exact Or.inr (Or.inr ⟨g.rebase hflg1 hmono1 k3.ll (fun hx => hx.congr k3.arena k3.watches k3.li)
+      (congrArg Prod.snd k3.li), gz.trans hsz1⟩)
 
 
 /-- The outcome of `kissat_add (solver, 0)`. -/
@@ -715,7 +722,7 @@ theorem addClauseEnd_spec {Φ : (Nat → Bool) → Prop} {N : Nat} {base s : Sol
         by rw [← ht]; exact g.levelsEmpty, by rw [← ht]; exact g.shrinkEmpty⟩,
       by rw [hS.level]; exact g.level, by rw [hS.propagate, g.prop]; simp [trailL, hS.asg],
       fun j => by rw [← ht]; exact e3 j, by rw [← ht], by rw [← ht], by rw [← ht],
-      by rw [tI]; exact Flg.inconsistent g.flg ▸ hb.incons, ?_, hllt⟩, g.mono.trans hmono,
+      by rw [tI]; exact Flg.inconsistent g.flg ▸ hb.incons, ?_, hllt, by rw [← ht]; exact g.fr.trans hb.fr⟩, g.mono.trans hmono,
       g.cov.mono hmono g.inv.core (hS.sinv g.inv).core (fun l _ => by rw [cnfLit_congr til]), hszT.trans gz, hflg⟩
     · unfold InvS; rw [hS.invSAt, hS.propagate]; exact g.invS d ((hS.inDB d).mp hd)
     · unfold abit abits; rw [hS.asg]; exact g.clean i b hb'

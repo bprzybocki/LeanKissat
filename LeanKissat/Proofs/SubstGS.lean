@@ -13,12 +13,6 @@ namespace Solver
 
 section Lits
 
-theorem lit_cases (l : Lit) : (NEGATED l = false ∧ l = LIT (IDX l)) ∨ (NEGATED l = true ∧ l = NOT (LIT (IDX l))) := by
-  unfold NEGATED LIT IDX NOT
-  by_cases h : l &&& 1 = 0
-  · left; refine ⟨by simp [h], ?_⟩; revert h; bv_k
-  · right; refine ⟨by simp [h], ?_⟩; revert h; bv_k
-
 /-- The value of the external literal of `l` under an assignment agreeing with `τ` on its
   variable. -/
 theorem tval_export {s : Solver} {τ : Lit → Bool} (hneg : ∀ x, τ (NOT x) = !τ x) {α : Nat → Bool} (l : Lit)

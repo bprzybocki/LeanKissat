@@ -373,8 +373,7 @@ termination_by e - p
 def shrinkBlock (s : Solver) (beginBlock endBlock : Nat) (level : UInt32) (maxTrail : Nat) :
     Nat × Solver :=
   let opened := endBlock - beginBlock
-  -- checked assertion: the shrinkable stack is empty (`minimize_and_shrink_block`)
-  if !(s.shrinkable.size == 0) then (0, s) else
+  -- the shrinkable stack is empty (C asserts it in `minimize_and_shrink_block`; `BPre.sempty`)
   let s := s.shrinkBlockLits level beginBlock endBlock
   let resolveLarge := s.options.shrink > 1
   let (uip, failed, s2) := s.shrinkBlockLoop level resolveLarge opened (maxTrail + 1)

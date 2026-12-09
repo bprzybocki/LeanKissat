@@ -677,11 +677,11 @@ theorem scLoop_spec {u0 : Solver} {repr : Array UInt32} {n : Nat} (hB : BSt Φ u
 
 theorem SearchInv.withMarks {s : Solver} (hs : SearchInv Φ s) (m : ByteArray) (h0 : ∀ j, m.get! j = 0)
     (hsz : 2 * s.vars.toNat ≤ m.size) : SearchInv Φ { s with marks := m } := by
-  have hsame : Same { s with marks := m } s := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  have hsame : Same { s with marks := m } s := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   refine ⟨hsame.sinv hs.inv, fun c hc => hs.invS c hc, fun i b hb => hs.clean i b hb, hs.clauseEmpty,
     hs.incons, hs.watching, hs.imp.congr rfl rfl rfl rfl, ⟨h0, hsz⟩, hs.ll,
     hs.act.of_dec rfl rfl rfl (fun _ => Iff.rfl) (DecStep.of_eq rfl rfl rfl) rfl rfl,
-    hs.x.congr (s := s) rfl rfl rfl, hs.levelsEmpty⟩
+    hs.x.congr (s := s) rfl rfl rfl, hs.levelsEmpty, hs.shrinkEmpty⟩
 
 /-- The search invariants of a state without live large clauses carry over to the same state with
   another such arena. -/

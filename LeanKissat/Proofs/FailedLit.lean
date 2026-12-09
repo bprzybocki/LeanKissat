@@ -1117,7 +1117,7 @@ theorem failedFinish_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {c : CRef
   generalize hs2 : ({ s with clause := s.clause.push (NOT failed) } : Solver) = s2
   unfold failedLearn
   dsimp only
-  have hS2 : Same s2 s := by rw [← hs2]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  have hS2 : Same s2 s := by rw [← hs2]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   have hcl2 : s2.clause = s.clause.push (NOT failed) := by rw [← hs2]
   have hab2 : ∀ i b, s2.abit i b = s.abit i b := by intro i b; rw [← hs2]; rfl
   have hrest2 : anaRest s2 = anaRest s := by rw [← hs2]; rfl
@@ -1128,7 +1128,7 @@ theorem failedFinish_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {c : CRef
   generalize (if !s2.probing then s2.updateLearned 0 1 else s2) = s3 at hq3
   have hS3 : Same s3 s := ⟨hq3.same.asg.trans hS2.asg, hq3.same.arena.trans hS2.arena, hq3.same.watches.trans hS2.watches,
     hq3.same.delayed.trans hS2.delayed, hq3.same.vars.trans hS2.vars, hq3.same.level.trans hS2.level,
-    hq3.same.frameTrail.trans hS2.frameTrail, hq3.same.propagate.trans hS2.propagate, hq3.same.options.trans hS2.options, hq3.same.frameDecision.trans hS2.frameDecision, hq3.same.frameUsed.trans hS2.frameUsed, hq3.same.levels.trans hS2.levels⟩
+    hq3.same.frameTrail.trans hS2.frameTrail, hq3.same.propagate.trans hS2.propagate, hq3.same.options.trans hS2.options, hq3.same.frameDecision.trans hS2.frameDecision, hq3.same.frameUsed.trans hS2.frameUsed, hq3.same.levels.trans hS2.levels, hq3.same.shrinkable.trans hS2.shrinkable⟩
   have hs3 : SInv Φ s3 := hS3.sinv hs1
   have hlev3 : s3.level.toNat = 1 := by rw [hS3.level, hp.af.level, h.level]
   have hlt3 : (0 : UInt32) < s3.level := by rw [UInt32.lt_iff_toNat_lt, hlev3]; decide
@@ -1251,9 +1251,9 @@ theorem failedFinish_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {c : CRef
           have := hbits7 i b (by rcases hb' with rfl | rfl | rfl <;> simp [AnaBit]) e
           rw [hp.others i b hb'] at this; simp at this
     split
-    · exact key _ ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ rfl (fun _ _ => rfl)
+    · exact key _ ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ rfl (fun _ _ => rfl)
         (by simp [U32Vec.clear, U32Vec.size_shrink]) rfl rfl ⟨rfl, rfl, rfl, rfl, unitsKey_eq rfl rfl rfl rfl⟩ rfl
-    · exact key _ ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ rfl (fun _ _ => rfl)
+    · exact key _ ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ rfl (fun _ _ => rfl)
         (by simp [U32Vec.clear, U32Vec.size_shrink]) rfl rfl ⟨rfl, rfl, rfl, rfl, unitsKey_eq rfl rfl rfl rfl⟩ rfl
 
 end Solver
@@ -1279,9 +1279,19 @@ theorem failedInit_levels (c : CRef) (nf : Lit) (size : Nat) : ∀ (s : Solver) 
   intro s i u
   fun_induction failedInit s c nf size i u
   all_goals first | rfl | (rename_i ih; rw [ih]; rfl) | (rename_i ih; exact ih)
+theorem failedInit_shrinkable (c : CRef) (nf : Lit) (size : Nat) : ∀ (s : Solver) (i u : Nat),
+    (s.failedInit c nf size i u).2.2.shrinkable = s.shrinkable := by
+  intro s i u
+  fun_induction failedInit s c nf size i u
+  all_goals first | rfl | (rename_i ih; rw [ih]; rfl) | (rename_i ih; exact ih)
 
 theorem failedLarge_levels (lit unit nf : Lit) (ref : Ref) (n : Nat) : ∀ (s : Solver) (j u : Nat),
     (s.failedLarge lit unit nf ref j n u).2.2.levels = s.levels := by
+  intro s j u
+  fun_induction failedLarge s lit unit nf ref j n u
+  all_goals first | rfl | (rename_i ih; rw [ih]; rfl) | (rename_i ih; exact ih)
+theorem failedLarge_shrinkable (lit unit nf : Lit) (ref : Ref) (n : Nat) : ∀ (s : Solver) (j u : Nat),
+    (s.failedLarge lit unit nf ref j n u).2.2.shrinkable = s.shrinkable := by
   intro s j u
   fun_induction failedLarge s lit unit nf ref j n u
   all_goals first | rfl | (rename_i ih; rw [ih]; rfl) | (rename_i ih; exact ih)
@@ -1304,6 +1314,19 @@ theorem failedResolve_levels (s : Solver) (nf lit : Lit) (u : Nat) (unit : Lit) 
     obtain ⟨stop, u', r⟩ := R
     dsimp only at this ⊢
     split <;> exact this
+theorem failedResolve_shrinkable (s : Solver) (nf lit : Lit) (u : Nat) (unit : Lit) :
+    (resState (s.failedResolve nf lit u unit)).shrinkable = s.shrinkable := by
+  unfold failedResolve
+  dsimp only
+  split
+  · split
+    · rfl
+    · split <;> rfl
+  · have := failedLarge_shrinkable lit unit nf (s.reasonIdx (IDX lit)) (s.arena.size (s.reasonIdx (IDX lit))).toNat s 0 u
+    generalize s.failedLarge lit unit nf (s.reasonIdx (IDX lit)) 0 (s.arena.size (s.reasonIdx (IDX lit))).toNat u = R at this ⊢
+    obtain ⟨stop, u', r⟩ := R
+    dsimp only at this ⊢
+    split <;> exact this
 
 theorem failedStep_levels (s : Solver) (nf : Lit) (p u : Nat) (unit : Lit) :
     (resState (s.failedStep nf p u unit)).levels = s.levels := by
@@ -1312,6 +1335,13 @@ theorem failedStep_levels (s : Solver) (nf : Lit) (p u : Nat) (unit : Lit) :
   split
   · exact failedResolve_levels _ _ _ _ _
   · exact failedResolve_levels _ _ _ _ _
+theorem failedStep_shrinkable (s : Solver) (nf : Lit) (p u : Nat) (unit : Lit) :
+    (resState (s.failedStep nf p u unit)).shrinkable = s.shrinkable := by
+  unfold failedStep
+  dsimp only
+  split
+  · exact failedResolve_shrinkable _ _ _ _ _
+  · exact failedResolve_shrinkable _ _ _ _ _
 
 theorem failedWalk_levels (nf : Lit) : ∀ (s : Solver) (t u : Nat) (unit : Lit),
     (s.failedWalk nf t u unit).levels = s.levels := by
@@ -1324,6 +1354,17 @@ theorem failedWalk_levels (nf : Lit) : ∀ (s : Solver) (t u : Nat) (unit : Lit)
   | case3 s t u unit p hp s' u' unit' hs ih =>
     have := failedStep_levels s nf p u unit
     rw [hs] at this; rw [ih]; exact this
+theorem failedWalk_shrinkable (nf : Lit) : ∀ (s : Solver) (t u : Nat) (unit : Lit),
+    (s.failedWalk nf t u unit).shrinkable = s.shrinkable := by
+  intro s t u unit
+  fun_induction failedWalk s nf t u unit with
+  | case1 => rfl
+  | case2 s t u unit p hp s' hs =>
+    have := failedStep_shrinkable s nf p u unit
+    rw [hs] at this; exact this
+  | case3 s t u unit p hp s' u' unit' hs ih =>
+    have := failedStep_shrinkable s nf p u unit
+    rw [hs] at this; rw [ih]; exact this
 
 theorem failedCollect_levels (s : Solver) (c : CRef) (nf : Lit) :
     (s.failedCollect c nf).levels = s.levels := by
@@ -1335,6 +1376,16 @@ theorem failedCollect_levels (s : Solver) (c : CRef) (nf : Lit) :
   split
   · exact this
   · rw [failedWalk_levels]; exact this
+theorem failedCollect_shrinkable (s : Solver) (c : CRef) (nf : Lit) :
+    (s.failedCollect c nf).shrinkable = s.shrinkable := by
+  unfold failedCollect
+  have := failedInit_shrinkable c nf (s.crefSize c) s 0 0
+  generalize s.failedInit c nf (s.crefSize c) 0 0 = R at this ⊢
+  obtain ⟨done, u, r⟩ := R
+  dsimp only at this ⊢
+  split
+  · exact this
+  · rw [failedWalk_shrinkable]; exact this
 
 theorem learnUnits_levels (n : Nat) : ∀ (s : Solver) (i : Nat), (s.learnUnits i n).levels = s.levels := by
   intro s i
@@ -1342,6 +1393,12 @@ theorem learnUnits_levels (n : Nat) : ∀ (s : Solver) (i : Nat), (s.learnUnits 
   all_goals first
     | rfl
     | (rename_i ih; rw [ih]; exact assign_levels _ _ _ _ _ _)
+theorem learnUnits_shrinkable (n : Nat) : ∀ (s : Solver) (i : Nat), (s.learnUnits i n).shrinkable = s.shrinkable := by
+  intro s i
+  fun_induction learnUnits s i n
+  all_goals first
+    | rfl
+    | (rename_i ih; rw [ih]; exact assign_shrinkable _ _ _ _ _ _)
 
 theorem failedLearn_levels (s : Solver) : s.failedLearn.levels = s.levels := by
   unfold failedLearn
@@ -1356,12 +1413,30 @@ theorem failedLearn_levels (s : Solver) : s.failedLearn.levels = s.levels := by
   have h3 := learnUnits_levels s2.clause.size s2 0
   generalize s2.learnUnits 0 s2.clause.size = s3 at h3
   split <;> (show s3.levels = s.levels; rw [h3, h2, h1])
+theorem failedLearn_shrinkable (s : Solver) : s.failedLearn.shrinkable = s.shrinkable := by
+  unfold failedLearn
+  dsimp only
+  have h1 : (if !s.probing then s.updateLearned 0 1 else s).shrinkable = s.shrinkable := by
+    split
+    · exact (updateLearned_quiet s 0 1).same.shrinkable
+    · rfl
+  generalize (if !s.probing then s.updateLearned 0 1 else s) = s1 at h1
+  have h2 : (s1.backtrackWithoutUpdatingPhases 0).shrinkable = s1.shrinkable := anaSide_shrinkable (backtrack_anaSide s1 0)
+  generalize s1.backtrackWithoutUpdatingPhases 0 = s2 at h2
+  have h3 := learnUnits_shrinkable s2.clause.size s2 0
+  generalize s2.learnUnits 0 s2.clause.size = s3 at h3
+  split <;> (show s3.shrinkable = s.shrinkable; rw [h3, h2, h1])
 
 theorem analyzeFailedLiteral_levels (s : Solver) (c : CRef) :
     (s.analyzeFailedLiteral c).levels = s.levels := by
   unfold analyzeFailedLiteral failedFinish
   rw [failedLearn_levels]
   exact failedCollect_levels s c _
+theorem analyzeFailedLiteral_shrinkable (s : Solver) (c : CRef) :
+    (s.analyzeFailedLiteral c).shrinkable = s.shrinkable := by
+  unfold analyzeFailedLiteral failedFinish
+  rw [failedLearn_shrinkable]
+  exact failedCollect_shrinkable s c _
 
 end Solver
 end LeanKissat

@@ -28,6 +28,8 @@ theorem lf_frameUsed {s t : Solver} (h : lfTuple t = lfTuple s) : t.frameUsed = 
 
 theorem lf_levels {s t : Solver} (h : lfTuple t = lfTuple s) : t.levels = s.levels :=
   anaSide_levels (congrArg (fun x => x.2.1) h)
+theorem lf_shrinkable {s t : Solver} (h : lfTuple t = lfTuple s) : t.shrinkable = s.shrinkable :=
+  anaSide_shrinkable (congrArg (fun x => x.2.1) h)
 
 theorem lgTail_lf (t : Solver) (R : Ref) : lfTuple (lgTail t R) = lfTuple t := by
   unfold lgTail lfTuple anaSide; dsimp only; split <;> rfl

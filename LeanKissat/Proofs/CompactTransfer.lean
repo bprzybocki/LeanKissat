@@ -117,6 +117,8 @@ theorem Ren.frameUsed {R : RenMap} {a b : Solver} (hR : Ren R a b) : b.frameUsed
   have := congrArg Solver.frameUsed hR.strip; exact this
 theorem Ren.levels {R : RenMap} {a b : Solver} (hR : Ren R a b) : b.levels = a.levels := by
   have := congrArg Solver.levels hR.strip; exact this
+theorem Ren.shrinkable {R : RenMap} {a b : Solver} (hR : Ren R a b) : b.shrinkable = a.shrinkable := by
+  have := congrArg Solver.shrinkable hR.strip; exact this
 theorem Ren.fdsz {R : RenMap} {a b : Solver} (hR : Ren R a b) : b.frameDecision.size = a.frameDecision.size := by
   have := congrArg (fun x : Solver => x.frameDecision.size) hR.strip; exact this
 theorem Ren.propagate {R : RenMap} {a b : Solver} (hR : Ren R a b) : b.propagate = a.propagate := by
@@ -654,7 +656,7 @@ theorem Ren.searchInv {R : RenMap} {Φ : (Nat → Bool) → Prop} {a b : Solver}
   have e5 : b.lastLearned = a.lastLearned := by have := congrArg Solver.lastLearned hR.strip; exact this
   refine ⟨hR.sinv h.inv hshr hKA hMK, hR.invS h.invS, fun i bb hb => ?_, by rw [e1]; exact h.clauseEmpty,
     fun hi => phiR_sat (h.incons (by rw [← e2]; exact hi)), by rw [e3]; exact h.watching,
-    himp, hmk, h.ll.congr e5 hR.refsL, hact, h.x.of_ren hR, by rw [hR.levels]; exact h.levelsEmpty⟩
+    himp, hmk, h.ll.congr e5 hR.refsL, hact, h.x.of_ren hR, by rw [hR.levels]; exact h.levelsEmpty, by rw [hR.shrinkable]; exact h.shrinkEmpty⟩
   unfold abit abits
   rcases hR.bitsF i with e | ⟨j, e⟩
   · rw [e]; simp

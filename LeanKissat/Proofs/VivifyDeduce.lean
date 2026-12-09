@@ -19,13 +19,23 @@ theorem recomputeAndPromote_levels (s : Solver) (r : Ref) : (s.recomputeAndPromo
   unfold recomputeAndPromote promoteClause
   dsimp only
   split <;> (try split) <;> simp [recomputeGlue_levels]
+theorem recomputeAndPromote_shrinkable (s : Solver) (r : Ref) : (s.recomputeAndPromote r).shrinkable = s.shrinkable := by
+  unfold recomputeAndPromote promoteClause
+  dsimp only
+  split <;> (try split) <;> simp [recomputeGlue_shrinkable]
 
 theorem vivifyDeduceReason_levels (lit : Lit) (lits : Array Lit) (i : Nat) (sub : Bool) (u : Solver) :
     (vivifyDeduceReason lit lits i sub u).1.levels = u.levels := by
   fun_induction vivifyDeduceReason lit lits i sub u <;> first | rfl | (rename_i ih; exact ih)
+theorem vivifyDeduceReason_shrinkable (lit : Lit) (lits : Array Lit) (i : Nat) (sub : Bool) (u : Solver) :
+    (vivifyDeduceReason lit lits i sub u).1.shrinkable = u.shrinkable := by
+  fun_induction vivifyDeduceReason lit lits i sub u <;> first | rfl | (rename_i ih; exact ih)
 
 theorem vivifyDeduceStart_levels (lits : Array Lit) (i : Nat) (sub : Bool) (u : Solver) :
     (vivifyDeduceStart lits i sub u).1.levels = u.levels := by
+  fun_induction vivifyDeduceStart lits i sub u <;> first | rfl | (rename_i ih; exact ih)
+theorem vivifyDeduceStart_shrinkable (lits : Array Lit) (i : Nat) (sub : Bool) (u : Solver) :
+    (vivifyDeduceStart lits i sub u).1.shrinkable = u.shrinkable := by
   fun_induction vivifyDeduceStart lits i sub u <;> first | rfl | (rename_i ih; exact ih)
 
 theorem vivifyDeduceLoop_levels (cand : Ref) : ∀ (fuel i : Nat) (red : Bool) (u : Solver),
@@ -58,6 +68,36 @@ theorem vivifyDeduceLoop_levels (cand : Ref) : ∀ (fuel i : Nat) (red : Bool) (
               · rw [recomputeAndPromote_levels]; exact hR
               · exact hR
     · rfl
+theorem vivifyDeduceLoop_shrinkable (cand : Ref) : ∀ (fuel i : Nat) (red : Bool) (u : Solver),
+    (vivifyDeduceLoop cand red i u fuel).1.shrinkable = u.shrinkable := by
+  intro fuel
+  induction fuel with
+  | zero => intro i red u; rfl
+  | succ fuel ih =>
+    intro i red u
+    unfold vivifyDeduceLoop
+    dsimp only
+    split
+    · split
+      · exact ih _ _ _
+      · split
+        · split
+          · rfl
+          · split <;> exact ih _ _ _
+        · split
+          · rfl
+          · have hR := vivifyDeduceReason_shrinkable (NOT (u.analyzed.get! i)) (u.arena.lits (u.reasonIdx (IDX (NOT (u.analyzed.get! i))))) 0 true u
+            generalize vivifyDeduceReason _ _ 0 true u = R at hR ⊢
+            obtain ⟨r, b⟩ := R
+            dsimp only at hR ⊢
+            split
+            · split
+              · rw [recomputeAndPromote_shrinkable]; exact hR
+              · exact hR
+            · rw [ih]; split
+              · rw [recomputeAndPromote_shrinkable]; exact hR
+              · exact hR
+    · rfl
 
 theorem vivifyDeduce_levels (s : Solver) (cand : Ref) (c : Option CRef) (implied : Lit) :
     (s.vivifyDeduce cand c implied).1.levels = s.levels := by
@@ -75,17 +115,33 @@ theorem vivifyDeduce_levels (s : Solver) (cand : Ref) (c : Option CRef) (implied
       · split <;> (try split) <;> simp_all [recomputeAndPromote_levels]
       · rw [vivifyDeduceLoop_levels]
         split <;> (try split) <;> simp_all [recomputeAndPromote_levels]
+theorem vivifyDeduce_shrinkable (s : Solver) (cand : Ref) (c : Option CRef) (implied : Lit) :
+    (s.vivifyDeduce cand c implied).1.shrinkable = s.shrinkable := by
+  unfold vivifyDeduce
+  dsimp only
+  split
+  · rfl
+  · split
+    · rw [vivifyDeduceLoop_shrinkable]; rfl
+    · have hS := vivifyDeduceStart_shrinkable (s.crefLits (c.getD (.large cand))) 0 true s
+      generalize vivifyDeduceStart _ 0 true s = R at hS ⊢
+      obtain ⟨r, b⟩ := R
+      dsimp only at hS ⊢
+      split
+      · split <;> (try split) <;> simp_all [recomputeAndPromote_shrinkable]
+      · rw [vivifyDeduceLoop_shrinkable]
+        split <;> (try split) <;> simp_all [recomputeAndPromote_shrinkable]
 
 
 /-! ### Transfer of the invariant -/
 
-theorem VB.of_af {Φ : (Nat → Bool) → Prop} {s0 t u : Solver} (h : VB Φ s0 t) (hA : AF u t) (hlv : u.levels = t.levels) : VB Φ s0 u := by
+theorem VB.of_af {Φ : (Nat → Bool) → Prop} {s0 t u : Solver} (h : VB Φ s0 t) (hA : AF u t) (hlv : u.levels = t.levels) (hshv : u.shrinkable = t.shrinkable) : VB Φ s0 u := by
   have hs := hA.sinv h.inv
   refine ⟨hs, fun c hc => ?_, by rw [hA.unflushed]; exact h.unfl, fun p l hp => ?_, fun j hj1 hj2 => ?_,
     fun l hl hl0 hb hr => ?_, fun l hl hl0 hb => ?_, by rw [hA.watching]; exact h.watching,
     by rw [hA.inconsistent]; exact h.incons, h.imp.flg hA.flg, h.ll.congr hA.ll hA.refsL,
     ActInv.of_key hA.actKey h.act, h.cont.trans (IMono.cont (IMono.of hA.irrMono hA.flg) hs.core), XInv.of_af hA h.x,
-    by rw [hlv]; exact h.levelsEmpty⟩
+    by rw [hlv]; exact h.levelsEmpty, by rw [hshv]; exact h.shrinkEmpty⟩
   · rw [(hA.invSAt 0 c)]; exact h.r0 c ((hA.inDB c).mp hc)
   · rw [hA.trailL] at hp; rw [hA.lvl, hA.pushLevel]; exact h.ord p l hp
   · rw [hA.level] at hj2; rw [hA.frameDecision, hA.isTrue, hA.lvl]; exact h.fd j hj1 hj2
@@ -109,7 +165,7 @@ theorem VB.of_sfr {Φ : (Nat → Bool) → Prop} {s0 t u : Solver} (h : VB Φ s0
     h.ll.congr hS.ll (by unfold refsL; rw [hS.same.arena]),
     h.act.of_dec hS.act hS.same.asg hS.same.vars hS.same.inDB hS.dec hS.fx hS.ukey,
     h.cont.trans (IMono.cont hS.imono hs.core), h.x.congr hS.same.arena hS.same.watches hS.li,
-    by rw [hS.same.levels]; exact h.levelsEmpty⟩
+    by rw [hS.same.levels]; exact h.levelsEmpty, by rw [hS.same.shrinkable]; exact h.shrinkEmpty⟩
   · rw [hS.same.invSAt]; exact h.r0 c ((hS.same.inDB c).mp hc)
   · rw [eTr] at hp; rw [eL, eP]; exact h.ord p l hp
   · rw [hS.same.level] at hj2; rw [hS.same.frameDecision, eT, eL]; exact h.fd j hj1 hj2
@@ -145,7 +201,7 @@ theorem VB.of_same {Φ : (Nat → Bool) → Prop} {s0 t u : Solver} (h : VB Φ s
     h.ll.congr hS.ll (by unfold refsL; rw [hS.same.arena]),
     h.act.of_dec hS.act hS.same.asg hS.same.vars hS.same.inDB hS.dec hS.fx (unitsKey_eq hS.units (Flg.importLit hS.flg) (Flg.importBits hS.flg) (Flg.exportMap hS.flg) (Flg.extend hS.flg)),
     h.cont.trans (IMono.cont ⟨IrrMono.of_eq hS.same.asg hS.same.arena hS.same.watches, IMap.of_flg hS.flg⟩ hs.core),
-    h.x.congr hS.same.arena hS.same.watches hS.li, by rw [hS.same.levels]; exact h.levelsEmpty⟩
+    h.x.congr hS.same.arena hS.same.watches hS.li, by rw [hS.same.levels]; exact h.levelsEmpty, by rw [hS.same.shrinkable]; exact h.shrinkEmpty⟩
   · rw [hS.same.invSAt]; exact h.r0 c ((hS.same.inDB c).mp hc)
   · rw [eTr] at hp; rw [eL, eP]; exact h.ord p l hp
   · rw [hS.same.level] at hj2; rw [hS.same.frameDecision, eT, eL]; exact h.fd j hj1 hj2
@@ -157,7 +213,7 @@ theorem VB.of_same {Φ : (Nat → Bool) → Prop} {s0 t u : Solver} (h : VB Φ s
 
 theorem VB.of_marks {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (h : VB Φ s0 t) (m : ByteArray) :
     VB Φ s0 { t with marks := m } :=
-  h.of_same ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, fun _ h => h, rfl, rfl⟩
+  h.of_same ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, fun _ h => h, rfl, rfl⟩
 
 theorem vivifyAnalyze_af (s : Solver) (lit : Lit) : AF (s.vivifyAnalyze lit) s :=
   AF.trans_left (setABit_af s (IDX lit) ABits.analyzed true (by decide)) af_rfl

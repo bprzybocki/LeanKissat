@@ -332,7 +332,7 @@ theorem ppNF_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (h : SearchInv Φ 
     ((s.probingPropagate none false).2 ≠ none → (s.probingPropagate none false).1.inconsistent = true ∧
       (¬ ∃ β, Φ β) ∧ (s.probingPropagate none false).1.level = 0) := by
   have hs1 : SInv Φ { s with ticks := 0 } :=
-    Same.sinv (t := { s with ticks := 0 }) (s := s) ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ h.inv
+    Same.sinv (t := { s with ticks := 0 }) (s := s) ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ h.inv
   have L := searchPropagateLoop_spec (Φ := Φ) s.vars.toNat { s with ticks := 0 } s.propagate hs1 rfl
     (Nat.le_refl _) h.inv.levelOK.propLe h.invS
   have hpe := pp_eq s none false
@@ -350,7 +350,7 @@ theorem ppNF_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (h : SearchInv Φ 
         Frame X { s2 with propagate := i } ∧ X.flags = s2.flags ∧ X.queue = s2.queue ∧ X.scores = s2.scores ∧
         X.stable = s2.stable ∧ X.units = s2.units ∧ X.asg = s2.asg := by
       rw [hpe]; unfold ppTail; dsimp only; rw [uct_none_false]
-      exact ⟨_, rfl, ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, by constructor <;> rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+      exact ⟨_, rfl, ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, by constructor <;> rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
     obtain ⟨X, hXe, hXS, hXF, hXf, hXq, hXh, hXst, hXu, hXa⟩ := hX
     rw [hXe]
     refine ⟨fun _ => ?_, fun h' => absurd rfl h'⟩
@@ -384,7 +384,7 @@ theorem ppNF_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (h : SearchInv Φ 
       h.marks.congr (by rw [hXF.marks, hfr.marks]) (by rw [hXF.vars, hfr.vars]),
       h.ll.congr (by rw [hXF.lastLearned, hfr.lastLearned])
         (by unfold refsL; rw [hXS.arena]; exact hdb.refs), hactX, hxX,
-      by rw [hXF.levels, hfr.levels]; exact h.levelsEmpty⟩, by rw [hXp, hXtr, hi'], ?_,
+      by rw [hXF.levels, hfr.levels]; exact h.levelsEmpty, by rw [hXF.shrinkable, hfr.shrinkable]; exact h.shrinkEmpty⟩, by rw [hXp, hXtr, hi'], ?_,
       by rw [hXF.level, hfr.level]; exact hl, by rw [hXF.vars, hfr.vars], by rw [hXF.notPorted, hfr.notPorted],
       by rw [hXF.inconsistent, hfr.inconsistent], ?_, fun a b => ?_, by rw [hXF.exportMap, hfr.exportMap]⟩
     · unfold InvS; rw [hXp, invSAt_congr hXa (by rw [hXF.frameTrail])]

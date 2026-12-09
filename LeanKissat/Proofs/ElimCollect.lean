@@ -456,10 +456,10 @@ theorem SearchInv.setFRL {s : Solver} (hs : SearchInv Φ s) (a b : Ref) (L : Arr
     (hx : XInv { s with firstReducible := a, lastIrredundant := b, lastLearned := L }) :
     SearchInv Φ { s with firstReducible := a, lastIrredundant := b, lastLearned := L } := by
   have hsame : Same { s with firstReducible := a, lastIrredundant := b, lastLearned := L } s :=
-    ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   exact ⟨hsame.sinv hs.inv, fun c hc => hs.invS c hc, fun i b hb => hs.clean i b hb, hs.clauseEmpty,
     hs.incons, hs.watching, hs.imp.congr rfl rfl rfl rfl, hs.marks, hL,
-    hs.act.of_dec rfl rfl rfl (fun _ => Iff.rfl) (DecStep.of_eq rfl rfl rfl) rfl rfl, hx, hs.levelsEmpty⟩
+    hs.act.of_dec rfl rfl rfl (fun _ => Iff.rfl) (DecStep.of_eq rfl rfl rfl) rfl rfl, hx, hs.levelsEmpty, hs.shrinkEmpty⟩
 
 /-- `SearchInv.of_arena` with the last learned clauses given directly. -/
 theorem SearchInv.of_arena' {Y : Solver} (hY : SearchInv Φ Y) (hl0 : Y.level = 0)

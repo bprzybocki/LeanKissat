@@ -78,7 +78,7 @@ theorem determineNewLevel_spec (s : Solver) (j : UInt32) :
   split
   · exact ⟨Quiet.refl _, Or.inl rfl⟩
   · split
-    · exact ⟨⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, ⟨rfl, rfl, rfl, rfl⟩⟩, Or.inr rfl⟩
+    · exact ⟨⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, ⟨rfl, rfl, rfl, rfl⟩⟩, Or.inr rfl⟩
     · exact ⟨Quiet.refl _, Or.inl rfl⟩
 
 theorem swap_perm (c : U32Vec) (q : Nat) (hq1 : 1 ≤ q) (hq : q < c.size) :
@@ -232,6 +232,8 @@ def anaRest (s : Solver) := (s.analyzed, s.removable, s.poisoned, s.shrinkable, 
 
 theorem anaRest_levels {s t : Solver} (h : anaRest t = anaRest s) : t.levels = s.levels :=
   congrArg (fun x => x.2.2.2.2.2.1) h
+theorem anaRest_shrinkable {s t : Solver} (h : anaRest t = anaRest s) : t.shrinkable = s.shrinkable :=
+  congrArg (fun x => x.2.2.2.1) h
 
 theorem anaRest_of_ana {s t : Solver} (h : anaSide t = anaSide s) : anaRest t = anaRest s := by
   simp only [anaSide, Prod.mk.injEq] at h
@@ -833,7 +835,7 @@ theorem learnReference_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {P : Nat
   have hjlev : jlev.toNat < s.level.toNat := by
     rw [jl1, j1]; exact (hsh.rest q j2 j3).2
   generalize hs1 : ({ s with clause := (s.clause.set! q (s.clause.get! 1)).set! 1 jl } : Solver) = s1 at ⊢
-  have hS1 : Same s1 s := by rw [← hs1]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  have hS1 : Same s1 s := by rw [← hs1]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   have hf1 : s1.flags = s.flags := by rw [← hs1]
   have hk1 : actKey s1 = actKey s := actKey_of_asg (by rw [hf1]) hS1.asg hS1.vars (by rw [← hs1]) (by rw [← hs1])
     (by rw [← hs1]) hS1.inDB (by rw [hf1]) (by rw [← hs1]; exact unitsKey_eq rfl rfl rfl rfl)
@@ -1053,7 +1055,7 @@ theorem learnUnitTail_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (h : Clau
     unfold learnUnitTail learnedUnit assignUnit
     dsimp only
     split
-    · exact ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, ⟨rfl, rfl, rfl, rfl⟩⟩
+    · exact ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, ⟨rfl, rfl, rfl, rfl⟩⟩
     · exact Quiet.refl _
   generalize learnUnitTail (s.clause.get! 0) s = t at hq ⊢
   have hS := hq.same
@@ -1185,7 +1187,7 @@ open Arena
 theorem updateLearned_quiet (s : Solver) (g n : UInt32) : Quiet (s.updateLearned g n) s := by
   unfold updateLearned modifyAverages
   dsimp only
-  split <;> exact ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, ⟨rfl, rfl, rfl, rfl⟩⟩
+  split <;> exact ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, ⟨rfl, rfl, rfl, rfl⟩⟩
 
 /-- Learning the analyzed clause. -/
 theorem learnUnitTail_uf {Φ : (Nat → Bool) → Prop} {s : Solver} (h : ClauseOK Φ s) (hn : s.clause.size = 1) :
@@ -1197,7 +1199,7 @@ theorem learnUnitTail_uf {Φ : (Nat → Bool) → Prop} {s : Solver} (h : Clause
     unfold learnUnitTail learnedUnit assignUnit
     dsimp only
     split
-    · exact ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, ⟨rfl, rfl, rfl, rfl⟩⟩
+    · exact ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, ⟨rfl, rfl, rfl, rfl⟩⟩
     · exact Quiet.refl _
   have hcl : (learnUnitTail (s.clause.get! 0) s).clause = s.clause := by
     rw [hq.clause]; exact anaSide_clause (assign_anaSide _ _ _ _ _ _)

@@ -73,7 +73,7 @@ theorem BPre.invalidate {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : Nat} (
   refine ⟨?_, hget2, hsz2, fun j hj => by rw [← hs2]; exact hj⟩
   have hb' := BPre.of_mf h t1 t2
   refine ⟨by rw [← hs2]; exact AF.trans_left hb'.af af_rfl, ?_, by rw [← hs2]; exact hb'.listed,
-    by rw [← hs2]; exact hb'.noSh, fun q hq hne' => ?_⟩
+    by rw [← hs2]; exact hb'.noSh, fun q hq hne' => ?_, by rw [← hs2]; exact hb'.sempty⟩
   · have hg : Good s0 s2 s.clause.view := by rw [← hs2]; exact t2
     apply Good.replace hg
     intro y hy _ _
@@ -178,15 +178,16 @@ theorem compactReset_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : Nat}
     intro y hy hf _
     left; rw [hv, List.mem_filter]
     exact ⟨hy, by simp; intro e; subst e; exact hb.invalid_not_false hf⟩
-  obtain ⟨r1, r2, r3, r4, r5, _, _, r8⟩ := resetPoisoned_spec s2 li2
+  obtain ⟨r1, r2, r3, r4, r5, _, r7, r8⟩ := resetPoisoned_spec s2 li2
   have hsh2 : ∀ i, s2.isSh i = s1.isSh i := by intro i; rw [e2]; rfl
+  have hshl : s2.shrinkable = s1.shrinkable := by rw [e2]
   have hrem2 : ∀ i, s2.isRem i = s1.isRem i := by intro i; rw [e2]; rfl
   have hopt : s2.options = s1.options := by rw [e2]
   have hnoinv : ∀ q, q < s2.resetPoisoned.clause.size → s2.resetPoisoned.clause.get! q ≠ INVALID_LIT := by
     intro q hq
     rw [r3] at hq ⊢
     exact (hmem _ (get!_mem_view _ _ hq)).2
-  refine ⟨⟨r1.trans (a2.trans l1.af), ?_, r8, fun i => ?_, fun q hq hne => ?_⟩, hnoinv, r4,
+  refine ⟨⟨r1.trans (a2.trans l1.af), ?_, r8, fun i => ?_, fun q hq hne => ?_, by rw [r7, hshl]; exact l1.sempty⟩, hnoinv, r4,
     fun i => by rw [r2, hrem2], by rw [← hopt]; exact r1.options, by rw [r3, hv]⟩
   · rw [r3]; exact g2.mono_mf (fun j => by rw [r2])
   · unfold isSh; rw [r5 i _ (Or.inr (Or.inl rfl))]; show s2.isSh i = false; rw [hsh2]; exact l1.noSh i
@@ -198,7 +199,8 @@ theorem compactReset_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : Nat}
 
 theorem minimizeClause_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : Nat} (hb : DBase Φ s0 L)
     {s : Solver} (hs : AF s s0) (hl : Listed s) (hnr : ∀ i, s.isRem i = false) (hns : ∀ i, s.isSh i = false)
-    (hlits : ∀ q, q < s.clause.size → s0.IsFalse (s.clause.get! q) ∧ 0 < s0.lvl (s.clause.get! q)) :
+    (hlits : ∀ q, q < s.clause.size → s0.IsFalse (s.clause.get! q) ∧ 0 < s0.lvl (s.clause.get! q))
+    (hse : s.shrinkable.size = 0) :
     BPre s0 s.minimizeClause ∧
     (∀ q, q < s.minimizeClause.clause.size → s.minimizeClause.clause.get! q ≠ INVALID_LIT) ∧
     (∀ y ∈ s.clause.view, s.minimizeClause.isRem (IDX y) = true) ∧
@@ -210,7 +212,7 @@ theorem minimizeClause_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : Na
     (fun q _ hq => hlits q hq)
   have hcl := m1.clause
   have hb1 : BPre s0 (s.markClauseRemovable 0 s.clause.size) := by
-    refine ⟨m1.af.trans hs, by rw [hcl]; exact m2, m1.listed hl, fun i => ?_, fun q hq hne => ?_⟩
+    refine ⟨m1.af.trans hs, by rw [hcl]; exact m2, m1.listed hl, fun i => ?_, fun q hq hne => ?_, by rw [m1.shList]; exact hse⟩
     · have := m1.shrinkable i; unfold isSh; rw [this]; exact hns i
     · rw [hcl] at hq ⊢; exact hlits q hq
   have hrem1 : ∀ y ∈ s.clause.view, (s.markClauseRemovable 0 s.clause.size).isRem (IDX y) = true := by
@@ -389,6 +391,7 @@ structure MOut (s0 : Solver) (B0 : List Lit) (t : Solver) : Prop where
   noSh : ∀ i, t.isSh i = false
   noPoison : ∀ i, t.abit i ABits.poisoned = false
   shape : CShape s0 t.clause.view
+  sempty : t.shrinkable.size = 0
 
 theorem BPre.view_lits {s0 s : Solver} (h : BPre s0 s)
     (hn : ∀ q, q < s.clause.size → s.clause.get! q ≠ INVALID_LIT) :
@@ -449,7 +452,7 @@ theorem minimizeDeduced_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : N
     have ns2 : ∀ i, s2.isSh i = false := by intro i; rw [← hs2]; exact h.others i _ (Or.inr (Or.inr rfl))
     have hl2 : ∀ q, q < s2.clause.size → s0.IsFalse (s2.clause.get! q) ∧ 0 < s0.lvl (s2.clause.get! q) := by
       intro q hq; rw [hcl2] at hq ⊢; exact hlits0 _ (hin _ (get!_mem_view _ _ hq))
-    obtain ⟨m1, m2, m3, m4, m5, m6, m7⟩ := minimizeClause_spec hb a2 l2 nr2 ns2 hl2
+    obtain ⟨m1, m2, m3, m4, m5, m6, m7⟩ := minimizeClause_spec hb a2 l2 nr2 ns2 hl2 (by rw [← hs2]; exact h.sempty)
     have hB : ∀ y ∈ s.clause.view, s2.minimizeClause.isRem (IDX y) = true := by
       intro y hy; apply m3; rw [hcl2]; exact hout y hy
     have hopt : s2.minimizeClause.options = s2.options := m5
@@ -465,18 +468,18 @@ theorem minimizeDeduced_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : N
         cases hc : s3.clause.view with
         | nil => rw [hc] at hu0; simp at hu0
         | cons a t => simp
-      obtain ⟨⟨r1, r2, r3, r4, r5, r6, r7⟩, q1, q2, q3⟩ := shrinkClause_spec hb m1 m2 hC3 hsh3.nodup hpos3
+      obtain ⟨⟨r1, r2, r3, r4, r5, r6, r7, r8⟩, q1, q2, q3⟩ := shrinkClause_spec hb m1 m2 hC3 hsh3.nodup hpos3
       refine ⟨r1, fun y hy => (r6 y hy).2, fun y hy => derFalse_of_good hb r2 y (hlits0 y hy).1 (hlits0 y hy).2 (r7 _ (hB y hy)),
-        r3, r4, r5, ⟨?_, fun y hy => ?_, q3⟩⟩
+        r3, r4, r5, ⟨?_, fun y hy => ?_, q3⟩, r8⟩
       · obtain ⟨u, hu0, hu1, hu2⟩ := hsh3.head; exact ⟨u, by rw [q1]; exact hu0, hu1, hu2⟩
       · obtain ⟨q, hq1, hq2, hqy⟩ := q2 y hy
         rw [hqy]; exact hsh3.tail _ (get!_mem_drop _ 1 q hq1 hq2)
     · rename_i hsh
       have hsh' : s2.options.shrink = 0 := by rw [← hopt]; simpa using hsh
       exact ⟨m1.af, m1.view_lits m2, fun y hy => derFalse_of_good hb m1.good y (hlits0 y hy).1 (hlits0 y hy).2
-        (hB y hy), m1.listed, m1.noSh, m4 (by omega), hsh3⟩
+        (hB y hy), m1.listed, m1.noSh, m4 (by omega), hsh3, m1.sempty⟩
   · exact ⟨h.af, hlits0, fun y hy => .inK hy, hl0, fun i => h.others i _ (Or.inr (Or.inr rfl)),
-      fun i => h.others i _ (Or.inl rfl), hsh0⟩
+      fun i => h.others i _ (Or.inl rfl), hsh0, h.sempty⟩
 
 end Solver
 end LeanKissat

@@ -234,7 +234,7 @@ theorem searchInv_live {Y T : Solver} (hY : SearchInv Φ Y) (hl0 : Y.level = 0)
     by rw [hS]; exact hY.incons, by rw [hS]; exact hY.watching,
     hY.imp.congr (by rw [hS]) (by rw [hS]) hV (by rw [hS]) (by rw [hS]) (by rw [hS]) (by rw [hS]) (by rw [hS]) (by rw [hS]),
     ⟨hmk, by rw [hV]; exact Nat.le_trans hY.marks.2 hmsz⟩, hll, hact', hX,
-    by rw [show T.levels = Y.levels by rw [hS]]; exact hY.levelsEmpty⟩
+    by rw [show T.levels = Y.levels by rw [hS]]; exact hY.levelsEmpty, by rw [show T.shrinkable = Y.shrinkable by rw [hS]]; exact hY.shrinkEmpty⟩
   have := hY.inv.rsizes; unfold ReasonSizes at *; rw [hA, hV, show T.trailL = Y.trailL by unfold trailL; rw [hA]]
   exact this
 
@@ -483,7 +483,7 @@ theorem probingPropagate_nf {s : Solver} (hs : SInv Φ s) (hinv : ∀ c, s.InDB 
   dsimp only
   rw [propagateTrailLoop_none]
   have L := searchPropagateLoop_spec (Φ := Φ) s.vars.toNat { s with ticks := 0 } s.propagate
-    (Same.sinv (t := { s with ticks := 0 }) (s := s) ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ hs) rfl
+    (Same.sinv (t := { s with ticks := 0 }) (s := s) ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ hs) rfl
     (Nat.le_refl _) hs.levelOK.propLe hinv
   generalize searchPropagateLoop s.vars.toNat { s with ticks := 0 } s.propagate = r at L ⊢
   obtain ⟨s2, conflict, i⟩ := r

@@ -186,7 +186,7 @@ theorem bst_final {t : Solver} (hB : BSt Φ t) (hN : NoFF t) :
     LLOK.congr (t := ({ ({ t with watches := W, arena := A } : Solver) with
       largeClausesWatchedAfterBinaryClauses := true, propagate := 0 } : Solver)) (s := sh t) rfl
       (by rw [show (sh t).refsL = t.refsL from sh_refsL hlay]; exact hrefs) hY.ll,
-    ⟨hY.act.core, fun c hc' x hx hlt => ?_, hY.act.dec, hY.act.units, hY.act.ext⟩, hx, hY.levelsEmpty⟩
+    ⟨hY.act.core, fun c hc' x hx hlt => ?_, hY.act.dec, hY.act.units, hY.act.ext⟩, hx, hY.levelsEmpty, hY.shrinkEmpty⟩
   · show InvSAt _ 0 c
     rw [invSAt_congr (t := ({ ({ t with watches := W, arena := A } : Solver) with
       largeClausesWatchedAfterBinaryClauses := true, propagate := 0 } : Solver)) (s := t) rfl rfl]

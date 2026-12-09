@@ -34,10 +34,10 @@ theorem SearchInv.of_arena {Y : Solver} (hY : SearchInv Φ Y) (hl0 : Y.level = 0
 /-- Setting `last_irredundant` keeps the search invariants with the database facts. -/
 theorem SearchInv.setLi {s : Solver} (hs : SearchInv Φ s) (b : Ref) (hx : XInv { s with lastIrredundant := b }) :
     SearchInv Φ { s with lastIrredundant := b } := by
-  have hsame : Same { s with lastIrredundant := b } s := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  have hsame : Same { s with lastIrredundant := b } s := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   exact ⟨hsame.sinv hs.inv, fun c hc => hs.invS c hc, fun i b hb => hs.clean i b hb, hs.clauseEmpty,
     hs.incons, hs.watching, hs.imp.congr rfl rfl rfl rfl, hs.marks, hs.ll,
-    hs.act.of_dec rfl rfl rfl (fun _ => Iff.rfl) (DecStep.of_eq rfl rfl rfl) rfl rfl, hx, hs.levelsEmpty⟩
+    hs.act.of_dec rfl rfl rfl (fun _ => Iff.rfl) (DecStep.of_eq rfl rfl rfl) rfl rfl, hx, hs.levelsEmpty, hs.shrinkEmpty⟩
 
 theorem dsh_noLarge (t : Solver) (l b : Lit) (r : Ref) : WEntry.large b r ∉ (dsh t).entries l := by
   rw [dsh_entries]; intro hm

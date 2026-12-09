@@ -261,7 +261,7 @@ theorem newVar_base {Φ : (Nat → Bool) → Prop} (hs : ImpStruct N base) (he1 
       (unitsOK_newVar e ST hs.imp hb.search.act.units hni (by omega) (by omega) hsm
         (hb.search.act.core.hi _ (Nat.le_refl _)).1 (hb.search.act.core.hi _ (Nat.le_refl _)).2 hs.noElim)
       (newVar_extAct hs hb.search.imp.2.2.1 hb.search.act.ext e ST _ hni),
-    hb.search.x.congr (s := base) rfl rfl rfl, hb.search.levelsEmpty⟩,
+    hb.search.x.congr (s := base) rfl rfl rfl, hb.search.levelsEmpty, hb.search.shrinkEmpty⟩,
     hb.level, hb.prop, hb.marks, hb.cs, hb.ct, hb.csh, hb.incons, hb.flags, hb.llInv⟩
 
 theorem newVar_struct (hs : ImpStruct N base) (he1 : 1 ≤ e) (he2 : e ≤ N) (hni : ¬ base.Imported e) :

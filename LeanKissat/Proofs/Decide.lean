@@ -127,6 +127,7 @@ structure SearchInv (Φ : (Nat → Bool) → Prop) (s : Solver) : Prop where
   /-- no level is listed outside conflict analysis (`reset_levels`), so all `used` counters
     are zero (`LevelOK.uin`) -/
   levelsEmpty : s.levels.size = 0
+  shrinkEmpty : s.shrinkable.size = 0
 
 theorem UnitsOK.of_flg {s t : Solver} (h : UnitsOK s) (hf : Flg t = Flg s) (hu : t.units = s.units)
     (hfl : t.flags = s.flags) (hr : ∀ l, s.RootTrue l → t.RootTrue l) : UnitsOK t :=
@@ -147,14 +148,14 @@ structure SFr (t s : Solver) : Prop where
   li : LKey t = LKey s
 
 theorem SFr.refl (s : Solver) : SFr s s :=
-  ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun _ h => h, rfl, rfl⟩
+  ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun _ h => h, rfl, rfl⟩
 
 theorem SFr.trans {a b c : Solver} (h1 : SFr a b) (h2 : SFr b c) : SFr a c :=
   ⟨⟨h1.same.asg.trans h2.same.asg, h1.same.arena.trans h2.same.arena, h1.same.watches.trans h2.same.watches,
     h1.same.delayed.trans h2.same.delayed, h1.same.vars.trans h2.same.vars, h1.same.level.trans h2.same.level,
     h1.same.frameTrail.trans h2.same.frameTrail, h1.same.propagate.trans h2.same.propagate,
     h1.same.options.trans h2.same.options, h1.same.frameDecision.trans h2.same.frameDecision, h1.same.frameUsed.trans h2.same.frameUsed,
-    h1.same.levels.trans h2.same.levels⟩, h1.clause.trans h2.clause, h1.flg.trans h2.flg,
+    h1.same.levels.trans h2.same.levels, h1.same.shrinkable.trans h2.same.shrinkable⟩, h1.clause.trans h2.clause, h1.flg.trans h2.flg,
     h1.bits.trans h2.bits, h1.marks.trans h2.marks, h1.ll.trans h2.ll, h1.act.trans h2.act, h1.fx.trans h2.fx,
     h1.dec.trans h2.dec h2.act h2.same.asg h2.same.vars h2.fx, h1.units.trans h2.units, h1.li.trans h2.li⟩
 
@@ -180,7 +181,7 @@ theorem SFrF.trans {a b c : Solver} (h1 : SFrF a b) (h2 : SFrF b c) : SFrF a c :
     h1.same.delayed.trans h2.same.delayed, h1.same.vars.trans h2.same.vars, h1.same.level.trans h2.same.level,
     h1.same.frameTrail.trans h2.same.frameTrail, h1.same.propagate.trans h2.same.propagate,
     h1.same.options.trans h2.same.options, h1.same.frameDecision.trans h2.same.frameDecision, h1.same.frameUsed.trans h2.same.frameUsed,
-    h1.same.levels.trans h2.same.levels⟩, h1.clause.trans h2.clause, h1.flg.trans h2.flg,
+    h1.same.levels.trans h2.same.levels, h1.same.shrinkable.trans h2.same.shrinkable⟩, h1.clause.trans h2.clause, h1.flg.trans h2.flg,
     h1.bits.trans h2.bits, h1.marks.trans h2.marks, h1.ll.trans h2.ll, h1.act.trans h2.act, h1.fx.trans h2.fx,
     h1.units.trans h2.units, h1.li.trans h2.li⟩
 
@@ -196,7 +197,7 @@ theorem SFr.searchInv {Φ : (Nat → Bool) → Prop} {s t : Solver} (h : SFr t s
     fun e => hs.incons (by rw [← (Flg.inconsistent h.flg)]; exact e), by rw [(Flg.watching h.flg)]; exact hs.watching,
     hs.imp.flg h.flg, hs.marks.congr h.marks h.same.vars,
     hs.ll.congr h.ll (by unfold refsL; rw [h.same.arena]), hs.act.of_dec h.act h.same.asg h.same.vars h.same.inDB h.dec h.fx h.ukey,
-    hs.x.congr h.same.arena h.same.watches h.li, by rw [h.same.levels]; exact hs.levelsEmpty⟩
+    hs.x.congr h.same.arena h.same.watches h.li, by rw [h.same.levels]; exact hs.levelsEmpty, by rw [h.same.shrinkable]; exact hs.shrinkEmpty⟩
   · unfold InvS; rw [h.same.invSAt, h.same.propagate]; exact hs.invS c ((h.same.inDB c).mp hc)
   · unfold abit abits; rw [h.bits]; exact hs.clean i b hb
 
@@ -204,14 +205,14 @@ theorem SFr.searchInv {Φ : (Nat → Bool) → Prop} {s t : Solver} (h : SFr t s
   clauses. -/
 theorem SearchInv.setFr {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SearchInv Φ s) (v : Ref)
     (hfr : FROK { s with firstReducible := v }) : SearchInv Φ { s with firstReducible := v } := by
-  have h : Same { s with firstReducible := v } s := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  have h : Same { s with firstReducible := v } s := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   have hflg : Flg { s with firstReducible := v } = Flg s := rfl
   refine ⟨h.sinv hs.inv, fun c hc => ?_, fun i b hb => hs.clean i b hb, hs.clauseEmpty,
     fun e => hs.incons e, hs.watching, hs.imp.flg hflg, hs.marks.congr rfl h.vars,
     hs.ll.congr rfl (by unfold refsL; rw [h.arena]),
     hs.act.of_dec rfl h.asg h.vars h.inDB (fun _ h => h) rfl
       (unitsKey_eq rfl (Flg.importLit hflg) (Flg.importBits hflg) (Flg.exportMap hflg) (Flg.extend hflg)),
-    ⟨hs.x.li, hfr, hs.x.taut, hs.x.btaut⟩, hs.levelsEmpty⟩
+    ⟨hs.x.li, hfr, hs.x.taut, hs.x.btaut⟩, hs.levelsEmpty, hs.shrinkEmpty⟩
   unfold InvS; rw [h.invSAt, h.propagate]; exact hs.invS c ((h.inDB c).mp hc)
 
 theorem SFr.irrMono {s t : Solver} (h : SFr t s) : IrrMono s t :=
@@ -535,7 +536,7 @@ end LeanKissat
 namespace LeanKissat
 namespace Solver
 
-macro "sf_rfl" : tactic => `(tactic| exact ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, rfl,
+macro "sf_rfl" : tactic => `(tactic| exact ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, rfl,
   rfl, fun _ h => h, rfl, rfl⟩)
 
 theorem sfr_of_fields {t s : Solver} (h1 : t.asg = s.asg) (h2 : t.arena = s.arena) (h3 : t.watches = s.watches)
@@ -552,8 +553,9 @@ theorem sfr_of_fields {t s : Solver} (h1 : t.asg = s.asg) (h2 : t.arena = s.aren
     (h27 : t.etrail = s.etrail := by first | rfl | assumption)
     (h28 : LKey t = LKey s := by first | rfl | assumption)
     (h29 : t.frameUsed = s.frameUsed := by first | rfl | assumption)
-    (h30 : t.levels = s.levels := by first | rfl | assumption) : SFr t s :=
-  ⟨⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h23, h29, h30⟩, h10, by simp only [Flg, h5, h9, h11, h12, h13, h14, h15, h20, h24, h25,
+    (h30 : t.levels = s.levels := by first | rfl | assumption)
+    (h31 : t.shrinkable = s.shrinkable := by first | rfl | assumption) : SFr t s :=
+  ⟨⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h23, h29, h30, h31⟩, h10, by simp only [Flg, h5, h9, h11, h12, h13, h14, h15, h20, h24, h25,
     h26, h27], by rw [h1],
     h16, h17, h18, by rw [h21], h19, h22, h28⟩
 
@@ -629,6 +631,8 @@ theorem sfr_of_fields {t s : Solver} (h1 : t.asg = s.asg) (h2 : t.arena = s.aren
   unfold conflictsPlus; dsimp only; split <;> rfl
 @[simp] theorem conflictsPlus_levels (s : Solver) (d : UInt64) : (s.conflictsPlus d).2.levels = s.levels := by
   unfold conflictsPlus; dsimp only; split <;> rfl
+@[simp] theorem conflictsPlus_shrinkable (s : Solver) (d : UInt64) : (s.conflictsPlus d).2.shrinkable = s.shrinkable := by
+  unfold conflictsPlus; dsimp only; split <;> rfl
 
 macro "sf_fields" : tactic => `(tactic| (apply sfr_of_fields <;> ((try dsimp only) <;> (try simp only [conflictsPlus_asg,
   conflictsPlus_arena, conflictsPlus_watches, conflictsPlus_delayed, conflictsPlus_vars, conflictsPlus_level,
@@ -638,7 +642,7 @@ macro "sf_fields" : tactic => `(tactic| (apply sfr_of_fields <;> ((try dsimp onl
   conflictsPlus_exportMap, conflictsPlus_units, conflictsPlus_frameDecision, conflictsPlus_extend,
   conflictsPlus_lastIrredundant, conflictsPlus_firstReducible, conflictsPlus_lkey,
   conflictsPlus_extended, conflictsPlus_eliminated, conflictsPlus_etrail, conflictsPlus_frameUsed,
-  conflictsPlus_levels]) <;>
+  conflictsPlus_levels, conflictsPlus_shrinkable]) <;>
   (try exact fun _ h => h) <;>
   (try (apply DecStep.of_eq <;> simp only [conflictsPlus_queue, conflictsPlus_scores, conflictsPlus_stable])))))
 
@@ -729,7 +733,7 @@ theorem largestScore_sf (s : Solver) (hu : s.asg.unassigned ≠ 0) (hst : s.stab
     (hsm : s.vars.toNat < 2 ^ 31) : SFr s.largestScoreUnassignedVariable.2 s := by
   unfold largestScoreUnassignedVariable
   rw [largestScoreLoop_eq]
-  refine ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun hA hD => ?_, rfl, rfl⟩
+  refine ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun hA hD => ?_, rfl, rfl⟩
   exact (largestScoreLoop_spec hsm s hD (heap_exists hA hD hu hst)).1
 
 theorem randomStart_sf (s : Solver) : ∀ x, s.randomStart = some x → SFr x s := by
@@ -751,7 +755,7 @@ theorem nextRandomDecision_sf (s : Solver) (h : s.warming = false → s.RandomPr
 theorem queueDecision_sf (s : Solver) (hv : s.asg.values.get! (LIT DISCONNECT).toNat = 0)
     (hst : s.stable = false) (hu : s.asg.unassigned ≠ 0) (hw) :
     SFr { s with queue := (s.queue.lastEnqueuedUnassigned s.asg.values hw).2 } s := by
-  refine ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun hA hD => ?_, rfl, rfl⟩
+  refine ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun hA hD => ?_, rfl, rfl⟩
   obtain ⟨e1, e2⟩ := Queue.lastEnqueued_links s.queue s.asg.values hw
   have hvq : Queue.QVA (actF s.flags) s.vars.toNat (asgF s.asg) false s.queue := by rw [← hst]; exact hD.vq
   obtain ⟨w, hw1, hw2, hw3⟩ := hA.exists_active hu
@@ -940,7 +944,7 @@ theorem decideOn_spec {Φ : (Nat → Bool) → Prop} {s W : Solver} (h : SearchI
       (by unfold refsL; rw [assign_arena]; show W.arena.chain 0 W.arena.sizeWards = _; rw [hS.same.arena]), ?_,
       h.x.congr (by rw [assign_arena]; exact hS.same.arena) (by rw [assign_watches]; exact hS.same.watches)
         (by rw [assign_lkey]; exact hS.li),
-      by rw [assign_levels]; show W.levels.size = 0; rw [hS.same.levels]; exact h.levelsEmpty⟩,
+      by rw [assign_levels]; show W.levels.size = 0; rw [hS.same.levels]; exact h.levelsEmpty, by rw [assign_shrinkable]; show W.shrinkable.size = 0; rw [hS.same.shrinkable]; exact h.shrinkEmpty⟩,
     IMono.of p3 (p7.trans hflg), Flg.inconsistent (p7.trans hflg)⟩
   -- the activity invariant: the decision variable is not never-activated
   have hWf : actF W.flags = actF s.flags := hS.act

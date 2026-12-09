@@ -215,12 +215,12 @@ set_option linter.deprecated.syntax false
 def frameOf (s : Solver) := (s.asg, s.arena, s.watches, s.delayed, s.vars, s.level, s.frameTrail,
   s.propagate, s.options, s.importLit, s.inconsistent, s.conflictLit0, s.conflictLit1, s.clause,
   s.watching, s.probing, s.importBits, s.marks, s.lastLearned, s.flags, s.queue, s.scores, s.stable, s.exportMap, s.units,
-  s.frameDecision, s.extend, s.extended, s.eliminated, s.etrail, s.frameUsed, s.levels, LKey s)
+  s.frameDecision, s.extend, s.extended, s.eliminated, s.etrail, s.frameUsed, s.levels, s.shrinkable, LKey s)
 
 theorem AF.of_frame {t s : Solver} (h : frameOf t = frameOf s) : AF t s := by
   simp only [frameOf, Prod.mk.injEq] at h
   obtain ⟨ha, har, hw, hd, hv, hl, hf, hp, ho, hi, hc, h0, h1, _, hwa, hpr, hib, hmk, hll, hfl, hq, hsc, hst, hex, hun, hfd,
-    he1, he2, he3, he4, hfu, hlv, he5, he6⟩ := h
+    he1, he2, he3, he4, hfu, hlv, _, he5, he6⟩ := h
   exact ⟨by rw [ha], by rw [ha], by rw [ha], by rw [ha], by rw [ha], fun _ => by rw [ha], by rw [ha],
     by rw [har]; exact Arena.Same.refl _, hw, hd, hv, hl, hf, hp, ho, hi, hc, h0, h1, hwa, hpr, hib, hmk, hll, by rw [ha],
     by rw [hfl], hq, hsc, hst, hex, by rw [hfl], hun, hfd, he1, he2, he3, he4, Prod.ext he5 he6, by rw [hfu],
@@ -297,11 +297,13 @@ theorem recomputeGlue_eliminated : (s.recomputeGlue ref limit).2.eliminated = s.
 theorem recomputeGlue_etrail : (s.recomputeGlue ref limit).2.etrail = s.etrail := by
   have := recomputeGlue_frame s ref limit; simp only [frameOf, Prod.mk.injEq] at this; exact this.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
 theorem recomputeGlue_lkey : LKey (s.recomputeGlue ref limit).2 = LKey s :=
-  congrArg (fun x => x.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2) (recomputeGlue_frame s ref limit)
+  congrArg (fun x => x.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2) (recomputeGlue_frame s ref limit)
 theorem recomputeGlue_frameUsed : (s.recomputeGlue ref limit).2.frameUsed = s.frameUsed :=
   congrArg (fun x => x.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1) (recomputeGlue_frame s ref limit)
 theorem recomputeGlue_levels : (s.recomputeGlue ref limit).2.levels = s.levels :=
   congrArg (fun x => x.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1) (recomputeGlue_frame s ref limit)
+theorem recomputeGlue_shrinkable : (s.recomputeGlue ref limit).2.shrinkable = s.shrinkable :=
+  congrArg (fun x => x.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1) (recomputeGlue_frame s ref limit)
 theorem recomputeGlue_lastIrredundant : (s.recomputeGlue ref limit).2.lastIrredundant = s.lastIrredundant :=
   LKey.li (recomputeGlue_lkey s ref limit)
 theorem recomputeGlue_firstReducible : (s.recomputeGlue ref limit).2.firstReducible = s.firstReducible :=
@@ -408,6 +410,12 @@ theorem markClauseAsUsed_levels (s : Solver) (ref : Ref) : (s.markClauseAsUsed r
   · rfl
   · dsimp only
     split <;> (try split) <;> (try split) <;> simp [recomputeGlue_levels]
+theorem markClauseAsUsed_shrinkable (s : Solver) (ref : Ref) : (s.markClauseAsUsed ref).shrinkable = s.shrinkable := by
+  unfold markClauseAsUsed recomputeAndPromote promoteClause
+  split
+  · rfl
+  · dsimp only
+    split <;> (try split) <;> (try split) <;> simp [recomputeGlue_shrinkable]
 theorem markClauseAsUsed_propagate (s : Solver) (ref : Ref) : (s.markClauseAsUsed ref).propagate = s.propagate := by
   unfold markClauseAsUsed recomputeAndPromote promoteClause
   split
@@ -569,6 +577,18 @@ end LeanKissat
 namespace LeanKissat
 namespace Solver
 
+theorem analyzeLiteral_shrinkable (s : Solver) (lit : Lit) :
+    (s.analyzeLiteral lit).2.shrinkable = s.shrinkable := by
+  unfold analyzeLiteral
+  dsimp only
+  split
+  · rfl
+  · split
+    · rfl
+    · split
+      · rfl
+      · split <;> rfl
+
 theorem analyzeLiteral_list (s : Solver) (lit : Lit) :
     ∀ i, i ∈ s.analyzed.view → i ∈ (s.analyzeLiteral lit).2.analyzed.view := by
   intro i hi
@@ -723,6 +743,8 @@ structure DInv (s0 : Solver) (L : Nat) (s : Solver) (t unres : Nat) : Prop where
   cin : ∀ y ∈ s.clause.view.drop 1, s0.lvl y ∈ s.levels.view.map UInt32.toNat
   /-- the `used` counters count the deduced literals -/
   ucnt : UCnt s0 s
+  /-- the shrinkable stack is empty (`minimize_and_shrink_block` asserts it) -/
+  sempty : s.shrinkable.size = 0
 
 /-- The base facts about `s0`. -/
 structure DBase (Φ : (Nat → Bool) → Prop) (s0 : Solver) (L : Nat) : Prop where
@@ -833,9 +855,10 @@ theorem DInv.analyze {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : Nat} (hb 
   have L1 := analyzeLiteral_list s x
   have L2 := analyzeLiteral_list_new s x
   have UC := analyzeLiteral_ucf s x
-  generalize hr : s.analyzeLiteral x = r at sp1 sp2 sp3 sp4 sp5 sp6 sp7 L1 L2 UC ⊢
+  have SH := analyzeLiteral_shrinkable s x
+  generalize hr : s.analyzeLiteral x = r at sp1 sp2 sp3 sp4 sp5 sp6 sp7 L1 L2 UC SH ⊢
   obtain ⟨b, s'⟩ := r
-  simp only at sp1 sp2 sp3 sp4 sp5 sp6 sp7 L1 L2 UC ⊢
+  simp only at sp1 sp2 sp3 sp4 sp5 sp6 sp7 L1 L2 UC SH ⊢
   have el : s.lvl x = s0.lvl x := by rw [h.af.lvl]
   have elv : s.level = s0.level := h.af.level
   have hU0 : s.UsedIn := h.af.uin hb.inv.levelOK.uin
@@ -850,8 +873,9 @@ theorem DInv.analyze {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : Nat} (hb 
     · rw [U32Vec.view_push, List.drop_append_of_le_length (by have := h.csize; simp; omega)]
       exact List.mem_append_left _ hy
     · exact hy
-  refine ⟨⟨sp1.trans h.af, ?csize, ?tail, ?ana, ?aa, ?count, h.tle, ?others, ?list, ?cin, ?ucnt⟩, ?_, mono,
+  refine ⟨⟨sp1.trans h.af, ?csize, ?tail, ?ana, ?aa, ?count, h.tle, ?others, ?list, ?cin, ?ucnt, ?sempty⟩, ?_, mono,
     fun i hi => ((sp4 i).mp hi).imp_right (fun h => h.1)⟩
+  case sempty => rw [SH]; exact h.sempty
   case ucnt =>
     by_cases hc : s.lvl x ≠ 0 ∧ s.isAnalyzed (IDX x) = false ∧ s.lvl x ≠ s.level.toNat
     · obtain ⟨f1, f2⟩ := UC.1 hc
@@ -1292,12 +1316,13 @@ structure DFinal (s0 : Solver) (L : Nat) (s : Solver) : Prop where
   list : ∀ i, s.isAnalyzed i = true → i ∈ s.analyzed.view
   cin : ∀ y ∈ s.clause.view.drop 1, s0.lvl y ∈ s.levels.view.map UInt32.toNat
   ucnt : UCnt s0 s
+  sempty : s.shrinkable.size = 0
 
 /-- DInv is insensitive to updates of the counters `antecedentSize` / `resolventSize`. -/
 theorem DInv.counters {s0 : Solver} {L : Nat} {s : Solver} {t u : Nat} (h : DInv s0 L s t u) (a r : UInt32) :
     DInv s0 L { s with antecedentSize := a, resolventSize := r } t u :=
   ⟨AF.trans_left h.af af_rfl, h.csize, h.tail, h.ana, h.anaAssigned, h.count, h.tle, h.others, h.list, h.cin,
-    UCnt.congr (s := s) rfl rfl rfl h.ucnt⟩
+    UCnt.congr (s := s) rfl rfl rfl h.ucnt, h.sempty⟩
 
 end Solver
 end LeanKissat
@@ -1350,7 +1375,7 @@ theorem DInv.switch {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : Nat} (hb :
   have hnd := hb.trail_nodup
   have hx : anaP s0 s L uip = true := by unfold anaP; rw [hana, hL]; simp
   refine ⟨h.af, h.csize, h.tail, fun y hf hl ha => ?_, h.anaAssigned, ?_, by
-    have := h.tle; omega, h.others, h.list, h.cin, h.ucnt⟩
+    have := h.tle; omega, h.others, h.list, h.cin, h.ucnt, h.sempty⟩
   · obtain ⟨a1, a2⟩ := h.ana y hf hl ha
     refine ⟨a1, fun heq => ?_⟩
     rcases a2 heq with ⟨q, hq, hqy⟩ | hr
@@ -1374,12 +1399,12 @@ namespace Solver
 theorem DInv.ante {s0 : Solver} {L : Nat} {s : Solver} {t u : Nat} (h : DInv s0 L s t u) (a : UInt32) :
     DInv s0 L { s with antecedentSize := a } t u :=
   ⟨AF.trans_left h.af af_rfl, h.csize, h.tail, h.ana, h.anaAssigned, h.count, h.tle, h.others, h.list, h.cin,
-    UCnt.congr (s := s) rfl rfl rfl h.ucnt⟩
+    UCnt.congr (s := s) rfl rfl rfl h.ucnt, h.sempty⟩
 
 theorem DInv.resol {s0 : Solver} {L : Nat} {s : Solver} {t u : Nat} (h : DInv s0 L s t u) (r : UInt32) :
     DInv s0 L { s with resolventSize := r } t u :=
   ⟨AF.trans_left h.af af_rfl, h.csize, h.tail, h.ana, h.anaAssigned, h.count, h.tle, h.others, h.list, h.cin,
-    UCnt.congr (s := s) rfl rfl rfl h.ucnt⟩
+    UCnt.congr (s := s) rfl rfl rfl h.ucnt, h.sempty⟩
 
 theorem DInv.markUsed {s0 : Solver} {L : Nat} {s : Solver} {t u : Nat} (h : DInv s0 L s t u) (ref : Ref)
     (hl : s.arena.Layout) (hr : ref ∈ s.arena.chain 0 s.arena.sizeWards) :
@@ -1396,7 +1421,8 @@ theorem DInv.markUsed {s0 : Solver} {L : Nat} {s : Solver} {t u : Nat} (h : DInv
     fun y hy => ?_, fun y hf hl' ha => ?_, fun i hi => h.anaAssigned i (by rw [← hAn]; exact hi),
     by rw [h.count]; unfold pendCount; rw [hP], h.tle, fun i c hc => by rw [hAb]; exact h.others i c hc,
     fun i hi => by rw [el]; exact h.list i (by rw [← hAn]; exact hi), by rw [ec, markClauseAsUsed_levels]; exact h.cin,
-    h.ucnt.congr (by rw [ec]) (markClauseAsUsed_frameUsed s ref) (markClauseAsUsed_levels s ref)⟩
+    h.ucnt.congr (by rw [ec]) (markClauseAsUsed_frameUsed s ref) (markClauseAsUsed_levels s ref),
+    by rw [markClauseAsUsed_shrinkable]; exact h.sempty⟩
   · rw [ec] at hy; obtain ⟨a1, a2, a3, a4⟩ := h.tail y hy; exact ⟨a1, a2, a3, by rw [hAn]; exact a4⟩
   · rw [hAn] at ha
     obtain ⟨a1, a2⟩ := h.ana y hf hl' ha
@@ -1695,6 +1721,12 @@ theorem dfuS1_levels (s : Solver) (c : CRef) : (dfuS1 s c).levels = s.levels := 
   unfold dfuS1; split
   · cases c with
     | large ref => exact markClauseAsUsed_levels s ref
+    | binConflict => rfl
+  · rfl
+theorem dfuS1_shrinkable (s : Solver) (c : CRef) : (dfuS1 s c).shrinkable = s.shrinkable := by
+  unfold dfuS1; split
+  · cases c with
+    | large ref => exact markClauseAsUsed_shrinkable s ref
     | binConflict => rfl
   · rfl
 

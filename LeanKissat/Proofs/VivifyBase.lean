@@ -61,6 +61,7 @@ structure VB (Φ : (Nat → Bool) → Prop) (s0 t : Solver) : Prop where
   cont : Cont Φ s0 Φ t
   x : XInv t
   levelsEmpty : t.levels.size = 0
+  shrinkEmpty : t.shrinkable.size = 0
 
 /-- The fields of the state that backtracking keeps. -/
 structure BR (t u : Solver) (L : UInt32) : Prop where
@@ -160,7 +161,7 @@ theorem VB.backtrack {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (h : VB Φ s
     by rw [Flg.inconsistent hflg]; exact h.incons, h.imp.flg hflg,
     h.ll.congr (auxSide_ll bx) (by unfold refsL; rw [auxSide_arena bx]), b5.actInv (ukey_of_sides ba bx) h.act,
     h.cont.trans (IMono.cont (IMono.of b5.irrMono hflg) b1.core),
-    h.x.congr (auxSide_arena bx) (xSide_watches bxs) (xSide_li bxs), by rw [anaSide_levels ba]; exact h.levelsEmpty⟩,
+    h.x.congr (auxSide_arena bx) (xSide_watches bxs) (xSide_li bxs), by rw [anaSide_levels ba]; exact h.levelsEmpty, by rw [anaSide_shrinkable ba]; exact h.shrinkEmpty⟩,
     ⟨b2, by rw [b3, hlenU], b5.arena, b5.watches, auxSide_marks bx, ba, b5.aBits, b5.aLevel, b5.aReason,
       b5.trueTo, b5.keep, hfdk, by rw [hlenU]; exact hK⟩⟩
   · -- root watch invariant
@@ -301,7 +302,7 @@ theorem VB.assume {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (h : VB Φ s0 t
     h.imp.flg p7, h.ll.congr (by rw [e2]; rfl) (by unfold refsL; rw [e2]; rfl), hact,
     h.cont.trans (IMono.cont (IMono.of p3 p7) p1.core),
     h.x.congr (s := t) (by rw [e2]; rfl) (by rw [e2]; rfl) (by rw [e2]; rfl),
-    by rw [e2]; exact h.levelsEmpty⟩,
+    by rw [e2]; exact h.levelsEmpty, by rw [e2]; exact h.shrinkEmpty⟩,
     ⟨by rw [p5], by rw [p9, hp], eTr, by rw [e2]; rfl, by rw [e2]; rfl, by rw [e2]; rfl, by rw [p6], by rw [e2]; rfl,
       p4, eT, eL, eLit, eFDo, eFDn, by rw [e2]; rfl, p7⟩⟩
   · -- level-sorted
@@ -402,7 +403,7 @@ theorem VB.propagate {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (h : VB Φ s
     h.act.of_step P.act (by rw [Flg.vars P.flg]) P.db (Flg.extend P.flg) (Flg.importLit P.flg) (Flg.importBits P.flg),
     h.cont.trans (IMono.cont (IMono.of P.db.irrMono P.flg) P.inv.core),
     h.x.of_dbrel P.db (by have := probingPropagate_lkey t (some cand) true; rw [hR] at this; exact this),
-    by rw [P.levels]; exact h.levelsEmpty⟩,
+    by rw [P.levels]; exact h.levelsEmpty, by rw [P.shrinkable]; exact h.shrinkEmpty⟩,
     ⟨P.level, P.frameTrail, P.frameDecision, P.analyzed, P.clause, P.marks, P.notPorted, P.flg, P.bits, P.db,
       P.propGe, P.done, P.conf, ⟨ext, hext⟩, P.top, P.newL, P.newNR, P.oldR⟩⟩
   · -- level-sorted

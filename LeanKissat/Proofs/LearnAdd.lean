@@ -107,10 +107,10 @@ def quietTuple (s : Solver) := (s.asg, s.arena, s.watches, s.delayed, s.vars, s.
 theorem Quiet.of_tuple {t s : Solver} (h : quietTuple t = quietTuple s) : Quiet t s := by
   simp only [quietTuple, Prod.mk.injEq] at h
   obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17, h18, h19⟩ := h
-  exact ⟨⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h18, h19, anaSide_levels h10⟩, h10, h11, h12, by rw [h13], h17, h14, h15, h16, by rw [h13]⟩
+  exact ⟨⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h18, h19, anaSide_levels h10, anaSide_shrinkable h10⟩, h10, h11, h12, by rw [h13], h17, h14, h15, h16, by rw [h13]⟩
 
 theorem incClause_quiet (s : Solver) (o r b : Bool) : Quiet (s.incClause o r b) s :=
-  ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, ⟨rfl, rfl, rfl, rfl⟩⟩
+  ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, ⟨rfl, rfl, rfl, rfl⟩⟩
 
 /-- The bookkeeping after watching a new redundant clause. -/
 def nlcTail (t : Solver) (res : Ref) : Solver :=
@@ -123,7 +123,7 @@ theorem nlcTail_quiet (t : Solver) (res : Ref) : Quiet (nlcTail t res) { t with 
   unfold nlcTail nlcFr
   apply (incClause_quiet _ _ _ _).trans
   split
-  · exact ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, ⟨rfl, rfl, rfl, rfl⟩⟩
+  · exact ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, ⟨rfl, rfl, rfl, rfl⟩⟩
   · exact Quiet.refl _
 
 theorem nlcTail_lkey (t : Solver) (res : Ref) :
@@ -244,7 +244,7 @@ theorem newLargeClause_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SI
     (fun c hc => by rcases (hdb c).mp hc with h | rfl; exact Or.inl h; exact Or.inr himp)
   have hq := nlcTail_quiet t0 res
   have hS : Same (nlcTail t0 res) t0 := let h := hq.same
-    ⟨h.asg, h.arena, h.watches, h.delayed, h.vars, h.level, h.frameTrail, h.propagate, h.options, h.frameDecision, h.frameUsed, h.levels⟩
+    ⟨h.asg, h.arena, h.watches, h.delayed, h.vars, h.level, h.frameTrail, h.propagate, h.options, h.frameDecision, h.frameUsed, h.levels, h.shrinkable⟩
   have hmono : IrrMono s t0 := by
     apply IrrMono.of_large
     · intro r hr hred
@@ -447,7 +447,7 @@ theorem markAddedLiteral_quiet (s : Solver) (lit : Lit) : Quiet (s.markAddedLite
   ⟨⟨markAddedLiteral_asg s lit, markAddedLiteral_arena s lit, markAddedLiteral_watches s lit,
     markAddedLiteral_delayed s lit, markAddedLiteral_vars s lit, markAddedLiteral_level s lit,
     markAddedLiteral_frameTrail s lit, markAddedLiteral_propagate s lit, markAddedLiteral_options s lit,
-    markAddedLiteral_frameDecision s lit, markAddedLiteral_frameUsed s lit, markAddedLiteral_levels s lit⟩,
+    markAddedLiteral_frameDecision s lit, markAddedLiteral_frameUsed s lit, markAddedLiteral_levels s lit, markAddedLiteral_shrinkable s lit⟩,
    markAddedLiteral_ana s lit, rfl, rfl, actF_markAddedLiteral s lit, markAddedLiteral_units s lit, rfl, rfl, rfl,
    fxS_markAddedLiteral s lit⟩
 

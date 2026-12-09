@@ -366,7 +366,7 @@ theorem VB.rewatch {Φ : (Nat → Bool) → Prop} {s0 b : Solver} (h : VB Φ s0 
       rw [hcl] at hx
       exact (ante_congr g2).mpr (b4 x hx hxl)
   have hsu : SInv Φ u2 := by
-    refine ⟨core_congr g2 g10 hs.core, levelOK_congr g2 g5 g7 g6 hs.levelOK g8, hWS, by rw [g1]; exact w12.layout,
+    refine ⟨core_congr g2 g10 hs.core, levelOK_congr g2 g5 g7 g6 hs.levelOK g8 (by rw [← hu2, ← hu1, ← hv2, ← hv]; rfl) (anaSide_levels g3), hWS, by rw [g1]; exact w12.layout,
       hRu, rootImplied_transfer g2 hs.roots, ?_, fun c hc' => ?_, hs.binImp.congr g2⟩
     · have := hs.rsizes; unfold ReasonSizes at *; rw [g10, g2, eTr]; exact this
     · rcases hInDB c hc' with h1 | rfl
@@ -380,7 +380,8 @@ theorem VB.rewatch {Φ : (Nat → Bool) → Prop} {s0 b : Solver} (h : VB Φ s0 
       · exact Or.inr ((h.x.taut cand hc).sub (fun y hy => hNsub y (hNc y hy))))
   refine ⟨⟨hsu, fun c hc' => ?_, by rw [g2]; exact h.unfl, fun q l hq => ?_, fun j hj1 hj2 => ?_,
     fun l hl hl0 hb' hr => ?_, fun l hl hl0 hb' => ?_, by rw [Flg.watching hfl]; exact h.watching,
-    by rw [Flg.inconsistent hfl]; exact h.incons, h.imp.flg hfl, h.ll.congr g11 hrefs, ?_, h.cont.trans ?_, hxu⟩,
+    by rw [Flg.inconsistent hfl]; exact h.incons, h.imp.flg hfl, h.ll.congr g11 hrefs, ?_, h.cont.trans ?_, hxu,
+    by rw [anaSide_levels g3]; exact h.levelsEmpty⟩,
     ⟨g2, anaSide_keepLi g3, g4, g5, g6, g7, hrefs⟩, by rw [hclc]; exact hperm2, hlive⟩
   · rcases hInDB c hc' with h1 | rfl
     · rw [invSAt_congr g2 g7]; exact h.r0 c h1

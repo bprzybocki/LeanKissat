@@ -65,7 +65,7 @@ theorem DCnt.analyze {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : Nat} (hb 
   have hv := hb.valid_false hx
   have hsz : (IDX x).toNat < s.asg.aBits.size := by
     rw [h.af.bitsSize]; have := hb.inv.rsizes.2.1; unfold ValidLit at hv; omega
-  obtain ⟨sp1, sp2, sp3, sp4, sp5⟩ := analyzeLiteral_spec s x hsz
+  obtain ⟨sp1, sp2, sp3, sp4, sp5, -, -⟩ := analyzeLiteral_spec s x hsz
   obtain ⟨c1, c2⟩ := analyzeLiteral_counters s x
   have el : s.lvl x = s0.lvl x := by rw [h.af.lvl]
   have elv : s.level = s0.level := h.af.level

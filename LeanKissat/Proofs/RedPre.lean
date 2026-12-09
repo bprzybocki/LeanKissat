@@ -41,7 +41,9 @@ theorem RF.af {t s : Solver} (h : RF t s) : AF t s := by
     e (fun x => x.exportMap) (fun _ => rfl), e (fun x => fxS x.flags) (fun _ => rfl), e (fun x => x.units) (fun _ => rfl),
     e (fun x => x.frameDecision) (fun _ => rfl), e (fun x => x.extend) (fun _ => rfl),
     e (fun x => x.extended) (fun _ => rfl), e (fun x => x.eliminated) (fun _ => rfl),
-    e (fun x => x.etrail) (fun _ => rfl), e (fun x => LKey x) (fun _ => rfl)⟩
+    e (fun x => x.etrail) (fun _ => rfl), e (fun x => LKey x) (fun _ => rfl),
+    e (fun x => x.frameUsed.size) (fun _ => rfl),
+    UsedIn.congr (e (fun x => x.frameUsed) (fun _ => rfl)) (e (fun x => x.levels) (fun _ => rfl))⟩
 
 theorem RF.fields {t s : Solver} (h : RF t s) : t.asg = s.asg ∧ t.clause = s.clause ∧ t.notPorted = s.notPorted ∧
     t.overflowed = s.overflowed ∧ t.outOfResources = s.outOfResources ∧ t.watches = s.watches ∧
@@ -61,7 +63,9 @@ theorem RF.searchInv {Φ : (Nat → Bool) → Prop} {t s : Solver} (h : RF t s) 
   refine ⟨hA.sinv hs.inv, fun c hc => ?_, fun i b hb => ?_, by rw [f2]; exact hs.clauseEmpty,
     fun e => hs.incons (by rw [← Flg.inconsistent hflg]; exact e), by rw [Flg.watching hflg]; exact hs.watching,
     hs.imp.flg hflg, hs.marks.congr hA.marks hA.vars,
-    hs.ll.congr hA.ll hA.refsL, ActInv.of_key hA.actKey hs.act, XInv.of_af hA hs.x⟩
+    hs.ll.congr hA.ll hA.refsL, ActInv.of_key hA.actKey hs.act, XInv.of_af hA hs.x,
+    by have e : (stripRF t).levels = (stripRF s).levels := congrArg Solver.levels h.strip
+       exact (show t.levels = s.levels from e) ▸ hs.levelsEmpty⟩
   · unfold InvS; rw [hA.invSAt, f8]; exact hs.invS c ((hA.inDB c).mp hc)
   · unfold abit abits; rw [f1]; exact hs.clean i b hb
 
@@ -625,6 +629,8 @@ theorem gsame_colPre {Φ : (Nat → Bool) → Prop} {u v : Solver} {start : Ref}
   have hflg : Flg v = Flg u := by rw [← flg_stripRFN v, ← flg_stripRFN u, h1]
   have eFT : v.frameTrail = u.frameTrail := e (fun x => x.frameTrail) (fun _ => rfl)
   have eFD : v.frameDecision = u.frameDecision := e (fun x => x.frameDecision) (fun _ => rfl)
+  have eFU : v.frameUsed = u.frameUsed := e (fun x => x.frameUsed) (fun _ => rfl)
+  have eLvs : v.levels = u.levels := e (fun x => x.levels) (fun _ => rfl)
   have eLv : v.level = u.level := e (fun x => x.level) (fun _ => rfl)
   have eP : v.propagate = u.propagate := e (fun x => x.propagate) (fun _ => rfl)
   have eD : v.delayed = u.delayed := e (fun x => x.delayed) (fun _ => rfl)
@@ -693,7 +699,8 @@ theorem gsame_colPre {Φ : (Nat → Bool) → Prop} {u v : Solver} {start : Ref}
   have hcore : v.Core := core_congr ea ev hs.core
   have hlev : v.LevelOK := by
     have hl := hs.levelOK
-    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, DecOK.congr ea eFT eFD eLv hl.dec⟩
+    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, DecOK.congr ea eFT eFD eLv hl.dec,
+      by rw [eFU, eFT]; exact hl.usz, UsedIn.congr eFU eLvs hl.uin⟩
     · rw [hT, hL, eLv]; exact hl.trueLe
     · rw [hTr, hL, hPL]; exact hl.pushLe
     · rw [hFr]; exact hl.sorted

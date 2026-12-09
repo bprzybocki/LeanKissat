@@ -263,7 +263,7 @@ theorem minimizeDeduced_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : N
   have hl0 := h.listed
   unfold minimizeDeduced
   split
-  · rcases sortDeducedClause_spec s with ho | ⟨sh, st, e2, hin, hout⟩
+  · rcases sortDeducedClause_spec s with ho | ⟨sh, st, e2, hin, hout, hus, huin⟩
     · left; simp only; rw [ite_eq_left ho]; exact ho
     rw [e2]
     simp only
@@ -274,7 +274,10 @@ theorem minimizeDeduced_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : N
     · left; rw [ite_eq_left hof, hov]; exact hof
     rw [ite_eq_right hof]
     right
-    have a2 : AF s2 s0 := by rw [← hs2]; exact AF.trans_left h.af af_rfl
+    have a2 : AF s2 s0 := by
+      rw [← hs2]
+      exact AF.trans_left h.af ⟨rfl, rfl, rfl, rfl, rfl, fun _ => rfl, rfl, Arena.Same.refl _,
+        rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hus, fun hU => huin hU (fun y hy => by rw [h.af.lvl]; exact h.cin y hy)⟩
     have l2 : Listed s2 := by rw [← hs2]; exact hl0
     have nr2 : ∀ i, s2.isRem i = false := by intro i; rw [← hs2]; exact h.others i _ (Or.inr (Or.inl rfl))
     have ns2 : ∀ i, s2.isSh i = false := by intro i; rw [← hs2]; exact h.others i _ (Or.inr (Or.inr rfl))

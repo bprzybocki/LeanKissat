@@ -319,7 +319,7 @@ theorem addClauseEnd_specG {Φ : (Nat → Bool) → Prop} {base s : Solver} {c :
   rw [e1]
   dsimp only
   generalize ht : ({ ({ u with marks := M } : Solver) with clause := u.clause.clear, clauseSatisfied := false, clauseTrivial := false, clauseShrink := false } : Solver) = t
-  have hS : Same t u := by rw [← ht]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  have hS : Same t u := by rw [← ht]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   have tI : t.inconsistent = u.inconsistent := by rw [← ht]
   have tFl : (t.overflowed = u.overflowed ∧ t.outOfResources = u.outOfResources ∧ t.notPorted = u.notPorted) := by
     rw [← ht]; exact ⟨rfl, rfl, rfl⟩
@@ -343,7 +343,8 @@ theorem addClauseEnd_specG {Φ : (Nat → Bool) → Prop} {base s : Solver} {c :
           rw [Flg.vars hflg, show t.marks = M by rw [← ht], e2, o2, h.msize]; exact hb.search.marks.2⟩,
         fun i hi hne => absurd (hllt i hi) hne,
         ActInv.of_key (s := u) (by rw [← ht]; exact actKey_eq rfl rfl rfl rfl rfl rfl rfl rfl (fun _ => Iff.rfl) rfl rfl) g.act,
-        (g.x hb.search.x).congr (s := u) (by rw [← ht]) (by rw [← ht]) (by rw [← ht])⟩,
+        (g.x hb.search.x).congr (s := u) (by rw [← ht]) (by rw [← ht]) (by rw [← ht]),
+        by rw [← ht]; exact g.levelsEmpty⟩,
       by rw [hS.level]; exact g.level, by rw [hS.propagate, g.prop]; simp [trailL, hS.asg],
       fun j => by rw [← ht]; exact e3 j, by rw [← ht], by rw [← ht], by rw [← ht],
       by rw [tI]; exact Flg.inconsistent g.flg ▸ hb.incons, ?_, hllt⟩, g.mono.trans hmono,

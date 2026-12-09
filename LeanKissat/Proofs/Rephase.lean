@@ -19,7 +19,7 @@ theorem sinv_phase {Φ : (Nat → Bool) → Prop} (s : Solver) (p : ByteArray) (
     SInv Φ { s with asg := { s.asg with phaseSaved := p } } :=
   ⟨⟨hs.core.1, hs.core.2, hs.core.3, hs.core.4, hs.core.5, hs.core.6⟩,
    ⟨hs.levelOK.1, hs.levelOK.2, hs.levelOK.3, hs.levelOK.4, hs.levelOK.5, hs.levelOK.6, hs.levelOK.7,
-    hs.levelOK.8, hs.levelOK.9, hs.levelOK.10, hs.levelOK.11⟩,
+    hs.levelOK.8, hs.levelOK.9, hs.levelOK.10, hs.levelOK.11, hs.levelOK.12, hs.levelOK.13⟩,
    ⟨hs.ws.1, hs.ws.2, hs.ws.3, hs.ws.4, hs.ws.5, hs.ws.6, hs.ws.7, hs.ws.8, hs.ws.9⟩, hs.layout, hs.reasons, hs.roots, hs.rsizes,
    hs.db, hs.binImp⟩
 
@@ -27,7 +27,7 @@ theorem searchInv_phase {Φ : (Nat → Bool) → Prop} (s : Solver) (p : ByteArr
     SearchInv Φ { s with asg := { s.asg with phaseSaved := p } } :=
   ⟨sinv_phase s p hs.inv, hs.invS, hs.clean, hs.clauseEmpty, hs.incons, hs.watching, hs.imp, hs.marks,
    hs.ll, ActInv.of_key (s := s) (actKey_eq rfl rfl rfl rfl rfl rfl rfl rfl (fun _ => Iff.rfl) rfl rfl) hs.act,
-   hs.x.congr (s := s) rfl rfl rfl⟩
+   hs.x.congr (s := s) rfl rfl rfl, hs.levelsEmpty⟩
 
 theorem irrMono_phase (s : Solver) (p : ByteArray) : IrrMono s { s with asg := { s.asg with phaseSaved := p } } :=
   ⟨fun d hd => Or.inr ⟨d, hd, fun _ h => Or.inl h⟩, fun _ h => h⟩

@@ -64,7 +64,7 @@ theorem searchPropagate_sz {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SIn
     (hinv : ∀ c, s.InDB c → s.InvS c) : SzMono s.searchPropagate.1 s := by
   rw [searchPropagate_eq]
   have hs1 : SInv Φ { s with ticks := 0 } :=
-    Same.sinv (t := { s with ticks := 0 }) (s := s) ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ hs
+    Same.sinv (t := { s with ticks := 0 }) (s := s) ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ hs
   have L := searchPropagateLoop_sz (Φ := Φ) s.vars.toNat { s with ticks := 0 } s.propagate hs1 rfl
     (Nat.le_refl _) hs.levelOK.propLe hinv
   have hT : SzMono ({ s with ticks := 0 } : Solver) s := by sz_rfl

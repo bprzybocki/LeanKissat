@@ -42,6 +42,7 @@ structure NW (Φ : (Nat → Bool) → Prop) (S t : Solver) : Prop where
   binRoot : ∀ a b, t.BinWatched a b → t.IsFalse b → t.IsTrue a
   clean : ∀ i b, AnaBit b → t.abit i b = false
   clauseEmpty : t.clause.size = 0
+  levelsEmpty : t.levels.size = 0
   incons : t.inconsistent = false
   watching : t.watching = true
   imp : ImportOK t
@@ -201,7 +202,7 @@ theorem NW.rewatch {Φ : (Nat → Bool) → Prop} {S t : Solver} (h : NW Φ S t)
     have := h.x.taut r hr'; rw [clauseL_eq_litsL] at this
     exact this.perm (hdone r hr').2.1
   refine ⟨⟨hsu, fun c hc' => ?_, h.unfl, fun q l hq => ?_, fun j hj1 hj2 => ?_, fun l hl hl0 _ _ => ?_,
-    fun l hl hl0 _ => ?_, h.watching, h.incons, h.imp.flg rfl, LLOK.congr (t := ({ t with watches := W, arena := A } : Solver)) (s := t) rfl hrefs h.ll, ?_, h.cont.trans ?_, hxu⟩,
+    fun l hl hl0 _ => ?_, h.watching, h.incons, h.imp.flg rfl, LLOK.congr (t := ({ t with watches := W, arena := A } : Solver)) (s := t) rfl hrefs h.ll, ?_, h.cont.trans ?_, hxu, h.levelsEmpty⟩,
     by show t.propagate = t.trailL.length; rw [h.prop, h.trail]; rfl, h.clean, h.clauseEmpty, h.marks⟩
   · rw [invSAt_congr (t := ({ t with watches := W, arena := A } : Solver)) (s := t) rfl rfl]
     rcases hInDB c hc' with ⟨r, hr, rfl⟩ | ⟨a, b, hab, rfl⟩
@@ -495,7 +496,7 @@ theorem NW.arenaPerm {Φ : (Nat → Bool) → Prop} {S t : Solver} (h : NW Φ S 
     levelOK_congr (t := ({ t with arena := A } : Solver)) (s := t) rfl rfl rfl rfl h.levelOK, hA.layout, h.roots,
     h.rsizes, fun c hc' => ?_, h.level, h.trail, h.prop, h.unfl,
     h.words, fun l b r hm => ?_, h.bin, h.delayed, h.watchesSize, h.varsBound, h.binCnt, fun r hr => ?_,
-    fun r hr => ?_, h.binRoot, h.clean, h.clauseEmpty, h.incons, h.watching, h.imp, h.marks,
+    fun r hr => ?_, h.binRoot, h.clean, h.clauseEmpty, h.levelsEmpty, h.incons, h.watching, h.imp, h.marks,
     LLOK.congr (t := ({ t with arena := A } : Solver)) (s := t) rfl hrefs h.ll, ?_, h.cont.trans ?_, h.high, ?_⟩
   rotate_right
   · have hLS : LiveSub t ({ t with arena := A } : Solver) :=

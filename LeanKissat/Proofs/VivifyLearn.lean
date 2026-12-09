@@ -36,7 +36,7 @@ theorem SearchInvX.of_sfr {Φ : (Nat → Bool) → Prop} {s t : Solver} (h : SFr
   refine ⟨h.same.sinv hs.inv, fun c hc => ?_, fun e => hs.incons (by rw [← (Flg.inconsistent h.flg)]; exact e),
     by rw [(Flg.watching h.flg)]; exact hs.watching, hs.imp.flg h.flg, hs.marks.congr h.marks h.same.vars,
     hs.ll.congr h.ll (by unfold refsL; rw [h.same.arena]), hs.act.of_dec h.act h.same.asg h.same.vars h.same.inDB h.dec h.fx h.ukey,
-    hs.x.congr h.same.arena h.same.watches h.li⟩
+    hs.x.congr h.same.arena h.same.watches h.li, by rw [h.same.levels]; exact hs.levelsEmpty⟩
   unfold InvS; rw [h.same.invSAt, h.same.propagate]; exact hs.invS c ((h.same.inDB c).mp hc)
 
 /-- The facts about the deduced clause and the candidate used for learning. -/

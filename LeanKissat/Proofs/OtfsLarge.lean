@@ -23,6 +23,12 @@ theorem lfTuple_ukey {s t : Solver} (h : lfTuple t = lfTuple s) : unitsKey t = u
 theorem lf_frameDecision {s t : Solver} (h : lfTuple t = lfTuple s) : t.frameDecision = s.frameDecision :=
   congrArg (fun x => x.2.2.2.2.2.2.2.2.2.2.2.2.2.2) h
 
+theorem lf_frameUsed {s t : Solver} (h : lfTuple t = lfTuple s) : t.frameUsed = s.frameUsed :=
+  congrArg (fun x => x.2.2.2.2.2.2.2.2.2.2.2.1) h
+
+theorem lf_levels {s t : Solver} (h : lfTuple t = lfTuple s) : t.levels = s.levels :=
+  anaSide_levels (congrArg (fun x => x.2.1) h)
+
 theorem lgTail_lf (t : Solver) (R : Ref) : lfTuple (lgTail t R) = lfTuple t := by
   unfold lgTail lfTuple anaSide; dsimp only; split <;> rfl
 
@@ -709,6 +715,8 @@ theorem large_next {Φ : (Nat → Bool) → Prop} {s : Solver} {L P p : Nat} {ui
   generalize htd : s.largeOnTheFlyStrengthen R uip = t at H hl1d ⊢
   obtain ⟨f1, _, f3, f4, f5, _, _, _, f9, f10, f11, f12, _, _, _, _⟩ := lf_fields H.lf
   have _hfd := lf_frameDecision H.lf
+  have _hfu := lf_frameUsed H.lf
+  have _hlvs := lf_levels H.lf
   -- basic facts
   have huw : uip ≠ w := fun e => k2 (by rw [e]; exact List.mem_cons_self ..)
   have hul1 : uip ≠ l1 := fun e => k2 (by rw [e]; exact List.mem_cons_of_mem _ hl1F)

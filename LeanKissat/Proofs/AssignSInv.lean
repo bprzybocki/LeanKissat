@@ -114,7 +114,7 @@ theorem levelOK_withAssign {W : Solver} (hc : W.Core) (hl : W.LevelOK) (hrs : W.
     by rw [eFr, eProp]; exact hl.framesLe, by rw [htr, eProp]; have := hl.propLe; simp; omega,
     by rw [eFr]; exact hl.strict, fun f hf => by
       rw [eFr] at hf; rw [htr]; have := hl.framesLt f hf; simp; omega, hl.frames0, hl.fsz,
-    decOK_withAssign hc hl.dec hrs hx hun hnd⟩
+    decOK_withAssign hc hl.dec hrs hx hun hnd, hl.usz, hl.uin⟩
   · intro l ht
     rw [hlvl, eLev]
     split
@@ -193,11 +193,12 @@ theorem deactivateVariable_same (s : Solver) (idx : UInt32) : Same (s.deactivate
   ⟨deactivateVariable_asg s idx, deactivateVariable_arena s idx, deactivateVariable_watches s idx,
    deactivateVariable_delayed s idx, deactivateVariable_vars s idx, deactivateVariable_level s idx,
    deactivateVariable_frameTrail s idx, deactivateVariable_propagate s idx, deactivateVariable_options s idx,
-   deactivateVariable_frameDecision s idx⟩
+   deactivateVariable_frameDecision s idx, by unfold deactivateVariable; dsimp only; split <;> rfl,
+   by unfold deactivateVariable; dsimp only; split <;> rfl⟩
 
 theorem markFixedLiteral_same (s : Solver) (lit : Lit) : Same (s.markFixedLiteral lit) s := by
   have h := deactivateVariable_same (s.setVarFlag (IDX lit) VarFlags.fixed true) (IDX lit)
-  exact ⟨h.asg, h.arena, h.watches, h.delayed, h.vars, h.level, h.frameTrail, h.propagate, h.options, h.frameDecision⟩
+  exact ⟨h.asg, h.arena, h.watches, h.delayed, h.vars, h.level, h.frameTrail, h.propagate, h.options, h.frameDecision, h.frameUsed, h.levels⟩
 
 theorem assign_eq (s : Solver) (probing : Bool) (k : UInt32) (bb : Bool) (x : Lit) (rr : UInt32) :
     s.assign probing k bb x rr =
@@ -230,7 +231,7 @@ theorem assign_sinv {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInv Φ s)
   have hS : Same (if k == 0 then s.markFixedLiteral x else s) s := by
     split
     · exact markFixedLiteral_same s x
-    · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   generalize hW : (if k == 0 then s.markFixedLiteral x else s) = W at hS ⊢
   have hsW : SInv Φ W := hS.sinv hs
   have eAsg := hS.asg
@@ -284,7 +285,7 @@ theorem assign_irrMono {s : Solver} (hc : s.Core) {probing : Bool} {k : UInt32} 
   have hS : Same (if k == 0 then s.markFixedLiteral x else s) s := by
     split
     · exact markFixedLiteral_same s x
-    · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   generalize (if k == 0 then s.markFixedLiteral x else s) = W at hS
   have eA : (W.withAssign probing k bb x rr).asg = (s.withAssign probing k bb x rr).asg := by
     simp [withAssign, hS.asg]

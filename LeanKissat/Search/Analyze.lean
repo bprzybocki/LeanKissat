@@ -615,19 +615,14 @@ def sortFinish (s : Solver) (shadow : U32Vec) (starts : U32Vec) (written : Array
     { s with clause := shadow, frameUsed := starts }
   else { s with frameUsed := starts, overflowed := true }
 
-/-- Start positions of the levels of `sort_deduced_clause` (in order of decreasing level),
-  with the saved `used` counters. -/
-def sortStarts (levels : Array UInt32) (starts : U32Vec) : U32Vec × Array UInt32 := Id.run do
-  let mut pos : UInt32 := 1
-  let mut starts := starts
-  let mut saved : Array UInt32 := #[]
-  for k in [0:levels.size] do
-    let level := levels[levels.size - 1 - k]!
+/-- Start positions of the levels of `sort_deduced_clause`: the first loop over `levels[0..p)`
+  from the end (decreasing level), `pos` the next free position. -/
+def sortStarts (levels : Array UInt32) : Nat → U32Vec → UInt32 → U32Vec
+  | 0, starts, _ => starts
+  | p + 1, starts, pos =>
+    let level := levels[p]!
     let used := starts.get! level.toNat
-    saved := saved.push used
-    starts := starts.set! level.toNat pos
-    pos := pos + used
-  return (starts, saved)
+    sortStarts levels p (starts.set! level.toNat pos) (pos + used)
 
 /-- The literal distribution loop of `sort_deduced_clause` over `clause[i..n)`. -/
 def sortWrite (s : Solver) (starts shadow : U32Vec) (written : Array Nat) (i n : Nat) :
@@ -640,24 +635,26 @@ def sortWrite (s : Solver) (starts shadow : U32Vec) (written : Array Nat) (i n :
   else (starts, shadow, written)
 termination_by n - i
 
-/-- Restore the `used` counters after `sort_deduced_clause`. -/
-def sortRestore (levels : Array UInt32) (saved : Array UInt32) (starts : U32Vec) : U32Vec := Id.run do
-  let mut starts := starts
-  for k in [0:levels.size] do
-    let level := levels[levels.size - 1 - k]!
-    starts := starts.set! level.toNat saved[k]!
-  return starts
+/-- Restore the `used` counters after `sort_deduced_clause` (its last loop: the end position of
+  each level minus its start). -/
+def sortRestore (levels : Array UInt32) : Nat → U32Vec → UInt32 → U32Vec
+  | 0, starts, _ => starts
+  | p + 1, starts, pos =>
+    let level := levels[p]!
+    let e := starts.get! level.toNat
+    sortRestore levels p (starts.set! level.toNat (e - pos)) e
 
 /-- The sorted copy of the deduced clause (`sort_deduced_clause`): sort literals by decreasing
   level, keeping the relative order within a level (levels are distinct, so any sort of
-  `levels` gives C's result). Returns `(shadow, used counters, written positions)`. -/
+  `levels` gives C's result of `sort_levels`; the sorted copy is local, as only the set of
+  `levels` is read afterwards). Returns `(shadow, used counters, written positions)`. -/
 def sortShadow (s : Solver) (frameUsed : U32Vec) : U32Vec × U32Vec × Array Nat :=
-  let levels := (s.levels.toArray.qsort (· < ·))
-  let (starts, saved) := sortStarts levels frameUsed
+  let levels := s.levels.toArray.mergeSort
+  let starts := sortStarts levels levels.size frameUsed 1
   let n := s.clause.size
   let shadow := (U32Vec.replicate n INVALID_LIT).set! 0 (s.clause.get! 0)
   let (starts, shadow, written) := s.sortWrite starts shadow (Array.emptyWithCapacity n) 1 n
-  (shadow, sortRestore levels saved starts, written)
+  (shadow, sortRestore levels levels.size starts 1, written)
 
 /-- Port of `sort_deduced_clause` (analyze.c), see `sortShadow`. -/
 def sortDeducedClause (s : Solver) : Solver :=

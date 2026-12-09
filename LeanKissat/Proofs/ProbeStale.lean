@@ -72,7 +72,7 @@ theorem withLR_levelOK (hl : s.LevelOK) : (withLR s T L R B).LevelOK := by
   have eFr : (withLR s T L R B).framesL = s.framesL := rfl
   have eP : (withLR s T L R B).pushLevel = s.pushLevel := rfl
   refine ⟨fun l ht => ?_, fun p l hp => ?_, hl.sorted, hl.len, hl.framesLe, by rw [withLR_trailL hT]; exact hl.propLe,
-    hl.strict, by rw [withLR_trailL hT]; exact hl.framesLt, hl.frames0, hl.fsz, ?_⟩
+    hl.strict, by rw [withLR_trailL hT]; exact hl.framesLt, hl.frames0, hl.fsz, ?_, hl.usz, hl.uin⟩
   rotate_left 2
   · obtain ⟨D1, D2⟩ := hl.dec
     refine ⟨fun l ht hp hb hr => ?_, fun L' h0 hLn => ?_⟩
@@ -181,7 +181,7 @@ theorem withLR_searchInv {Φ : (Nat → Bool) → Prop} (hs : SearchInv Φ s) (h
   refine ⟨⟨withLR_sinv hT hc hL hR hB hs.inv hLs hRs hBs, fun c hc' => withLR_invSAt hT hc hL (hs.invS c hc'),
     fun i b hb => by unfold abit abits; dsimp only; exact hBc _ _ hb, hs.clauseEmpty, hs.incons, hs.watching, hs.imp.congr rfl rfl rfl rfl, hs.marks, hs.ll,
     ⟨withLR_actF hL hs.act.core, hs.act.db, hs.act.dec.of_vals rfl rfl,
-      hs.act.units.mono rfl rfl rfl rfl rfl (fun _ => rfl) hroots, hs.act.ext⟩, hs.x.congr (s := s) rfl rfl rfl⟩,
+      hs.act.units.mono rfl rfl rfl rfl rfl (fun _ => rfl) hroots, hs.act.ext⟩, hs.x.congr (s := s) rfl rfl rfl, hs.levelsEmpty⟩,
     IrrMono.mk' (fun d hd => Or.inr ⟨d, hd, fun x hx => hx⟩) hroots, ⟨rfl, rfl, rfl⟩⟩
 
 end

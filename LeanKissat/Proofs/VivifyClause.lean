@@ -354,7 +354,7 @@ theorem oin_base {Φ : (Nat → Bool) → Prop} {s0 S t2 A r : Solver} {cand : R
     (hV : VB Φ s0 A) (hR : VR S A) (hNR : NRc cand A) (hlive : S.LiveRef cand)
     (hSm : S.marks = (t2.vivifyMarkSorted sorted).marks) (hSv : S.vars = t2.vars) (hm2 : MarksClean t2)
     (hAF : AF { r with conflictLit0 := A.conflictLit0, conflictLit1 := A.conflictLit1 } A) (hana : ANA r)
-    (hoth : ∀ v b, AnaBit b → b ≠ ABits.analyzed → r.abit v b = A.abit v b) :
+    (hoth : ∀ v b, AnaBit b → b ≠ ABits.analyzed → r.abit v b = A.abit v b) (hlv : r.levels = A.levels) :
     let X := r.vivifyUnmarkSorted sorted
     VB Φ s0 X ∧ NRc cand X ∧ X.LiveRef cand ∧ MarksClean X ∧ ANA X ∧
     (∀ v b, AnaBit b → b ≠ ABits.analyzed → X.abit v b = false) ∧
@@ -367,12 +367,12 @@ theorem oin_base {Φ : (Nat → Bool) → Prop} {s0 S t2 A r : Solver} {cand : R
     X.notPorted = r.notPorted := by
   intro X
   generalize hY : ({ r with conflictLit0 := A.conflictLit0, conflictLit1 := A.conflictLit1 } : Solver) = Y at hAF
-  have hVY := hV.of_af hAF
+  have hVY := hV.of_af hAF (by rw [← hY]; exact hlv)
   have eXY : X.asg = Y.asg ∧ X.arena = Y.arena ∧ X.watches = Y.watches ∧ X.level = Y.level ∧
       X.propagate = Y.propagate ∧ X.frameTrail = Y.frameTrail ∧ X.frameDecision = Y.frameDecision := by
     rw [← hY]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   have hSM : SFrM X Y := by
-    rw [← hY]; exact ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, fun _ h => h, rfl, rfl⟩
+    rw [← hY]; exact ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, fun _ h => h, rfl, rfl⟩
   have hVX := hVY.of_same hSM
   have eT : X.IsTrue = A.IsTrue := by funext l; unfold IsTrue; rw [eXY.1, hAF.values]
   have eF : X.IsFalse = A.IsFalse := by funext l; unfold IsFalse; rw [eXY.1, hAF.values]
@@ -432,9 +432,10 @@ theorem ded_oin {Φ : (Nat → Bool) → Prop} {s0 S t2 : Solver} {cand : Ref} {
   have hc := hs.core
   have D := vivifyDeduce_spec hV V cand A.conflict implied (fun v => hR.clean v _ anaBit_analyzed)
     (fun h => let p := P1 h; ⟨p.2.1, p.2.2.1, p.2.2.2.1⟩) P2 (fun c hc => ⟨(P4 c hc).1, (P4 c hc).2.1⟩) P3
-  generalize A.s.vivifyDeduce cand A.conflict implied = R at D hnp ⊢
+  have hLV := vivifyDeduce_levels A.s cand A.conflict implied
+  generalize A.s.vivifyDeduce cand A.conflict implied = R at D hnp hLV ⊢
   obtain ⟨r, sub, red⟩ := R
-  dsimp only at D hnp ⊢
+  dsimp only at D hnp hLV ⊢
   have hliveA : A.s.LiveRef cand := (hR.db.live cand).mpr hlive
   have hpermA := hR.db.perm cand hlive
   have hMKA : ∀ x, vPos (A.s.mark x) = true → x ∈ sorted.toList := fun x hx =>
@@ -453,7 +454,8 @@ theorem ded_oin {Φ : (Nat → Bool) → Prop} {s0 S t2 : Solver} {cand : Ref} {
     · exact Or.inr (hR.rootF l h1 h2)
   -- the outcome input from the base facts and the case facts
   have mk : ∀ (Y : Solver), AF { Y with conflictLit0 := A.s.conflictLit0, conflictLit1 := A.s.conflictLit1 } A.s →
-      ANA Y → (∀ v b, AnaBit b → b ≠ ABits.analyzed → Y.abit v b = A.s.abit v b) → Y.notPorted = false →
+      ANA Y → (∀ v b, AnaBit b → b ≠ ABits.analyzed → Y.abit v b = A.s.abit v b) → Y.levels = A.s.levels →
+      Y.notPorted = false →
       (∀ x, sub = some x → SubOK (Y.vivifyUnmarkSorted sorted) cand x) →
       (sub = none → ∀ c, A.conflict = some c → ConflictOK (Y.vivifyUnmarkSorted sorted) (Y.vivifyUnmarkSorted sorted) c) →
       (sub = none → ∀ z ∈ Y.clause.view, z ∈ sorted.toList) → (sub = none → Y.clause.view.Nodup) →
@@ -464,9 +466,9 @@ theorem ded_oin {Φ : (Nat → Bool) → Prop} {s0 S t2 : Solver} {cand : Ref} {
       (sub = none → implied ≠ INVALID_LIT → implied ∈ Y.clause.view) →
       OIn Φ s0 cand sorted implied A.conflict sub red (Y.vivifyUnmarkSorted sorted) ∧
         (Y.vivifyUnmarkSorted sorted).level = A.s.level ∧ (Y.vivifyUnmarkSorted sorted).refsL = S.refsL := by
-    intro Y hAF hana hoth hnpY q1 q2 q3 q4 q5 q6 q7
+    intro Y hAF hana hoth hlvY hnpY q1 q2 q3 q4 q5 q6 q7
     obtain ⟨b1, b2, b3, b4, b5, b6, eT, eF, eL, eB, eR, eLive, eCl, eBW, eLv, eP, eTr, eFd, eRf, _, _, _, _, _,
-      eC, eA, _, _, eN⟩ := oin_base hV hR hNR hlive hSm hSv hm2 hAF hana hoth
+      eC, eA, _, _, eN⟩ := oin_base hV hR hNR hlive hSm hSv hm2 hAF hana hoth hlvY
     have hclX : (Y.vivifyUnmarkSorted sorted).clauseL cand = A.s.clauseL cand := eCl cand hliveA.1
     refine ⟨⟨b1, b2, b3, by rw [eN]; exact hnpY, b4, b5, b6, fun l hl => by rw [hclX]; exact hsubA l hl,
       fun l hl => by rw [hclX] at hl; rw [eF, eL]; exact hcovA l hl, hsnd,
@@ -531,12 +533,12 @@ theorem ded_oin {Φ : (Nat → Bool) → Prop} {s0 S t2 : Solver} {cand : Ref} {
         have := hA _ hm; rw [litVal_NOT] at this
         have h2 := hKf implied (by rw [e]; simp)
         rw [h2] at this; simp at this
-    refine mk r (af_c01 hD.af) hD.ana hD.oth hnp (fun x hx => by simp at hx) (fun _ c hc' => ?_)
+    refine mk r (af_c01 hD.af) hD.ana hD.oth hLV hnp (fun x hx => by simp at hx) (fun _ c hc' => ?_)
       (fun _ => hcsub) (fun _ => hD.cnd) (fun _ => hD.implied hs hstart) (fun _ hred hor hcr => ?_)
       (fun _ hi => hD.kc implied (by rw [(hK1 hi).1]; simp))
     · -- the conflict of the assumptions
       obtain ⟨b1, -, -, -, -, -, eT, eF, eL, eB, eR, eLive, eCl, eBW, -⟩ := oin_base hV hR hNR hlive hSm hSv hm2
-        (af_c01 hD.af) hD.ana hD.oth
+        (af_c01 hD.af) hD.ana hD.oth hLV
       obtain ⟨h1, _⟩ := P4 c hc'
       cases c with
       | binConflict =>
@@ -551,7 +553,7 @@ theorem ded_oin {Φ : (Nat → Bool) → Prop} {s0 S t2 : Solver} {cand : Ref} {
     · -- an asymmetric tautology
       subst hred
       obtain ⟨b1, b2, b3, -, -, -, eT, eF, eL, eB, eR, eLive, eCl, eBW, -, -, -, -, -, eLay, eVal, eLvl, eRed, eCore,
-        eC, -⟩ := oin_base hV hR hNR hlive hSm hSv hm2 (af_c01 hD.af) hD.ana hD.oth
+        eC, -⟩ := oin_base hV hR hNR hlive hSm hSv hm2 (af_c01 hD.af) hD.ana hD.oth hLV
       have hclX : (r.vivifyUnmarkSorted sorted).clauseL cand = A.s.clauseL cand := eCl cand hliveA.1
       refine ded_cov hV hD eLay b3 eVal eLvl eLive eCl eRed (fun a b => by rw [eBW])
         (fun y hy => by rw [hclX]; exact hsubA y (hK y hy))
@@ -603,8 +605,8 @@ theorem ded_oin {Φ : (Nat → Bool) → Prop} {s0 S t2 : Solver} {cand : Ref} {
     rw [← eY] at hAF'
     have hanaR : ANA r := by rw [heq]; exact hana
     have hothR : ∀ v b, AnaBit b → b ≠ ABits.analyzed → r.abit v b = A.s.abit v b := by rw [heq]; exact hoth
-    obtain ⟨-, -, -, -, -, -, eT, eF, eL, eB, eR, eLive, eCl, eBW, -⟩ := oin_base hV hR hNR hlive hSm hSv hm2 hAF' hanaR hothR
-    refine mk r hAF' hanaR hothR hnp (fun x hx => ?_) (fun h => by simp at h) (fun h => by simp at h)
+    obtain ⟨-, -, -, -, -, -, eT, eF, eL, eB, eR, eLive, eCl, eBW, -⟩ := oin_base hV hR hNR hlive hSm hSv hm2 hAF' hanaR hothR hLV
+    refine mk r hAF' hanaR hothR hLV hnp (fun x hx => ?_) (fun h => by simp at h) (fun h => by simp at h)
       (fun h => by simp at h) (fun h => by simp at h) (fun h => by simp at h) (fun h => by simp at h)
     simp at hx; subst hx
     refine ⟨?_, fun y hy => ?_⟩
@@ -618,8 +620,8 @@ theorem ded_oin {Φ : (Nat → Bool) → Prop} {s0 S t2 : Solver} {cand : Ref} {
   · -- a large subsuming clause
     simp only at hsb; subst hsb
     obtain ⟨-, -, -, -, -, -, eT, eF, eL, eB, eR, eLive, eCl, eBW, -⟩ := oin_base hV hR hNR hlive hSm hSv hm2
-      (af_c01 hAF) hana hoth
-    refine mk r (af_c01 hAF) hana hoth hnp (fun x hx => ?_) (fun h => by simp at h) (fun h => by simp at h)
+      (af_c01 hAF) hana hoth hLV
+    refine mk r (af_c01 hAF) hana hoth hLV hnp (fun x hx => ?_) (fun h => by simp at h) (fun h => by simp at h)
       (fun h => by simp at h) (fun h => by simp at h) (fun h => by simp at h) (fun h => by simp at h)
     simp at hx; subst hx
     refine ⟨(eLive _).mpr hl', hne', fun y hy => ?_⟩

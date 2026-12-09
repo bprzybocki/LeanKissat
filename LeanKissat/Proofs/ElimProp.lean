@@ -207,7 +207,7 @@ theorem SearchInv.setProp {s : Solver} (hS : SearchInv Φ s) {q : Nat} (h1 : s.p
     (h2 : q ≤ s.trailL.length) (hinv : ∀ c, s.InDB c → s.InvSAt q c) : SearchInv Φ { s with propagate := q } :=
   ⟨hS.inv.setProp h1 h2, fun c hc => hinv c hc, hS.clean, hS.clauseEmpty, hS.incons, hS.watching, hS.imp, hS.marks,
     hS.ll, ActInv.of_key (s := s) (actKey_eq rfl rfl rfl rfl rfl rfl rfl rfl (fun _ => Iff.rfl) rfl rfl) hS.act,
-    XInv.congr (s := s) rfl rfl rfl hS.x⟩
+    XInv.congr (s := s) rfl rfl rfl hS.x, hS.levelsEmpty⟩
 
 theorem propFalseAt_succ {s : Solver} {P : Nat} {x n : Lit} (hn : s.trailL[P]? = some (NOT n)) {k : Nat}
     (h : s.PropFalseAt (P + 1) x k) : s.PropFalseAt P x k ∨ x = n := by

@@ -113,6 +113,10 @@ theorem Ren.level {R : RenMap} {a b : Solver} (hR : Ren R a b) : b.level = a.lev
   have := congrArg Solver.level hR.strip; exact this
 theorem Ren.frameTrail {R : RenMap} {a b : Solver} (hR : Ren R a b) : b.frameTrail = a.frameTrail := by
   have := congrArg Solver.frameTrail hR.strip; exact this
+theorem Ren.frameUsed {R : RenMap} {a b : Solver} (hR : Ren R a b) : b.frameUsed = a.frameUsed := by
+  have := congrArg Solver.frameUsed hR.strip; exact this
+theorem Ren.levels {R : RenMap} {a b : Solver} (hR : Ren R a b) : b.levels = a.levels := by
+  have := congrArg Solver.levels hR.strip; exact this
 theorem Ren.fdsz {R : RenMap} {a b : Solver} (hR : Ren R a b) : b.frameDecision.size = a.frameDecision.size := by
   have := congrArg (fun x : Solver => x.frameDecision.size) hR.strip; exact this
 theorem Ren.propagate {R : RenMap} {a b : Solver} (hR : Ren R a b) : b.propagate = a.propagate := by
@@ -171,7 +175,8 @@ theorem Ren.levelOK {R : RenMap} {a b : Solver} (hR : Ren R a b) (hc : a.Core) (
     fun f hf => by rw [hR.framesL] at hf; rw [hR.propagate]; exact h.framesLe f hf,
     by rw [hR.propagate, hR.trail_len]; exact h.propLe, by rw [hR.framesL]; exact h.strict,
     fun f hf => by rw [hR.framesL] at hf; rw [hR.trail_len]; exact h.framesLt f hf,
-    by rw [hR.frameTrail]; exact h.frames0, by rw [hR.fdsz, hR.frameTrail]; exact h.fsz, hR.decOK hc h⟩
+    by rw [hR.frameTrail]; exact h.frames0, by rw [hR.fdsz, hR.frameTrail]; exact h.fsz, hR.decOK hc h,
+    by rw [hR.frameUsed, hR.frameTrail]; exact h.usz, UsedIn.congr hR.frameUsed hR.levels h.uin⟩
   · obtain ⟨hyn, ht⟩ := (hR.isTrue y).mp hy
     rw [hR.lvl_sL hyn, hR.level]; exact h.trueLe _ ht
   · rw [hR.trail_get?] at hl
@@ -636,7 +641,7 @@ theorem Ren.searchInv {R : RenMap} {Φ : (Nat → Bool) → Prop} {a b : Solver}
   have e5 : b.lastLearned = a.lastLearned := by have := congrArg Solver.lastLearned hR.strip; exact this
   refine ⟨hR.sinv h.inv hshr hKA hMK, hR.invS h.invS, fun i bb hb => ?_, by rw [e1]; exact h.clauseEmpty,
     fun hi => phiR_sat (h.incons (by rw [← e2]; exact hi)), by rw [e3]; exact h.watching,
-    himp, hmk, h.ll.congr e5 hR.refsL, hact, h.x.of_ren hR⟩
+    himp, hmk, h.ll.congr e5 hR.refsL, hact, h.x.of_ren hR, by rw [hR.levels]; exact h.levelsEmpty⟩
   unfold abit abits
   rcases hR.bitsF i with e | ⟨j, e⟩
   · rw [e]; simp

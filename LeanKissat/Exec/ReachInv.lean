@@ -234,7 +234,8 @@ theorem Stage.searchInv {base s : Solver} {P : List (Literal Nat)} (hst : Stage 
   have hS := hP.same
   have hv : s.clause.view = [] := by apply List.eq_nil_of_length_eq_zero; simp [hc]
   refine ⟨hS.sinv hb.search.inv, fun d hd => ?_, fun i b hb' => ?_, hc, fun _ h => h.elim (fun _ hβ => hβ),
-    ?_, hb.search.imp.flg hP.flg, ⟨fun j => ?_, ?_⟩, ?_, hP.act hb.search.act, hP.xinv hb.search.x⟩
+    ?_, hb.search.imp.flg hP.flg, ⟨fun j => ?_, ?_⟩, ?_, hP.act hb.search.act, hP.xinv hb.search.x,
+    by rw [hS.levels]; exact hb.search.levelsEmpty⟩
   · unfold InvS; rw [hS.invSAt, hS.propagate]; exact hb.search.invS d ((hS.inDB d).mp hd)
   · unfold abit abits; rw [hS.asg]; exact hb.search.clean i b hb'
   · rw [Flg.watching hP.flg]; exact hb.search.watching

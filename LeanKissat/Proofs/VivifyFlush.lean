@@ -433,7 +433,7 @@ theorem flush_nw {Φ : (Nat → Bool) → Prop} {S t : Solver} (hP : PGood Φ S 
       by_cases h : WEntry.bin b ∈ t.entries a
       · rw [ite_eq_left h, ite_eq_left (show WEntry.bin a ∈ t.entries b from (hW.bin a b h).1)]
       · rw [ite_eq_right h, ite_eq_right (show ¬ WEntry.bin a ∈ t.entries b from fun h' => h (hW.bin b a h').1)],
-    fun r hr => ?_, fun r hr => ?_, fun a b hab hfb => ?_, hS.clean, hS.clauseEmpty, hc, hS.watching, hS.imp,
+    fun r hr => ?_, fun r hr => ?_, fun a b hab hfb => ?_, hS.clean, hS.clauseEmpty, hS.levelsEmpty, hc, hS.watching, hS.imp,
     hS.marks, hS.ll, ?_, hcont.trans ?_, fun l hl => by
       rw [hent, ite_eq_right (show ¬ l.toNat < 2 * t.vars.toNat by simp only at hl; omega)]
       exact hW.high l hl,

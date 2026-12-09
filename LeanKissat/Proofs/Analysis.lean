@@ -93,14 +93,16 @@ theorem minimizeDown_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : Nat}
     ∀ (i : Nat) (s : Solver), BPre s0 s → i ≤ s.clause.size →
     (∀ q, q < i → s.clause.get! q ≠ INVALID_LIT) →
     BPre s0 (s.minimizeDown i) ∧ (s.minimizeDown i).clause.size = s.clause.size ∧
-    (∀ j, s.isRem j = true → (s.minimizeDown i).isRem j = true) := by
+    (∀ j, s.isRem j = true → (s.minimizeDown i).isRem j = true) ∧
+    (∀ q, (s.minimizeDown i).clause.get! q = s.clause.get! q ∨
+      (1 ≤ q ∧ (s.minimizeDown i).clause.get! q = INVALID_LIT)) := by
   intro i
   induction i using Nat.strongRecOn with
   | _ i ih =>
     intro s h hi hpre
     match i, ih, hi, hpre with
-    | 0, _, _, _ => exact ⟨h, rfl, fun _ h => h⟩
-    | 1, _, _, _ => exact ⟨h, rfl, fun _ h => h⟩
+    | 0, _, _, _ => exact ⟨h, rfl, fun _ h => h, fun _ => Or.inl rfl⟩
+    | 1, _, _, _ => exact ⟨h, rfl, fun _ h => h, fun _ => Or.inl rfl⟩
     | k + 2, ih, hi, hpre =>
       rw [minimizeDown]
       have hne := hpre (k + 1) (by omega)
@@ -111,21 +113,46 @@ theorem minimizeDown_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : Nat}
       cases ok
       · simp only [Bool.false_eq_true, ite_false]
         have hcl := t1.clause
-        obtain ⟨a1, a2, a3⟩ := ih (k + 1) (by omega) s' (BPre.of_mf h t1 t2) (by rw [hcl]; omega)
+        obtain ⟨a1, a2, a3, a4⟩ := ih (k + 1) (by omega) s' (BPre.of_mf h t1 t2) (by rw [hcl]; omega)
           (fun q hq => by rw [hcl]; exact hpre q (by omega))
-        exact ⟨a1, by rw [a2, hcl], fun j hj => a3 j (t1.rem j hj)⟩
+        exact ⟨a1, by rw [a2, hcl], fun j hj => a3 j (t1.rem j hj), fun q => by rw [← hcl]; exact a4 q⟩
       · simp only [ite_true]
         obtain ⟨b1, b2, b3, b4⟩ := BPre.invalidate hb h t1 t2 (p := k + 1) (by omega) (t3 rfl)
         generalize ({ s' with clause := s'.clause.set! (k + 1) INVALID_LIT } : Solver) = s2 at b1 b2 b3 b4 ⊢
-        obtain ⟨a1, a2, a3⟩ := ih (k + 1) (by omega) s2 b1 (by rw [b3]; omega)
+        obtain ⟨a1, a2, a3, a4⟩ := ih (k + 1) (by omega) s2 b1 (by rw [b3]; omega)
           (fun q hq => by rw [b2, ite_eq_right (by omega)]; exact hpre q (by omega))
-        exact ⟨a1, by rw [a2, b3], fun j hj => a3 j (b4 j (t1.rem j hj))⟩
+        refine ⟨a1, by rw [a2, b3], fun j hj => a3 j (b4 j (t1.rem j hj)), fun q => ?_⟩
+        rcases a4 q with h' | h'
+        · rw [h', b2]
+          by_cases eq : q = k + 1
+          · rw [ite_eq_left eq]; exact Or.inr ⟨by omega, rfl⟩
+          · rw [ite_eq_right eq]; exact Or.inl rfl
+        · exact Or.inr h'
 
 end Solver
 end LeanKissat
 
 namespace LeanKissat
 namespace Solver
+
+theorem filter_weak_sublist : ∀ (l l' : List Lit), l'.length = l.length →
+    (∀ q, l'.getD q 0 = l.getD q 0 ∨ l'.getD q 0 = INVALID_LIT) →
+    (l'.filter (fun x => x != INVALID_LIT)).Sublist (l.filter (fun x => x != INVALID_LIT))
+  | [], l', hl, _ => by rw [List.eq_nil_of_length_eq_zero (l := l') (by simpa using hl)]; exact List.Sublist.refl _
+  | a :: t, [], hl, _ => by simp at hl
+  | a :: t, b :: t', hl, h => by
+    have ih := filter_weak_sublist t t' (by simpa using hl) (fun q => h (q + 1))
+    have h0 : b = a ∨ b = INVALID_LIT := by simpa using h 0
+    rcases h0 with rfl | rfl
+    · rw [List.filter_cons, List.filter_cons]
+      split
+      · exact ih.cons_cons _
+      · exact ih
+    · rw [List.filter_cons_of_neg (by simp)]
+      rw [List.filter_cons]
+      split
+      · exact ih.cons _
+      · exact ih
 
 /-- Compaction followed by `resetPoisoned`. -/
 theorem compactReset_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : Nat} (hb : DBase Φ s0 L)
@@ -135,7 +162,8 @@ theorem compactReset_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : Nat}
       s1.compactClause.resetPoisoned.clause.get! q ≠ INVALID_LIT) ∧
     (∀ i, s1.compactClause.resetPoisoned.abit i ABits.poisoned = false) ∧
     (∀ i, s1.compactClause.resetPoisoned.isRem i = s1.isRem i) ∧
-    s1.compactClause.resetPoisoned.options = s1.options := by
+    s1.compactClause.resetPoisoned.options = s1.options ∧
+    s1.compactClause.resetPoisoned.clause.view = s1.clause.view.filter (fun x => x != INVALID_LIT) := by
   have hv := compactClause_view s1
   have e2 : s1.compactClause = { s1 with clause := (compactLoop s1.clause 0 0).1.shrink (compactLoop s1.clause 0 0).2 } :=
     compactClause_eq s1
@@ -159,7 +187,7 @@ theorem compactReset_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : Nat}
     rw [r3] at hq ⊢
     exact (hmem _ (get!_mem_view _ _ hq)).2
   refine ⟨⟨r1.trans (a2.trans l1.af), ?_, r8, fun i => ?_, fun q hq hne => ?_⟩, hnoinv, r4,
-    fun i => by rw [r2, hrem2], by rw [← hopt]; exact r1.options⟩
+    fun i => by rw [r2, hrem2], by rw [← hopt]; exact r1.options, by rw [r3, hv]⟩
   · rw [r3]; exact g2.mono_mf (fun j => by rw [r2])
   · unfold isSh; rw [r5 i _ (Or.inr (Or.inl rfl))]; show s2.isSh i = false; rw [hsh2]; exact l1.noSh i
   · rw [r3] at hq hne ⊢
@@ -175,7 +203,8 @@ theorem minimizeClause_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : Na
     (∀ q, q < s.minimizeClause.clause.size → s.minimizeClause.clause.get! q ≠ INVALID_LIT) ∧
     (∀ y ∈ s.clause.view, s.minimizeClause.isRem (IDX y) = true) ∧
     (s.options.shrink ≤ 2 → ∀ i, s.minimizeClause.abit i ABits.poisoned = false) ∧
-    s.minimizeClause.options = s.options := by
+    s.minimizeClause.options = s.options ∧
+    s.minimizeClause.clause.view.Sublist s.clause.view ∧ s.minimizeClause.clause.view[0]? = s.clause.view[0]? := by
   have hg0 : Good s0 s s.clause.view := by intro i hi; rw [hnr] at hi; exact absurd hi (by simp)
   obtain ⟨m1, m2, m3⟩ := markClauseRemovable_spec hb s.clause.view s.clause.size s 0 hs hg0 rfl (Nat.le_refl _)
     (fun q _ hq => hlits q hq)
@@ -198,12 +227,44 @@ theorem minimizeClause_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : Na
   generalize s.markClauseRemovable 0 s.clause.size = s1 at hb1 hrem1 hopt1 hnoinv1 hcl ⊢
   split
   · rename_i h2
-    exact ⟨hb1, hnoinv1, hrem1, fun h' => absurd h2 (by rw [hopt1]; omega), hopt1⟩
-  · obtain ⟨d1, d2, d3⟩ := minimizeDown_spec hb s.clause.size s1 hb1 (by rw [hcl]; exact Nat.le_refl _)
+    exact ⟨hb1, hnoinv1, hrem1, fun h' => absurd h2 (by rw [hopt1]; omega), hopt1,
+      by rw [hcl]; exact List.Sublist.refl _, by rw [hcl]⟩
+  · obtain ⟨d1, d2, d3, d4⟩ := minimizeDown_spec hb s.clause.size s1 hb1 (by rw [hcl]; exact Nat.le_refl _)
       (fun q hq => hnoinv1 q (by rw [hcl]; exact hq))
     have hopt2 : (s1.minimizeDown s.clause.size).options = s1.options := d1.af.options.trans hb1.af.options.symm
-    obtain ⟨c1, c2, c3, c4, c5⟩ := compactReset_spec hb d1
-    exact ⟨c1, c2, fun y hy => by rw [c4]; exact d3 _ (hrem1 y hy), fun _ => c3, by rw [c5, hopt2, hopt1]⟩
+    obtain ⟨c1, c2, c3, c4, c5, c6⟩ := compactReset_spec hb d1
+    have hnf : s.clause.view.filter (fun x => x != INVALID_LIT) = s.clause.view := by
+      apply List.filter_eq_self.mpr
+      intro y hy
+      obtain ⟨q, hq, rfl⟩ := mem_view_pos _ _ hy
+      have := hnoinv1 q (by rw [hcl]; exact hq); rw [hcl] at this; simpa using this
+    have hlen : (s1.minimizeDown s.clause.size).clause.view.length = s.clause.view.length := by
+      rw [U32Vec.length_view, U32Vec.length_view, d2, hcl]
+    refine ⟨c1, c2, fun y hy => by rw [c4]; exact d3 _ (hrem1 y hy), fun _ => c3, by rw [c5, hopt2, hopt1],
+      ?_, ?_⟩
+    · rw [c6, ← hnf]
+      apply filter_weak_sublist _ _ hlen
+      intro q
+      rcases d4 q with h' | ⟨_, h'⟩
+      · left; rw [← U32Vec.get!_eq_view, ← U32Vec.get!_eq_view, h', hcl]
+      · right; rw [← U32Vec.get!_eq_view, h']
+    · rw [c6]
+      by_cases h0 : s.clause.size = 0
+      · have : s.clause.view = [] := List.eq_nil_of_length_eq_zero (by rw [U32Vec.length_view]; exact h0)
+        have h2 : (s1.minimizeDown s.clause.size).clause.view = [] :=
+          List.eq_nil_of_length_eq_zero (by rw [hlen, this]; rfl)
+        rw [this, h2]; rfl
+      · have e0 : (s1.minimizeDown s.clause.size).clause.get! 0 = s.clause.get! 0 := by
+          rcases d4 0 with h' | ⟨h', _⟩
+          · rw [h', hcl]
+          · omega
+        rw [filter_inv_head _ (by rw [← U32Vec.get!_eq_view, e0]; have := hnoinv1 0 (by rw [hcl]; omega); rw [hcl] at this; exact this)]
+        have hl0 : 0 < s.clause.view.length := by rw [U32Vec.length_view]; omega
+        rw [List.getElem?_eq_getElem (by omega), List.getElem?_eq_getElem hl0]
+        congr 1
+        have := e0; rw [U32Vec.get!_eq_view, U32Vec.get!_eq_view, List.getD_eq_getElem?_getD,
+          List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by omega), List.getElem?_eq_getElem hl0] at this
+        exact this
 
 end Solver
 end LeanKissat
@@ -241,6 +302,85 @@ theorem DFinal.listed {s0 : Solver} {L : Nat} {s : Solver} (h : DFinal s0 L s) :
 
 /-- The clause after minimization: false literals of positive level from which every
   deduced literal is derivable. -/
+theorem SInvA.levelLt {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInvA Φ s) : s.level < INVALID_LEVEL := by
+  have h1 := nodup_length_le s.trailL.length s.framesL (hs.levelOK.strict.imp (fun h => Nat.ne_of_lt h))
+    hs.levelOK.framesLt
+  rw [hs.levelOK.len] at h1
+  have := hs.trail_le; have := hs.ws.varsBound
+  rw [UInt32.lt_iff_toNat_lt]; unfold INVALID_LEVEL; simp; omega
+
+/-- The shape of the learned clause (C: the assertions of `kissat_learn_clause` and
+  `kissat_assign_*`): the negated first UIP first, every other literal below the conflict
+  level, no literal twice. -/
+structure CShape (s0 : Solver) (c : List Lit) : Prop where
+  head : ∃ u, c[0]? = some (NOT u) ∧ s0.IsTrue u ∧ s0.lvl u = s0.level.toNat
+  tail : ∀ y ∈ c.drop 1, s0.lvl y < s0.level.toNat
+  nodup : c.Nodup
+
+theorem CShape.sublist {s0 : Solver} {l l' : List Lit} (hs : CShape s0 l) (hsub : l'.Sublist l)
+    (hh : l'[0]? = l[0]?) : CShape s0 l' ∧ (l'.drop 1).Sublist (l.drop 1) := by
+  obtain ⟨u, hu0, hu1, hu2⟩ := hs.head
+  cases l with
+  | nil => simp at hu0
+  | cons a t =>
+    cases l' with
+    | nil => simp at hh
+    | cons a' t' =>
+      simp only [List.getElem?_cons_zero, Option.some.injEq] at hh hu0
+      subst hh
+      have ht : t'.Sublist t := List.cons_sublist_cons.mp hsub
+      exact ⟨⟨⟨u, by simp [hu0], hu1, hu2⟩, fun y hy => hs.tail y (ht.subset hy), hs.nodup.sublist hsub⟩, ht⟩
+
+theorem view_cons_get! {C : U32Vec} {a : Lit} {T : List Lit} (hv : C.view = a :: T) (q : Nat)
+    (hq : q < T.length) : C.get! (q + 1) = T[q] := by
+  rw [U32Vec.get!_eq_view, hv]; simp [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hq]
+
+theorem CShape.csort {s0 : Solver} {C : U32Vec} (hs : CShape s0 C.view)
+    (hsrt : (C.view.drop 1).Pairwise (fun a b => s0.lvl b ≤ s0.lvl a)) (hlt : s0.level < INVALID_LEVEL) :
+    CSort s0 C := by
+  obtain ⟨u, hu0, _, hu2⟩ := hs.head
+  have hlt' : s0.level.toNat < 2 ^ 32 - 1 := by
+    rw [UInt32.lt_iff_toNat_lt] at hlt; unfold INVALID_LEVEL at hlt; simpa using hlt
+  cases hv : C.view with
+  | nil => rw [hv] at hu0; simp at hu0
+  | cons a T =>
+    rw [hv] at hu0 hsrt
+    simp only [List.getElem?_cons_zero, Option.some.injEq, List.drop_succ_cons, List.drop_zero] at hu0 hsrt
+    have hsz : C.size = T.length + 1 := by rw [← U32Vec.length_view, hv]; rfl
+    have h0 : C.get! 0 = a := by rw [U32Vec.get!_eq_view, hv]; rfl
+    have hl0 : s0.lvl (C.get! 0) = s0.level.toNat := by rw [h0, hu0, lvl_of_idx s0 (IDX_NOT u), hu2]
+    have htl : ∀ q, 1 ≤ q → q < C.size → s0.lvl (C.get! q) < s0.level.toNat := by
+      intro q h1 h2
+      obtain ⟨k, rfl⟩ : ∃ k, q = k + 1 := ⟨q - 1, by omega⟩
+      rw [view_cons_get! hv k (by omega)]
+      apply hs.tail; rw [hv]; simp
+    refine ⟨fun q1 q2 h12 hq2 => ?_, fun q h1 h2 => by rw [hl0]; exact htl q h1 h2, fun q hq => ?_⟩
+    · rcases Nat.eq_or_lt_of_le h12 with e | h12
+      · rw [e]; exact Nat.le_refl _
+      · cases q1 with
+        | zero => rw [hl0]; exact Nat.le_of_lt (htl q2 (by omega) hq2)
+        | succ k1 =>
+          obtain ⟨k2, rfl⟩ : ∃ k, q2 = k + 1 := ⟨q2 - 1, by omega⟩
+          rw [view_cons_get! hv k1 (by omega), view_cons_get! hv k2 (by omega)]
+          exact List.pairwise_iff_getElem.mp hsrt k1 k2 (by omega) (by omega) (by omega)
+    · cases q with
+      | zero => rw [hl0]; exact hlt'
+      | succ k => have := htl (k + 1) (by omega) hq; omega
+
+theorem DFinal.shape {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : Nat} (hb : DBase Φ s0 L) {s : Solver}
+    (h : DFinal s0 L s) : CShape s0 s.clause.view := by
+  obtain ⟨uip, h0, hu, hul, _⟩ := h.uip
+  have hv : s.clause.view = NOT uip :: s.clause.view.drop 1 := by
+    cases hc : s.clause.view with
+    | nil => rw [hc] at h0; simp at h0
+    | cons a t => rw [hc] at h0; simp at h0; subst h0; rfl
+  have htl : ∀ y ∈ s.clause.view.drop 1, s0.lvl y < s0.level.toNat := by
+    intro y hy; rw [hb.level]; exact (h.tail y hy).2.2.1
+  refine ⟨⟨uip, h0, hu, by rw [hb.level, hul]⟩, htl, ?_⟩
+  rw [hv, List.nodup_cons]
+  refine ⟨fun hm => ?_, h.ucnt.tnd⟩
+  have := htl _ hm; rw [lvl_of_idx s0 (IDX_NOT uip), hul, hb.level] at this; omega
+
 structure MOut (s0 : Solver) (B0 : List Lit) (t : Solver) : Prop where
   af : AF t s0
   lits : ∀ y ∈ t.clause.view, s0.IsFalse y ∧ 0 < s0.lvl y
@@ -248,6 +388,7 @@ structure MOut (s0 : Solver) (B0 : List Lit) (t : Solver) : Prop where
   listed : Listed t
   noSh : ∀ i, t.isSh i = false
   noPoison : ∀ i, t.abit i ABits.poisoned = false
+  shape : CShape s0 t.clause.view
 
 theorem BPre.view_lits {s0 s : Solver} (h : BPre s0 s)
     (hn : ∀ q, q < s.clause.size → s.clause.get! q ≠ INVALID_LIT) :
@@ -261,6 +402,7 @@ theorem minimizeDeduced_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : N
     MOut s0 s.clause.view s.minimizeDeduced := by
   have hlits0 := h.lits hb
   have hl0 := h.listed
+  have hsh0 := h.shape hb
   unfold minimizeDeduced
   split
   · have hcs : 1 ≤ s.clause.size := by
@@ -272,9 +414,27 @@ theorem minimizeDeduced_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : N
     have hbd : s.clause.size < 2 ^ 32 := by
       have := hb.tail_bound h.ucnt.tnd (fun y hy => ⟨(h.tail y hy).1, (h.tail y hy).2.1⟩)
       simp at this; omega
-    obtain ⟨sh, st, e2, hin, hout, hus, hst⟩ := sortDeducedClause_spec s hcs hbd h.ucnt.lnd
+    obtain ⟨sh, st, e2, hin, hout, hus, hst, hh0, hsrt, hnd⟩ := sortDeducedClause_spec s hcs hbd h.ucnt.lnd
       (fun y hy => by rw [h.af.lvl]; exact h.cin y hy) h.ucnt.lpos
       (fun v hv => by rw [h.ucnt.cnt v hv, h.af.lvl])
+    rw [h.af.lvl] at hsrt
+    have hndS := hnd hsh0.nodup
+    have hshS : CShape s0 sh.view := by
+      obtain ⟨u, hu0, hu1, hu2⟩ := hsh0.head
+      refine ⟨⟨u, by rw [hh0]; exact hu0, hu1, hu2⟩, fun y hy => ?_, hndS⟩
+      have hyc := hin y (List.mem_of_mem_drop hy)
+      have hv : s.clause.view = NOT u :: s.clause.view.drop 1 := by
+        cases hc : s.clause.view with
+        | nil => rw [hc] at hu0; simp at hu0
+        | cons a t => rw [hc] at hu0; simp at hu0; subst hu0; rfl
+      have hvs : sh.view = NOT u :: sh.view.drop 1 := by
+        cases hc : sh.view with
+        | nil => rw [hc] at hh0; rw [hu0] at hh0; simp at hh0
+        | cons a t => rw [hc, hu0] at hh0; simp at hh0; subst hh0; rfl
+      rw [hv] at hyc
+      rcases List.mem_cons.mp hyc with rfl | hyc
+      · rw [hvs, List.nodup_cons] at hndS; exact absurd (by rw [hvs] at hy; simpa using hy) hndS.1
+      · exact hsh0.tail y hyc
     rw [e2]
     simp only
     generalize hs2 : ({ s with clause := sh, frameUsed := st } : Solver) = s2
@@ -289,21 +449,34 @@ theorem minimizeDeduced_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : N
     have ns2 : ∀ i, s2.isSh i = false := by intro i; rw [← hs2]; exact h.others i _ (Or.inr (Or.inr rfl))
     have hl2 : ∀ q, q < s2.clause.size → s0.IsFalse (s2.clause.get! q) ∧ 0 < s0.lvl (s2.clause.get! q) := by
       intro q hq; rw [hcl2] at hq ⊢; exact hlits0 _ (hin _ (get!_mem_view _ _ hq))
-    obtain ⟨m1, m2, m3, m4, m5⟩ := minimizeClause_spec hb a2 l2 nr2 ns2 hl2
+    obtain ⟨m1, m2, m3, m4, m5, m6, m7⟩ := minimizeClause_spec hb a2 l2 nr2 ns2 hl2
     have hB : ∀ y ∈ s.clause.view, s2.minimizeClause.isRem (IDX y) = true := by
       intro y hy; apply m3; rw [hcl2]; exact hout y hy
     have hopt : s2.minimizeClause.options = s2.options := m5
-    generalize s2.minimizeClause = s3 at m1 m2 m3 m4 m5 hB hopt ⊢
+    rw [hcl2] at m6 m7
+    obtain ⟨hsh3, hsub3⟩ := hshS.sublist m6 m7
+    have hsrt3 := hsrt.sublist hsub3
+    generalize s2.minimizeClause = s3 at m1 m2 m3 m4 m5 hB hopt hsh3 hsrt3 ⊢
     split
-    · obtain ⟨r1, r2, r3, r4, r5, r6, r7⟩ := shrinkClause_spec hb m1 m2
-      exact ⟨r1, fun y hy => (r6 y hy).2, fun y hy => derFalse_of_good hb r2 y (hlits0 y hy).1 (hlits0 y hy).2 (r7 _ (hB y hy)),
-        r3, r4, r5⟩
+    · have hC3 : CSort s0 s3.clause := hsh3.csort hsrt3 hb.inv.levelLt
+      have hpos3 : 0 < s3.clause.size := by
+        obtain ⟨u, hu0, _⟩ := hsh3.head
+        rw [← U32Vec.length_view]
+        cases hc : s3.clause.view with
+        | nil => rw [hc] at hu0; simp at hu0
+        | cons a t => simp
+      obtain ⟨⟨r1, r2, r3, r4, r5, r6, r7⟩, q1, q2, q3⟩ := shrinkClause_spec hb m1 m2 hC3 hsh3.nodup hpos3
+      refine ⟨r1, fun y hy => (r6 y hy).2, fun y hy => derFalse_of_good hb r2 y (hlits0 y hy).1 (hlits0 y hy).2 (r7 _ (hB y hy)),
+        r3, r4, r5, ⟨?_, fun y hy => ?_, q3⟩⟩
+      · obtain ⟨u, hu0, hu1, hu2⟩ := hsh3.head; exact ⟨u, by rw [q1]; exact hu0, hu1, hu2⟩
+      · obtain ⟨q, hq1, hq2, hqy⟩ := q2 y hy
+        rw [hqy]; exact hsh3.tail _ (get!_mem_drop _ 1 q hq1 hq2)
     · rename_i hsh
       have hsh' : s2.options.shrink = 0 := by rw [← hopt]; simpa using hsh
       exact ⟨m1.af, m1.view_lits m2, fun y hy => derFalse_of_good hb m1.good y (hlits0 y hy).1 (hlits0 y hy).2
-        (hB y hy), m1.listed, m1.noSh, m4 (by omega)⟩
+        (hB y hy), m1.listed, m1.noSh, m4 (by omega), hsh3⟩
   · exact ⟨h.af, hlits0, fun y hy => .inK hy, hl0, fun i => h.others i _ (Or.inr (Or.inr rfl)),
-      fun i => h.others i _ (Or.inl rfl)⟩
+      fun i => h.others i _ (Or.inl rfl), hsh0⟩
 
 end Solver
 end LeanKissat

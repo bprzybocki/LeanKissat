@@ -114,18 +114,22 @@ not a decision".
   with positive level; every set analysis bit is on its stack (`Listed`). The level sort
   (`sortDeducedClause_spec`) needs no check: deduction keeps the `used` counters of the listed
   levels equal to the number of deduced literals on each level (`UCnt`), so the bucket positions
-  tile the clause and the counters are restored.
+  tile the clause and the counters are restored. The final clause has the asserting shape
+  (`CShape`: the negated UIP first, the other literals below the conflict level, no duplicates):
+  the sort sorts the tail by decreasing level, minimization only drops tail literals, and shrinking
+  keeps the block invariant `BlkInv` (positions before the current block untouched, later
+  positions invalid or on the original level, valid literals distinct, blocks end at level
+  changes; `nextBlock_spec`), since the block UIP is on the block level (`ShLvl`).
 Code changes for provability (behavior-preserving, difftested `--plain`, `--basic`,
 `--shrink=0..2`, `--minimize=0`): recursive `minimizeDown`, `sortWrite` (sorting split into
 `sortStarts`/`sortWrite`/`sortRestore`), `U32Vec.replicate` via `pushN`, functional
 `analyzeStep` (`minimizeDeduced`, `learnDeduced`, `finishAnalysis`).
 * Learning (done, `learnClause_spec` in `Eager`): `AssignSInv` (`assign_sinv`: assignments outside propagation),
-  `BacktrackConflict` (`backtrackAfterConflict_spec`), `LearnSpec` (`learnedClauseOK_spec`),
+  `BacktrackConflict` (`backtrackAfterConflict_spec`), `LearnSpec`,
   `Allocate` (`allocate_layout`: arena append keeps the layout), `WatchAdd` (watch-list pushes,
   `watchBinary_ws`, `allocWatch_ws`), `LearnAdd` (`sinv_extend`, `newLargeClause_spec`).
-  Code changes: `learnReference` backtracks before allocating (disjoint state); checked
-  assertions after backtracking (UIP unassigned, others false, no duplicate literal via marks,
-  new level below the current one); `assignmentLevel` uses the recursive `asgAssignmentLevel`;
+  Code changes: `learnReference` backtracks before allocating (disjoint state);
+  `assignmentLevel` uses the recursive `asgAssignmentLevel`;
   `Arena.allocate` uses `appendFrom`/`pushN`; `incClause` via `incClauseStats`.
   Further refactors: `selectJump`, functional `learnReference`, `learnPrefix` (unit/binary),
   `markAddedFlags`, eager-subsumption flag read before learning.
@@ -217,7 +221,10 @@ Code changes for provability (behavior-preserving, difftested `--plain`, `--basi
     (`ReasonAt`'s first case).
   * `eagersubsume`: `eager_spec` (`Eager`). `SearchInv` gained `marks : MarksClean s` (all marks
     are zero between conflicts) and `ll : LLOK s` (valid `last_learned` entries are clause
-    references); `learnedClauseOK_spec` restores the marks exactly. Learning returns `UF`: the
+    references). Learning starts from the clause shape (`LShape`, from `CShape`): the new level is
+    below the current one and at least the other literals' levels (`newLevel_facts`,
+    `selectJump_level`), so after backtracking the UIP is unassigned and the others stay false
+    (`shape_after_backtrack`). Learning returns `UF`: the
     asserting literal is true and assigned at the root, by a binary reason, or by the new clause
     `ref`, whose size is the learned clause size. A subsumed clause contains the asserting literal
     (count of marked literals, no duplicates on either side) and is strictly larger than the

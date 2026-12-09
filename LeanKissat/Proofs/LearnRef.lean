@@ -23,6 +23,53 @@ theorem selectJump_spec (s : Solver) (bl : UInt32) (n : Nat) :
     intro hi1 _ hq _; exact ih (by omega) rfl hi1 hi
   | case4 i jl lv q hi => intro _ h1 h2 h3; exact ⟨h1, h2, h3⟩
 
+/-- The jump level of `selectJump` is the level of its literal and at least the level of every
+  literal of `clause[1..n)` (the loop stops early only at `bl`, the maximal possible level). -/
+theorem selectJump_level (s : Solver) (bl : UInt32) (n : Nat)
+    (hbl : ∀ k, 1 ≤ k → k < n → s.lvl (s.clause.get! k) ≤ bl.toNat) :
+    ∀ (i : Nat) (jl : Lit) (lv : UInt32) (q : Nat), lv = s.level' jl →
+      (∀ k, 1 ≤ k → k < i → s.lvl (s.clause.get! k) ≤ lv.toNat) →
+      (s.selectJump bl i n jl lv q).2.1 = s.level' (s.selectJump bl i n jl lv q).1 ∧
+      ∀ k, 1 ≤ k → k < n → s.lvl (s.clause.get! k) ≤ (s.selectJump bl i n jl lv q).2.1.toNat := by
+  intro i jl lv q
+  fun_induction selectJump s bl i n jl lv q with
+  | case1 i jl lv q hi lit level hge ih =>
+    intro h1 h2
+    apply ih h1
+    intro k hk1 hk2
+    by_cases e : k = i
+    · subst e; exact UInt32.le_iff_toNat_le.mp hge
+    · exact h2 k hk1 (by omega)
+  | case2 i jl lv q hi lit level hge heq =>
+    intro _ _
+    refine ⟨rfl, fun k hk1 hk2 => ?_⟩
+    have : level = bl := beq_iff_eq.mp heq
+    show _ ≤ level.toNat; rw [this]; exact hbl k hk1 hk2
+  | case3 i jl lv q hi lit level hge heq ih =>
+    intro _ h2
+    apply ih rfl
+    intro k hk1 hk2
+    have hlt : lv.toNat < level.toNat := by
+      have : ¬ level ≤ lv := hge
+      rw [UInt32.le_iff_toNat_le] at this; omega
+    by_cases e : k = i
+    · subst e; exact Nat.le_refl _
+    · have := h2 k hk1 (by omega); omega
+  | case4 i jl lv q hi =>
+    intro h1 h2
+    exact ⟨h1, fun k hk1 hk2 => h2 k hk1 (by omega)⟩
+
+theorem swap_get!_cases (c : U32Vec) (q : Nat) (hq1 : 1 ≤ q) (hq : q < c.size) (k : Nat) (hk1 : 1 ≤ k)
+    (hk : k < c.size) :
+    ∃ k', 1 ≤ k' ∧ k' < c.size ∧ ((c.set! q (c.get! 1)).set! 1 (c.get! q)).get! k = c.get! k' := by
+  rw [U32Vec.get!_set!, U32Vec.get!_set!]
+  by_cases e1 : 1 = k
+  · rw [ite_eq_left ⟨e1, by simpa using hk⟩]; exact ⟨q, hq1, hq, rfl⟩
+  · rw [ite_eq_right (fun h => e1 h.1)]
+    by_cases e2 : q = k
+    · rw [ite_eq_left ⟨e2, hk⟩]; exact ⟨1, Nat.le_refl _, by omega, rfl⟩
+    · rw [ite_eq_right (fun h => e2 h.1)]; exact ⟨k, hk1, hk, rfl⟩
+
 theorem determineNewLevel_spec (s : Solver) (j : UInt32) :
     Quiet (s.determineNewLevel j).2 s ∧
     ((s.determineNewLevel j).1 = j ∨ (s.determineNewLevel j).1 = s.level - 1) := by
@@ -313,6 +360,68 @@ theorem LPre.of_same {Φ : (Nat → Bool) → Prop} {s t : Solver} {P : Nat} (h 
     h.ll.congr hl (by unfold refsL; rw [hS.arena])⟩
   · rw [invSAt_congr hS.asg hS.frameTrail]; exact h.invP c ((hS.inDB c).mp hc')
   · unfold ValidLit; rw [hS.vars]; exact h.valid y (hc.mem_iff.mp hy)
+
+/-- The learned clause before backtracking (C: the assertions of `kissat_learn_clause`): the first
+  literal is false on the current level, the others are false below it, no literal twice. -/
+structure LShape (s : Solver) : Prop where
+  pos : 0 < s.clause.size
+  first : s.IsFalse (s.clause.get! 0) ∧ s.lvl (s.clause.get! 0) = s.level.toNat
+  rest : ∀ j, 1 ≤ j → j < s.clause.size → s.IsFalse (s.clause.get! j) ∧ s.lvl (s.clause.get! j) < s.level.toNat
+  nodup : s.clause.view.Nodup
+
+theorem LShape.congr {s t : Solver} (h : LShape s) (hc : t.clause = s.clause) (ha : t.asg = s.asg)
+    (hl : t.level = s.level) : LShape t := by
+  have eF : ∀ l, t.IsFalse l ↔ s.IsFalse l := by intro l; unfold IsFalse; rw [ha]
+  have eL : t.lvl = s.lvl := by funext l; unfold lvl; rw [ha]
+  refine ⟨by rw [hc]; exact h.pos, ?_, fun j h1 h2 => ?_, by rw [hc]; exact h.nodup⟩
+  · rw [hc, eF, eL, hl]; exact h.first
+  · rw [hc] at h2 ⊢; rw [eF, eL, hl]; exact h.rest j h1 h2
+
+/-- The new level of `determineNewLevel` is below the current level and at least the levels of
+  all literals but the first (C: `assert (new_level < solver->level)` in `kissat_backtrack_*`). -/
+theorem newLevel_facts {s : Solver} (hsh : LShape s) (hl0 : s.level ≠ 0) {j nl : UInt32}
+    (hj : j.toNat < s.level.toNat ∧ ∀ k, 1 ≤ k → k < s.clause.size → s.lvl (s.clause.get! k) ≤ j.toNat)
+    (hnl : nl = j ∨ nl = s.level - 1) :
+    nl < s.level ∧ ∀ k, 1 ≤ k → k < s.clause.size → s.lvl (s.clause.get! k) ≤ nl.toNat := by
+  have hpos : 0 < s.level.toNat := by
+    have : s.level.toNat ≠ 0 := fun e => hl0 (UInt32.toNat_inj.mp (by simpa using e))
+    omega
+  have e1 : (s.level - 1).toNat = s.level.toNat - 1 := by
+    rw [UInt32.toNat_sub_of_le _ _ (by rw [UInt32.le_iff_toNat_le]; simp; omega)]; simp
+  rcases hnl with rfl | rfl
+  · exact ⟨UInt32.lt_iff_toNat_lt.mpr hj.1, hj.2⟩
+  · refine ⟨UInt32.lt_iff_toNat_lt.mpr (by omega), fun k h1 h2 => ?_⟩
+    have := (hsh.rest k h1 h2).2; omega
+
+/-- After backtracking to `nl`, below the level of the first literal and at or above the levels of
+  the others, the first literal is unassigned and the others stay false. -/
+theorem shape_after_backtrack {Φ : (Nat → Bool) → Prop} {s s3 : Solver} {nl : UInt32} (hs : LShape s)
+    (hc2 : s.Core) (hs3 : SInv Φ s3) (hlev3 : s3.level = nl) (haL : s3.asg.aLevel = s.asg.aLevel)
+    (hkeep : ∀ l, s.IsTrue l → s.lvl l ≤ nl.toNat → s3.IsTrue l) (hcl : s3.clause = s.clause)
+    (hlt : nl < s.level)
+    (htl : ∀ k, 1 ≤ k → k < s.clause.size → s.lvl (s.clause.get! k) ≤ nl.toNat) :
+    0 < s3.clause.size ∧ s3.asg.values.get! (s3.clause.get! 0).toNat = 0 ∧
+    (∀ j, 1 ≤ j → j < s3.clause.size → s3.IsFalse (s3.clause.get! j)) ∧ s3.clause.view.Nodup := by
+  have hl3 : s3.lvl = s.lvl := by funext l; unfold lvl; rw [haL]
+  have hlt' := UInt32.lt_iff_toNat_lt.mp hlt
+  rw [hcl]
+  refine ⟨hs.pos, ?_, fun j h1 h2 => ?_, hs.nodup⟩
+  · have hx := hs.first
+    generalize s.clause.get! 0 = x at hx ⊢
+    have hgt : nl.toNat < s3.lvl x := by rw [hl3, hx.2]; exact hlt'
+    have hnt : ¬ s3.IsTrue x := fun ht => by
+      have := hs3.levelOK.trueLe x ht; rw [hlev3] at this; omega
+    have hnf : ¬ s3.IsFalse x := fun hf => by
+      have ht := (hs3.core.valCons (NOT x)).1.mpr (by rw [NOT_NOT]; exact hf)
+      have := hs3.levelOK.trueLe _ ht; rw [hlev3, hs3.core.lvlVar] at this; omega
+    rcases hs3.core.domain x.toNat with h' | h' | h'
+    · exact h'
+    · exact absurd h' hnt
+    · exact absurd h' hnf
+  · have hf := (hs.rest j h1 h2).1
+    have ht : s.IsTrue (NOT (s.clause.get! j)) := (hc2.valCons _).1.mpr (by rw [NOT_NOT]; exact hf)
+    have ht3 := hkeep _ ht (by rw [hc2.lvlVar]; exact htl j h1 h2)
+    have := (hs3.core.valCons _).1.mp ht3; rwa [NOT_NOT] at this
 
 end Solver
 end LeanKissat
@@ -693,7 +802,7 @@ theorem learnRef_act {s s1 s2 s3 s4 t : Solver} (q1 : Quiet s4 s3) (bact : ActIn
     (∀ y ∈ s.clause.view, actF s.flags (IDX y).toNat = true) → ActInv s → ActInv t :=
   fun h ha => tail (actChain4_cl q1 bfl d1 hf1 hcl h) (actChain4 q1 bact d1 hk1 ha)
 
-theorem learnReference_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {P : Nat} (h : LPre Φ s P)
+theorem learnReference_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {P : Nat} (h : LPre Φ s P) (hsh : LShape s)
     (hn : 3 ≤ s.clause.size) (glue : UInt32) :
     (s.learnReference (s.clause.get! 0) glue).2.overflowed = true ∨
     (s.learnReference (s.clause.get! 0) glue).2.outOfResources = true ∨
@@ -701,16 +810,28 @@ theorem learnReference_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {P : Nat
       UF (s.learnReference (s.clause.get! 0) glue).2 (s.learnReference (s.clause.get! 0) glue).1) := by
   unfold learnReference
   dsimp only
+  have hbl : ∀ k, 1 ≤ k → k < s.clause.size → s.lvl (s.clause.get! k) ≤ (s.level - 1).toNat := by
+    intro k h1 h2
+    have := (hsh.rest k h1 h2).2
+    have hpos : 0 < s.level.toNat := by
+      have : s.level.toNat ≠ 0 := fun e => h.level (UInt32.toNat_inj.mp (by simpa using e))
+      omega
+    rw [UInt32.toNat_sub_of_le _ _ (by rw [UInt32.le_iff_toNat_le]; simp; omega)]; simp; omega
   obtain ⟨j1, j2, j3⟩ := selectJump_spec s (s.level - 1) s.clause.size 2 (s.clause.get! 1)
     (s.level' (s.clause.get! 1)) 1 (by omega) rfl (Nat.le_refl _) (by omega)
-  generalize s.selectJump (s.level - 1) 2 s.clause.size (s.clause.get! 1) (s.level' (s.clause.get! 1)) 1 = J at j1 j2 j3 ⊢
+  obtain ⟨jl1, jl2⟩ := selectJump_level s (s.level - 1) s.clause.size hbl 2 (s.clause.get! 1)
+    (s.level' (s.clause.get! 1)) 1 rfl (fun k h1 h2 => by rw [show k = 1 by omega]; exact Nat.le_refl _)
+  generalize s.selectJump (s.level - 1) 2 s.clause.size (s.clause.get! 1) (s.level' (s.clause.get! 1)) 1 = J
+    at j1 j2 j3 jl1 jl2 ⊢
   obtain ⟨jl, jlev, q⟩ := J
-  simp only at j1 j2 j3 ⊢
+  simp only at j1 j2 j3 jl1 jl2 ⊢
   -- the swapped clause
   have hperm := swap_perm s.clause q j2 j3
   rw [← j1] at hperm
   have hget0 : ((s.clause.set! q (s.clause.get! 1)).set! 1 jl).get! 0 = s.clause.get! 0 := by
     rw [U32Vec.get!_set!_ne _ _ _ _ (by omega), U32Vec.get!_set!_ne _ _ _ _ (by omega)]
+  have hjlev : jlev.toNat < s.level.toNat := by
+    rw [jl1, j1]; exact (hsh.rest q j2 j3).2
   generalize hs1 : ({ s with clause := (s.clause.set! q (s.clause.get! 1)).set! 1 jl } : Solver) = s1 at ⊢
   have hS1 : Same s1 s := by rw [← hs1]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   have hf1 : s1.flags = s.flags := by rw [← hs1]
@@ -725,6 +846,23 @@ theorem learnReference_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {P : Nat
   have hrest1 : anaRest s1 = anaRest s := by rw [← hs1]; exact anaRest_clause _ _
   have hbits1 : ∀ i c, s1.abit i c = s.abit i c := by intro i c; rw [← hs1]; exact abit_clause _ _ _ _
   have hnot : s.clause.get! 0 = s1.clause.get! 0 := by rw [hcl1, hget0]
+  have eF1 : ∀ l, s1.IsFalse l ↔ s.IsFalse l := by intro l; unfold IsFalse; rw [hS1.asg]
+  have eL1 : s1.lvl = s.lvl := by funext l; unfold lvl; rw [hS1.asg]
+  have hswap : ∀ k, 1 ≤ k → k < s1.clause.size → ∃ k', 1 ≤ k' ∧ k' < s.clause.size ∧
+      s1.clause.get! k = s.clause.get! k' := by
+    intro k h1 h2
+    rw [hcl1, j1]; rw [hcl1, j1] at h2
+    exact swap_get!_cases s.clause q j2 j3 k h1 (by simpa using h2)
+  have hsh1 : LShape s1 := by
+    refine ⟨by omega, by rw [← hnot, eF1, eL1, hS1.level]; exact hsh.first, fun j h1 h2 => ?_,
+      by rw [hcl1]; exact hperm.nodup_iff.mpr hsh.nodup⟩
+    obtain ⟨k', k1, k2, e⟩ := hswap j h1 h2
+    rw [e, eF1, eL1, hS1.level]; exact hsh.rest k' k1 k2
+  have hj1 : jlev.toNat < s1.level.toNat ∧
+      ∀ k, 1 ≤ k → k < s1.clause.size → s1.lvl (s1.clause.get! k) ≤ jlev.toNat := by
+    refine ⟨by rw [hS1.level]; exact hjlev, fun k h1 h2 => ?_⟩
+    obtain ⟨k', k1, k2, e⟩ := hswap k h1 h2
+    rw [e, eL1]; exact jl2 k' k1 k2
   rw [hnot]
   obtain ⟨d1, d2⟩ := determineNewLevel_spec s1 jlev
   generalize s1.determineNewLevel jlev = D at d1 d2
@@ -732,56 +870,41 @@ theorem learnReference_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {P : Nat
   simp only at d1 d2 ⊢
   have hp2 : LPre Φ s2 P := d1.lpre hp1
   have hcl2 : s2.clause = s1.clause := d1.clause
-  have hlev2 : s2.level = s1.level := d1.same.level
-  split
-  · left; rfl
-  rename_i hge
-  have hlt : nl < s2.level := by
-    have : ¬ s2.level ≤ nl := hge
-    rw [UInt32.le_iff_toNat_le] at this; rw [UInt32.lt_iff_toNat_lt]; omega
+  have hsh2 : LShape s2 := hsh1.congr hcl2 d1.same.asg d1.same.level
+  obtain ⟨hlt1, htl1⟩ := newLevel_facts hsh1 hp1.level hj1 d2
+  have hlt : nl < s2.level := by rw [d1.same.level]; exact hlt1
+  have htl : ∀ k, 1 ≤ k → k < s2.clause.size → s2.lvl (s2.clause.get! k) ≤ nl.toNat := by
+    have eL2 : s2.lvl = s1.lvl := by funext l; unfold lvl; rw [d1.same.asg]
+    rw [hcl2, eL2]; exact htl1
   obtain ⟨b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, -, bact, bfl⟩ := backtrackAfterConflict_specA hp2.inv hp2.stale hp2.level hlt hp2.invP hp2.framesLe
   have ax3 := backtrackAfterConflict_auxSide s2 nl
-  have ok2 := learnedClauseOK_spec (s2.backtrackAfterConflict nl) (hp2.marks.congr (auxSide_marks ax3) b8)
   have hm3 : IrrMono s (s2.backtrackAfterConflict nl) :=
     ((IrrMono.of_eq hS1.asg hS1.arena hS1.watches).trans
       (IrrMono.of_eq d1.same.asg d1.same.arena d1.same.watches)).trans
       (IrrMono.of_keep b6 b7 b10 (fun l h1 h2 => b11 l h1 (by rw [h2]; exact Nat.zero_le _)))
   have hst3 := backtrackAfterConflict_stable s2 nl
-  generalize s2.backtrackAfterConflict nl = s3 at b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 ok2 hm3 ax3 bact bfl hst3 ⊢
-  obtain ⟨q1, q2⟩ := ok2
-  generalize s3.learnedClauseOK = Q at q1 q2 ⊢
-  obtain ⟨ok, s4⟩ := Q
-  simp only at q1 q2 ⊢
-  split
-  · left; rfl
-  rename_i hok
-  have hok' : ok = true := by simpa using hok
-  obtain ⟨c1, c2, c3, c4⟩ := q2 hok'
-  have hcl3 : s3.clause = s2.clause := by have := b4; simp only [anaSide, Prod.mk.injEq] at this; exact this.1
+  have hcl3' : (s2.backtrackAfterConflict nl).clause = s2.clause := by
+    have := b4; simp only [anaSide, Prod.mk.injEq] at this; exact this.1
+  have hcf := shape_after_backtrack hsh2 hp2.inv.core b1 b2 b10 b11 hcl3' hlt htl
+  generalize s2.backtrackAfterConflict nl = s3 at b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 hm3 ax3 bact bfl hst3 hcl3' hcf ⊢
+  obtain ⟨c1, c2, c3, c4⟩ := hcf
+  have hcl3 : s3.clause = s2.clause := hcl3'
   have hw3 : s3.watching = s2.watching := by
     have := b4; simp only [anaSide, Prod.mk.injEq] at this; exact this.2.2.2.2.2.2.2.2.2.2.1
-  have hcl4 : s4.clause = s3.clause := q1.clause
-  have hperm4 : s4.clause.view.Perm s.clause.view := by rw [hcl4, hcl3, hcl2, hcl1]; exact hperm
-  have hS4 := q1.same
-  have hCOK : ClauseOK Φ s4 := by
-    have eF : ∀ l, s4.IsFalse l ↔ s3.IsFalse l := by intro l; unfold IsFalse; rw [hS4.asg]
-    refine ⟨hS4.sinv b1, fun c hc => ?_, ?_, ?_, ?_, ?_, ?_, fun j hj1 hj2 => ?_, ?_⟩
-    · unfold InvS; rw [invSAt_congr hS4.asg hS4.frameTrail, hS4.propagate]; exact b3 c ((hS4.inDB c).mp hc)
-    · have := q1.ana; simp only [anaSide, Prod.mk.injEq] at this; rw [this.2.2.2.2.2.2.2.2.2.2.1, hw3]
+  have hperm3 : s3.clause.view.Perm s.clause.view := by rw [hcl3, hcl2, hcl1]; exact hperm
+  have hCOK : ClauseOK Φ s3 := by
+    refine ⟨b1, b3, ?_, ?_, ?_, c1, c2, c3, c4⟩
+    · rw [hw3]
       have := d1.ana; simp only [anaSide, Prod.mk.injEq] at this; rw [this.2.2.2.2.2.2.2.2.2.2.1]
       exact hp1.watching
-    · rw [hcl4, hcl3, hcl2]; exact hp1.implied
-    · intro y hy; rw [hcl4, hcl3, hcl2] at hy; unfold ValidLit; rw [hS4.vars, b8, d1.same.vars]; exact hp1.valid y hy
-    · rw [hcl4]; exact c1
-    · rw [hcl4, hS4.asg]; exact c2
-    · rw [hcl4] at hj2 ⊢; exact (eF _).mpr (c3 j hj1 hj2)
-    · rw [hcl4]; exact c4
-  have hn4 : 3 ≤ s4.clause.size := by rw [hcl4, hcl3, hcl2]; exact hsz1
-  have hnot4 : s1.clause.get! 0 = s4.clause.get! 0 := by rw [hcl4, hcl3, hcl2]
-  rw [hnot4]
-  have tail := learnLargeTail_spec hCOK hn4 glue
-  have tailU := learnLargeTail_uf hCOK hn4 glue
-  have heq : ∀ (x : Ref × Solver), x = s4.largeTail (s4.clause.get! 0) glue →
+    · rw [hcl3, hcl2]; exact hp1.implied
+    · intro y hy; rw [hcl3, hcl2] at hy; unfold ValidLit; rw [b8, d1.same.vars]; exact hp1.valid y hy
+  have hn3 : 3 ≤ s3.clause.size := by rw [hcl3, hcl2]; exact hsz1
+  have hnot3 : s1.clause.get! 0 = s3.clause.get! 0 := by rw [hcl3, hcl2]
+  rw [hnot3]
+  have tail := learnLargeTail_spec hCOK hn3 glue
+  have tailU := learnLargeTail_uf hCOK hn3 glue
+  have heq : ∀ (x : Ref × Solver), x = s3.largeTail (s3.clause.get! 0) glue →
       (x.2.overflowed = true ∨ x.2.outOfResources = true ∨ (LOut Φ s x.2 ∧ UF x.2 x.1)) := by
     intro x hx
     subst hx
@@ -790,20 +913,19 @@ theorem learnReference_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {P : Nat
     rcases tailU with hU | hU
     · exact Or.inr (Or.inl hU)
     · refine Or.inr (Or.inr ⟨⟨h'.inv, h'.invS, fun i c hc hb => ?_, ?_,
-        (hm3.trans (IrrMono.of_eq hS4.asg hS4.arena hS4.watches)).trans h'.mono,
-        h'.marks.trans (q1.marks.trans ((auxSide_marks ax3).trans (d1.marks.trans hmk1))),
-        fun hl => h'.ll (hl.congr (q1.ll.trans ((auxSide_ll ax3).trans (d1.ll.trans hll1)))
-          (by unfold refsL; rw [hS4.arena, auxSide_arena ax3, d1.same.arena, hS1.arena])),
-        fun r hr => h'.refs r ?_, learnRef_act q1 bact bfl d1 hk1 hf1 hperm4 h'.act,
-        fun hx => h'.x (q1.xinv (((hx.congr hS1.arena hS1.watches (by rw [← hs1])).congr d1.same.arena
-          d1.same.watches (anaSide_li d1.ana)).congr b6 b7 (anaSide_li b4))),
-        h'.stable.trans (q1.hq.2.2.1.trans (hst3.trans (d1.hq.2.2.1.trans (by rw [← hs1]))))⟩, hU⟩)
+        hm3.trans h'.mono,
+        h'.marks.trans ((auxSide_marks ax3).trans (d1.marks.trans hmk1)),
+        fun hl => h'.ll (hl.congr ((auxSide_ll ax3).trans (d1.ll.trans hll1))
+          (by unfold refsL; rw [auxSide_arena ax3, d1.same.arena, hS1.arena])),
+        fun r hr => h'.refs r ?_, learnRef_act (Quiet.refl s3) bact bfl d1 hk1 hf1 hperm3 h'.act,
+        fun hx => h'.x (((hx.congr hS1.arena hS1.watches (by rw [← hs1])).congr d1.same.arena
+          d1.same.watches (anaSide_li d1.ana)).congr b6 b7 (anaSide_li b4)),
+        h'.stable.trans (hst3.trans (d1.hq.2.2.1.trans (by rw [← hs1])))⟩, hU⟩)
       · have := h'.bits i c hc hb
-        rw [q1.abit] at this
         have e3 : s3.abit i c = s2.abit i c := by unfold Solver.abit Solver.abits; rw [b9]
         rw [e3, d1.abit, hbits1] at this; exact this
-      · rw [h'.rest, anaRest_of_ana q1.ana, anaRest_of_ana b4, anaRest_of_ana d1.ana]; exact hrest1
-      · unfold refsL at hr ⊢; rw [hS4.arena, auxSide_arena ax3, d1.same.arena, hS1.arena]; exact hr
+      · rw [h'.rest, anaRest_of_ana b4, anaRest_of_ana d1.ana]; exact hrest1
+      · unfold refsL at hr ⊢; rw [auxSide_arena ax3, d1.same.arena, hS1.arena]; exact hr
   exact heq _ rfl
 
 end Solver
@@ -821,76 +943,62 @@ def LRes (Φ : (Nat → Bool) → Prop) (s t : Solver) : Prop :=
 def LResU (Φ : (Nat → Bool) → Prop) (s t : Solver) (ref : Ref) : Prop :=
   t.overflowed = true ∨ t.outOfResources = true ∨ (LOut Φ s t ∧ UF t ref)
 
-theorem learnPrefix_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {P : Nat} (h : LPre Φ s P) (j : UInt32)
+theorem learnPrefix_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {P : Nat} (h : LPre Φ s P) (hsh : LShape s)
+    (j : UInt32) (hj : j.toNat < s.level.toNat ∧ ∀ k, 1 ≤ k → k < s.clause.size → s.lvl (s.clause.get! k) ≤ j.toNat)
     (T : Solver → Solver)
     (hT : ∀ s4, ClauseOK Φ s4 → s4.clause = s.clause → anaSide s4 = anaSide s →
       (∀ i c, s4.abit i c = s.abit i c) → LRes Φ s4 (T s4) ∧ UF (T s4) INVALID_REF) :
     LResU Φ s (s.learnPrefix j T) INVALID_REF := by
   unfold learnPrefix
-  obtain ⟨d1, _⟩ := determineNewLevel_spec s j
-  generalize s.determineNewLevel j = D at d1
+  obtain ⟨d1, d2⟩ := determineNewLevel_spec s j
+  generalize s.determineNewLevel j = D at d1 d2
   obtain ⟨nl, s2⟩ := D
-  dsimp only
+  dsimp only at d1 d2 ⊢
   have hp2 : LPre Φ s2 P := d1.lpre h
-  split
-  · left; rfl
-  rename_i hge
-  have hlt : nl < s2.level := by
-    have : ¬ s2.level ≤ nl := hge
-    rw [UInt32.le_iff_toNat_le] at this; rw [UInt32.lt_iff_toNat_lt]; omega
-  obtain ⟨b1, _, b3, b4, _, b6, b7, b8, b9, b10, b11, -, bact, bfl⟩ := backtrackAfterConflict_specA hp2.inv hp2.stale hp2.level hlt hp2.invP hp2.framesLe
+  have hsh2 : LShape s2 := hsh.congr d1.clause d1.same.asg d1.same.level
+  obtain ⟨hlt1, htl1⟩ := newLevel_facts hsh h.level hj d2
+  have hlt : nl < s2.level := by rw [d1.same.level]; exact hlt1
+  have htl : ∀ k, 1 ≤ k → k < s2.clause.size → s2.lvl (s2.clause.get! k) ≤ nl.toNat := by
+    have eL2 : s2.lvl = s.lvl := by funext l; unfold lvl; rw [d1.same.asg]
+    rw [d1.clause, eL2]; exact htl1
+  obtain ⟨b1, b2, b3, b4, _, b6, b7, b8, b9, b10, b11, -, bact, bfl⟩ := backtrackAfterConflict_specA hp2.inv hp2.stale hp2.level hlt hp2.invP hp2.framesLe
   have ax3 := backtrackAfterConflict_auxSide s2 nl
-  have ok2 := learnedClauseOK_spec (s2.backtrackAfterConflict nl) (hp2.marks.congr (auxSide_marks ax3) b8)
   have hm3 : IrrMono s (s2.backtrackAfterConflict nl) :=
     (IrrMono.of_eq d1.same.asg d1.same.arena d1.same.watches).trans
       (IrrMono.of_keep b6 b7 b10 (fun l h1 h2 => b11 l h1 (by rw [h2]; exact Nat.zero_le _)))
   have hst3 := backtrackAfterConflict_stable s2 nl
-  generalize s2.backtrackAfterConflict nl = s3 at b1 b3 b4 b6 b7 b8 b9 ok2 hm3 ax3 bact bfl hst3 ⊢
-  obtain ⟨q1, q2⟩ := ok2
-  generalize s3.learnedClauseOK = Q at q1 q2 ⊢
-  obtain ⟨ok, s4⟩ := Q
-  dsimp only at q1 q2 ⊢
-  split
-  · left; rfl
-  rename_i hok
-  have hok' : ok = true := by simpa using hok
-  obtain ⟨c1, c2, c3, c4⟩ := q2 hok'
-  have hana4 : anaSide s4 = anaSide s := by rw [q1.ana, b4, d1.ana]
-  have hcl4 : s4.clause = s.clause := by have := hana4; simp only [anaSide, Prod.mk.injEq] at this; exact this.1
-  have hcl3 : s3.clause = s.clause := by rw [← hcl4, q1.clause]
-  have hS4 := q1.same
-  have hbits : ∀ i c, s4.abit i c = s.abit i c := by
-    intro i c; rw [q1.abit]
+  have hcl3' : (s2.backtrackAfterConflict nl).clause = s2.clause := by
+    have := b4; simp only [anaSide, Prod.mk.injEq] at this; exact this.1
+  have hcf := shape_after_backtrack hsh2 hp2.inv.core b1 b2 b10 b11 hcl3' hlt htl
+  generalize s2.backtrackAfterConflict nl = s3 at b1 b2 b3 b4 b6 b7 b8 b9 b10 b11 hm3 ax3 bact bfl hst3 hcl3' hcf ⊢
+  obtain ⟨c1, c2, c3, c4⟩ := hcf
+  have hana3 : anaSide s3 = anaSide s := by rw [b4, d1.ana]
+  have hcl3 : s3.clause = s.clause := by have := hana3; simp only [anaSide, Prod.mk.injEq] at this; exact this.1
+  have hbits : ∀ i c, s3.abit i c = s.abit i c := by
+    intro i c
     have e3 : s3.abit i c = s2.abit i c := by unfold Solver.abit Solver.abits; rw [b9]
     rw [e3, d1.abit]
-  have hCOK : ClauseOK Φ s4 := by
-    have eF : ∀ l, s4.IsFalse l ↔ s3.IsFalse l := by intro l; unfold IsFalse; rw [hS4.asg]
-    have hw : s4.watching = s.watching := by
-      have := hana4; simp only [anaSide, Prod.mk.injEq] at this; exact this.2.2.2.2.2.2.2.2.2.2.1
-    refine ⟨hS4.sinv b1, fun c hc => ?_, by rw [hw]; exact h.watching, by rw [hcl4]; exact h.implied, ?_, ?_, ?_,
-      fun j hj1 hj2 => ?_, ?_⟩
-    · unfold InvS; rw [invSAt_congr hS4.asg hS4.frameTrail, hS4.propagate]; exact b3 c ((hS4.inDB c).mp hc)
-    · intro y hy; rw [hcl4] at hy; unfold ValidLit; rw [hS4.vars, b8, d1.same.vars]; exact h.valid y hy
-    · rw [q1.clause]; exact c1
-    · rw [q1.clause, hS4.asg]; exact c2
-    · rw [q1.clause] at hj2 ⊢; exact (eF _).mpr (c3 j hj1 hj2)
-    · rw [q1.clause]; exact c4
-  obtain ⟨hT1, hT2⟩ := hT s4 hCOK hcl4 hana4 hbits
+  have hCOK : ClauseOK Φ s3 := by
+    have hw : s3.watching = s.watching := by
+      have := hana3; simp only [anaSide, Prod.mk.injEq] at this; exact this.2.2.2.2.2.2.2.2.2.2.1
+    refine ⟨b1, b3, by rw [hw]; exact h.watching, by rw [hcl3]; exact h.implied, ?_, c1, c2, c3, c4⟩
+    intro y hy; rw [hcl3] at hy; unfold ValidLit; rw [b8, d1.same.vars]; exact h.valid y hy
+  obtain ⟨hT1, hT2⟩ := hT s3 hCOK hcl3 hana3 hbits
   rcases hT1 with h' | h' | h'
   · exact Or.inl h'
   · exact Or.inr (Or.inl h')
   · refine Or.inr (Or.inr ⟨⟨h'.inv, h'.invS, fun i c hc hb => by rw [← hbits]; exact h'.bits i c hc hb, ?_,
-      (hm3.trans (IrrMono.of_eq hS4.asg hS4.arena hS4.watches)).trans h'.mono,
-      h'.marks.trans (q1.marks.trans ((auxSide_marks ax3).trans d1.marks)),
-      fun hl => h'.ll (hl.congr (q1.ll.trans ((auxSide_ll ax3).trans d1.ll))
-        (by unfold refsL; rw [hS4.arena, auxSide_arena ax3, d1.same.arena])),
+      hm3.trans h'.mono,
+      h'.marks.trans ((auxSide_marks ax3).trans d1.marks),
+      fun hl => h'.ll (hl.congr ((auxSide_ll ax3).trans d1.ll)
+        (by unfold refsL; rw [auxSide_arena ax3, d1.same.arena])),
       fun r hr => h'.refs r ?_, fun hcl ha => h'.act (fun y hy => by
-        rw [q1.act, bfl, d1.act]; rw [hcl4] at hy; exact hcl y hy)
-        (ActInv.of_key q1.actKey (bact (ActInv.of_key d1.actKey ha))),
-      fun hx => h'.x (q1.xinv ((d1.xinv hx).congr b6 b7 (anaSide_li b4))),
-      h'.stable.trans (q1.hq.2.2.1.trans (hst3.trans d1.hq.2.2.1))⟩, hT2⟩)
-    · rw [h'.rest, anaRest_of_ana hana4]
-    · unfold refsL at hr ⊢; rw [hS4.arena, auxSide_arena ax3, d1.same.arena]; exact hr
+        rw [bfl, d1.act]; rw [hcl3] at hy; exact hcl y hy)
+        (bact (ActInv.of_key d1.actKey ha)),
+      fun hx => h'.x ((d1.xinv hx).congr b6 b7 (anaSide_li b4)),
+      h'.stable.trans (hst3.trans d1.hq.2.2.1)⟩, hT2⟩)
+    · rw [h'.rest, anaRest_of_ana hana3]
+    · unfold refsL at hr ⊢; rw [auxSide_arena ax3, d1.same.arena]; exact hr
 
 end Solver
 end LeanKissat
@@ -1078,41 +1186,6 @@ theorem updateLearned_quiet (s : Solver) (g n : UInt32) : Quiet (s.updateLearned
   unfold updateLearned modifyAverages
   dsimp only
   split <;> exact ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, ⟨rfl, rfl, rfl, rfl⟩⟩
-
-theorem learnReference_zero {Φ : (Nat → Bool) → Prop} {s : Solver} {P : Nat} (h : LPre Φ s P)
-    (hn : s.clause.size = 0) (notUip : Lit) (glue : UInt32) :
-    (s.learnReference notUip glue).2.overflowed = true := by
-  unfold learnReference
-  dsimp only
-  generalize s.selectJump (s.level - 1) 2 s.clause.size (s.clause.get! 1) (s.level' (s.clause.get! 1)) 1 = J
-  obtain ⟨jl, jlev, q⟩ := J
-  dsimp only
-  have hsz : ((s.clause.set! q (s.clause.get! 1)).set! 1 jl).size = 0 := by simp [hn]
-  generalize hs1 : ({ s with clause := (s.clause.set! q (s.clause.get! 1)).set! 1 jl } : Solver) = s1 at ⊢
-  have hS1 : Same s1 s := by rw [← hs1]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-  have hcl1 : s1.clause.size = 0 := by rw [← hs1]; exact hsz
-  have hp1 : LPre Φ s1 P := h.of_same hS1 (by rw [← hs1])
-    (by rw [show s1.clause.view = [] from List.eq_nil_of_length_eq_zero (by simp [hcl1]),
-      show s.clause.view = [] from List.eq_nil_of_length_eq_zero (by simp [hn])]) (by rw [← hs1]) (by rw [← hs1])
-  obtain ⟨d1, _⟩ := determineNewLevel_spec s1 jlev
-  generalize s1.determineNewLevel jlev = D at d1
-  obtain ⟨nl, s2⟩ := D
-  dsimp only
-  split
-  · rfl
-  rename_i hge
-  have hp2 : LPre Φ s2 P := d1.lpre hp1
-  have hlt : nl < s2.level := by
-    have : ¬ s2.level ≤ nl := hge
-    rw [UInt32.le_iff_toNat_le] at this; rw [UInt32.lt_iff_toNat_lt]; omega
-  obtain ⟨_, _, _, b4, -⟩ := backtrackAfterConflict_specA hp2.inv hp2.stale hp2.level hlt hp2.invP hp2.framesLe
-  have hcl3 : (s2.backtrackAfterConflict nl).clause.size = 0 := by
-    have := b4; simp only [anaSide, Prod.mk.injEq] at this; rw [this.1, d1.clause]; exact hcl1
-  generalize s2.backtrackAfterConflict nl = s3 at hcl3 ⊢
-  have : s3.learnedClauseOK = (false, s3) := by
-    unfold learnedClauseOK; simp [hcl3]
-  rw [this]
-  rfl
 
 /-- Learning the analyzed clause. -/
 theorem learnUnitTail_uf {Φ : (Nat → Bool) → Prop} {s : Solver} (h : ClauseOK Φ s) (hn : s.clause.size = 1) :

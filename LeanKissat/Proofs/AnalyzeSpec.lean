@@ -630,11 +630,30 @@ theorem analyzeReasonSideLiterals_mout {s0 : Solver} {B0 : List Lit} {s : Solver
   · exact h
   · have I := arslCore_inv s h.listed
     generalize s.analyzeReasonSideLiteralsCore = t at I
-    refine ⟨I.af.trans h.af, ?_, ?_, I.listed, fun i => ?_, fun i => ?_⟩
+    refine ⟨I.af.trans h.af, ?_, ?_, I.listed, fun i => ?_, fun i => ?_, by rw [I.clause]; exact h.shape⟩
     · rw [I.clause]; exact h.lits
     · rw [I.clause]; exact h.der
     · unfold isSh; rw [I.bits i _ (by decide) anaBit_shrinkable]; exact h.noSh i
     · rw [I.bits i _ (by decide) anaBit_poisoned]; exact h.noPoison i
+
+/-- The minimized clause has the shape `learnClause` relies on. -/
+theorem MOut.lshape {s0 : Solver} {B0 : List Lit} {t : Solver} (M : MOut s0 B0 t) : LShape t := by
+  obtain ⟨u, hu0, hu1, hu2⟩ := M.shape.head
+  have hF : t.IsFalse = s0.IsFalse := M.af.isFalse
+  have hL : t.lvl = s0.lvl := M.af.lvl
+  have hlev : t.level = s0.level := M.af.level
+  have hsz : 0 < t.clause.size := by
+    rw [← U32Vec.length_view]
+    cases hc : t.clause.view with
+    | nil => rw [hc] at hu0; simp at hu0
+    | cons a T => simp
+  have hmem : ∀ j, j < t.clause.size → t.clause.get! j ∈ t.clause.view := fun j hj => get!_mem_view _ _ hj
+  have h0 : t.clause.get! 0 = NOT u := by
+    rw [U32Vec.get!_eq_view, List.getD_eq_getElem?_getD, hu0]; rfl
+  refine ⟨hsz, ⟨by rw [hF]; exact (M.lits _ (hmem 0 hsz)).1, ?_⟩, fun j h1 h2 => ⟨by rw [hF]; exact (M.lits _ (hmem j h2)).1, ?_⟩,
+    M.shape.nodup⟩
+  · rw [hL, hlev, h0, lvl_of_idx s0 (IDX_NOT u), hu2]
+  · rw [hL, hlev]; exact M.shape.tail _ (get!_mem_drop _ 1 j h1 h2)
 
 /-- Learning a deduced first-UIP clause. -/
 theorem learnDeduced_of {Φ : (Nat → Bool) → Prop} {s0 : Solver} {c : CRef} {L : Nat} (hb : DBase Φ s0 L)
@@ -667,7 +686,7 @@ theorem learnDeduced_of {Φ : (Nat → Bool) → Prop} {s0 : Solver} {c : CRef} 
     · have := (M.lits y hy).1
       have hv := hb.valid_false this
       unfold ValidLit at *; rw [M.af.vars]; exact hv
-  have hLR := learnClause_spec hLP
+  have hLR := learnClause_spec hLP M.lshape
   generalize s2.learnClause = s3 at hLR ⊢
   have hfl3 := resetAnalysis_flags s3
   rcases hLR with h' | h' | lo
@@ -980,13 +999,6 @@ def AStepOut (Φ : (Nat → Bool) → Prop) (s : Solver) (r : (Int ⊕ CRef) × 
   (r.1 = .inl (-1) → ¬ ∃ β, Φ β) ∧
   (r.1 = .inl 1 ∨ r.1 = .inl (-1) ∨ ∃ c', r.1 = .inr c' ∧ AStepPre Φ r.2 c' ∧ CRel s r.2) ∧
   (r.1 = .inl 1 → r.2.overflowed = true ∨ r.2.outOfResources = true ∨ CleanOut Φ s r.2)
-
-theorem SInvA.levelLt {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInvA Φ s) : s.level < INVALID_LEVEL := by
-  have h1 := nodup_length_le s.trailL.length s.framesL (hs.levelOK.strict.imp (fun h => Nat.ne_of_lt h))
-    hs.levelOK.framesLt
-  rw [hs.levelOK.len] at h1
-  have := hs.trail_le; have := hs.ws.varsBound
-  rw [UInt32.lt_iff_toNat_lt]; unfold INVALID_LEVEL; simp; omega
 
 theorem analyzeStep_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} (h : AStepPre Φ s c) :
     AStepOut Φ s (s.analyzeStep c) := by

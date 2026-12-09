@@ -438,6 +438,37 @@ theorem sortShadow_spec (s : Solver) (fu : U32Vec) (h0 : 1 ≤ s.clause.size) (h
     · rw [r3 v hv, (hWs v).2 (fun j hj1 hj2 e => hv (by
         rw [← e]; exact hcinD _ (by rw [← hT]; exact get!_mem_drop _ 1 j hj1 hj2))), s3 v hv]
 
+theorem mergeSort_rev_sorted (A : Array UInt32) :
+    (A.mergeSort.toList.reverse).Pairwise (fun a b => b ≤ a) := by
+  rw [Array.toList_mergeSort, List.pairwise_reverse]
+  have := List.pairwise_mergeSort (le := fun a b : UInt32 => Decidable.decide (a ≤ b))
+    (fun a b c h1 h2 => by simp at *; exact UInt32.le_trans h1 h2)
+    (fun a b => by simp; exact UInt32.le_total a b) A.toList
+  exact this.imp (fun h => by simpa using h)
+
+theorem blocks_sorted (lv : Lit → Nat) (T : List Lit) :
+    ∀ (D : List UInt32), D.Pairwise (fun a b => b ≤ a) →
+    (D.flatMap (fun w => T.filter (fun y => lv y == w.toNat))).Pairwise (fun a b => lv b ≤ lv a) := by
+  intro D hD
+  rw [List.pairwise_flatMap]
+  refine ⟨fun w _ => ?_, hD.imp (fun {a b} hab x hx y hy => ?_)⟩
+  · apply List.pairwise_of_forall_mem_list
+    intro x hx y hy
+    have := (List.mem_filter.mp hx).2; have := (List.mem_filter.mp hy).2
+    simp at *; omega
+  · have e1 := (List.mem_filter.mp hx).2; have e2 := (List.mem_filter.mp hy).2
+    simp at e1 e2; rw [e1, e2]; exact UInt32.le_iff_toNat_le.mp hab
+
+theorem blocks_nodup (lv : Lit → Nat) (T : List Lit) (hT : T.Nodup) :
+    ∀ (D : List UInt32), D.Nodup →
+    (D.flatMap (fun w => T.filter (fun y => lv y == w.toNat))).Nodup := by
+  intro D hD
+  unfold List.Nodup
+  rw [List.pairwise_flatMap]
+  refine ⟨fun w _ => hT.filter _, hD.imp (fun {a b} hab x hx y hy e => ?_)⟩
+  have e1 := (List.mem_filter.mp hx).2; have e2 := (List.mem_filter.mp hy).2
+  simp at e1 e2; subst e; rw [e1] at e2; exact hab (UInt32.toNat_inj.mp e2)
+
 theorem sortDeducedClause_spec (s : Solver) (h0 : 1 ≤ s.clause.size) (hbd : s.clause.size < 2 ^ 32)
     (hnd : s.levels.view.Nodup)
     (hcin : ∀ y ∈ s.clause.view.drop 1, s.lvl y ∈ s.levels.view.map UInt32.toNat)
@@ -446,14 +477,34 @@ theorem sortDeducedClause_spec (s : Solver) (h0 : 1 ≤ s.clause.size) (hbd : s.
       (s.clause.view.drop 1).countP (fun y => s.lvl y == v.toNat)) :
     ∃ sh st, s.sortDeducedClause = { s with clause := sh, frameUsed := st } ∧
       (∀ y ∈ sh.view, y ∈ s.clause.view) ∧ (∀ y ∈ s.clause.view, y ∈ sh.view) ∧
-      st.size = s.frameUsed.size ∧ (∀ v, st.get! v = s.frameUsed.get! v) := by
+      st.size = s.frameUsed.size ∧ (∀ v, st.get! v = s.frameUsed.get! v) ∧
+      sh.view[0]? = s.clause.view[0]? ∧ (sh.view.drop 1).Pairwise (fun a b => s.lvl b ≤ s.lvl a) ∧
+      (s.clause.view.Nodup → sh.view.Nodup) := by
   obtain ⟨e1, e2, e3⟩ := sortShadow_spec { s with frameUsed := .empty } s.frameUsed h0 hbd hnd hcin hpos hcnt
   unfold sortDeducedClause
   dsimp only at e1 e2 e3 ⊢
   generalize sortShadow { s with frameUsed := .empty } s.frameUsed = R at e1 e2 e3 ⊢
   obtain ⟨sh, st⟩ := R
   dsimp only at e1 e2 e3 ⊢
-  refine ⟨sh, st, rfl, fun y hy => ?_, fun y hy => ?_, e2, e3⟩
+  have hAl : (s.levels.toArray.mergeSort).toList.Perm s.levels.view := by
+    have e : s.levels.toArray.toList = s.levels.view := by simp [U32Vec.toArray, U32Vec.view]
+    rw [← e]; exact Array.mergeSort_perm.toList
+  have hc0 : s.clause.view[0]? = some (s.clause.get! 0) := getElem?_view _ _ (by omega)
+  have hnod : s.clause.view.Nodup → sh.view.Nodup := by
+    intro hn
+    cases hvw : s.clause.view with
+    | nil => rw [hvw] at hc0; simp at hc0
+    | cons a T =>
+      rw [hvw] at hc0 hn; simp only [List.getElem?_cons_zero, Option.some.injEq] at hc0
+      rw [List.nodup_cons] at hn
+      have hT : s.clause.view.drop 1 = T := by rw [hvw]; rfl
+      rw [e1, List.nodup_cons]
+      refine ⟨fun hm => hn.1 ?_, ?_⟩
+      · obtain ⟨w, _, hy⟩ := List.mem_flatMap.mp hm
+        have := (List.mem_filter.mp hy).1; rw [hT] at this; rw [hc0]; exact this
+      · rw [hT]; exact blocks_nodup _ _ hn.2 _ (((List.reverse_perm _).trans hAl).nodup_iff.mpr hnd)
+  refine ⟨sh, st, rfl, fun y hy => ?_, fun y hy => ?_, e2, e3, by rw [e1, hc0]; rfl,
+    by rw [e1]; exact blocks_sorted _ _ _ (mergeSort_rev_sorted _), hnod⟩
   · rw [e1] at hy
     rcases List.mem_cons.mp hy with rfl | hy
     · exact get!_mem_view _ _ (by omega)

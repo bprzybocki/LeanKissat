@@ -246,13 +246,21 @@ theorem Stage.searchInv {base s : Solver} {P : List (Literal Nat)} (hst : Stage 
   · have e := hP.cfr
     exact hb.search.ll.congr (by rw [e]) (by unfold refsL; rw [hS.arena])
 
+/-- A literal phase is on the root level with a propagated trail. -/
+theorem Stage.root {Φ : (Nat → Bool) → Prop} {base s : Solver} {P : List (Literal Nat)} (hst : Stage Φ base s P) :
+    s.level = 0 ∧ s.propagate = s.trailL.length := by
+  obtain ⟨hb, -, hP⟩ := hst
+  have hS := hP.same
+  exact ⟨by rw [hS.level]; exact hb.level, by rw [hS.propagate, hb.prop]; unfold trailL; rw [hS.asg]⟩
+
 theorem RI.final {s : Solver} (h : RI s) :
-    s.nSearches = 0 ∧ (s.clause.size = 0 → ¬ Flagged s → s.inconsistent = false → SearchInv NoModel s) := by
+    s.nSearches = 0 ∧ (s.clause.size = 0 → ¬ Flagged s → s.inconsistent = false →
+      SearchInv NoModel s ∧ s.level = 0 ∧ s.propagate = s.trailL.length) := by
   refine ⟨h.1, fun hc hnf hni => ?_⟩
   rcases h.2 with hf | hi | ⟨base, P, hst⟩
   · exact absurd hf hnf
   · rw [hni] at hi; exact absurd hi (by decide)
-  · exact hst.searchInv hc
+  · exact ⟨hst.searchInv hc, hst.root⟩
 
 end Solver
 
@@ -265,10 +273,12 @@ theorem appReach_ri {s : Solver} (h : AppReach s) : Solver.RI s := by
   | decisionLimit n _ ih => exact ih.limits _ _
 
 /-- Every state the API can produce has no previous search and, without an incomplete clause, if
-  it is neither flagged nor inconsistent, satisfies the search invariant for the empty model set. -/
+  it is neither flagged nor inconsistent, satisfies the search invariant for the empty model set and
+  is on the root level with a propagated trail. -/
 theorem appReach_inv {s : Solver} (h : AppReach s) :
     s.nSearches = 0 ∧
-    (s.clause.size = 0 → ¬ Solver.Flagged s → s.inconsistent = false → Solver.SearchInv (fun _ => False) s) :=
+    (s.clause.size = 0 → ¬ Solver.Flagged s → s.inconsistent = false → Solver.SearchInv (fun _ => False) s ∧
+      s.level = 0 ∧ s.propagate = s.trailL.length) :=
   (appReach_ri h).final
 
 end LeanKissat

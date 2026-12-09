@@ -84,24 +84,191 @@ theorem IrrMonoI.of_eq' {s t : Solver} (m : IMono s t) (e : t.inconsistent = s.i
     (o : t.options = s.options) (st : t.stable = s.stable) : IrrMonoI s t :=
   ⟨m, fun h => by rw [e]; exact h, o, st⟩
 
+/-! ### The lucky invariant: the trail is propagated and in order -/
+
+/-- Lucky assigns in order: every literal propagated on a decision level `L ≥ 1` is implied by a
+  literal of level `L` (`searchPropagate_lvlExact`), so backtracking keeps no literal of the trail
+  and leaves it propagated (`backtrackConflict_luckyI`). This is why C can assume literals without
+  checking that the trail is propagated (`kissat_internal_assume`). -/
+def LuckyI (s : Solver) : Prop := s.propagate = s.trailL.length ∧ LvlExact s
+
+theorem lvlExact_level0 {s : Solver} (hL : s.LevelOK) (h0 : s.level = 0) : LvlExact s := by
+  intro p l _
+  have : s.framesL = [] := List.eq_nil_of_length_eq_zero (by rw [hL.len, h0]; rfl)
+  unfold pushLevel; rw [this]; simp
+
+/-- The assumed literal is true at the new level. -/
+theorem internalAssume_true {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInv Φ s) {lit : Lit}
+    (hx : s.ValidLit lit) :
+    (s.internalAssume lit).IsTrue lit ∧ (s.internalAssume lit).lvl lit = s.level.toNat + 1 := by
+  have hsmall := hs.level_small
+  have hk0 : ({ s with level := s.level + 1 } : Solver).level ≠ 0 := by
+    show s.level + 1 ≠ 0
+    intro e; have := congrArg UInt32.toNat e; rw [UInt32.toNat_add] at this; simp at this; omega
+  have e : s.internalAssume lit = (({ s with level := s.level + 1 } : Solver).pushFrame lit).assign
+      (({ s with level := s.level + 1 } : Solver).pushFrame lit).probing ({ s with level := s.level + 1 } : Solver).level
+      false lit DECISION_REASON := rfl
+  rw [e, assign_eq]
+  split
+  · rename_i hk; exact absurd (beq_iff_eq.mp hk) hk0
+  have hsz : (({ s with level := s.level + 1 } : Solver).pushFrame lit).Sizes := hs.core.sizes
+  have hx' : (({ s with level := s.level + 1 } : Solver).pushFrame lit).ValidLit lit := hx
+  refine ⟨(assign_isTrue hsz hx' lit).mpr (Or.inl rfl), ?_⟩
+  rw [assign_lvl hsz hx' lit, ite_eq_left rfl]
+  show (s.level + 1).toNat = s.level.toNat + 1
+  rw [UInt32.toNat_add]; simp; omega
+
+/-- Assuming a literal on a propagated trail keeps the trail in order. -/
+theorem internalAssume_lvlExact {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInv Φ s)
+    (hp : s.propagate = s.trailL.length) {lit : Lit} (hx : s.ValidLit lit)
+    (hun : ¬ s.IsTrue lit ∧ ¬ s.IsFalse lit) (hE : LvlExact s) : LvlExact (s.internalAssume lit) := by
+  have hsmall := hs.level_small
+  have hL := hs.levelOK
+  have hk0 : ({ s with level := s.level + 1 } : Solver).level ≠ 0 := by
+    show s.level + 1 ≠ 0
+    intro e; have := congrArg UInt32.toNat e; rw [UInt32.toNat_add] at this; simp at this; omega
+  have hkN : (s.level + 1).toNat = s.level.toNat + 1 := by rw [UInt32.toNat_add]; simp; omega
+  have e : s.internalAssume lit = (({ s with level := s.level + 1 } : Solver).pushFrame lit).withAssign
+      (({ s with level := s.level + 1 } : Solver).pushFrame lit).probing (s.level + 1) false lit
+      DECISION_REASON := by
+    show (({ s with level := s.level + 1 } : Solver).pushFrame lit).assign
+      (({ s with level := s.level + 1 } : Solver).pushFrame lit).probing ({ s with level := s.level + 1 } : Solver).level
+      false lit DECISION_REASON = _
+    rw [assign_eq, ite_eq_right (by simpa using hk0)]
+  rw [e]
+  have hsz : (({ s with level := s.level + 1 } : Solver).pushFrame lit).Sizes := hs.core.sizes
+  have hx' : (({ s with level := s.level + 1 } : Solver).pushFrame lit).ValidLit lit := hx
+  have hT : s.asg.trail.size < 2 ^ 32 := trail_size_lt hs.core hs.rsizes
+  have hft : ((({ s with level := s.level + 1 } : Solver).pushFrame lit).withAssign
+      (({ s with level := s.level + 1 } : Solver).pushFrame lit).probing (s.level + 1) false lit
+      DECISION_REASON).framesL = s.framesL ++ [s.asg.trail.size] :=
+    framesL_pushFrame ({ s with level := s.level + 1 } : Solver) lit hL.frames0 hT
+  have htr : ((({ s with level := s.level + 1 } : Solver).pushFrame lit).withAssign
+      (({ s with level := s.level + 1 } : Solver).pushFrame lit).probing (s.level + 1) false lit
+      DECISION_REASON).trailL = s.trailL ++ [lit] := assign_trailL
+  have hlv : ∀ l, ((({ s with level := s.level + 1 } : Solver).pushFrame lit).withAssign
+      (({ s with level := s.level + 1 } : Solver).pushFrame lit).probing (s.level + 1) false lit
+      DECISION_REASON).lvl l = if IDX l = IDX lit then (s.level + 1).toNat else s.lvl l :=
+    fun l => assign_lvl hsz hx' l
+  generalize (({ s with level := s.level + 1 } : Solver).pushFrame lit).withAssign
+      (({ s with level := s.level + 1 } : Solver).pushFrame lit).probing (s.level + 1) false lit
+      DECISION_REASON = t at hft htr hlv
+  intro p l hl
+  unfold pushLevel; rw [hft, List.countP_append]
+  rw [htr] at hl
+  rw [hlv]
+  by_cases hpl : p < s.trailL.length
+  · rw [List.getElem?_append_left hpl] at hl
+    have hlt : s.IsTrue l := hs.core.trailTrue l (List.mem_of_getElem? hl)
+    have hne : IDX l ≠ IDX lit := by
+      intro e
+      rcases (IDX_eq_iff l lit).mp e with e | e
+      · subst e; exact hun.1 hlt
+      · subst e
+        have := (hs.core.valCons (NOT lit)).1.mp hlt
+        rw [NOT_NOT] at this; exact hun.2 this
+    rw [ite_eq_right_iff.mpr (fun e => absurd e hne)]
+    have h0 : [s.asg.trail.size].countP (· ≤ p) = 0 := by
+      have := length_trailL s; simp; omega
+    rw [h0, Nat.add_zero]; exact hE p l hl
+  · have hlen := (List.getElem?_eq_some_iff.mp hl).1
+    simp only [List.length_append, List.length_singleton] at hlen
+    have hpe : p = s.trailL.length := by omega
+    subst hpe
+    rw [List.getElem?_append_right (Nat.le_refl _)] at hl
+    simp only [Nat.sub_self, List.getElem?_cons_zero, Option.some.injEq] at hl
+    subst hl
+    rw [ite_eq_left rfl, hkN]
+    have h1 : s.framesL.countP (· ≤ s.trailL.length) = s.level.toNat := by
+      rw [List.countP_eq_length.mpr, hL.len]
+      intro f hf; have := hL.framesLe f hf; simp; omega
+    have h2 : [s.asg.trail.size].countP (· ≤ s.trailL.length) = 1 := by
+      simp [length_trailL]
+    rw [h1, h2]; exact Nat.le_refl _
+
+/-- `kissat_internal_assume` on a lucky state. -/
+theorem luckyAssume_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (h : SearchInv Φ s) (hI : LuckyI s)
+    {lit : Lit} (hx : s.ValidLit lit) (hun : ¬ s.IsTrue lit ∧ ¬ s.IsFalse lit)
+    (hN : nvF s.flags s.asg (IDX lit).toNat = false) :
+    SearchInv Φ (s.internalAssume lit) ∧ IMono s (s.internalAssume lit) ∧
+    (s.internalAssume lit).vars = s.vars ∧ (s.internalAssume lit).level = s.level + 1 ∧
+    (s.internalAssume lit).inconsistent = s.inconsistent ∧ (s.internalAssume lit).options = s.options ∧
+    (s.internalAssume lit).stable = s.stable ∧ LvlExact (s.internalAssume lit) ∧
+    (s.internalAssume lit).IsTrue lit ∧ (s.internalAssume lit).lvl lit = s.level.toNat + 1 := by
+  obtain ⟨a1, a2, a3, a4, a5, a6, a7⟩ := internalAssume_spec h hI.1 hx hun hN
+  exact ⟨a1, a2, a3, a4, a5, a6, a7, internalAssume_lvlExact h.inv hI.1 hx hun hI.2,
+    internalAssume_true h.inv hx⟩
+
+/-- Probing propagation keeps the trail in order. -/
+theorem probingProp_lvlExact {Φ : (Nat → Bool) → Prop} {s : Solver} (h : SearchInv Φ s) (hE : LvlExact s) :
+    LvlExact (s.probingPropagate none true).1 := by
+  obtain ⟨_, e2, _, _⟩ := probingPropagate_sf s
+  exact lvlExact_of (searchPropagate_lvlExact h.inv h.invS hE) (by rw [e2.same.asg]) e2.same.frameTrail
+    (Or.inl (by unfold trailL; rw [e2.same.asg]))
+
+/-- Backtracking an in-order trail keeps no literal, so the trail is propagated. -/
+theorem backtrackConflict_luckyI {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} (hA : AStepPre Φ s c)
+    {nl : UInt32} (hlt : nl < s.level) (hE : LvlExact s) : LuckyI (s.backtrackWithoutUpdatingPhases nl) := by
+  have hcp := hA.cpre
+  obtain ⟨P, hPle, hPinv⟩ := hcp.wi
+  have hL := hcp.inv.levelOK
+  have hk : nl.toNat < s.framesL.length := by rw [hL.len]; exact UInt32.lt_iff_toNat_lt.mp hlt
+  obtain ⟨_, _, b3, _, b5⟩ := backtrack_specA hcp.inv hcp.stale hlt (P := P) hPinv (hPle _ (List.getElem_mem _))
+  generalize s.backtrackWithoutUpdatingPhases nl = t at b3 b5
+  have hN : s.framesL[nl.toNat] ≤ s.trailL.length :=
+    Nat.le_trans (hL.framesLe _ (List.getElem_mem _)) hL.propLe
+  -- the trail positions from the start of level `nl + 1` on have push level above `nl`
+  have hge : ∀ q, s.framesL[nl.toNat] ≤ q → nl.toNat + 1 ≤ s.pushLevel q := by
+    intro q hq
+    unfold pushLevel
+    have e1 : s.framesL.take (nl.toNat + 1) = s.framesL.take nl.toNat ++ [s.framesL[nl.toNat]] :=
+      List.take_succ_eq_append_getElem hk
+    have h1 := (List.take_sublist (nl.toNat + 1) s.framesL).countP_le (p := (· ≤ q))
+    rw [e1, List.countP_append, countP_take_sorted _ _ _ hL.sorted hk hq] at h1
+    simp [hq] at h1
+    omega
+  obtain ⟨K, hK, hKm⟩ := b5.trailK
+  have hK0 : K = [] := by
+    apply List.eq_nil_iff_forall_not_mem.mpr
+    intro x hx
+    obtain ⟨hxd, hxl⟩ := hKm x hx
+    rw [b3] at hxd
+    obtain ⟨j, hj⟩ := List.mem_iff_getElem?.mp hxd
+    rw [List.getElem?_drop] at hj
+    have h1 := hE _ _ hj
+    have h2 := hge (s.framesL[nl.toNat] + j) (Nat.le_add_right _ _)
+    omega
+  rw [hK0, List.append_nil, b3] at hK
+  have hlen : t.trailL.length = s.framesL[nl.toNat] := by rw [hK]; simp; omega
+  refine ⟨by rw [b3, hlen], ?_⟩
+  intro p l hl
+  have hp : p < s.framesL[nl.toNat] := by have := (List.getElem?_eq_some_iff.mp hl).1; omega
+  rw [hK, List.getElem?_take, ite_eq_left hp] at hl
+  have e1 : t.framesL = s.framesL.take nl.toNat := by
+    unfold framesL; rw [b5.frameT, U32Vec.view_shrink, List.drop_take, List.map_take]; simp
+  have e2 : t.lvl l = s.lvl l := by unfold lvl; rw [b5.aLevel]
+  have h3 : t.pushLevel p ≤ s.pushLevel p := by
+    unfold pushLevel; rw [e1]; exact (List.take_sublist _ _).countP_le
+  rw [e2]; exact Nat.le_trans h3 (hE p l hl)
+
 /-- The outcome of one lucky step. -/
 def LStepOut (Φ : (Nat → Bool) → Prop) (s : Solver) (r : Option UInt32 × Solver) : Prop :=
-  (r.1 = none → SearchInv Φ r.2 ∧ IrrMonoI s r.2) ∧
+  (r.1 = none → SearchInv Φ r.2 ∧ IrrMonoI s r.2 ∧ LuckyI r.2) ∧
   (r.1 = some 20 → ¬ ∃ β, Φ β) ∧ (∀ x, r.1 = some x → x = 0 ∨ x = 20) ∧
-  (r.1 = some 0 → Flagged r.2 ∨ (SearchInv Φ r.2 ∧ IrrMonoI s r.2))
+  (r.1 = some 0 → Flagged r.2 ∨ (SearchInv Φ r.2 ∧ IrrMonoI s r.2 ∧ LuckyI r.2 ∧ r.2.level = 0))
 
 theorem LStepOut.none {Φ : (Nat → Bool) → Prop} {s t : Solver} (h : SearchInv Φ t)
-    (m : IrrMonoI s t) : LStepOut Φ s (none, t) :=
-  ⟨fun _ => ⟨h, m⟩, fun e => by simp at e, fun _ e => by simp at e, fun e => by simp at e⟩
+    (m : IrrMonoI s t) (hI : LuckyI t) : LStepOut Φ s (none, t) :=
+  ⟨fun _ => ⟨h, m, hI⟩, fun e => by simp at e, fun _ e => by simp at e, fun e => by simp at e⟩
 
 theorem LStepOut.zeroF {Φ : (Nat → Bool) → Prop} {s t : Solver} (h : Flagged t) : LStepOut Φ s (some 0, t) :=
   ⟨fun e => by simp at e, fun e => by simp at e, fun x e => by simp at e; exact Or.inl e.symm,
     fun _ => Or.inl h⟩
 
-theorem LStepOut.zeroI {Φ : (Nat → Bool) → Prop} {s t : Solver} (h : SearchInv Φ t) (m : IrrMonoI s t) :
-    LStepOut Φ s (some 0, t) :=
+theorem LStepOut.zeroI {Φ : (Nat → Bool) → Prop} {s t : Solver} (h : SearchInv Φ t) (m : IrrMonoI s t)
+    (hI : LuckyI t) (h0 : t.level = 0) : LStepOut Φ s (some 0, t) :=
   ⟨fun e => by simp at e, fun e => by simp at e, fun x e => by simp at e; exact Or.inl e.symm,
-    fun _ => Or.inr ⟨h, m⟩⟩
+    fun _ => Or.inr ⟨h, m, hI, h0⟩⟩
 
 theorem LStepOut.twenty {Φ : (Nat → Bool) → Prop} {s t : Solver} (h : ¬ ∃ β, Φ β) : LStepOut Φ s (some 20, t) :=
   ⟨fun e => by simp at e, fun _ => h, fun x e => by simp at e; exact Or.inr e.symm, fun e => by simp at e⟩
@@ -143,55 +310,6 @@ theorem backtrackConflict_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {c : 
     IMono.of b5.irrMono hflg, b2, b5.vars,
     Flg.inconsistent hflg, Flg.options hflg, bst⟩
   unfold abit abits; rw [b5.aBits]; exact hA.clean i b hb
-
-theorem luckyAssume_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (h : SearchInv Φ s) {lit : Lit}
-    (hN : (IDX lit).toNat < s.vars.toNat → nvF s.flags s.asg (IDX lit).toNat = false) :
-    ∀ t, s.luckyAssume lit = some t →
-      SearchInv Φ t ∧ IMono s t ∧ t.vars = s.vars ∧ t.level = s.level + 1 ∧ t.inconsistent = s.inconsistent ∧
-      t.options = s.options ∧ t.stable = s.stable := by
-  intro t ht
-  unfold luckyAssume at ht
-  split at ht
-  · rename_i hc
-    cases ht
-    simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hc
-    obtain ⟨⟨h1, h2⟩, h3⟩ := hc
-    have hx : s.ValidLit lit := UInt32.lt_iff_toNat_lt.mp h1
-    have hun := unassigned_of_value h.inv.core h2 true
-    simp only [ite_true] at hun
-    exact internalAssume_spec h (by rw [h3, length_trailL]) hx hun (hN hx)
-  · cases ht
-
-/-- The assumed literal is true above the root level. -/
-theorem internalAssume_true {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInv Φ s) {lit : Lit}
-    (hx : s.ValidLit lit) : (s.internalAssume lit).IsTrue lit ∧ 0 < (s.internalAssume lit).lvl lit := by
-  have hsmall := hs.level_small
-  have hk0 : ({ s with level := s.level + 1 } : Solver).level ≠ 0 := by
-    show s.level + 1 ≠ 0
-    intro e; have := congrArg UInt32.toNat e; rw [UInt32.toNat_add] at this; simp at this; omega
-  have e : s.internalAssume lit = (({ s with level := s.level + 1 } : Solver).pushFrame lit).assign
-      (({ s with level := s.level + 1 } : Solver).pushFrame lit).probing ({ s with level := s.level + 1 } : Solver).level
-      false lit DECISION_REASON := rfl
-  rw [e, assign_eq]
-  split
-  · rename_i hk; exact absurd (beq_iff_eq.mp hk) hk0
-  have hsz : (({ s with level := s.level + 1 } : Solver).pushFrame lit).Sizes := hs.core.sizes
-  have hx' : (({ s with level := s.level + 1 } : Solver).pushFrame lit).ValidLit lit := hx
-  refine ⟨(assign_isTrue hsz hx' lit).mpr (Or.inl rfl), ?_⟩
-  rw [assign_lvl hsz hx' lit, ite_eq_left rfl]
-  show 0 < (s.level + 1).toNat
-  rw [UInt32.toNat_add]; simp; omega
-
-theorem luckyAssume_true {Φ : (Nat → Bool) → Prop} {s : Solver} (h : SearchInv Φ s) {lit : Lit} :
-    ∀ t, s.luckyAssume lit = some t → t.IsTrue lit ∧ 0 < t.lvl lit := by
-  intro t ht
-  unfold luckyAssume at ht
-  split at ht
-  · rename_i hc
-    cases ht
-    simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hc
-    exact internalAssume_true h.inv (UInt32.lt_iff_toNat_lt.mp hc.1.1)
-  · cases ht
 
 /-- A literal true above the root level has an active variable. -/
 theorem act_of_true {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInvA Φ s) (ha : ActInv s) {x : Lit}
@@ -239,7 +357,8 @@ theorem level_succ_pos {Φ : (Nat → Bool) → Prop} {t : Solver} (h : SInv Φ 
 theorem luckyFlip_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} (hA : AStepPre Φ s c)
     (hinc : s.inconsistent = true → ¬ ∃ β, Φ β) (himp : ImportOK s)
     (hmk : MarksClean s) (hll : LLOK s) (hact : ActInv s) (hx : XInv s)
-    (hl : 1 < s.level) (first : Lit) (hfa : actF s.flags (IDX first).toNat = true) :
+    (hl : 1 < s.level) (first : Lit) (hfa : actF s.flags (IDX first).toNat = true)
+    (hE : LvlExact s) (hft : s.IsTrue first) (hfl : s.lvl first = s.level.toNat) :
     LStepOut Φ s (s.luckyFlip first) := by
   unfold luckyFlip
   dsimp only
@@ -247,71 +366,84 @@ theorem luckyFlip_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} (h
   have hlt : s.level - 1 < s.level := by
     rw [UInt32.lt_iff_toNat_lt, UInt32.toNat_sub_of_le _ _ (UInt32.le_iff_toNat_le.mpr (by simp; omega))]
     simp; omega
-  obtain ⟨t1, t2, _, _, t5, t6, t7⟩ := backtrackConflict_spec hA hinc himp hmk hll hact hx hlt
-  have hfl : (s.backtrackWithoutUpdatingPhases (s.level - 1)).flags = s.flags := by
+  have hlt1 : (s.level - 1).toNat = s.level.toNat - 1 := by
+    rw [UInt32.toNat_sub_of_le _ _ (UInt32.le_iff_toNat_le.mpr (by simp; omega))]; simp
+  have hI := backtrackConflict_luckyI hA hlt hE
+  obtain ⟨t1, t2, t3, t4, t5, t6, t7⟩ := backtrackConflict_spec hA hinc himp hmk hll hact hx hlt
+  have hvf : s.ValidLit first := hA.cpre.inv.rsizes.valid hft
+  have hfl' : (s.backtrackWithoutUpdatingPhases (s.level - 1)).flags = s.flags ∧
+      (s.backtrackWithoutUpdatingPhases (s.level - 1)).lvl first = s.lvl first := by
     obtain ⟨P, hPle, hPinv⟩ := hA.cpre.wi
     obtain ⟨_, _, _, _, b5⟩ := backtrack_specA hA.cpre.inv hA.cpre.stale hlt (P := P) hPinv
       (hPle _ (List.getElem_mem _))
-    exact b5.flags
-  generalize s.backtrackWithoutUpdatingPhases (s.level - 1) = t at t1 t2 t5 t6 t7 hfl
-  have ha := luckyAssume_spec t1 (lit := NOT first) (fun _ => by unfold nvF; rw [IDX_NOT, hfl, hfa]; rfl)
-  generalize t.luckyAssume (NOT first) = A at ha
-  cases A with
-  | none => exact LStepOut.zeroF (notPorted_flagged _)
-  | some u =>
-    obtain ⟨u1, u2, _, u4, u5, u6, u7⟩ := ha u rfl
-    dsimp only
-    have hu0 : u.level ≠ 0 := by
-      have := level_succ_pos t1.inv; rw [← u4] at this; intro e; rw [e] at this; exact absurd this (by decide)
-    have mI := probingProp_irrMonoI u1 (Or.inl hu0)
-    obtain ⟨m, hn, hc⟩ := probingProp_spec u1
-    have hlev := probingPropagate_level u1
-    generalize u.probingPropagate none true = R at m hn hc hlev mI
-    obtain ⟨v, d⟩ := R
-    have m0 : IrrMonoI s u := (IrrMonoI.of_eq' t2 t5 t6 t7).trans (IrrMonoI.of_eq' u2 u5 u6 u7)
-    cases d with
-    | none =>
-      obtain ⟨v1, -⟩ := hn rfl
-      exact LStepOut.none v1 (m0.trans mI)
-    | some d =>
-      obtain ⟨a, ai, aim, amk, all, aac, ax⟩ := hc d rfl
-      have hv0 : (0 : UInt32) < v.level := by rw [hlev, u4]; exact level_succ_pos t1.inv
-      obtain ⟨w1, w2, _, _, w5, w6, w7⟩ := backtrackConflict_spec a ai aim amk all aac ax hv0
-      exact LStepOut.zeroI w1 ((m0.trans mI).trans (IrrMonoI.of_eq' w2 w5 w6 w7))
+    exact ⟨b5.flags, by unfold lvl; rw [b5.aLevel]⟩
+  generalize s.backtrackWithoutUpdatingPhases (s.level - 1) = t at t1 t2 t3 t4 t5 t6 t7 hI hfl'
+  obtain ⟨hflg, hlvt⟩ := hfl'
+  have hxN : t.ValidLit (NOT first) := by unfold ValidLit at hvf ⊢; rw [IDX_NOT, t4]; exact hvf
+  have hun : ¬ t.IsTrue (NOT first) ∧ ¬ t.IsFalse (NOT first) := by
+    have key : ¬ t.IsTrue first := by
+      intro ht; have := t1.inv.levelOK.trueLe _ ht; rw [hlvt, hfl, t3, hlt1] at this; omega
+    refine ⟨fun ht => ?_, fun hf => key (by have := (t1.inv.core.valCons first).1.mpr hf; exact this)⟩
+    have := t1.inv.levelOK.trueLe _ ht
+    rw [t1.inv.core.lvlVar, hlvt, hfl, t3, hlt1] at this; omega
+  obtain ⟨u1, u2, _, u4, u5, u6, u7, uE, -, -⟩ := luckyAssume_spec t1 hI hxN hun
+    (by unfold nvF; rw [IDX_NOT, hflg, hfa]; rfl)
+  generalize t.internalAssume (NOT first) = u at u1 u2 u4 u5 u6 u7 uE
+  have hu0 : u.level ≠ 0 := by
+    have := level_succ_pos t1.inv; rw [← u4] at this; intro e; rw [e] at this; exact absurd this (by decide)
+  have mI := probingProp_irrMonoI u1 (Or.inl hu0)
+  have vE := probingProp_lvlExact u1 uE
+  obtain ⟨m, hn, hc⟩ := probingProp_spec u1
+  have hlev := probingPropagate_level u1
+  generalize u.probingPropagate none true = R at m hn hc hlev mI vE
+  obtain ⟨v, d⟩ := R
+  have m0 : IrrMonoI s u := (IrrMonoI.of_eq' t2 t5 t6 t7).trans (IrrMonoI.of_eq' u2 u5 u6 u7)
+  cases d with
+  | none =>
+    obtain ⟨v1, vp⟩ := hn rfl
+    exact LStepOut.none v1 (m0.trans mI) ⟨vp, vE⟩
+  | some d =>
+    obtain ⟨a, ai, aim, amk, all, aac, ax⟩ := hc d rfl
+    have hv0 : (0 : UInt32) < v.level := by rw [hlev, u4]; exact level_succ_pos t1.inv
+    obtain ⟨w1, w2, w3, _, w5, w6, w7⟩ := backtrackConflict_spec a ai aim amk all aac ax hv0
+    exact LStepOut.zeroI w1 ((m0.trans mI).trans (IrrMonoI.of_eq' w2 w5 w6 w7))
+      (backtrackConflict_luckyI a hv0 vE) w3
 
-theorem luckyFailedRoot_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (h : SearchInv Φ s) :
+theorem luckyFailedRoot_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (h : SearchInv Φ s) (h0 : s.level = 0) :
     LStepOut Φ s s.luckyFailedRoot := by
   unfold luckyFailedRoot
   obtain ⟨m, hn, hc⟩ := probingProp_spec h
   have mI : (s.probingPropagate none true).2 = none → IrrMonoI s (s.probingPropagate none true).1 :=
     fun e => probingProp_irrMonoI h (Or.inr e)
-  generalize s.probingPropagate none true = R at m hn hc mI
+  have hlev := probingPropagate_level h
+  have hinc : ∀ d, (s.probingPropagate none true).2 = some d → (s.probingPropagate none true).1.inconsistent = true := by
+    intro d hd
+    obtain ⟨e1, e2, _, _⟩ := probingPropagate_sf s
+    have sp := searchPropagate_spec h.inv h.invS
+    rw [e1] at hd
+    obtain ⟨-, -, -, -, h5, -⟩ := sp.some d hd
+    rw [Flg.inconsistent e2.flg]; exact h5 (by rw [sp.level, h0])
+  generalize s.probingPropagate none true = R at m hn hc mI hlev hinc
   obtain ⟨v, d⟩ := R
   cases d with
   | none =>
-    obtain ⟨v1, -⟩ := hn rfl
-    exact LStepOut.none v1 (mI rfl)
+    obtain ⟨v1, vp⟩ := hn rfl
+    exact LStepOut.none v1 (mI rfl) ⟨vp, lvlExact_level0 v1.inv.levelOK (by rw [hlev, h0])⟩
   | some d =>
-    obtain ⟨a, ai, aim, amk, all, aac, ax⟩ := hc d rfl
-    obtain ⟨a1, _, _⟩ := searchAnalyze_spec a ai aim amk all aac ax
-    dsimp only
-    generalize v.analyze d = A at a1
-    obtain ⟨r, w⟩ := A
-    dsimp only at a1 ⊢
-    by_cases hr : r = 20
-    · rw [ite_eq_left (by simp [hr])]; exact LStepOut.twenty (a1 hr)
-    · rw [ite_eq_right (by simpa using hr)]; exact LStepOut.zeroF (notPorted_flagged _)
+    obtain ⟨-, ai, -⟩ := hc d rfl
+    exact LStepOut.twenty (ai (hinc d rfl))
 
 theorem luckyFailed_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} (hA : AStepPre Φ s c)
     (hinc : s.inconsistent = true → ¬ ∃ β, Φ β) (himp : ImportOK s)
-    (hmk : MarksClean s) (hll : LLOK s) (hact : ActInv s) (hx : XInv s) :
+    (hmk : MarksClean s) (hll : LLOK s) (hact : ActInv s) (hx : XInv s) (hl1 : s.level = 1) :
     LStepOut Φ s (s.luckyFailed c) := by
   unfold luckyFailed
   obtain ⟨a1, a2, a3⟩ := searchAnalyze_spec hA hinc himp hmk hll hact hx
   have a0 := analyze_spec hA hinc
-  generalize s.analyze c = A at a0 a1 a2 a3
+  have aL := analyze_level1 hA hl1
+  generalize s.analyze c = A at a0 a1 a2 a3 aL
   obtain ⟨r, w⟩ := A
-  dsimp only at a0 a1 a2 a3 ⊢
+  dsimp only at a0 a1 a2 a3 aL ⊢
   by_cases hr : r = 20
   · rw [ite_eq_left (by simp [hr])]; exact LStepOut.twenty (a1 hr)
   rw [ite_eq_right (by simpa using hr)]
@@ -327,7 +459,7 @@ theorem luckyFailed_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} 
   rw [ite_eq_right hf]
   rcases a3 h0 with hfl | ⟨w1, w2, w3⟩
   · exfalso; apply hf; rcases hfl with e | e | e <;> simp [e]
-  · have := luckyFailedRoot_spec w1
+  · have := luckyFailedRoot_spec w1 (aL h0)
     have wo : w.options = s.options := by
       rcases a0.2.2 h0 with e | e | e
       · exact absurd (by simp [e]) hf
@@ -339,86 +471,100 @@ theorem luckyFailed_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} 
       · exact absurd (by simp [e]) hf
       · exact e.stable
     have wI : IrrMonoI s w := ⟨w2, fun _ => w3, wo, wst⟩
-    exact ⟨fun e => by obtain ⟨x, z⟩ := this.1 e; exact ⟨x, wI.trans z⟩, this.2.1, this.2.2.1,
+    exact ⟨fun e => by obtain ⟨x, z, y⟩ := this.1 e; exact ⟨x, wI.trans z, y⟩, this.2.1, this.2.2.1,
       fun e => by
-        rcases this.2.2.2 e with h' | ⟨x, y⟩
+        rcases this.2.2.2 e with h' | ⟨x, y, z⟩
         · exact Or.inl h'
-        · exact Or.inr ⟨x, wI.trans y⟩⟩
+        · exact Or.inr ⟨x, wI.trans y, z⟩⟩
 
 theorem luckyConflict_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} (hA : AStepPre Φ s c)
     (hinc : s.inconsistent = true → ¬ ∃ β, Φ β) (himp : ImportOK s)
-    (hmk : MarksClean s) (hll : LLOK s) (hact : ActInv s) (hx : XInv s) (first : Lit) (hfa : actF s.flags (IDX first).toNat = true) :
+    (hmk : MarksClean s) (hll : LLOK s) (hact : ActInv s) (hx : XInv s) (first : Lit)
+    (hfa : actF s.flags (IDX first).toNat = true) (hE : LvlExact s) (hft : s.IsTrue first)
+    (hfl : s.lvl first = s.level.toNat) (hpos : 0 < s.level.toNat) :
     LStepOut Φ s (s.luckyConflict first c) := by
   unfold luckyConflict
   split
-  · exact luckyFlip_spec hA hinc himp hmk hll hact hx ‹_› first hfa
-  · exact luckyFailed_spec hA hinc himp hmk hll hact hx
+  · exact luckyFlip_spec hA hinc himp hmk hll hact hx ‹_› first hfa hE hft hfl
+  · rename_i hn
+    have : s.level = 1 := by
+      apply UInt32.toNat_inj.mp
+      have := (not_congr UInt32.lt_iff_toNat_lt).mp hn; simp at this; simp; omega
+    exact luckyFailed_spec hA hinc himp hmk hll hact hx this
 
 theorem LStepOut.trans_left {Φ : (Nat → Bool) → Prop} {s t : Solver} {r : Option UInt32 × Solver}
     (m : IrrMonoI s t) (h : LStepOut Φ t r) : LStepOut Φ s r :=
-  ⟨fun e => by obtain ⟨x, z⟩ := h.1 e; exact ⟨x, m.trans z⟩, h.2.1, h.2.2.1, fun e => by
-    rcases h.2.2.2 e with h' | ⟨x, y⟩
+  ⟨fun e => by obtain ⟨x, z, y⟩ := h.1 e; exact ⟨x, m.trans z, y⟩, h.2.1, h.2.2.1, fun e => by
+    rcases h.2.2.2 e with h' | ⟨x, y, z⟩
     · exact Or.inl h'
-    · exact Or.inr ⟨x, m.trans y⟩⟩
+    · exact Or.inr ⟨x, m.trans y, z⟩⟩
 
-theorem luckyStep_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (h : SearchInv Φ s) (eidx : Nat) (fp : Bool) :
-    LStepOut Φ s (s.luckyStep eidx fp) := by
+theorem luckyStep_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (h : SearchInv Φ s) (hI : LuckyI s)
+    (eidx : Nat) (fp : Bool) : LStepOut Φ s (s.luckyStep eidx fp) := by
   unfold luckyStep
   dsimp only
   split
-  · exact LStepOut.none h (IrrMonoI.refl _)
+  · exact LStepOut.none h (IrrMonoI.refl _) hI
   split
-  · exact LStepOut.none h (IrrMonoI.refl _)
+  · exact LStepOut.none h (IrrMonoI.refl _) hI
   split
-  · exact LStepOut.none h (IrrMonoI.refl _)
+  · exact LStepOut.none h (IrrMonoI.refl _) hI
   rename_i hna
   split
-  · exact LStepOut.none h (IrrMonoI.refl _)
+  · exact LStepOut.none h (IrrMonoI.refl _) hI
+  rename_i hval
+  have hval' : s.value (s.importLit.get! eidx) = 0 := by simpa using hval
   have hidx : IDX (if fp then s.importLit.get! eidx else NOT (s.importLit.get! eidx)) = IDX (s.importLit.get! eidx) := by
     split
     · rfl
     · exact IDX_NOT _
   have hia : actF s.flags (IDX (s.importLit.get! eidx)).toNat = true := by simpa [isActive, varFlags, actF] using hna
-  have ha := luckyAssume_spec h (lit := if fp then s.importLit.get! eidx else NOT (s.importLit.get! eidx))
-    (fun _ => by unfold nvF; rw [hidx, hia]; rfl)
-  have hT := luckyAssume_true h (lit := if fp then s.importLit.get! eidx else NOT (s.importLit.get! eidx))
-  generalize s.luckyAssume (if fp then s.importLit.get! eidx else NOT (s.importLit.get! eidx)) = A at ha hT
-  cases A with
-  | none => exact LStepOut.zeroF (notPorted_flagged _)
-  | some u =>
-    obtain ⟨u1, u2, _, u4, u5, u6, u7⟩ := ha u rfl
-    obtain ⟨uT, uL⟩ := hT u rfl
-    dsimp only
-    have hu0 : u.level ≠ 0 := by
-      have := level_succ_pos h.inv; rw [← u4] at this; intro e; rw [e] at this; exact absurd this (by decide)
-    have mI := probingProp_irrMonoI u1 (Or.inl hu0)
-    obtain ⟨m, hn, hc⟩ := probingProp_spec u1
-    have hpe := probingProp_persist u1 _ uT
-    generalize u.probingPropagate none true = R at m hn hc mI hpe
-    obtain ⟨v, d⟩ := R
-    cases d with
-    | none =>
-      obtain ⟨v1, -⟩ := hn rfl
-      exact LStepOut.none v1 ((IrrMonoI.of_eq' u2 u5 u6 u7).trans mI)
-    | some d =>
-      obtain ⟨a, ai, aim, amk, all, aac, ax⟩ := hc d rfl
-      have hfa := act_of_true a.cpre.inv aac hpe.1 (by rw [hpe.2]; exact uL)
-      exact (luckyConflict_spec a ai aim amk all aac ax _ hfa).trans_left ((IrrMonoI.of_eq' u2 u5 u6 u7).trans mI)
+  have hvx : s.ValidLit (if fp then s.importLit.get! eidx else NOT (s.importLit.get! eidx)) := by
+    unfold ValidLit; rw [hidx]; exact h.act.core.bound _ hia
+  obtain ⟨u1, u2, _, u4, u5, u6, u7, uE, uT, uL⟩ := luckyAssume_spec h hI hvx
+    (unassigned_of_value h.inv.core hval' fp) (by unfold nvF; rw [hidx, hia]; rfl)
+  generalize s.internalAssume (if fp then s.importLit.get! eidx else NOT (s.importLit.get! eidx)) = u
+    at u1 u2 u4 u5 u6 u7 uE uT uL
+  have hu0 : u.level ≠ 0 := by
+    have := level_succ_pos h.inv; rw [← u4] at this; intro e; rw [e] at this; exact absurd this (by decide)
+  have uL' : u.lvl (if fp then s.importLit.get! eidx else NOT (s.importLit.get! eidx)) = u.level.toNat := by
+    rw [uL, u4, UInt32.toNat_add]; have := h.inv.level_small; simp; omega
+  have mI := probingProp_irrMonoI u1 (Or.inl hu0)
+  have vE := probingProp_lvlExact u1 uE
+  have hlev := probingPropagate_level u1
+  obtain ⟨m, hn, hc⟩ := probingProp_spec u1
+  have hpe := probingProp_persist u1 _ uT
+  generalize u.probingPropagate none true = R at m hn hc mI hpe vE hlev
+  obtain ⟨v, d⟩ := R
+  cases d with
+  | none =>
+    obtain ⟨v1, vp⟩ := hn rfl
+    exact LStepOut.none v1 ((IrrMonoI.of_eq' u2 u5 u6 u7).trans mI) ⟨vp, vE⟩
+  | some d =>
+    obtain ⟨a, ai, aim, amk, all, aac, ax⟩ := hc d rfl
+    have hpos : 0 < v.level.toNat := by
+      dsimp only at hlev; rw [hlev]; have := UInt32.lt_iff_toNat_lt.mp (level_succ_pos h.inv); rw [← u4] at this
+      simpa using this
+    have hfa := act_of_true a.cpre.inv aac hpe.1 (by rw [hpe.2, uL']; dsimp only at hlev; rw [← hlev]; exact hpos)
+    exact (luckyConflict_spec a ai aim amk all aac ax _ hfa vE hpe.1
+      (by rw [hpe.2, uL']; dsimp only at hlev; rw [hlev]) hpos).trans_left ((IrrMonoI.of_eq' u2 u5 u6 u7).trans mI)
 
 /-- The outcome of a lucky phase. -/
 def LSatOut (Φ : (Nat → Bool) → Prop) (s : Solver) (r : UInt32 × Solver) : Prop :=
-  (r.1 = 10 → SearchInv Φ r.2 ∧ IrrMonoI s r.2) ∧ (r.1 = 20 → ¬ ∃ β, Φ β) ∧
-  (r.1 = 0 → Flagged r.2 ∨ (SearchInv Φ r.2 ∧ IrrMonoI s r.2)) ∧ (r.1 = 0 ∨ r.1 = 10 ∨ r.1 = 20)
+  (r.1 = 10 → SearchInv Φ r.2 ∧ IrrMonoI s r.2 ∧ LuckyI r.2) ∧ (r.1 = 20 → ¬ ∃ β, Φ β) ∧
+  (r.1 = 0 → Flagged r.2 ∨ (SearchInv Φ r.2 ∧ IrrMonoI s r.2 ∧ LuckyI r.2 ∧ r.2.level = 0)) ∧
+  (r.1 = 0 ∨ r.1 = 10 ∨ r.1 = 20)
 
 theorem LSatOut.trans_left {Φ : (Nat → Bool) → Prop} {s t : Solver} {r : UInt32 × Solver}
     (m : IrrMonoI s t) (h : LSatOut Φ t r) : LSatOut Φ s r :=
-  ⟨fun e => by obtain ⟨x, z⟩ := h.1 e; exact ⟨x, m.trans z⟩, h.2.1, fun e => by
-    rcases h.2.2.1 e with h' | ⟨x, y⟩
+  ⟨fun e => by obtain ⟨x, z, y⟩ := h.1 e; exact ⟨x, m.trans z, y⟩, h.2.1, fun e => by
+    rcases h.2.2.1 e with h' | ⟨x, y, z⟩
     · exact Or.inl h'
-    · exact Or.inr ⟨x, m.trans y⟩, h.2.2.2⟩
+    · exact Or.inr ⟨x, m.trans y, z⟩, h.2.2.2⟩
 
 theorem luckySatLoop_spec {Φ : (Nat → Bool) → Prop} (fw fp : Bool) (n : Nat) :
-    ∀ (s : Solver) (k : Nat), (Flagged s ∨ SearchInv Φ s) → LSatOut Φ s (luckySatLoop fw fp n s k) := by
+    ∀ (s : Solver) (k : Nat), (Flagged s ∨ (SearchInv Φ s ∧ LuckyI s)) →
+      LSatOut Φ s (luckySatLoop fw fp n s k) := by
   intro s k
   fun_induction luckySatLoop fw fp n s k with
   | case1 s k hf =>
@@ -431,11 +577,11 @@ theorem luckySatLoop_spec {Φ : (Nat → Bool) → Prop} (fw fp : Bool) (n : Nat
     · exact Or.inr (Or.inr e)
   | case2 s k hf hk eidx r s' hst =>
     intro h
-    have h' : SearchInv Φ s := by
+    have h' : SearchInv Φ s ∧ LuckyI s := by
       rcases h with e | e
       · exfalso; apply hf; rcases e with e | e | e <;> simp [e]
       · exact e
-    have := luckyStep_spec h' eidx fp
+    have := luckyStep_spec h'.1 h'.2 eidx fp
     rw [hst] at this
     obtain ⟨o1, o2, o3, o4⟩ := this
     refine ⟨fun e => ?_, fun e => o2 (by simp at e; simp [e]), fun e => o4 (by simp at e; simp [e]), ?_⟩
@@ -445,49 +591,57 @@ theorem luckySatLoop_spec {Φ : (Nat → Bool) → Prop} (fw fp : Bool) (n : Nat
       · exact Or.inr (Or.inr e')
   | case3 s k hf hk eidx s' hst ih =>
     intro h
-    have h' : SearchInv Φ s := by
+    have h' : SearchInv Φ s ∧ LuckyI s := by
       rcases h with e | e
       · exfalso; apply hf; rcases e with e | e | e <;> simp [e]
       · exact e
-    have := luckyStep_spec h' eidx fp
+    have := luckyStep_spec h'.1 h'.2 eidx fp
     rw [hst] at this
-    obtain ⟨h1, m⟩ := this.1 rfl
-    exact (ih (Or.inr h1)).trans_left m
+    obtain ⟨h1, m, hI⟩ := this.1 rfl
+    exact (ih (Or.inr ⟨h1, hI⟩)).trans_left m
   | case4 s k hf hk =>
     intro h
-    have h' : SearchInv Φ s := by
+    have h' : SearchInv Φ s ∧ LuckyI s := by
       rcases h with e | e
       · exfalso; apply hf; rcases e with e | e | e <;> simp [e]
       · exact e
-    exact ⟨fun _ => ⟨h', IrrMonoI.refl _⟩, fun e => by simp at e, fun e => by simp at e, Or.inr (Or.inl rfl)⟩
+    exact ⟨fun _ => ⟨h'.1, IrrMonoI.refl _, h'.2⟩, fun e => by simp at e, fun e => by simp at e,
+      Or.inr (Or.inl rfl)⟩
 
 theorem luckyAssignLoop_spec {Φ : (Nat → Bool) → Prop} (pos : Bool) (n : Nat) :
-    ∀ (s : Solver) (i : Nat), SearchInv Φ s →
+    ∀ (s : Solver) (i : Nat), SearchInv Φ s → LuckyI s →
       (luckyAssignLoop pos n s i).notPorted = true ∨
-      (SearchInv Φ (luckyAssignLoop pos n s i) ∧ IrrMonoI s (luckyAssignLoop pos n s i)) := by
+      (SearchInv Φ (luckyAssignLoop pos n s i) ∧ IrrMonoI s (luckyAssignLoop pos n s i) ∧
+        LuckyI (luckyAssignLoop pos n s i)) := by
   intro s i
   fun_induction luckyAssignLoop pos n s i with
   | case1 s i hi idx hact ih => exact ih
   | case2 s i hi idx hact hval ih => exact ih
-  | case3 s i hi idx hact hval hA => intro _; left; rfl
-  | case4 s i hi idx hact hval u hA v c hP =>
-    intro _; left; rfl
-  | case5 s i hi idx hact hval u hA v hP ih =>
-    intro h
+  | case3 s i hi idx hact hval u hP =>
+    intro _ _; left; rfl
+  | case4 s i hi idx hact hval s1 s' hP0 ih =>
+    intro h hI
+    have hP : (s.internalAssume (if pos then LIT idx else NOT (LIT idx))).probingPropagate none true = (s', none) :=
+      hP0
     have hia : actF s.flags idx.toNat = true := by simpa [isActive, varFlags, actF] using hact
     have hsm : idx.toNat < 2 ^ 31 := by have := h.act.core.bound _ hia; have := h.inv.ws.varsBound; omega
-    obtain ⟨u1, u2, _, _, u5, u6, u7⟩ := luckyAssume_spec h (fun _ => by
-      unfold nvF; split
-      · rw [IDX_LIT_toNat _ hsm, hia]; rfl
-      · rw [IDX_NOT, IDX_LIT_toNat _ hsm, hia]; rfl) u hA
+    have hidx : (IDX (if pos then LIT idx else NOT (LIT idx))).toNat = idx.toNat := by
+      split
+      · rw [IDX_LIT_toNat _ hsm]
+      · rw [IDX_NOT, IDX_LIT_toNat _ hsm]
+    have hval' : s.value (LIT idx) = 0 := by simpa using hval
+    obtain ⟨u1, u2, _, _, u5, u6, u7, uE, -, -⟩ := luckyAssume_spec h hI
+      (by unfold ValidLit; rw [hidx]; exact h.act.core.bound _ hia)
+      (unassigned_of_value h.inv.core hval' pos) (by unfold nvF; rw [hidx, hia]; rfl)
     have mI := probingProp_irrMonoI u1 (Or.inr (by rw [hP]))
+    have vE := probingProp_lvlExact u1 uE
     obtain ⟨m, hn, _⟩ := probingProp_spec u1
-    rw [hP] at m hn mI
-    obtain ⟨v1, -⟩ := hn rfl
-    rcases ih v1 with e | ⟨w1, w2⟩
+    rw [hP] at m hn mI vE
+    obtain ⟨v1, vp⟩ := hn rfl
+    rcases ih v1 ⟨vp, vE⟩ with e | ⟨w1, w2, w3⟩
     · exact Or.inl e
-    · exact Or.inr ⟨w1, ((IrrMonoI.of_eq' u2 u5 u6 u7).trans mI).trans w2⟩
-  | case6 s i hi => intro h; exact Or.inr ⟨h, IrrMonoI.refl _⟩
+    · exact Or.inr ⟨w1, ((IrrMonoI.of_eq' u2 u5 u6 u7).trans mI).trans w2, w3⟩
+  | case5 s i hi => intro h hI; exact Or.inr ⟨h, IrrMonoI.refl _, hI⟩
 
 end Solver
 end LeanKissat
@@ -495,56 +649,74 @@ end LeanKissat
 namespace LeanKissat
 namespace Solver
 
-theorem luckyAssignPhase_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (h : SearchInv Φ s) :
-    (s.luckyAssignPhase.2.notPorted = true ∨ (SearchInv Φ s.luckyAssignPhase.2 ∧ IrrMonoI s s.luckyAssignPhase.2)) ∧
-    (s.luckyAssignPhase.1 = 0 ∨ s.luckyAssignPhase.1 = 10) := by
+theorem luckyAssignPhase_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (h : SearchInv Φ s) (hI : LuckyI s) :
+    (s.luckyAssignPhase.2.notPorted = true ∨
+      (SearchInv Φ s.luckyAssignPhase.2 ∧ IrrMonoI s s.luckyAssignPhase.2 ∧ LuckyI s.luckyAssignPhase.2)) ∧
+    (s.luckyAssignPhase.1 = 0 ∨ s.luckyAssignPhase.1 = 10) ∧
+    (s.luckyAssignPhase.1 = 0 → s.luckyAssignPhase.2.notPorted = false → s.luckyAssignPhase.2 = s) := by
   unfold luckyAssignPhase
-  have key : ∀ (b : Bool) (u : Solver), SearchInv Φ u →
-      ((u.luckyAssignAll b).notPorted = true ∨ (SearchInv Φ (u.luckyAssignAll b) ∧ IrrMonoI u (u.luckyAssignAll b))) :=
-    fun b u hu => luckyAssignLoop_spec b u.vars.toNat u 0 hu
+  have key : ∀ (b : Bool) (u : Solver), SearchInv Φ u → LuckyI u →
+      ((u.luckyAssignAll b).notPorted = true ∨
+        (SearchInv Φ (u.luckyAssignAll b) ∧ IrrMonoI u (u.luckyAssignAll b) ∧ LuckyI (u.luckyAssignAll b))) :=
+    fun b u hu hu' => luckyAssignLoop_spec b u.vars.toNat u 0 hu hu'
   have h1 : ((if s.noAllNegativeClauses then ((if (s.luckyAssignAll true).notPorted then 0 else 10 : UInt32),
       s.luckyAssignAll true) else (0, s)).2.notPorted = true ∨
       (SearchInv Φ (if s.noAllNegativeClauses then ((if (s.luckyAssignAll true).notPorted then 0 else 10 : UInt32),
         s.luckyAssignAll true) else (0, s)).2 ∧
        IrrMonoI s (if s.noAllNegativeClauses then ((if (s.luckyAssignAll true).notPorted then 0 else 10 : UInt32),
+        s.luckyAssignAll true) else (0, s)).2 ∧
+       LuckyI (if s.noAllNegativeClauses then ((if (s.luckyAssignAll true).notPorted then 0 else 10 : UInt32),
         s.luckyAssignAll true) else (0, s)).2)) ∧
       ((if s.noAllNegativeClauses then ((if (s.luckyAssignAll true).notPorted then 0 else 10 : UInt32),
         s.luckyAssignAll true) else (0, s)).1 = 0 ∨
        (if s.noAllNegativeClauses then ((if (s.luckyAssignAll true).notPorted then 0 else 10 : UInt32),
-        s.luckyAssignAll true) else (0, s)).1 = 10) := by
+        s.luckyAssignAll true) else (0, s)).1 = 10) ∧
+      ((if s.noAllNegativeClauses then ((if (s.luckyAssignAll true).notPorted then 0 else 10 : UInt32),
+        s.luckyAssignAll true) else (0, s)).1 = 0 →
+       (if s.noAllNegativeClauses then ((if (s.luckyAssignAll true).notPorted then 0 else 10 : UInt32),
+        s.luckyAssignAll true) else (0, s)).2.notPorted = false →
+       (if s.noAllNegativeClauses then ((if (s.luckyAssignAll true).notPorted then 0 else 10 : UInt32),
+        s.luckyAssignAll true) else (0, s)).2 = s) := by
     split
-    · exact ⟨key true s h, by dsimp only; split <;> simp⟩
-    · exact ⟨Or.inr ⟨h, IrrMonoI.refl _⟩, Or.inl rfl⟩
+    · refine ⟨key true s h hI, by dsimp only; split <;> simp, ?_⟩
+      dsimp only
+      intro e1 e2
+      rw [e2] at e1; simp at e1
+    · exact ⟨Or.inr ⟨h, IrrMonoI.refl _, hI⟩, Or.inl rfl, fun _ _ => rfl⟩
   generalize (if s.noAllNegativeClauses then ((if (s.luckyAssignAll true).notPorted then 0 else 10 : UInt32),
       s.luckyAssignAll true) else (0, s)) = R at h1
   obtain ⟨res, u⟩ := R
-  obtain ⟨h2, h3⟩ := h1
-  dsimp only at h2 h3 ⊢
+  obtain ⟨h2, h3, h4⟩ := h1
+  dsimp only at h2 h3 h4 ⊢
   split
   · rename_i hc
     simp only [Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true'] at hc
-    rcases h2 with e | ⟨u1, u2⟩
+    rcases h2 with e | ⟨u1, u2, u3⟩
     · rw [hc.1.2] at e; simp at e
-    · refine ⟨?_, by split <;> simp⟩
-      rcases key false u u1 with e | ⟨v1, v2⟩
-      · exact Or.inl e
-      · exact Or.inr ⟨v1, u2.trans v2⟩
-  · exact ⟨h2, h3⟩
+    · refine ⟨?_, by split <;> simp, ?_⟩
+      · rcases key false u u1 u3 with e | ⟨v1, v2, v3⟩
+        · exact Or.inl e
+        · exact Or.inr ⟨v1, u2.trans v2, v3⟩
+      · intro e1 e2
+        rw [e2] at e1; simp at e1
+  · exact ⟨h2, h3, h4⟩
 
-theorem luckySatisfiable_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (h : Flagged s ∨ SearchInv Φ s)
-    (fw fp : Bool) : LSatOut Φ s (s.luckySatisfiable fw fp) := luckySatLoop_spec fw fp _ s 0 h
+theorem luckySatisfiable_spec {Φ : (Nat → Bool) → Prop} {s : Solver}
+    (h : Flagged s ∨ (SearchInv Φ s ∧ LuckyI s)) (fw fp : Bool) : LSatOut Φ s (s.luckySatisfiable fw fp) :=
+  luckySatLoop_spec fw fp _ s 0 h
 
 theorem LSatOut.chain {Φ : (Nat → Bool) → Prop} {s : Solver} {r1 : UInt32} {t : Solver}
-    (h : LSatOut Φ s (r1, t)) (f : Solver → UInt32 × Solver) (hf : ∀ t, SearchInv Φ t → LSatOut Φ t (f t))
+    (h : LSatOut Φ s (r1, t)) (f : Solver → UInt32 × Solver)
+    (hf : ∀ t, SearchInv Φ t → LuckyI t → LSatOut Φ t (f t))
     (hff : ∀ t, Flagged t → f t = (0, t)) :
     LSatOut Φ s (match (r1, t) with | (0, t) => f t | r => r) := by
   by_cases e : r1 = 0
   · subst e
     show LSatOut Φ s (f t)
-    rcases h.2.2.1 rfl with hfl | ⟨h1, m⟩
+    rcases h.2.2.1 rfl with hfl | ⟨h1, m, hI, -⟩
     · rw [hff t hfl]
       exact ⟨fun e => by simp at e, fun e => by simp at e, fun _ => Or.inl hfl, Or.inl rfl⟩
-    · exact (hf t h1).trans_left m
+    · exact (hf t h1 hI).trans_left m
   · have : (match (r1, t) with | (0, t) => f t | r => r) = (r1, t) := by
       split
       · rename_i heq; simp at heq; exact absurd heq.1 e
@@ -555,23 +727,25 @@ theorem luckySatisfiable_flagged (t : Solver) (h : Flagged t) (fw fp : Bool) : t
   unfold luckySatisfiable; rw [luckySatLoop, ite_eq_left (by rcases h with e | e | e <;> simp [e])]
 
 theorem lsat_step {Φ : (Nat → Bool) → Prop} (fw fp : Bool) (f : Solver → UInt32 × Solver)
-    (hf : ∀ t, SearchInv Φ t → LSatOut Φ t (f t)) (hff : ∀ t, Flagged t → f t = (0, t)) :
-    (∀ u, SearchInv Φ u → LSatOut Φ u (match u.luckySatisfiable fw fp with | (0, s) => f s | r => r)) ∧
+    (hf : ∀ t, SearchInv Φ t → LuckyI t → LSatOut Φ t (f t)) (hff : ∀ t, Flagged t → f t = (0, t)) :
+    (∀ u, SearchInv Φ u → LuckyI u →
+      LSatOut Φ u (match u.luckySatisfiable fw fp with | (0, s) => f s | r => r)) ∧
     (∀ u, Flagged u → (match u.luckySatisfiable fw fp with | (0, s) => f s | r => r) = (0, u)) := by
-  refine ⟨fun u hu => ?_, fun u hu => ?_⟩
-  · have h1 := luckySatisfiable_spec (Φ := Φ) (Or.inr hu) fw fp
+  refine ⟨fun u hu hu' => ?_, fun u hu => ?_⟩
+  · have h1 := luckySatisfiable_spec (Φ := Φ) (Or.inr ⟨hu, hu'⟩) fw fp
     generalize u.luckySatisfiable fw fp = R at h1
     obtain ⟨r1, t⟩ := R
     exact h1.chain f hf hff
   · rw [luckySatisfiable_flagged u hu]; exact hff u hu
 
-theorem luckySatPhases_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (h : SearchInv Φ s) :
+theorem luckySatPhases_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (h : SearchInv Φ s) (hI : LuckyI s) :
     LSatOut Φ s s.luckySatPhases := by
   have l3 := lsat_step (Φ := Φ) false false (fun y => y.luckySatisfiable false true)
-    (fun y hy => luckySatisfiable_spec (Or.inr hy) false true) (fun y hy => luckySatisfiable_flagged y hy _ _)
+    (fun y hy hy' => luckySatisfiable_spec (Or.inr ⟨hy, hy'⟩) false true)
+    (fun y hy => luckySatisfiable_flagged y hy _ _)
   have l2 := lsat_step (Φ := Φ) true true _ l3.1 l3.2
   have l1 := lsat_step (Φ := Φ) true false _ l2.1 l2.2
-  exact l1.1 s h
+  exact l1.1 s h hI
 
 end Solver
 end LeanKissat
@@ -583,24 +757,29 @@ namespace Solver
 def LuckyOut (Φ : (Nat → Bool) → Prop) (s : Solver) (r : UInt32 × Solver) : Prop :=
   (r.1 = 10 → SATState Φ s r.2) ∧ (r.1 = 20 → ¬ ∃ β, Φ β) ∧
   (r.1 = 0 → Flagged r.2 ∨ (SearchInv Φ r.2 ∧ IMono s r.2 ∧ (s.inconsistent = false → r.2.inconsistent = false) ∧
-    r.2.options = s.options ∧ r.2.stable = s.stable))
+    r.2.options = s.options ∧ r.2.stable = s.stable ∧ r.2.level = 0 ∧ r.2.propagate = r.2.trailL.length))
 
 theorem Flagged.setProbing {t : Solver} (h : Flagged t) (b : Bool) : Flagged { t with probing := b } := h
 
-theorem lucky_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (h : SearchInv Φ s) : LuckyOut Φ s s.lucky := by
+theorem lucky_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (h : SearchInv Φ s) (hp : s.propagate = s.trailL.length)
+    (h0 : s.level = 0) : LuckyOut Φ s s.lucky := by
   unfold lucky
   by_cases hi : s.inconsistent = true
-  · rw [ite_eq_left hi]; exact ⟨fun e => by simp at e, fun e => by simp at e, fun _ => Or.inr ⟨h, IMono.refl _, id, rfl, rfl⟩⟩
+  · rw [ite_eq_left hi]
+    exact ⟨fun e => by simp at e, fun e => by simp at e, fun _ => Or.inr ⟨h, IMono.refl _, id, rfl, rfl, h0, hp⟩⟩
   rw [ite_eq_right hi]
   by_cases hf : (s.overflowed || s.outOfResources || s.notPorted) = true
-  · rw [ite_eq_left hf]; exact ⟨fun e => by simp at e, fun e => by simp at e, fun _ => Or.inr ⟨h, IMono.refl _, id, rfl, rfl⟩⟩
+  · rw [ite_eq_left hf]
+    exact ⟨fun e => by simp at e, fun e => by simp at e, fun _ => Or.inr ⟨h, IMono.refl _, id, rfl, rfl, h0, hp⟩⟩
   rw [ite_eq_right hf]
   by_cases hl : (s.options.lucky == 0) = true
-  · rw [ite_eq_left hl]; exact ⟨fun e => by simp at e, fun e => by simp at e, fun _ => Or.inr ⟨h, IMono.refl _, id, rfl, rfl⟩⟩
+  · rw [ite_eq_left hl]
+    exact ⟨fun e => by simp at e, fun e => by simp at e, fun _ => Or.inr ⟨h, IMono.refl _, id, rfl, rfl, h0, hp⟩⟩
   rw [ite_eq_right hl]
-  have h0 := h.setProbing true
+  have h0' := h.setProbing true
   have m0 : IMono s { s with probing := true } := ⟨IrrMono.of_eq rfl rfl rfl, ⟨rfl, rfl, rfl⟩⟩
-  obtain ⟨a1, a2⟩ := luckyAssignPhase_spec h0
+  have hI0 : LuckyI ({ s with probing := true } : Solver) := ⟨hp, lvlExact_level0 h0'.inv.levelOK h0⟩
+  obtain ⟨a1, a2, _⟩ := luckyAssignPhase_spec h0' hI0
   dsimp only
   generalize ({ s with probing := true } : Solver).luckyAssignPhase = R at a1 a2
   obtain ⟨res, u⟩ := R
@@ -609,17 +788,18 @@ theorem lucky_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (h : SearchInv Φ
   · rw [ite_eq_left hnp]
     exact ⟨fun e => by simp at e, fun e => by simp at e, fun _ => Or.inl (Or.inr (Or.inr hnp))⟩
   rw [ite_eq_right hnp]
-  have hu : SearchInv Φ u ∧ IrrMonoI s u := by
-    rcases a1 with e | ⟨u1, u2⟩
+  have hu : SearchInv Φ u ∧ IrrMonoI s u ∧ LuckyI u := by
+    rcases a1 with e | ⟨u1, u2, u3⟩
     · exact absurd e hnp
-    · exact ⟨u1, (IrrMonoI.of_eq' m0 rfl rfl rfl).trans u2⟩
+    · exact ⟨u1, (IrrMonoI.of_eq' m0 rfl rfl rfl).trans u2, u3⟩
   have hL : LSatOut Φ u (if res == 0 then u.luckySatPhases else (res, u)) := by
     split
-    · exact luckySatPhases_spec hu.1
+    · exact luckySatPhases_spec hu.1 hu.2.2
     · rename_i hz
       have : res = 10 := by rcases a2 with e | e; simp [e] at hz; exact e
       subst this
-      exact ⟨fun _ => ⟨hu.1, IrrMonoI.refl _⟩, fun e => by simp at e, fun e => by simp at e, Or.inr (Or.inl rfl)⟩
+      exact ⟨fun _ => ⟨hu.1, IrrMonoI.refl _, hu.2.2⟩, fun e => by simp at e, fun e => by simp at e,
+        Or.inr (Or.inl rfl)⟩
   generalize (if res == 0 then u.luckySatPhases else (res, u)) = R at hL
   obtain ⟨r, v⟩ := R
   obtain ⟨l1, l2, l3, l4⟩ := hL
@@ -629,7 +809,7 @@ theorem lucky_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (h : SearchInv Φ
     exact ⟨fun e => by simp at e, fun e => by simp at e, fun _ => Or.inl (Or.inr (Or.inr rfl))⟩
   rw [ite_eq_right hc]
   refine ⟨fun e => ?_, fun e => l2 e, fun e => ?_⟩
-  · obtain ⟨v1, v2⟩ := l1 e
+  · obtain ⟨v1, v2, -⟩ := l1 e
     have hcomp : v.luckyComplete = true := by
       simp only [Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true'] at hc
       cases hv : v.luckyComplete
@@ -639,12 +819,12 @@ theorem lucky_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (h : SearchInv Φ
     simp only [Bool.and_eq_true, beq_iff_eq] at hcomp
     have hv := v1.setProbing false
     exact ⟨hv.inv, hv.invS, by show v.propagate = v.trailL.length; rw [hcomp.2, length_trailL],
-      hcomp.1, ((hu.2.trans v2).1.trans (⟨IrrMono.of_eq rfl rfl rfl, ⟨rfl, rfl, rfl⟩⟩ :
+      hcomp.1, ((hu.2.1.trans v2).1.trans (⟨IrrMono.of_eq rfl rfl rfl, ⟨rfl, rfl, rfl⟩⟩ :
         IMono v { v with probing := false })).cov hv.inv.core, hv.imp, hv.act⟩
-  · rcases l3 e with hf | ⟨v1, v2⟩
+  · rcases l3 e with hf | ⟨v1, v2, v3, v4⟩
     · exact Or.inl hf
-    · exact Or.inr ⟨v1.setProbing false, (hu.2.trans v2).1.trans ⟨IrrMono.of_eq rfl rfl rfl, ⟨rfl, rfl, rfl⟩⟩,
-        fun e => (hu.2.trans v2).2.1 e, (hu.2.trans v2).2.2.1, (hu.2.trans v2).2.2.2⟩
+    · exact Or.inr ⟨v1.setProbing false, (hu.2.1.trans v2).1.trans ⟨IrrMono.of_eq rfl rfl rfl, ⟨rfl, rfl, rfl⟩⟩,
+        fun e => (hu.2.1.trans v2).2.1 e, (hu.2.1.trans v2).2.2.1, (hu.2.1.trans v2).2.2.2, v4, v3.1⟩
 
 end Solver
 end LeanKissat

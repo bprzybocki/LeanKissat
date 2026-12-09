@@ -67,7 +67,8 @@ theorem reach_stable {s : Solver} (h : AppReach s) : s.stable = false := by
   | decisionLimit n _ ih => exact ih
 
 theorem reach_pre {s : Solver} (h : AppReach s) (hc : s.clause.size = 0) : SearchPre s :=
-  ⟨fun hnf hi => ⟨⟨_, (appReach_inv h).2 hc hnf hi⟩, reach_options h⟩, reach_stable h⟩
+  ⟨fun hnf hi => ⟨⟨_, ((appReach_inv h).2 hc hnf hi).1⟩, reach_options h, ((appReach_inv h).2 hc hnf hi).2⟩,
+    reach_stable h⟩
 
 /-- `kissat_solve` (internal.c) followed by the extension of a satisfying assignment to the
   eliminated variables (C extends lazily in `kissat_value`, see `extendIfNeeded`). -/

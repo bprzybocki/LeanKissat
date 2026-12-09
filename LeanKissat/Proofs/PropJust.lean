@@ -476,5 +476,155 @@ theorem run_all {Φ : (Nat → Bool) → Prop} {s0 : Solver} {i : Nat} {lit : Li
         (by rw [hsplit]; simp)
       simpa using this
 
+
+/-! ### Levels of the assigned literals
+
+Every literal assigned while propagating `lit` has level at least the level of `lit`: a binary
+clause assigns at the level of `lit`, a large clause at the maximum level of its other literals,
+which include the watch `NOT lit` (`kissat_assignment_level`). -/
+
+/-- The literals the run puts on the trail have level at least `m`. -/
+def LvlNew (s0 : Solver) (m : Nat) (st : PS) : Prop :=
+  ∀ p l, s0.trailL.length ≤ p → (V s0 st).trailL[p]? = some l → m ≤ (V s0 st).lvl l
+
+theorem LvlNew.init (s0 : Solver) (m : Nat) (cold : Solver) : LvlNew s0 m (PS.init s0 cold) := by
+  intro p l hp hl
+  have := (List.getElem?_eq_some_iff.mp hl).1
+  exact absurd this (by show ¬ p < s0.trailL.length; omega)
+
+theorem LvlNew.same {s0 : Solver} {m : Nat} {st st' : PS} (h : LvlNew s0 m st) (ha : st'.a = st.a) :
+    LvlNew s0 m st' := by
+  intro p l hp hl
+  have e1 : (V s0 st').trailL = (V s0 st).trailL := by simp [V, trailL, ha]
+  have e2 : (V s0 st').lvl l = (V s0 st).lvl l := by simp [V, lvl, ha]
+  rw [e1] at hl; rw [e2]; exact h p l hp hl
+
+theorem LvlNew.assign {s0 : Solver} {m : Nat} {st : PS} (h : LvlNew s0 m st) (hc : (V s0 st).Core)
+    {probing : Bool} {k : UInt32} {bb : Bool} {x : Lit} {rr : UInt32}
+    (hx : (V s0 st).ValidLit x) (hun : ¬ (V s0 st).IsTrue x ∧ ¬ (V s0 st).IsFalse x) (hk : m ≤ k.toNat) :
+    LvlNew s0 m { st with a := st.a.assign probing k bb x rr } := by
+  intro p l hp hl
+  rw [V_withAssign] at hl ⊢
+  rw [assign_trailL] at hl
+  rw [assign_lvl hc.sizes hx]
+  by_cases hpl : p < (V s0 st).trailL.length
+  · rw [List.getElem?_append_left hpl] at hl
+    have hlt : (V s0 st).IsTrue l := hc.trailTrue l (List.mem_of_getElem? hl)
+    have hne : IDX l ≠ IDX x := by
+      intro e
+      rcases (IDX_eq_iff l x).mp e with e | e
+      · subst e; exact hun.1 hlt
+      · subst e
+        have := (hc.valCons (NOT x)).1.mp hlt
+        rw [NOT_NOT] at this; exact hun.2 this
+    rw [ite_eq_right_iff.mpr (fun e => absurd e hne)]; exact h p l hp hl
+  · have hlen := (List.getElem?_eq_some_iff.mp hl).1
+    simp only [List.length_append, List.length_singleton] at hlen
+    have hpe : p = (V s0 st).trailL.length := by omega
+    subst hpe
+    rw [List.getElem?_append_right (Nat.le_refl _)] at hl
+    simp only [Nat.sub_self, List.getElem?_cons_zero, Option.some.injEq] at hl
+    subst hl
+    rw [ite_eq_left rfl]; exact hk
+
+theorem lvlNew_step {s0 : Solver} {i : Nat} {lit : Lit} {st : PS} {done rest : List WEntry} {e : WEntry}
+    (H : StepHyp s0 i lit st done rest e false) (hl : LvlNew s0 (s0.lvl lit) st) (probing jump : Bool)
+    {lv : UInt32} (hlv : lv.toNat = s0.lvl lit) :
+    LvlNew s0 (s0.lvl lit) (PS.step probing jump lv (NOT lit) st e) := by
+  cases e with
+  | bin b =>
+    have hbw : s0.BinWatched (NOT lit) b := H.mem
+    obtain ⟨_, _, hvb, _⟩ := H.ctx.ws.bin _ _ hbw
+    unfold PS.step
+    simp only
+    split
+    · exact hl.same rfl
+    split
+    · exact hl.same rfl
+    rename_i h1 h2
+    have hun : ¬ (V s0 st).IsTrue b ∧ ¬ (V s0 st).IsFalse b :=
+      ⟨fun h => h1 ((isTrue_iff_vTrue _ _).mp h), fun h => h2 ((isFalse_iff_vFalse _ _).mp h)⟩
+    exact LvlNew.same (st := { st with a := st.a.assign probing lv true b _ })
+      (hl.assign H.run.core hvb hun (by rw [hlv]; exact Nat.le_refl _)) rfl
+  | large b r =>
+    unfold PS.step
+    simp only
+    by_cases hbt : vTrue (st.a.values.get! b.toNat) = true
+    · rw [ite_eq_left hbt]; exact hl.same rfl
+    rw [ite_eq_right hbt]
+    have hr0 := (H.ctx.ws.refOK _ _ _ H.mem).1
+    have hgeq : st.arena.garbage r = s0.arena.garbage r := by
+      unfold garbage flag; rw [H.run.arena.word0 r hr0]
+    by_cases hg : st.arena.garbage r = true
+    · rw [ite_eq_left hg]; exact hl
+    rw [ite_eq_right hg]
+    have F := H.largeFacts (by rw [← hgeq]; simpa using hg)
+    by_cases hot : vTrue (st.a.values.get! (st.arena.lit r 0 ^^^ st.arena.lit r 1 ^^^ NOT lit).toNat) = true
+    · rw [ite_eq_left hot]; exact hl.same rfl
+    rw [ite_eq_right hot]
+    generalize (if findReplacement st.arena st.a.values r (st.arena.searched r).toNat
+        (st.arena.size r).toNat < (st.arena.size r).toNat then
+        findReplacement st.arena st.a.values r (st.arena.searched r).toNat (st.arena.size r).toNat
+      else if findReplacement st.arena st.a.values r 2 (st.arena.searched r).toNat <
+        (st.arena.searched r).toNat then findReplacement st.arena st.a.values r 2 (st.arena.searched r).toNat
+      else (st.arena.size r).toNat) = R
+    by_cases hRs : R < (st.arena.size r).toNat
+    · rw [ite_eq_left hRs]; exact hl.same rfl
+    rw [ite_eq_right hRs]
+    by_cases h1 : (st.a.values.get! (st.arena.lit r 0 ^^^ st.arena.lit r 1 ^^^ NOT lit).toNat != 0) = true
+    · rw [ite_eq_left h1]; exact hl.same rfl
+    rw [ite_eq_right h1]
+    have hle := (le_asgAssignmentLevel st.arena st.a.aLevel
+      (st.arena.lit r 0 ^^^ st.arena.lit r 1 ^^^ NOT lit) r 0 (st.arena.size r).toNat 0).2
+    generalize hother : st.arena.lit r 0 ^^^ st.arena.lit r 1 ^^^ NOT lit = other at h1 hle ⊢
+    have hw := F.watch
+    rw [hother] at hw
+    have hmem : other ∈ st.arena.litsL r := by
+      rcases hw with ⟨_, h⟩ | ⟨_, h⟩
+      · rw [← h]; exact lit_mem_litsL _ _ _ (by have := F.size3; omega)
+      · rw [← h]; exact lit_mem_litsL _ _ _ (by have := F.size3; omega)
+    have hv0 : st.a.values.get! other.toNat = 0 := by simpa using h1
+    have hun : ¬ (V s0 st).IsTrue other ∧ ¬ (V s0 st).IsFalse other := by
+      constructor
+      · intro h; have : st.a.values.get! other.toNat = VAL_TRUE := h; rw [hv0] at this; simp [VAL_TRUE] at this
+      · intro h; have : st.a.values.get! other.toNat = VAL_FALSE := h; rw [hv0] at this; simp [VAL_FALSE] at this
+    have hvalid := F.valid other hmem
+    -- `NOT lit` is the other watch
+    have hne : NOT lit ≠ other := fun e => hun.2 (e ▸ H.notLitFalse)
+    obtain ⟨k, hk, hkl⟩ : ∃ k, k < (st.arena.size r).toNat ∧ st.arena.lit r k = NOT lit := by
+      rcases hw with ⟨h, _⟩ | ⟨h, _⟩
+      · exact ⟨0, by have := F.size3; omega, h⟩
+      · exact ⟨1, by have := F.size3; omega, h⟩
+    have hlk := hle k (Nat.zero_le _) hk (by rw [hkl]; exact hne)
+    rw [hkl, IDX_NOT] at hlk
+    generalize asgAssignmentLevel st.arena st.a.aLevel other r 0 (st.arena.size r).toNat 0 = al at hlk ⊢
+    refine LvlNew.same (st := { st with a := st.a.assign probing al false other r })
+      (hl.assign H.run.core hvalid hun ?_) rfl
+    rw [← (H.run.persist lit H.ctx.litTrue).2]
+    exact UInt32.le_iff_toNat_le.mp hlk
+
+theorem run_lvlNew {s0 : Solver} {i : Nat} {lit : Lit} (hctx : Ctx s0 i lit) (probing jump : Bool)
+    {lv : UInt32} (hlv : lv.toNat = s0.lvl lit) :
+    ∀ (es : List WEntry) (st : PS) (done : List WEntry), RunInv s0 i (NOT lit) st done false →
+    LvlNew s0 (s0.lvl lit) st → s0.entries (NOT lit) = done ++ es →
+    LvlNew s0 (s0.lvl lit) (PS.run probing jump lv (NOT lit) st es) := by
+  have hlv' : lv.toNat ≤ s0.level.toNat := by
+    rw [hlv]; exact hctx.levelOK.trueLe lit hctx.litTrue
+  intro es
+  induction es with
+  | nil => intro st done _ hl _; simpa [PS.run] using hl
+  | cons e es ih =>
+    intro st done h hl hsplit
+    by_cases hres : st.res.isSome
+    · rw [PS.run_of_res st hres]; exact hl.same rfl
+    · have hres' : st.res = none := by simpa using hres
+      rw [PS.run_cons_none st hres']
+      have H : StepHyp s0 i lit st done es e false := ⟨hctx.toS, h, fun _ => hres', hsplit⟩
+      have hstep : RunInv s0 i (NOT lit) (PS.step probing jump lv (NOT lit) st e) (done ++ [e]) false := by
+        cases e with
+        | bin b => exact step_bin H probing jump hlv'
+        | large b r => exact step_large H probing jump lv
+      exact ih _ _ hstep (lvlNew_step H hl probing jump hlv) (by rw [hsplit]; simp)
+
 end Solver
 end LeanKissat

@@ -258,26 +258,32 @@ theorem BPre.view_lits {s0 s : Solver} (h : BPre s0 s)
 
 theorem minimizeDeduced_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : Nat} (hb : DBase Φ s0 L)
     {s : Solver} (h : DFinal s0 L s) :
-    s.minimizeDeduced.overflowed = true ∨ MOut s0 s.clause.view s.minimizeDeduced := by
+    MOut s0 s.clause.view s.minimizeDeduced := by
   have hlits0 := h.lits hb
   have hl0 := h.listed
   unfold minimizeDeduced
   split
-  · rcases sortDeducedClause_spec s with ho | ⟨sh, st, e2, hin, hout, hus, huin⟩
-    · left; simp only; rw [ite_eq_left ho]; exact ho
+  · have hcs : 1 ≤ s.clause.size := by
+      obtain ⟨uip, h0, _⟩ := h.uip
+      rw [← U32Vec.length_view]
+      cases hc : s.clause.view with
+      | nil => rw [hc] at h0; simp at h0
+      | cons a t => simp
+    have hbd : s.clause.size < 2 ^ 32 := by
+      have := hb.tail_bound h.ucnt.tnd (fun y hy => ⟨(h.tail y hy).1, (h.tail y hy).2.1⟩)
+      simp at this; omega
+    obtain ⟨sh, st, e2, hin, hout, hus, hst⟩ := sortDeducedClause_spec s hcs hbd h.ucnt.lnd
+      (fun y hy => by rw [h.af.lvl]; exact h.cin y hy) h.ucnt.lpos
+      (fun v hv => by rw [h.ucnt.cnt v hv, h.af.lvl])
     rw [e2]
     simp only
     generalize hs2 : ({ s with clause := sh, frameUsed := st } : Solver) = s2
-    have hov : s2.overflowed = s.overflowed := by rw [← hs2]
     have hcl2 : s2.clause = sh := by rw [← hs2]
-    by_cases hof : s.overflowed = true
-    · left; rw [ite_eq_left hof, hov]; exact hof
-    rw [ite_eq_right hof]
-    right
     have a2 : AF s2 s0 := by
       rw [← hs2]
       exact AF.trans_left h.af ⟨rfl, rfl, rfl, rfl, rfl, fun _ => rfl, rfl, Arena.Same.refl _,
-        rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hus, fun hU => huin hU (fun y hy => by rw [h.af.lvl]; exact h.cin y hy)⟩
+        rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hus,
+        fun hU v hv => hU v (by rw [← hst v]; exact hv)⟩
     have l2 : Listed s2 := by rw [← hs2]; exact hl0
     have nr2 : ∀ i, s2.isRem i = false := by intro i; rw [← hs2]; exact h.others i _ (Or.inr (Or.inl rfl))
     have ns2 : ∀ i, s2.isSh i = false := by intro i; rw [← hs2]; exact h.others i _ (Or.inr (Or.inr rfl))
@@ -296,8 +302,7 @@ theorem minimizeDeduced_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : N
       have hsh' : s2.options.shrink = 0 := by rw [← hopt]; simpa using hsh
       exact ⟨m1.af, m1.view_lits m2, fun y hy => derFalse_of_good hb m1.good y (hlits0 y hy).1 (hlits0 y hy).2
         (hB y hy), m1.listed, m1.noSh, m4 (by omega)⟩
-  · right
-    exact ⟨h.af, hlits0, fun y hy => .inK hy, hl0, fun i => h.others i _ (Or.inr (Or.inr rfl)),
+  · exact ⟨h.af, hlits0, fun y hy => .inK hy, hl0, fun i => h.others i _ (Or.inr (Or.inr rfl)),
       fun i => h.others i _ (Or.inl rfl)⟩
 
 end Solver

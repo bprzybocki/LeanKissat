@@ -156,6 +156,52 @@ theorem analyzeLiteral_spec (s : Solver) (lit : Lit) (hsz : (IDX lit).toNat < s.
         fun y hy => by show y ∈ (s2.levels.push _).view; rw [U32Vec.view_push, v2]; exact List.mem_append_left _ hy,
         fun _ _ _ _ => by show _ ∈ (s2.levels.push _).view.map _; rw [U32Vec.view_push]; simp [lvl, levelIdx]⟩
 
+theorem analyzeLiteral_ucf (s : Solver) (lit : Lit) :
+    (s.lvl lit ≠ 0 ∧ s.isAnalyzed (IDX lit) = false ∧ s.lvl lit ≠ s.level.toNat →
+      (s.analyzeLiteral lit).2.frameUsed = s.frameUsed.set! (s.lvl lit) (s.frameUsed.get! (s.lvl lit) + 1) ∧
+      (s.analyzeLiteral lit).2.levels =
+        (if s.frameUsed.get! (s.lvl lit) = 0 then s.levels.push (s.levelIdx (IDX lit)) else s.levels)) ∧
+    (¬ (s.lvl lit ≠ 0 ∧ s.isAnalyzed (IDX lit) = false ∧ s.lvl lit ≠ s.level.toNat) →
+      (s.analyzeLiteral lit).2.frameUsed = s.frameUsed ∧ (s.analyzeLiteral lit).2.levels = s.levels) := by
+  unfold analyzeLiteral
+  simp only
+  by_cases h0 : (s.levelIdx (IDX lit) == 0) = true
+  · have h0' := (levelIdx_eq_zero s lit).mp h0
+    rw [ite_eq_left h0]
+    exact ⟨fun h => absurd h0' h.1, fun _ => ⟨rfl, rfl⟩⟩
+  rw [ite_eq_right h0]
+  have h0' : s.lvl lit ≠ 0 := fun h => h0 ((levelIdx_eq_zero s lit).mpr h)
+  generalize hs1 : ({ s with antecedentSize := s.antecedentSize + 1 } : Solver) = s1
+  have a1 : s1.isAnalyzed (IDX lit) = s.isAnalyzed (IDX lit) := by rw [← hs1]; rfl
+  have u1 : s1.frameUsed = s.frameUsed := by rw [← hs1]
+  have v1 : s1.levels = s.levels := by rw [← hs1]
+  have l1 : s1.level = s.level := by rw [← hs1]
+  by_cases ha : s1.isAnalyzed (IDX lit) = true
+  · rw [ite_eq_left ha]
+    rw [a1] at ha
+    exact ⟨fun h => by rw [h.2.1] at ha; exact absurd ha (by simp), fun _ => ⟨u1, v1⟩⟩
+  rw [ite_eq_right ha]
+  have ha' : s.isAnalyzed (IDX lit) = false := by rw [← a1]; simpa using ha
+  generalize hs2 : s1.pushAnalyzed (IDX lit) = s2
+  have u2 : s2.frameUsed = s.frameUsed := by rw [← hs2, ← u1]; rfl
+  have v2 : s2.levels = s.levels := by rw [← hs2, ← v1]; rfl
+  have l2 : s2.level = s.level := by rw [← hs2, ← l1]; rfl
+  by_cases hl : (s.levelIdx (IDX lit) == s2.level) = true
+  · rw [ite_eq_left hl]
+    have hl' : s.lvl lit = s.level.toNat := (levelIdx_eq_level s lit).mp (by rw [← l2]; exact hl)
+    exact ⟨fun h => absurd hl' h.2.2, fun _ => ⟨u2, v2⟩⟩
+  · rw [ite_eq_right hl]
+    have hl' : s.lvl lit ≠ s.level.toNat := fun h => hl (by rw [l2]; exact (levelIdx_eq_level s lit).mpr h)
+    refine ⟨fun _ => ?_, fun h => absurd ⟨h0', ha', hl'⟩ h⟩
+    simp only [frameUsedAt, u2, v2]
+    split
+    · rename_i hu
+      have hu' : s.frameUsed.get! (s.lvl lit) ≠ 0 := by simp at hu; exact hu
+      exact ⟨rfl, by rw [ite_eq_right hu']⟩
+    · rename_i hu
+      have hu' : s.frameUsed.get! (s.lvl lit) = 0 := by simp at hu; exact hu
+      exact ⟨rfl, by rw [ite_eq_left hu']⟩
+
 end Solver
 end LeanKissat
 
@@ -567,6 +613,96 @@ def pendCount (s0 s : Solver) (L t : Nat) : Nat := (s0.trailL.take t).countP (an
 def Resolved (s0 s : Solver) (l : Lit) : Prop :=
   ∃ A, s0.Antecedents l A ∧ ∀ x ∈ A, s0.lvl x = 0 ∨ s.isAnalyzed (IDX x) = true
 
+/-- The `used` counters of the listed levels count the deduced literals on each level
+  (`analyze_literal`), relative to the levels of `s0`. -/
+structure UCnt (s0 s : Solver) : Prop where
+  /-- the deduced literals are distinct -/
+  tnd : (s.clause.view.drop 1).Nodup
+  /-- the listed levels are distinct -/
+  lnd : s.levels.view.Nodup
+  /-- listed levels have a nonzero counter -/
+  lpos : ∀ v ∈ s.levels.view, s.frameUsed.get! v.toNat ≠ 0
+  /-- the counter of a listed level is the number of deduced literals on it -/
+  cnt : ∀ v ∈ s.levels.view, (s.frameUsed.get! v.toNat).toNat =
+    (s.clause.view.drop 1).countP (fun y => s0.lvl y == v.toNat)
+
+theorem UCnt.congr {s0 s t : Solver} (hc : t.clause.view.drop 1 = s.clause.view.drop 1)
+    (hf : t.frameUsed = s.frameUsed) (hl : t.levels = s.levels) (h : UCnt s0 s) : UCnt s0 t :=
+  ⟨hc ▸ h.tnd, hl ▸ h.lnd, by rw [hl, hf]; exact h.lpos, by rw [hl, hf, hc]; exact h.cnt⟩
+
+/-- Counting a deduced literal `x` on level `v` (`analyze_literal`). -/
+theorem UCnt.step {s0 s t : Solver} {x : Lit} {v : UInt32} (h : UCnt s0 s)
+    (hv : v.toNat = s0.lvl x) (hx : x ∉ s.clause.view.drop 1)
+    (hcin : ∀ y ∈ s.clause.view.drop 1, s0.lvl y ∈ s.levels.view.map UInt32.toNat)
+    (hU : s.UsedIn) (hvsz : v.toNat < s.frameUsed.size)
+    (hbd : (s.clause.view.drop 1).length + 1 < 2 ^ 32) (hcs : 1 ≤ s.clause.size)
+    (hc : t.clause = s.clause.push x)
+    (hf : t.frameUsed = s.frameUsed.set! v.toNat (s.frameUsed.get! v.toNat + 1))
+    (hl : t.levels = if s.frameUsed.get! v.toNat = 0 then s.levels.push v else s.levels) : UCnt s0 t := by
+  have htl : t.clause.view.drop 1 = s.clause.view.drop 1 ++ [x] := by
+    rw [hc, U32Vec.view_push, List.drop_append_of_le_length (by simp; omega)]
+  have hin : ∀ u : UInt32, u.toNat ∈ s.levels.view.map UInt32.toNat → u ∈ s.levels.view := by
+    intro u hu; obtain ⟨w, hw, ew⟩ := List.mem_map.mp hu; rw [← UInt32.toNat_inj.mp ew]; exact hw
+  -- a level that is not listed has counter zero and no deduced literal
+  have hz0 : v ∉ s.levels.view → s.frameUsed.get! v.toNat = 0 := fun hn =>
+    Classical.byContradiction fun hz => hn (hin v (hU _ hz))
+  have hc0 : v ∉ s.levels.view → (s.clause.view.drop 1).countP (fun y => s0.lvl y == v.toNat) = 0 := by
+    intro hn
+    rw [List.countP_eq_zero]
+    intro y hy hp
+    have e : s0.lvl y = v.toNat := by simpa using hp
+    exact hn (hin v (e ▸ hcin y hy))
+  have hold : (s.frameUsed.get! v.toNat).toNat = (s.clause.view.drop 1).countP (fun y => s0.lvl y == v.toNat) := by
+    by_cases hm : v ∈ s.levels.view
+    · exact h.cnt v hm
+    · rw [hz0 hm, hc0 hm]; rfl
+  have hinc : (s.frameUsed.get! v.toNat + 1).toNat = (s.frameUsed.get! v.toNat).toNat + 1 := by
+    rw [UInt32.toNat_add]
+    have : (s.clause.view.drop 1).countP (fun y => s0.lvl y == v.toNat) ≤ (s.clause.view.drop 1).length :=
+      List.countP_le_length
+    exact Nat.mod_eq_of_lt (by simp; omega)
+  have hget : ∀ u : UInt32, t.frameUsed.get! u.toNat =
+      if u = v then s.frameUsed.get! v.toNat + 1 else s.frameUsed.get! u.toNat := by
+    intro u; rw [hf]
+    by_cases e : u = v
+    · subst e; rw [ite_eq_left rfl, U32Vec.get!_set!, ite_eq_left ⟨rfl, hvsz⟩]
+    · rw [ite_eq_right e, U32Vec.get!_set!_ne _ _ _ _ (fun e' => e (UInt32.toNat_inj.mp e').symm)]
+  have hmem : ∀ u, u ∈ t.levels.view → u ∈ s.levels.view ∨ u = v := by
+    intro u hu; rw [hl] at hu; split at hu
+    · rw [U32Vec.view_push] at hu; simpa using hu
+    · exact Or.inl hu
+  have hcntT : ∀ u : UInt32, (t.clause.view.drop 1).countP (fun y => s0.lvl y == u.toNat) =
+      (s.clause.view.drop 1).countP (fun y => s0.lvl y == u.toNat) + (if u = v then 1 else 0) := by
+    intro u; rw [htl, List.countP_append, List.countP_singleton]
+    congr 1
+    by_cases e : u = v
+    · subst e; simp [hv]
+    · have : (s0.lvl x == u.toNat) = false := by
+        simp only [beq_eq_false_iff_ne, ne_eq]; intro e'; exact e (UInt32.toNat_inj.mp (by rw [← e', hv]))
+      rw [this]; simp [e]
+  refine ⟨?_, ?_, fun u hu => ?_, fun u hu => ?_⟩
+  · rw [htl, List.nodup_append]
+    exact ⟨h.tnd, (by simp : [x].Nodup), fun a ha b hb => by
+      rw [List.mem_singleton] at hb; subst hb; intro e; subst e; exact hx ha⟩
+  · rw [hl]; split
+    · rename_i hz
+      rw [U32Vec.view_push, List.nodup_append]
+      exact ⟨h.lnd, (by simp : [v].Nodup), fun a ha b hb => by
+        rw [List.mem_singleton] at hb; subst hb; intro e; subst e; exact h.lpos a ha hz⟩
+    · exact h.lnd
+  · rw [hget]
+    split
+    · intro e; have := congrArg UInt32.toNat e; rw [hinc] at this; simp at this
+    · rename_i e; rcases hmem u hu with hu | hu
+      · exact h.lpos u hu
+      · exact absurd hu e
+  · rw [hget, hcntT]
+    split
+    · rename_i e; subst e; rw [hinc, hold]
+    · rename_i e; rcases hmem u hu with hu | hu
+      · rw [h.cnt u hu, Nat.add_zero]
+      · exact absurd hu e
+
 /-- The deduction invariant (relative to the state `s0` at the start of analysis, conflict
   level `L`, trail pointer `t`, `unres` unresolved conflict-level literals). -/
 structure DInv (s0 : Solver) (L : Nat) (s : Solver) (t unres : Nat) : Prop where
@@ -584,6 +720,8 @@ structure DInv (s0 : Solver) (L : Nat) (s : Solver) (t unres : Nat) : Prop where
   list : ∀ i, s.isAnalyzed i = true → i ∈ s.analyzed.view
   /-- the levels of the deduced literals are listed in `levels` -/
   cin : ∀ y ∈ s.clause.view.drop 1, s0.lvl y ∈ s.levels.view.map UInt32.toNat
+  /-- the `used` counters count the deduced literals -/
+  ucnt : UCnt s0 s
 
 /-- The base facts about `s0`. -/
 structure DBase (Φ : (Nat → Bool) → Prop) (s0 : Solver) (L : Nat) : Prop where
@@ -649,6 +787,37 @@ theorem DBase.false_same_var {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : N
     rw [h, NOT_NOT] at ht
     exact (hb.inv.core.valCons x).2 ⟨ht, hx⟩
 
+theorem SInvA.trail_le {Φ : (Nat → Bool) → Prop} {s : Solver} (h : SInvA Φ s) :
+    s.trailL.length ≤ s.vars.toNat := by
+  have hnd := h.rsizes.nodup
+  have := nodup_length_le s.vars.toNat ((s.trailL.map IDX).map UInt32.toNat)
+    (List.Pairwise.map UInt32.toNat (fun a b hab e => hab (UInt32.toNat_inj.mp e)) hnd)
+    (by
+      intro x hx
+      simp only [List.map_map, List.mem_map, Function.comp] at hx
+      obtain ⟨l, hl, rfl⟩ := hx
+      exact h.rsizes.valid (h.core.trailTrue l hl))
+  simpa using this
+
+/-- Distinct false literals of positive level are fewer than `2^32 - 1`. -/
+theorem DBase.tail_bound {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : Nat} (hb : DBase Φ s0 L)
+    {T : List Lit} (hnd : T.Nodup) (ht : ∀ y ∈ T, s0.IsFalse y ∧ 0 < s0.lvl y) : T.length + 1 < 2 ^ 32 := by
+  have hnd' : (T.map NOT).Nodup := List.Pairwise.map NOT (fun a b hab e => hab (NOT_inj e)) hnd
+  have := List.Nodup.length_le_of_subset hnd' (fun y hy => by
+    obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hy
+    exact hb.true_on_trail (ht x hx).1 (ht x hx).2)
+  have h2 := hb.inv.trail_le
+  have h3 := hb.inv.ws.varsBound
+  simp at this; omega
+
+/-- The `used` counters are parallel to the levels up to the conflict level `L`. -/
+theorem DBase.usedSize {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : Nat} (hb : DBase Φ s0 L)
+    {s : Solver} (h : AF s s0) : s.frameUsed.size = L + 1 := by
+  have h1 := hb.inv.levelOK.len
+  have h2 := hb.inv.levelOK.frames0
+  rw [h.usz, hb.inv.levelOK.usz, ← hb.level]
+  unfold framesL at h1; simp at h1; omega
+
 theorem DInv.analyze {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : Nat} (hb : DBase Φ s0 L)
     {s : Solver} {t unres : Nat} (h : DInv s0 L s t unres) {x : Lit} (hx : s0.IsFalse x)
     (hxl : s0.lvl x ≤ L) (hpos : s0.lvl x = L → ∃ p < t, s0.trailL[p]? = some (NOT x)) :
@@ -662,9 +831,10 @@ theorem DInv.analyze {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : Nat} (hb 
   obtain ⟨sp1, sp2, sp3, sp4, sp5, sp6, sp7⟩ := analyzeLiteral_spec s x hsz
   have L1 := analyzeLiteral_list s x
   have L2 := analyzeLiteral_list_new s x
-  generalize hr : s.analyzeLiteral x = r at sp1 sp2 sp3 sp4 sp5 sp6 sp7 L1 L2 ⊢
+  have UC := analyzeLiteral_ucf s x
+  generalize hr : s.analyzeLiteral x = r at sp1 sp2 sp3 sp4 sp5 sp6 sp7 L1 L2 UC ⊢
   obtain ⟨b, s'⟩ := r
-  simp only at sp1 sp2 sp3 sp4 sp5 sp6 sp7 L1 L2 ⊢
+  simp only at sp1 sp2 sp3 sp4 sp5 sp6 sp7 L1 L2 UC ⊢
   have el : s.lvl x = s0.lvl x := by rw [h.af.lvl]
   have elv : s.level = s0.level := h.af.level
   have hU0 : s.UsedIn := h.af.uin hb.inv.levelOK.uin
@@ -679,8 +849,23 @@ theorem DInv.analyze {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : Nat} (hb 
     · rw [U32Vec.view_push, List.drop_append_of_le_length (by have := h.csize; simp; omega)]
       exact List.mem_append_left _ hy
     · exact hy
-  refine ⟨⟨sp1.trans h.af, ?csize, ?tail, ?ana, ?aa, ?count, h.tle, ?others, ?list, ?cin⟩, ?_, mono,
+  refine ⟨⟨sp1.trans h.af, ?csize, ?tail, ?ana, ?aa, ?count, h.tle, ?others, ?list, ?cin, ?ucnt⟩, ?_, mono,
     fun i hi => ((sp4 i).mp hi).imp_right (fun h => h.1)⟩
+  case ucnt =>
+    by_cases hc : s.lvl x ≠ 0 ∧ s.isAnalyzed (IDX x) = false ∧ s.lvl x ≠ s.level.toNat
+    · obtain ⟨f1, f2⟩ := UC.1 hc
+      have hc' : s0.lvl x ≠ 0 ∧ s.isAnalyzed (IDX x) = false ∧ s0.lvl x ≠ L := by
+        rw [el, elv, hb.level] at hc; exact hc
+      have hus := hb.usedSize h.af
+      exact UCnt.step h.ucnt (v := s.levelIdx (IDX x)) el
+        (fun hm => by have := (h.tail x hm).2.2.2; rw [hc.2.1] at this; exact absurd this (by simp))
+        h.cin hU0 (by show s.lvl x < _; rw [el, hus]; omega)
+        (hb.tail_bound h.ucnt.tnd (fun y hy => ⟨(h.tail y hy).1, (h.tail y hy).2.1⟩)) h.csize
+        (by rw [sp3, ite_eq_left hc']) f1 f2
+    · obtain ⟨f1, f2⟩ := UC.2 hc
+      have hc' : ¬ (s0.lvl x ≠ 0 ∧ s.isAnalyzed (IDX x) = false ∧ s0.lvl x ≠ L) := by
+        rw [el, elv, hb.level] at hc; exact hc
+      exact h.ucnt.congr (by rw [sp3, ite_eq_right hc']) f1 f2
   case csize => rw [sp3]; split <;> simp [h.csize]
   case cin =>
     intro y hy
@@ -1105,11 +1290,13 @@ structure DFinal (s0 : Solver) (L : Nat) (s : Solver) : Prop where
   others : ∀ i c, (c = ABits.poisoned ∨ c = ABits.removable ∨ c = ABits.shrinkable) → s.abit i c = false
   list : ∀ i, s.isAnalyzed i = true → i ∈ s.analyzed.view
   cin : ∀ y ∈ s.clause.view.drop 1, s0.lvl y ∈ s.levels.view.map UInt32.toNat
+  ucnt : UCnt s0 s
 
 /-- DInv is insensitive to updates of the counters `antecedentSize` / `resolventSize`. -/
 theorem DInv.counters {s0 : Solver} {L : Nat} {s : Solver} {t u : Nat} (h : DInv s0 L s t u) (a r : UInt32) :
     DInv s0 L { s with antecedentSize := a, resolventSize := r } t u :=
-  ⟨AF.trans_left h.af af_rfl, h.csize, h.tail, h.ana, h.anaAssigned, h.count, h.tle, h.others, h.list, h.cin⟩
+  ⟨AF.trans_left h.af af_rfl, h.csize, h.tail, h.ana, h.anaAssigned, h.count, h.tle, h.others, h.list, h.cin,
+    UCnt.congr (s := s) rfl rfl rfl h.ucnt⟩
 
 end Solver
 end LeanKissat
@@ -1162,7 +1349,7 @@ theorem DInv.switch {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : Nat} (hb :
   have hnd := hb.trail_nodup
   have hx : anaP s0 s L uip = true := by unfold anaP; rw [hana, hL]; simp
   refine ⟨h.af, h.csize, h.tail, fun y hf hl ha => ?_, h.anaAssigned, ?_, by
-    have := h.tle; omega, h.others, h.list, h.cin⟩
+    have := h.tle; omega, h.others, h.list, h.cin, h.ucnt⟩
   · obtain ⟨a1, a2⟩ := h.ana y hf hl ha
     refine ⟨a1, fun heq => ?_⟩
     rcases a2 heq with ⟨q, hq, hqy⟩ | hr
@@ -1185,11 +1372,13 @@ namespace Solver
 
 theorem DInv.ante {s0 : Solver} {L : Nat} {s : Solver} {t u : Nat} (h : DInv s0 L s t u) (a : UInt32) :
     DInv s0 L { s with antecedentSize := a } t u :=
-  ⟨AF.trans_left h.af af_rfl, h.csize, h.tail, h.ana, h.anaAssigned, h.count, h.tle, h.others, h.list, h.cin⟩
+  ⟨AF.trans_left h.af af_rfl, h.csize, h.tail, h.ana, h.anaAssigned, h.count, h.tle, h.others, h.list, h.cin,
+    UCnt.congr (s := s) rfl rfl rfl h.ucnt⟩
 
 theorem DInv.resol {s0 : Solver} {L : Nat} {s : Solver} {t u : Nat} (h : DInv s0 L s t u) (r : UInt32) :
     DInv s0 L { s with resolventSize := r } t u :=
-  ⟨AF.trans_left h.af af_rfl, h.csize, h.tail, h.ana, h.anaAssigned, h.count, h.tle, h.others, h.list, h.cin⟩
+  ⟨AF.trans_left h.af af_rfl, h.csize, h.tail, h.ana, h.anaAssigned, h.count, h.tle, h.others, h.list, h.cin,
+    UCnt.congr (s := s) rfl rfl rfl h.ucnt⟩
 
 theorem DInv.markUsed {s0 : Solver} {L : Nat} {s : Solver} {t u : Nat} (h : DInv s0 L s t u) (ref : Ref)
     (hl : s.arena.Layout) (hr : ref ∈ s.arena.chain 0 s.arena.sizeWards) :
@@ -1205,7 +1394,8 @@ theorem DInv.markUsed {s0 : Solver} {L : Nat} {s : Solver} {t u : Nat} (h : DInv
   refine ⟨AF.trans_left h.af (markClauseAsUsed_af s ref hl hr), by rw [ec]; exact h.csize,
     fun y hy => ?_, fun y hf hl' ha => ?_, fun i hi => h.anaAssigned i (by rw [← hAn]; exact hi),
     by rw [h.count]; unfold pendCount; rw [hP], h.tle, fun i c hc => by rw [hAb]; exact h.others i c hc,
-    fun i hi => by rw [el]; exact h.list i (by rw [← hAn]; exact hi), by rw [ec, markClauseAsUsed_levels]; exact h.cin⟩
+    fun i hi => by rw [el]; exact h.list i (by rw [← hAn]; exact hi), by rw [ec, markClauseAsUsed_levels]; exact h.cin,
+    h.ucnt.congr (by rw [ec]) (markClauseAsUsed_frameUsed s ref) (markClauseAsUsed_levels s ref)⟩
   · rw [ec] at hy; obtain ⟨a1, a2, a3, a4⟩ := h.tail y hy; exact ⟨a1, a2, a3, by rw [hAn]; exact a4⟩
   · rw [hAn] at ha
     obtain ⟨a1, a2⟩ := h.ana y hf hl' ha
@@ -1390,91 +1580,6 @@ theorem DInv.t_ne {s0 : Solver} {L : Nat} {s : Solver} {t unres : Nat} (h : DInv
   simp at this
   omega
 
-/-- The outcome of the deduction loop. -/
-def DOut (s0 : Solver) (L : Nat) (s : Solver) (r : Option CRef × Solver) : Prop :=
-  r.1 = none ∧ (r.2.overflowed = true ∨ (DFinal s0 L r.2 ∧ ∀ i, s.isAnalyzed i = true → r.2.isAnalyzed i = true))
-
-theorem deduceLoop_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : Nat} (hb : DBase Φ s0 L)
-    (conflict : CRef) (csize : Nat) :
-    ∀ t (s : Solver) (unres resolved : Nat), DInv s0 L s t unres → 1 ≤ unres →
-    DOut s0 L s (s.deduceLoop conflict false csize unres resolved t) := by
-  intro t
-  induction t using Nat.strongRecOn with
-  | ind t ih =>
-    intro s unres resolved h hu
-    rw [deduceLoop_pos _ _ _ _ _ _ _ (h.t_ne hu)]
-    unfold deduceRound
-    have hfu := findUip_spec hb s h.af t h.tle (by rw [← h.count]; exact hu)
-    generalize s.findUip t = r at hfu ⊢
-    obtain ⟨uip, p⟩ := r
-    obtain ⟨hpt, hp, hana, hcnt, hgap⟩ := hfu
-    simp only at hpt hp hana hcnt hgap ⊢
-    have huip : s.isAnalyzed (IDX uip) = true ∧ s0.lvl uip = L := by
-      unfold anaP at hana; simp at hana; exact hana
-    have huT : s0.IsTrue uip := hb.inv.core.trailTrue _ (List.mem_of_getElem? hp)
-    split
-    · -- the first UIP
-      rename_i h1
-      have h1' : unres = 1 := by simpa using h1
-      subst h1'
-      refine ⟨rfl, Or.inr ⟨⟨AF.trans_left h.af af_rfl, ⟨uip, ?_, huT, huip.2, huip.1⟩, ?_, ?_,
-        h.others, h.list, fun y hy => by rw [view_set_drop_one] at hy; exact h.cin y hy⟩, fun i hi => hi⟩⟩
-      · rw [U32Vec.view_set!]
-        have : 0 < s.clause.view.length := by have := h.csize; simp; omega
-        rw [List.getElem?_set_self this]
-      · intro y hy; rw [view_set_drop_one] at hy; exact h.tail y hy
-      · exact derive_final hb h hpt hp (by rw [h.count] at hcnt; omega) hgap
-    rename_i h1
-    have hdec : ¬ (s.reasonIdx (IDX uip) == DECISION_REASON) = true := by
-      have e : s.reasonIdx (IDX uip) = s0.reasonOf uip := by
-        show s.reasonOf uip = s0.reasonOf uip; rw [h.af.reasonOf]
-      rw [e]
-      have hne : unres ≠ 1 := by intro e; apply h1; simp [e]
-      have := uip_reason hb hp huip.2 (s := s) (by rw [h.count] at hu hne; omega)
-      simpa using this
-    simp only [Bool.false_and, Bool.false_eq_true, ite_false]
-    generalize hR : ({ s with antecedentSize := 1 } : Solver).resolveReason uip unres = R
-    have h1i : DInv s0 L { s with antecedentSize := 1 } t unres := h.ante 1
-    have spec := resolveReason_spec hb h1i hp hpt huip.2 hdec
-    rw [hR] at spec
-    obtain ⟨u2, s2⟩ := R
-    simp only at spec ⊢
-    obtain ⟨r1, r2, r3, r4, r5⟩ := spec
-    have hu1 : unres ≠ 1 := by intro e; apply h1; simp [e]
-    -- no analyzed conflict-level literal strictly between `p` and `t`
-    have hgap2 : ∀ q, p < q → q < t → ∀ l, s0.trailL[q]? = some l → anaP s0 s2 L l = false := by
-      intro q hq1 hq2 l hl
-      have hg := hgap q hq1 hq2 l hl
-      unfold anaP at hg ⊢
-      cases hlv : (s0.lvl l == L)
-      · simp
-      · rw [hlv] at hg
-        have hna : s.isAnalyzed (IDX l) = false := by simpa using hg
-        cases h2 : s2.isAnalyzed (IDX l)
-        · rfl
-        · exfalso
-          rcases r5 _ h2 with h3 | ⟨x, hx, hxe⟩
-          · have : s.isAnalyzed (IDX l) = true := h3
-            rw [hna] at this; exact absurd this (by simp)
-          · obtain ⟨y, hy, hf, hl0⟩ := r1.anaAssigned _ h2
-            have hyx := hb.false_same_var hx.1 hf (by rw [hy, hxe])
-            subst hyx
-            obtain ⟨q', hq', hq'x⟩ := hb.ante_before hp hx hl0
-            have hlx : l = NOT y := by
-              apply hb.idx_unique (List.mem_of_getElem? hl) (List.mem_of_getElem? hq'x)
-              rw [IDX_NOT, hy, hxe]
-            subst hlx
-            have := nodup_pos_unique hb.trail_nodup hl hq'x
-            omega
-    have hana2 : s2.isAnalyzed (IDX uip) = true := r4 _ huip.1
-    have hD : DInv s0 L s2 p (u2 - 1) := r1.switch hb hpt hp r3 huip.2 hana2 hgap2
-    have hD' := hD.resol (s2.resolventSize - 1)
-    obtain ⟨o1, o2⟩ := ih p hpt _ (u2 - 1) (resolved + 1) hD' (by omega)
-    refine ⟨o1, ?_⟩
-    rcases o2 with o2 | ⟨o2, o3⟩
-    · exact Or.inl o2
-    · exact Or.inr ⟨o2, fun i hi => o3 i (r4 i hi)⟩
-
 end Solver
 end LeanKissat
 
@@ -1533,16 +1638,6 @@ end LeanKissat
 namespace LeanKissat
 namespace Solver
 
-/-- Preconditions of conflict analysis on the conflict level `L`. -/
-structure APre (Φ : (Nat → Bool) → Prop) (s : Solver) (c : CRef) (L : Nat) : Prop where
-  base : DBase Φ s L
-  conflict : ConflictOK s s c
-  clean : ∀ i b, (b = ABits.analyzed ∨ b = ABits.poisoned ∨ b = ABits.removable ∨ b = ABits.shrinkable) →
-    s.abit i b = false
-  clauseEmpty : s.clause.size = 0
-  hasL : ∃ k, k < s.crefSize c ∧ s.lvl (s.crefLit c k) = L
-  otfs : s.options.otfs = 0
-
 theorem ConflictOK.lit_false {s : Solver} {c : CRef} (h : ConflictOK s s c) {k : Nat}
     (hk : k < s.crefSize c) : s.IsFalse (s.crefLit c k) := by
   cases c with
@@ -1559,20 +1654,6 @@ theorem ConflictOK.lit_false {s : Solver} {c : CRef} (h : ConflictOK s s c) {k :
 theorem ConflictOK.chain {s : Solver} {c : CRef} (h : ConflictOK s s c) :
     ∀ r, c = .large r → r ∈ s.arena.chain 0 s.arena.sizeWards := by
   intro r hr; subst hr; exact h.1.1
-
-theorem APre.pre {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} {L : Nat} (h : APre Φ s c L) :
-    ∀ k, k < s.crefSize c → PreA s L s.trailL.length (s.crefLit c k) := by
-  intro k hk
-  have hf := h.conflict.lit_false hk
-  have hb := h.base
-  refine ⟨hf, ?_, fun hL => ?_⟩
-  · have ht : s.IsTrue (NOT (s.crefLit c k)) := by
-      have := (hb.inv.core.valCons (NOT (s.crefLit c k))).1; rw [NOT_NOT] at this; exact this.mpr hf
-    have := hb.inv.levelOK.trueLe _ ht
-    rw [hb.inv.core.lvlVar, hb.level] at this; exact this
-  · have := hb.true_on_trail hf (by rw [hL]; exact hb.pos)
-    obtain ⟨p, hp⟩ := List.mem_iff_getElem?.mp this
-    exact ⟨p, (List.getElem?_eq_some_iff.mp hp).1, hp⟩
 
 end Solver
 end LeanKissat
@@ -1609,75 +1690,15 @@ theorem deduce_s1 {s : Solver} {c : CRef} (hl : s.arena.Layout) (hc : ConflictOK
     | large ref => exact key ref rfl
   · exact ⟨AF.refl _, rfl, fun _ _ => rfl, rfl⟩
 
+theorem dfuS1_levels (s : Solver) (c : CRef) : (dfuS1 s c).levels = s.levels := by
+  unfold dfuS1; split
+  · cases c with
+    | large ref => exact markClauseAsUsed_levels s ref
+    | binConflict => rfl
+  · rfl
+
 theorem deduceFirstUip_eq (s : Solver) (c : CRef) :
     s.deduceFirstUipClause c = dfuTail ({ dfuS1 s c with clause := (dfuS1 s c).clause.push INVALID_LIT, antecedentSize := 0, resolventSize := 0 }) c := rfl
-
-theorem deduceFirstUip_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} {L : Nat}
-    (h : APre Φ s c L) :
-    (s.deduceFirstUipClause c).1 = none ∧ ((s.deduceFirstUipClause c).2.overflowed = true ∨
-      (DFinal s L (s.deduceFirstUipClause c).2 ∧
-        ∀ k, k < s.crefSize c → DerFalse s (s.deduceFirstUipClause c).2.clause.view (s.crefLit c k))) := by
-  have hb := h.base
-  obtain ⟨f1, c1, a1, l1⟩ := deduce_s1 hb.inv.layout h.conflict
-  rw [deduceFirstUip_eq]
-  generalize dfuS1 s c = s1 at f1 c1 a1 l1 ⊢
-  -- the state with the placeholder for the UIP
-  generalize hs2 : ({ s1 with clause := s1.clause.push INVALID_LIT, antecedentSize := 0, resolventSize := 0 } : Solver) = s2
-  have f2 : AF s2 s := by rw [← hs2]; exact AF.trans_left f1 af_rfl
-  have c2 : s2.clause = s1.clause.push INVALID_LIT := by rw [← hs2]
-  have a2 : ∀ i b, s2.abit i b = s.abit i b := by intro i b; rw [← hs2, ← a1 i b]; rfl
-  have hD2 : DInv s L s2 s.trailL.length 0 := by
-    have hcl : s2.clause.view = [INVALID_LIT] := by
-      rw [c2, U32Vec.view_push, c1]
-      have : s.clause.view = [] := List.eq_nil_of_length_eq_zero (by simp [h.clauseEmpty])
-      rw [this]; rfl
-    have hna : ∀ i, s2.isAnalyzed i = false := by
-      intro i; show s2.abit i ABits.analyzed = false; rw [a2]; exact h.clean i _ (Or.inl rfl)
-    refine ⟨f2, by rw [c2]; simp, ?_, ?_, ?_, ?_, Nat.le_refl _, ?_, ?_, ?_⟩
-    · intro y hy; rw [hcl] at hy; simp at hy
-    · intro y _ _ ha; rw [hna] at ha; exact absurd ha (by simp)
-    · intro i ha; rw [hna] at ha; exact absurd ha (by simp)
-    · unfold pendCount; symm; rw [List.countP_eq_zero]; intro x _; unfold anaP; rw [hna]; simp
-    · intro i b hb'; rw [a2]; exact h.clean i b (Or.inr hb')
-    · intro i ha; rw [hna] at ha; exact absurd ha (by simp)
-    · intro y hy; rw [hcl] at hy; simp at hy
-  have hn2 : s2.crefSize c = s.crefSize c := f2.crefSize c h.conflict.chain
-  have spec := analyzeConflictLits_spec hb c h.conflict.chain (s.crefSize c) (Nat.le_refl _) h.pre s2 0 0 0 hD2
-  unfold dfuTail
-  rw [hn2]
-  generalize s2.analyzeConflictLits c 0 (s.crefSize c) 0 0 = R at spec ⊢
-  obtain ⟨unres, cs, s3⟩ := R
-  simp only at spec ⊢
-  obtain ⟨d1, d2, d3⟩ := spec
-  have hot : (s3.options.otfs != 0) = false := by rw [d1.af.options, h.otfs]; rfl
-  have htr : s3.asg.trail.size = s.trailL.length := by rw [← length_trailL, d1.af.trailL]
-  rw [hot, htr]
-  obtain ⟨k, hk, hkL⟩ := h.hasL
-  have hu : 1 ≤ unres := by
-    rw [d1.count]
-    unfold pendCount
-    rw [List.take_of_length_le (Nat.le_refl _)]
-    have hf := h.conflict.lit_false hk
-    have hkp := h.pre k hk
-    have hmem := hb.true_on_trail hf (by rw [hkL]; exact hb.pos)
-    rcases d2 k (Nat.zero_le _) hk with h0 | ha
-    · rw [hkL] at h0; have := hb.pos; omega
-    · apply List.countP_pos_iff.mpr
-      refine ⟨_, hmem, ?_⟩
-      unfold anaP; rw [IDX_NOT, ha, hb.inv.core.lvlVar, hkL]; simp
-  obtain ⟨o1, o2⟩ := deduceLoop_spec hb c cs s.trailL.length s3 unres 0 d1 hu
-  refine ⟨o1, ?_⟩
-  rcases o2 with o2 | ⟨o2, o3⟩
-  · exact Or.inl o2
-  · refine Or.inr ⟨o2, fun k hk => ?_⟩
-    rcases d2 k (Nat.zero_le _) hk with h0 | ha
-    · exact .root (h.conflict.lit_false hk) h0
-    · have hf := h.conflict.lit_false hk
-      have hl : 0 < s.lvl (s.crefLit c k) := by
-        obtain ⟨y, hy, hfy, hly⟩ := d1.anaAssigned _ ha
-        have := hb.false_same_var hf hfy hy; rw [← this]; exact hly
-      exact o2.der _ hf hl (o3 _ ha)
-
 
 end Solver
 end LeanKissat

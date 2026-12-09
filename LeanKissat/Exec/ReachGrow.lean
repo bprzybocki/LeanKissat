@@ -123,7 +123,11 @@ theorem g_sinv {Φ : (Nat → Bool) → Prop} (h : SInv Φ s) : SInv Φ (grownS 
   have hl := h.levelOK
   refine ⟨hcore, ⟨?_, ?_, hl.sorted, hl.len, hl.framesLe, hl.propLe, hl.strict, hl.framesLt, hl.frames0, hl.fsz,
       DecOK.of_eq eT (fun l => congrFun (g_binOf s ns) l) (fun l => congrFun (g_reasonOf s ns) l) eL eTr rfl rfl rfl
-        hl.dec, hl.usz, hl.uin⟩,
+        hl.dec, hl.usz, hl.uin,
+      TPos.of_eq (by
+          show (growU32 s.asg.aLevel ns.toNat).size ≤ (growU32 s.asg.aTrail ns.toNat).size
+          rw [growU32_size, growU32_size]; have := hl.tpos.size; omega)
+        eTr (fun l _ => by rw [eL]) (fun l _ => by unfold trailIdx; exact growU32_get_eq _ _ _) hl.tpos⟩,
     ⟨?_, ?_, ?_, ?_, hW.delayed, ?_, hW.varsBound, by rw [eE]; exact hW.binCnt,
       fun l hl' => by rw [eE]; exact hW.high l hl'⟩, h.layout, ?_, ?_, ?_, ?_, ?_⟩
   · rw [eT, eL]; exact hl.trueLe

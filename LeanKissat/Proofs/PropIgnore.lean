@@ -912,7 +912,7 @@ theorem propagateLiteralI_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {i : 
   case lv =>
     have hL := hctx.levelOK
     refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, by rw [hfrs.frameUsed, hfrs.frameTrail]; exact hL.usz,
-      UsedIn.congr hfrs.frameUsed hfrs.levels hL.uin⟩
+      UsedIn.congr hfrs.frameUsed hfrs.levels hL.uin, ?_⟩
     · intro l hl; rw [hfrs.level]; exact hlvlT l hl
     · intro p' l hp
       rw [hpush]
@@ -935,7 +935,8 @@ theorem propagateLiteralI_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {i : 
     · rw [hfrs.frameTrail]; exact hL.frames0
     · rw [hfrs.frameDecision, hfrs.frameTrail]; exact hL.fsz
     · exact DecOK.congr (t := s1) (s := V s st) (by rw [ea]; rfl) hfrs.frameTrail hfrs.frameDecision hfrs.level
-        hJ.2.2.2.2
+        hJ.2.2.2.2.1
+    · exact TPos.congr (t := s1) (s := V s st) (by rw [ea]; rfl) hJ.2.2.2.2.2
   case ws =>
     have hwsa := hW.wsa
     refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, fun a b => by
@@ -1031,7 +1032,7 @@ theorem propLitI_step {Φ : (Nat → Bool) → Prop} {s : Solver} {i : Nat} (hs 
   have htt := hs.core.trailTrue _ (List.mem_of_getElem? hat)
   have hctx : CtxS s 0 (s.asg.trail.get! i) :=
     ⟨hs.core, hs.levelOK, hs.ws, hs.layout, hinv, hs.rsizes.valid htt, htt, Nat.zero_le _⟩
-  have po := propagateLiteralI_spec (Φ := Φ) hctx ⟨hs.reasons, hs.roots, hs.db, hs.rsizes, hs.binImp, hs.levelOK.dec⟩ ig hbo hl0
+  have po := propagateLiteralI_spec (Φ := Φ) hctx ⟨hs.reasons, hs.roots, hs.db, hs.rsizes, hs.binImp, hs.levelOK.dec, hs.levelOK.tpos⟩ ig hbo hl0
   exact ⟨po, po.core, po.levelOK, po.ws, po.layout, po.reasons, po.roots, po.rsizes,
     po.dbrel.dbImplied hs.db, po.binImp⟩
 

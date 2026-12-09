@@ -176,7 +176,7 @@ theorem Ren.levelOK {R : RenMap} {a b : Solver} (hR : Ren R a b) (hc : a.Core) (
     by rw [hR.propagate, hR.trail_len]; exact h.propLe, by rw [hR.framesL]; exact h.strict,
     fun f hf => by rw [hR.framesL] at hf; rw [hR.trail_len]; exact h.framesLt f hf,
     by rw [hR.frameTrail]; exact h.frames0, by rw [hR.fdsz, hR.frameTrail]; exact h.fsz, hR.decOK hc h,
-    by rw [hR.frameUsed, hR.frameTrail]; exact h.usz, UsedIn.congr hR.frameUsed hR.levels h.uin⟩
+    by rw [hR.frameUsed, hR.frameTrail]; exact h.usz, UsedIn.congr hR.frameUsed hR.levels h.uin, ?_⟩
   · obtain ⟨hyn, ht⟩ := (hR.isTrue y).mp hy
     rw [hR.lvl_sL hyn, hR.level]; exact h.trueLe _ ht
   · rw [hR.trail_get?] at hl
@@ -186,6 +186,19 @@ theorem Ren.levelOK {R : RenMap} {a b : Solver} (hR : Ren R a b) (hc : a.Core) (
       rw [e] at hl; simp at hl; subst hl
       have hx : x ∈ a.trailL := List.mem_of_getElem? e
       rw [hR.lvl_rL (hR.trailK x hx).kl, hR.pushLevel]; exact h.pushLe p x e
+  · refine ⟨hR.tsz, fun p l hp hl => ?_⟩
+    rw [hR.trail_get?] at hp
+    cases e : a.trailL[p]? with
+    | none => rw [e] at hp; simp at hp
+    | some x =>
+      rw [e] at hp; simp at hp; subst hp
+      have hK := hR.trailK x (List.mem_of_getElem? e)
+      rw [hR.lvl_rL hK.kl] at hl
+      have hk := R.kρ _ hK.1
+      have hρ := R.idx_rL hK.kl
+      have e2 : b.trailIdx (IDX (R.rL x)) = a.trailIdx (IDX x) := by
+        unfold trailIdx; rw [hρ, hR.atrail _ hk.2.1 (by rw [hk.2.2]; exact hK.2), hk.2.2]
+      rw [e2]; exact h.tpos.pos p x e hl
 
 theorem Ren.rsizes {R : RenMap} {a b : Solver} (hR : Ren R a b) (h : a.ReasonSizes) : b.ReasonSizes := by
   have hn' : b.vars.toNat = R.n' := hR.vars.2

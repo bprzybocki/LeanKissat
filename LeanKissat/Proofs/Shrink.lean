@@ -822,22 +822,6 @@ end LeanKissat
 namespace LeanKissat
 namespace Solver
 
-theorem blockPositionsOK_spec (s : Solver) (maxTrail e : Nat) :
-    ∀ p, s.blockPositionsOK p e maxTrail = true → ∀ q, p ≤ q → q < e →
-      s.clause.get! q ≠ INVALID_LIT ∧ (s.trailIdx (IDX (s.clause.get! q))).toNat ≤ maxTrail ∧
-      (s.trailIdx (IDX (s.clause.get! q))).toNat < s.asg.trail.size ∧
-      IDX (s.asg.trail.get! (s.trailIdx (IDX (s.clause.get! q))).toNat) = IDX (s.clause.get! q) := by
-  intro p
-  fun_induction blockPositionsOK s p e maxTrail with
-  | case1 p hp lit q' ih =>
-    intro hok q hq1 hq2
-    simp only [Bool.and_eq_true, bne_iff_ne, ne_eq, decide_eq_true_eq, beq_iff_eq] at hok
-    obtain ⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩ := hok
-    by_cases e' : q = p
-    · subst e'; exact ⟨h1, h2, h3, h4⟩
-    · exact ih h5 q (by omega) hq2
-  | case2 p hp => intro _ q hq1 hq2; omega
-
 theorem shrinkBlockLits_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : Nat} (hb : DBase Φ s0 L)
     (B : List Lit) (level : UInt32) (t b0 e : Nat)
     (hpre : ∀ q, b0 ≤ q → q < e → B.getD q 0 ≠ INVALID_LIT → s0.IsFalse (B.getD q 0) ∧
@@ -1294,22 +1278,6 @@ theorem invalidateBlock_count (e : Nat) :
 theorem shrunkenBlock_fst (s : Solver) (b e : Nat) (uip : Lit) :
     (s.shrunkenBlock b e uip).1 = (s.invalidateBlock b e 0).1 - 1 := rfl
 
-/-- A checked block position yields the negation of the literal on the trail. -/
-theorem trail_pos_of_check {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : Nat} (hb : DBase Φ s0 L)
-    {s : Solver} (hs : AF s s0) {lit : Lit} (hf : s0.IsFalse lit) {q : Nat}
-    (hq : q < s.asg.trail.size) (hidx : IDX (s.asg.trail.get! q) = IDX lit) :
-    s0.trailL[q]? = some (NOT lit) := by
-  have hq' : q < s0.trailL.length := by unfold trailL; rw [← hs.trail]; simpa using hq
-  have hx : s0.trailL[q]? = some (s.asg.trail.get! q) := by
-    unfold trailL at hq' ⊢
-    rw [List.getElem?_eq_getElem hq', U32Vec.get!_eq_view, hs.trail, List.getD_eq_getElem?_getD,
-      List.getElem?_eq_getElem hq', Option.getD_some]
-  rw [hx]
-  have ht : s0.IsTrue (s.asg.trail.get! q) := hb.inv.core.trailTrue _ (List.mem_of_getElem? hx)
-  rcases (IDX_eq_iff _ lit).mp hidx with e | e
-  · rw [e] at ht; exact absurd ⟨ht, hf⟩ (hb.inv.core.valCons lit).2
-  · rw [e]
-
 end Solver
 end LeanKissat
 
@@ -1346,7 +1314,9 @@ theorem shrinkBlock_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : Nat} 
     {s : Solver} (h : BPre s0 s) {b e : Nat} (hbe : b + 2 ≤ e) (hes : e ≤ s.clause.size)
     (level : UInt32) (maxTrail : Nat) (hlv : ∀ q, b ≤ q → q < e → s0.lvl (s.clause.get! q) = level.toNat)
     (hval : ∀ q, b ≤ q → q < e → s.clause.get! q ≠ INVALID_LIT)
-    (hdist : ∀ q1 q2, b ≤ q1 → q1 < q2 → q2 < e → s.clause.get! q1 ≠ s.clause.get! q2) :
+    (hdist : ∀ q1 q2, b ≤ q1 → q1 < q2 → q2 < e → s.clause.get! q1 ≠ s.clause.get! q2)
+    (hmt : ∀ q, b ≤ q → q < e → (s.trailIdx (IDX (s.clause.get! q))).toNat ≤ maxTrail)
+    (hmt0 : maxTrail = 0 ∨ ∃ q, b ≤ q ∧ q < e ∧ (s.trailIdx (IDX (s.clause.get! q))).toNat = maxTrail) :
     BOut s0 s (s.shrinkBlock b e level maxTrail).2 b e (s.shrinkBlock b e level maxTrail).1 level.toNat := by
   unfold shrinkBlock
   simp only
@@ -1357,22 +1327,34 @@ theorem shrinkBlock_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : Nat} 
     intro t ht q; rw [U32Vec.get!_eq_view, U32Vec.get!_eq_view, ht]
   have hsizev : ∀ (t : Solver), t.clause.view = s.clause.view → t.clause.size = s.clause.size := by
     intro t ht; rw [← U32Vec.length_view, ← U32Vec.length_view, ht]
-  simp only [Bool.not_eq_true', Bool.and_eq_false_iff, decide_eq_false_iff_not, not_or, Bool.not_eq_false,
-    Decidable.not_not] at hpos
-  obtain ⟨⟨hmt, hse0⟩, hok⟩ := hpos
+  have hse0 : s.shrinkable.size = 0 := by simpa using hpos
   have hse : s.shrinkable.view = [] := by
-    apply List.eq_nil_of_length_eq_zero; rw [U32Vec.length_view]; simpa using hse0
-  have hps := blockPositionsOK_spec s maxTrail e b hok
-  have hmt' : maxTrail < s0.trailL.length := by unfold trailL; rw [← h.af.trail]; simpa using hmt
+    apply List.eq_nil_of_length_eq_zero; rw [U32Vec.length_view]; exact hse0
+  -- C: the block literals are on the trail, at the positions recorded in `assigned`
+  have hposq : ∀ q, b ≤ q → q < e → (s.trailIdx (IDX (s.clause.get! q))).toNat < s0.trailL.length ∧
+      s0.trailL[(s.trailIdx (IDX (s.clause.get! q))).toNat]? = some (NOT (s.clause.get! q)) := by
+    intro q hqb hq
+    obtain ⟨hf, hl0⟩ := h.lits q (by omega) (hval q hqb hq)
+    have ht : s0.IsTrue (NOT (s.clause.get! q)) := (hb.inv.core.valCons _).1.mpr (by rw [NOT_NOT]; exact hf)
+    have hlN : s0.lvl (NOT (s.clause.get! q)) = s0.lvl (s.clause.get! q) := by unfold lvl; rw [IDX_NOT]
+    rcases hb.inv.core.trueOnTrail _ ht with hm | hm
+    · obtain ⟨p, hp⟩ := List.mem_iff_getElem?.mp hm
+      have e1 := hb.inv.levelOK.tpos.pos p _ hp (by rw [hlN]; exact hl0)
+      have e2 : s.trailIdx (IDX (s.clause.get! q)) = s0.trailIdx (IDX (NOT (s.clause.get! q))) := by
+        unfold trailIdx; rw [IDX_NOT, h.af.atrail]
+      rw [e2, e1]; exact ⟨(List.getElem?_eq_some_iff.mp hp).1, hp⟩
+    · rw [hlN] at hm; omega
+  have hmt' : maxTrail < s0.trailL.length := by
+    rcases hmt0 with h0 | ⟨q, hq1, hq2, hq3⟩
+    · have := (hposq b (Nat.le_refl _) (by omega)).1; omega
+    · rw [← hq3]; exact (hposq q hq1 hq2).1
   have hpre : ∀ q, b ≤ q → q < e → s.clause.view.getD q 0 ≠ INVALID_LIT → s0.IsFalse (s.clause.view.getD q 0) ∧
       (0 < s0.lvl (s.clause.view.getD q 0) → ∃ p, p ≤ maxTrail ∧
         s0.trailL[p]? = some (NOT (s.clause.view.getD q 0))) := by
     intro q hqb hq hne
     rw [← U32Vec.get!_eq_view] at hne ⊢
     obtain ⟨hf, _⟩ := h.lits q (by omega) hne
-    refine ⟨hf, fun _ => ?_⟩
-    obtain ⟨_, p1, p2, p3⟩ := hps q hqb hq
-    exact ⟨_, p1, trail_pos_of_check hb h.af hf p2 p3⟩
+    exact ⟨hf, fun _ => ⟨_, hmt q hqb hq, (hposq q hqb hq).2⟩⟩
   obtain ⟨i1, ⟨N, n1, hlen, hall⟩, i3, i4, i5, i6⟩ :=
     shrinkBlockLits_spec hb s.clause.view level maxTrail b e hpre
       (fun q hqb hq _ => by rw [← U32Vec.get!_eq_view]; exact Nat.le_of_eq (hlv q hqb hq))
@@ -1427,7 +1409,7 @@ theorem shrinkBlock_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : Nat} 
         rw [hlitsv _ hv2] at hne ⊢
         exact h.lits q (by rw [w2, hsizev _ hv2] at hq; exact hq) hne
   · rw [shrunkenBlock_fst, invalidateBlock_count e s2 b 0 (fun q hq1 hq2 => by
-      rw [hlitsv _ hv2]; exact (hps q hq1 hq2).1)]
+      rw [hlitsv _ hv2]; exact hval q hq1 hq2)]
     omega
 
 end Solver
@@ -1598,6 +1580,40 @@ theorem nextBlock_spec (s : Solver) (E : Nat) (hE : 0 < E)
     ((s.nextBlock E).1 = 0 ∨ (s.nextBlock E).2.1.toNat < s.lvl (s.clause.get! ((s.nextBlock E).1 - 1))) :=
   nextBlockLoop_spec s E hE hlt hsort E INVALID_LEVEL 0 (Nat.le_refl _) (Or.inl ⟨rfl, rfl⟩)
 
+/-- `maxTrail` of `next_block` bounds the trail positions of the block literals and is one of
+  them (or `0`). -/
+theorem nextBlockLoop_mt (s : Solver) (E : Nat) : ∀ b level mt, b ≤ E →
+    (∀ q, b ≤ q → q < E → (s.trailIdx (IDX (s.clause.get! q))).toNat ≤ mt) →
+    (mt = 0 ∨ ∃ q, b ≤ q ∧ q < E ∧ (s.trailIdx (IDX (s.clause.get! q))).toNat = mt) →
+    (∀ q, (s.nextBlockLoop b level mt).1 ≤ q → q < E →
+      (s.trailIdx (IDX (s.clause.get! q))).toNat ≤ (s.nextBlockLoop b level mt).2.2) ∧
+    ((s.nextBlockLoop b level mt).2.2 = 0 ∨ ∃ q, (s.nextBlockLoop b level mt).1 ≤ q ∧ q < E ∧
+      (s.trailIdx (IDX (s.clause.get! q))).toNat = (s.nextBlockLoop b level mt).2.2) := by
+  intro b level mt
+  fun_induction s.nextBlockLoop b level mt with
+  | case1 b level mt hb lit idx litLevel hc => intro _ h1 h2; exact ⟨h1, h2⟩
+  | case2 b level mt hb lit idx litLevel hc level' tr ih =>
+    intro hbE h1 h2
+    have htr : tr = (s.trailIdx (IDX (s.clause.get! (b - 1)))).toNat := rfl
+    apply ih (by omega)
+    · intro q hq hqE
+      by_cases e : q = b - 1
+      · subst e; split <;> omega
+      · have := h1 q (by omega) hqE; split <;> omega
+    · split
+      · right; exact ⟨b - 1, by omega, by omega, htr.symm⟩
+      · rcases h2 with h2 | ⟨q, hq1, hq2, hq3⟩
+        · left; exact h2
+        · right; exact ⟨q, by omega, hq2, hq3⟩
+  | case3 b level mt hb => intro _ h1 h2; exact ⟨h1, h2⟩
+
+theorem nextBlock_mt (s : Solver) (E : Nat) :
+    (∀ q, (s.nextBlock E).1 ≤ q → q < E →
+      (s.trailIdx (IDX (s.clause.get! q))).toNat ≤ (s.nextBlock E).2.2) ∧
+    ((s.nextBlock E).2.2 = 0 ∨ ∃ q, (s.nextBlock E).1 ≤ q ∧ q < E ∧
+      (s.trailIdx (IDX (s.clause.get! q))).toNat = (s.nextBlock E).2.2) :=
+  nextBlockLoop_mt s E E INVALID_LEVEL 0 (Nat.le_refl _) (fun q h1 h2 => by omega) (Or.inl rfl)
+
 /-- The clause at the start of shrinking: sorted by decreasing level, the first literal strictly
   above the others (`sort_deduced_clause`), all levels below `INVALID_LEVEL`. -/
 structure CSort (s0 : Solver) (C : U32Vec) : Prop where
@@ -1630,10 +1646,12 @@ theorem minimizeAndShrinkBlock_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver}
   have NB := nextBlock_spec s E hE (fun q hq => by rw [hl, hI.pre q hq]; exact hC.small q (by omega))
     (fun q1 q2 h12 hq2 => by
       rw [hl, hI.pre q1 (by omega), hI.pre q2 hq2]; exact hC.sorted q1 q2 h12 (by omega))
+  have MT := nextBlock_mt s E
   unfold minimizeAndShrinkBlock
-  generalize s.nextBlock E = nb at NB
+  generalize s.nextBlock E = nb at NB MT
   obtain ⟨b, level, maxTrail⟩ := nb
   obtain ⟨nb1, nb2, nb3, nb4⟩ := NB
+  obtain ⟨mt1, mt2⟩ := MT
   simp only [hl] at nb1 nb2 nb3 nb4 ⊢
   have nb3' : ∀ q, b ≤ q → q < E → s0.lvl (C.get! q) = level.toNat := by
     intro q h1 h2; rw [← hI.pre q h2]; exact nb3 q h1 h2
@@ -1667,7 +1685,7 @@ theorem minimizeAndShrinkBlock_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver}
     · exact h'
   obtain ⟨o1, o2, o3, o4⟩ := shrinkBlock_spec hb h hbe hes level maxTrail
     (fun q h1 h2 => by rw [hI.pre q h2]; exact nb3' q h1 h2) (fun q _ h2 => hpre q h2)
-    (fun q1 q2 _ h12 h2 => hI.dist q1 q2 h12 (by omega) (hpre q1 (by omega)))
+    (fun q1 q2 _ h12 h2 => hI.dist q1 q2 h12 (by omega) (hpre q1 (by omega))) mt1 mt2
   generalize s.shrinkBlock b E level maxTrail = R at o1 o2 o3 o4 ⊢
   obtain ⟨n, s1⟩ := R
   simp only at o1 o2 o3 o4 ⊢

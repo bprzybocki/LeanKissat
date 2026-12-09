@@ -371,7 +371,7 @@ theorem pushAssign_spec {Φ : (Nat → Bool) → Prop} {s W : Solver} (hs : SInv
     · simp
     · intro f hf; have := hL.framesLt f hf; simp; omega
   have hlevel : t.LevelOK := by
-    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
     · intro l htl
       rw [eT, hVT] at htl; rw [eL, hVL, tLv]
       have : (s.level + 1).toNat = s.level.toNat + 1 := by rw [UInt32.toNat_add]; simp; omega
@@ -483,6 +483,7 @@ theorem pushAssign_spec {Φ : (Nat → Bool) → Prop} {s W : Solver} (hs : SInv
       split at hv
       · exact hL.uin v hv
       · split at hv <;> exact absurd rfl hv
+    · exact TPos.congr hTA (by rw [← hV]; exact tpos_withAssign hs.core hL.tpos hx hun hT32)
   have eLive : ∀ r, t.LiveRef r ↔ V.LiveRef r := by intro r; simp [LiveRef, refsL, tA, hVs.1]
   have eCl : ∀ r, t.clauseL r = V.clauseL r := by intro r; simp [clauseL, tA, hVs.1]
   have eB : ∀ a b, t.BinWatched a b ↔ V.BinWatched a b := by

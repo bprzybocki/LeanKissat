@@ -387,7 +387,7 @@ theorem resetLevels_usedIn (s : Solver) (h : s.UsedIn) : s.resetLevels.UsedIn :=
 
 theorem resetLevels_af (s : Solver) : AF s.resetLevels s :=
   ⟨rfl, rfl, rfl, rfl, rfl, fun _ => rfl, rfl, Arena.Same.refl _, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-    zeroUsed_size _ _ _ _, resetLevels_usedIn s⟩
+    zeroUsed_size _ _ _ _, resetLevels_usedIn s, rfl⟩
 
 theorem resetLevels_levels (s : Solver) : s.resetLevels.levels.size = 0 := by
   unfold resetLevels; simp [U32Vec.clear, U32Vec.size_shrink]

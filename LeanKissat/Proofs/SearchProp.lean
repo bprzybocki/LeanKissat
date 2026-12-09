@@ -191,7 +191,7 @@ theorem levelOK_congr (ha : t.asg = s.asg) (hlv : t.level = s.level) (hf : t.fra
   have eFr : t.framesL = s.framesL := by simp [framesL, hf]
   have eP : t.pushLevel = s.pushLevel := by funext p; simp [pushLevel, eFr]
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, DecOK.congr ha hf hd hlv hl.dec, by rw [hu, hf]; exact hl.usz,
-    hl.uin.congr hu hlv'⟩
+    hl.uin.congr hu hlv', TPos.congr ha hl.tpos⟩
   · rw [eT, eL, hlv]; exact hl.trueLe
   · rw [eTr, eL, eP]; exact hl.pushLe
   · rw [eFr]; exact hl.sorted
@@ -428,7 +428,7 @@ theorem propLit_step {Φ : (Nat → Bool) → Prop} {s : Solver} {i : Nat} (hs :
   have hctx : Ctx s i (s.asg.trail.get! i) :=
     ⟨hs.core, hs.levelOK, hs.ws, hs.layout, hat, hp, hinv,
      hs.rsizes.valid (hs.core.trailTrue _ (List.mem_of_getElem? hat))⟩
-  have po := propagateLiteral_spec (Φ := Φ) hctx ⟨hs.reasons, hs.roots, hs.db, hs.rsizes, hs.binImp, hs.levelOK.dec⟩
+  have po := propagateLiteral_spec (Φ := Φ) hctx ⟨hs.reasons, hs.roots, hs.db, hs.rsizes, hs.binImp, hs.levelOK.dec, hs.levelOK.tpos⟩
   refine ⟨po, po.core, po.levelOK, po.ws, po.layout, po.reasons, po.roots, po.rsizes,
     po.dbrel.dbImplied hs.db, po.binImp⟩
 
@@ -533,7 +533,8 @@ theorem flush_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInv Φ s) 
         have : f ∈ s.framesL := hf
         rw [hframes] at this; simp at this, hL.frames0, hL.fsz,
       ⟨fun l hl hp _ _ => absurd hp (by show ¬ 0 < s.lvl l; rw [hlv0 l hl]; omega),
-       fun L hpos hL' => absurd hL' (by show ¬ L ≤ s.level.toNat; rw [h0]; simp; omega)⟩, hL.usz, hL.uin⟩
+       fun L hpos hL' => absurd hL' (by show ¬ L ≤ s.level.toNat; rw [h0]; simp; omega)⟩, hL.usz, hL.uin,
+      ⟨hL.tpos.size, fun p l hp _ => by rw [eTr] at hp; simp at hp⟩⟩
   · intro l hl hlv; rw [eL, hlv0 l hl] at hlv; simp at hlv
   · exact hs.roots
   · have := hs.rsizes
@@ -572,7 +573,7 @@ theorem SInv.setProp {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInv Φ s
   have hL := hs.levelOK
   refine Same'.sinv (t := { s with propagate := i }) (s := s) ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ hs ⟨hL.trueLe, hL.pushLe, hL.sorted,
     hL.len, fun f hf => Nat.le_trans (hL.framesLe f hf) h1, h2, hL.strict, hL.framesLt, hL.frames0, hL.fsz,
-    DecOK.congr rfl rfl rfl rfl hL.dec, hL.usz, hL.uin⟩
+    DecOK.congr rfl rfl rfl rfl hL.dec, hL.usz, hL.uin, TPos.congr (s := s) rfl hL.tpos⟩
 
 /-- The tail of `searchPropagate` after the loop. -/
 def searchPropFinish (saved : Nat) (r : Solver × Option CRef × Nat) : Solver × Option CRef :=

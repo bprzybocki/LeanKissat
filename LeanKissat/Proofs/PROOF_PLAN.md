@@ -599,8 +599,11 @@ Code changes for provability (behavior-preserving, difftested `--plain`, `--basi
   below `uip` on the trail, so `uip` does not start its level (`reason_ne_decision_lvl`, from
   `DecOK`). Every block literal becomes shrinkable (`push_literals_of_block` asserts it): block
   literals are distinct, on the block level and not yet shrinkable (`shrinkBlockLits_spec`).
-* Further checked assertions added (unreachable in practice, difftested): the shrinkable
-  stack is empty when a block is shrunk (`minimize_and_shrink_block`) and the recorded trail
-  position (`assigned[idx].trail`) of every block literal is correct and ≤ `max_trail`.
+  The trail walk starts at `max_trail` without checks: `assigned[idx].trail` is the trail
+  position of every assigned literal above the root (`TPos`, a `LevelOK` field kept by assigning,
+  backtracking and compaction), and `next_block` takes the maximum over the block
+  (`nextBlock_mt`).
+* Further checked assertion added (unreachable in practice, difftested): the shrinkable
+  stack is empty when a block is shrunk (`minimize_and_shrink_block`).
 * `Proofs/Minimize.lean`: `minimize_all` (the minimization recursion keeps `removable` marks
   justified).

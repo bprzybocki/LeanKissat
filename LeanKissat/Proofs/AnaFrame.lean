@@ -53,11 +53,13 @@ structure AF (t s : Solver) : Prop where
   /-- analysis keeps the size of the `used` counters and lists every level it counts -/
   usz : t.frameUsed.size = s.frameUsed.size
   uin : s.UsedIn → t.UsedIn
+  /-- analysis does not move trail literals -/
+  atrail : t.asg.aTrail = s.asg.aTrail
 
 theorem AF.refl (s : Solver) : AF s s :=
   ⟨rfl, rfl, rfl, rfl, rfl, fun _ => rfl, rfl, Arena.Same.refl _, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
    rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-   rfl, fun h => h⟩
+   rfl, fun h => h, rfl⟩
 
 theorem AF.trans {a b c : Solver} (h1 : AF a b) (h2 : AF b c) : AF a c :=
   ⟨h1.values.trans h2.values, h1.trail.trans h2.trail, h1.aLevel.trans h2.aLevel,
@@ -73,7 +75,7 @@ theorem AF.trans {a b c : Solver} (h1 : AF a b) (h2 : AF b c) : AF a c :=
    h1.exportMap.trans h2.exportMap, h1.fx.trans h2.fx, h1.units.trans h2.units,
    h1.frameDecision.trans h2.frameDecision, h1.extend.trans h2.extend,
    h1.extended.trans h2.extended, h1.eliminated.trans h2.eliminated, h1.etrail.trans h2.etrail, h1.li.trans h2.li,
-   h1.usz.trans h2.usz, fun h => h1.uin (h2.uin h)⟩
+   h1.usz.trans h2.usz, fun h => h1.uin (h2.uin h), h1.atrail.trans h2.atrail⟩
 
 section
 variable {t s : Solver} (h : AF t s)
@@ -134,7 +136,7 @@ theorem AF.sinv {Φ : (Nat → Bool) → Prop} (hs : SInv Φ s) : SInv Φ t := b
     · unfold Sizes; rw [h.values, h.aLevel, h.vars]; exact hc.sizes
     · intro j; rw [h.values]; exact hc.domain j
   have hlevel : t.LevelOK := by
-    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
     · rw [h.isTrue, h.lvl, h.level]; exact hL.trueLe
     · rw [h.trailL, h.lvl, h.pushLevel]; exact hL.pushLe
     · rw [h.framesL]; exact hL.sorted
@@ -149,6 +151,8 @@ theorem AF.sinv {Φ : (Nat → Bool) → Prop} (hs : SInv Φ s) : SInv Φ t := b
         h.framesL h.frameDecision h.level hL.dec
     · rw [h.usz, h.frameTrail]; exact hL.usz
     · exact h.uin hL.uin
+    · exact TPos.of_eq (by rw [h.aLevel, h.atrail]; exact hL.tpos.size) h.trailL (fun l _ => by rw [h.lvl])
+        (fun l _ => by unfold trailIdx; rw [h.atrail]) hL.tpos
   have hws : t.WatchStruct := by
     refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, by rw [h.entries]; exact hW.binCnt,
       fun l hl => by rw [h.entries]; rw [h.vars] at hl; exact hW.high l hl⟩
@@ -221,7 +225,7 @@ theorem AF.sinvA {Φ : (Nat → Bool) → Prop} (hs : SInvA Φ s) : SInvA Φ t :
     · unfold Sizes; rw [h.values, h.aLevel, h.vars]; exact hc.sizes
     · intro j; rw [h.values]; exact hc.domain j
   have hlevel : t.LevelOK := by
-    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
     · rw [h.isTrue, h.lvl, h.level]; exact hL.trueLe
     · rw [h.trailL, h.lvl, h.pushLevel]; exact hL.pushLe
     · rw [h.framesL]; exact hL.sorted
@@ -236,6 +240,8 @@ theorem AF.sinvA {Φ : (Nat → Bool) → Prop} (hs : SInvA Φ s) : SInvA Φ t :
         h.framesL h.frameDecision h.level hL.dec
     · rw [h.usz, h.frameTrail]; exact hL.usz
     · exact h.uin hL.uin
+    · exact TPos.of_eq (by rw [h.aLevel, h.atrail]; exact hL.tpos.size) h.trailL (fun l _ => by rw [h.lvl])
+        (fun l _ => by unfold trailIdx; rw [h.atrail]) hL.tpos
   have hws : t.WatchStruct := by
     refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, by rw [h.entries]; exact hW.binCnt,
       fun l hl => by rw [h.entries]; rw [h.vars] at hl; exact hW.high l hl⟩

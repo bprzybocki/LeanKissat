@@ -468,7 +468,72 @@ theorem decOK_withAssign (hc : s.Core) (hdo : s.DecOK) (hrs : s.ReasonSizes) (hl
     · show (s.withAssign probing level binary lit reason).lvl (s.frameDecision.get! L) = L
       rw [assign_lvl hs hl, ite_eq_right (hne_var _ hd)]; exact hf3
 
+
+theorem assign_trailIdx (i : UInt32) :
+    (s.withAssign probing level binary lit reason).trailIdx i =
+      if IDX lit = i ∧ i.toNat < s.asg.aTrail.size then UInt32.ofNat s.asg.trail.size else s.trailIdx i := by
+  unfold trailIdx withAssign
+  simp only [Asg.assign]
+  rw [U32Vec.get!_set!]
+  by_cases e : IDX lit = i
+  · subst e; simp
+  · have : (IDX lit).toNat ≠ i.toNat := fun h => e (UInt32.toNat_inj.mp h)
+    simp [e, this]
+
+/-- An assignment of an unassigned literal records its trail position (`a->trail`). -/
+theorem tpos_withAssign (hc : s.Core) (ht : s.TPos) (hl : s.ValidLit lit)
+    (hun : ¬ s.IsTrue lit ∧ ¬ s.IsFalse lit) (hn : s.asg.trail.size < 2 ^ 32) :
+    (s.withAssign probing level binary lit reason).TPos := by
+  have hs := hc.sizes
+  have htr := assign_trailL (s := s) (probing := probing) (level := level) (binary := binary) (lit := lit)
+    (reason := reason)
+  have hne_var : ∀ l, s.IsTrue l → IDX l ≠ IDX lit := by
+    intro l ht e
+    rcases (IDX_eq_iff l lit).mp e with e' | e'
+    · subst e'; exact hun.1 ht
+    · subst e'
+      exact hun.2 ((hc.valCons (NOT lit)).1.mp ht |> fun h => by rw [NOT_NOT] at h; exact h)
+  have hsz : (IDX lit).toNat < s.asg.aTrail.size := by
+    have := ht.size; have := hs.2; unfold ValidLit at hl; omega
+  refine ⟨by
+      show (s.asg.aLevel.set! _ _).size ≤ (s.asg.aTrail.set! _ _).size
+      rw [U32Vec.size_set!, U32Vec.size_set!]; exact ht.size,
+    fun p l hp hlv => ?_⟩
+  rw [htr] at hp
+  by_cases hpl : p < s.trailL.length
+  · rw [List.getElem?_append_left hpl] at hp
+    have hT : s.IsTrue l := hc.trailTrue l (List.mem_of_getElem? hp)
+    have hne := hne_var l hT
+    rw [assign_lvl hs hl, ite_eq_right hne] at hlv
+    rw [assign_trailIdx, ite_eq_right (fun h => hne h.1.symm)]
+    exact ht.pos p l hp hlv
+  · rw [List.getElem?_append_right (by omega)] at hp
+    have hp0 : p - s.trailL.length = 0 := by
+      cases e : p - s.trailL.length with
+      | zero => rfl
+      | succ k => rw [e] at hp; simp at hp
+    rw [hp0] at hp
+    simp only [List.getElem?_cons_zero, Option.some.injEq] at hp
+    subst hp
+    rw [assign_trailIdx, ite_eq_left ⟨rfl, hsz⟩, UInt32.toNat_ofNat_of_lt' hn]
+    have : s.trailL.length = s.asg.trail.size := by unfold trailL; simp
+    omega
+
 end
+
+/-- The trail has fewer than `2^32` literals (one per variable). -/
+theorem trail_size_lt {s : Solver} (hc : s.Core) (hrs : s.ReasonSizes) : s.asg.trail.size < 2 ^ 32 := by
+  have hnd := hrs.nodup
+  have := nodup_length_le s.vars.toNat ((s.trailL.map IDX).map UInt32.toNat)
+    (List.Pairwise.map UInt32.toNat (fun a b hab e => hab (UInt32.toNat_inj.mp e)) hnd)
+    (by
+      intro x hx
+      simp only [List.map_map, List.mem_map, Function.comp] at hx
+      obtain ⟨l, hl, rfl⟩ := hx
+      exact hrs.valid (hc.trailTrue l hl))
+  have h2 := s.vars.toNat_lt
+  have : s.trailL.length = s.asg.trail.size := by unfold trailL; simp
+  simp at *; omega
 
 end Solver
 end LeanKissat

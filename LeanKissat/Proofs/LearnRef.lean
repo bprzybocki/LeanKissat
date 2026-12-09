@@ -524,7 +524,7 @@ theorem largeTail_act {s t : Solver} (ref : Ref) {x : Lit} (nF : actF t.flags = 
 
 theorem AF.of_arena (t : Solver) (a : Arena) (h : Arena.Same t.arena a) : AF ({ t with arena := a } : Solver) t :=
   ⟨rfl, rfl, rfl, rfl, rfl, fun _ => rfl, rfl, h, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-    rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun h => h⟩
+    rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun h => h, rfl⟩
 
 theorem withUsed_af {Φ : (Nat → Bool) → Prop} {t : Solver} {ref : Ref} (n1 : SInv Φ t) (n2 : t.LiveRef ref) :
     AF (withUsed t ref) t :=

@@ -369,26 +369,12 @@ def shrinkBlockLits (s : Solver) (level : UInt32) (p e : Nat) : Solver :=
   else s
 termination_by e - p
 
-/-- Every literal of `clause[p..e)` is valid, its variable is assigned on the trail at the
-  position recorded in `assigned[idx].trail`, and that position is at most `maxTrail`. -/
-def blockPositionsOK (s : Solver) (p e maxTrail : Nat) : Bool :=
-  if _h : p < e then
-    let lit := s.clause.get! p
-    let q := (s.trailIdx (IDX lit)).toNat
-    lit != INVALID_LIT && q ≤ maxTrail && q < s.asg.trail.size &&
-      IDX (s.asg.trail.get! q) == IDX lit && s.blockPositionsOK (p + 1) e maxTrail
-  else true
-termination_by e - p
-
 /-- Port of `shrink_block` (shrink.c). -/
 def shrinkBlock (s : Solver) (beginBlock endBlock : Nat) (level : UInt32) (maxTrail : Nat) :
     Nat × Solver :=
   let opened := endBlock - beginBlock
-  -- checked assertions: the shrinkable stack is empty (`minimize_and_shrink_block`) and every
-  -- block literal lies on the trail at or before `maxTrail` (otherwise do not shrink this block)
-  if !(Decidable.decide (maxTrail < s.asg.trail.size) && s.shrinkable.size == 0 &&
-      s.blockPositionsOK beginBlock endBlock maxTrail)
-  then (0, s) else
+  -- checked assertion: the shrinkable stack is empty (`minimize_and_shrink_block`)
+  if !(s.shrinkable.size == 0) then (0, s) else
   let s := s.shrinkBlockLits level beginBlock endBlock
   let resolveLarge := s.options.shrink > 1
   let (uip, failed, s2) := s.shrinkBlockLoop level resolveLarge opened (maxTrail + 1)

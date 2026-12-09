@@ -35,6 +35,26 @@ theorem DecOK.of_eq {s t : Solver} (hT : t.IsTrue = s.IsTrue)
   · rw [hlev] at hL'
     rw [hF, hTr, hD, hL]; exact D2 L h0 hL'
 
+/-- Trail positions (C's `assigned[idx].trail`): the position array covers the level array (and
+  so the variables, `Sizes`), and every trail literal above the root level records its position
+  on the trail (`shrink_block` reads them; root-level literals are never shrunk). -/
+structure TPos (s : Solver) : Prop where
+  size : s.asg.aLevel.size ≤ s.asg.aTrail.size
+  pos : ∀ p l, s.trailL[p]? = some l → 0 < s.lvl l → (s.trailIdx (IDX l)).toNat = p
+
+theorem TPos.of_eq {s t : Solver} (hsz : t.asg.aLevel.size ≤ t.asg.aTrail.size)
+    (hT : t.trailL = s.trailL) (hL : ∀ l ∈ s.trailL, t.lvl l = s.lvl l)
+    (hI : ∀ l ∈ s.trailL, t.trailIdx (IDX l) = s.trailIdx (IDX l)) (h : s.TPos) : t.TPos := by
+  refine ⟨hsz, fun p l hp hl => ?_⟩
+  rw [hT] at hp
+  have hm := List.mem_of_getElem? hp
+  rw [hL l hm] at hl
+  rw [hI l hm]; exact h.pos p l hp hl
+
+theorem TPos.congr {s t : Solver} (ha : t.asg = s.asg) (h : s.TPos) : t.TPos :=
+  TPos.of_eq (by rw [ha]; exact h.size) (by unfold trailL; rw [ha]) (fun l _ => by unfold lvl; rw [ha])
+    (fun l _ => by unfold trailIdx; rw [ha]) h
+
 /-- The `used` counters of the frames are nonzero only on levels listed in `levels`: conflict
   analysis increments `FRAME (level).used` and records the level when it was zero, and
   `reset_levels` clears the listed counters (analyze.c). -/
@@ -73,6 +93,8 @@ structure LevelOK (s : Solver) : Prop where
   usz : s.frameUsed.size = s.frameTrail.size
   /-- the `used` counters are nonzero only on listed levels -/
   uin : s.UsedIn
+  /-- the trail positions are recorded -/
+  tpos : s.TPos
 
 /-- Positions at or after the propagation pointer were pushed at the current level. -/
 theorem LevelOK.pushLevel_cur {s : Solver} (h : s.LevelOK) {p : Nat} (hp : s.propagate ≤ p) :

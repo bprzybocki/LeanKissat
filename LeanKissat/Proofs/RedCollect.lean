@@ -1068,7 +1068,9 @@ theorem CollOut.final (hC : CollOut u start P Q N f) (h : ColPre Φ u start P Q)
   have hlev : f.LevelOK := by
     have hl := hs.levelOK
     refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, by rw [hC.frameUsed, hC.frameTrail]; exact hl.usz,
-      UsedIn.congr hC.frameUsed hC.levels hl.uin⟩
+      UsedIn.congr hC.frameUsed hC.levels hl.uin,
+      TPos.of_eq (by rw [hC.asg]; exact hl.tpos.size) eTr (fun l _ => by rw [eL])
+        (fun l _ => by unfold trailIdx; rw [hC.asg]) hl.tpos⟩
     · rw [eT, eL, hC.level]; exact hl.trueLe
     · rw [eTr, eL, eP]; exact hl.pushLe
     · rw [eFr]; exact hl.sorted

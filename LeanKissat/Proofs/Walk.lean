@@ -1877,7 +1877,8 @@ theorem RebuildPre.searchInv (h : RebuildPre u A W P) (hS : SearchInv Φ u) (h0 
         · obtain ⟨x, -, -, h2 | h2⟩ := hE _ h1 <;> exact absurd h2.1 (by simp)
       · rw [h.high a (by omega)] at hab; exact hS.x.btaut a b hab
   refine ⟨⟨core_congr (v := { u with asg := { u.asg with phaseSaved := q } }) rfl rfl hup.core,
-    ⟨hL.1, hL.2, hL.3, hL.4, hL.5, hL.6, hL.7, hL.8, hL.9, hL.10, hL.11, hL.12, hL.13⟩,
+    ⟨hL.1, hL.2, hL.3, hL.4, hL.5, hL.6, hL.7, hL.8, hL.9, hL.10, hL.11, hL.12, hL.13,
+      TPos.of_eq (s := u) hL.14.size rfl (fun _ _ => rfl) (fun _ _ => rfl) hL.14⟩,
     h.watchStruct hS.inv, h.lay, fun l hl hlv => absurd hlv (hlv0 l hl), hS.inv.roots, hS.inv.rsizes,
     fun c hc => ?_, fun l hl hlv => absurd hlv (hlv0 l hl)⟩,
     fun c hc => h.invS hS ht hp hc, hS.clean, hS.clauseEmpty, hS.incons, hS.watching, hS.imp, hS.marks,

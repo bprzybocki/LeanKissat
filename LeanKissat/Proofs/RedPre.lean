@@ -43,7 +43,8 @@ theorem RF.af {t s : Solver} (h : RF t s) : AF t s := by
     e (fun x => x.extended) (fun _ => rfl), e (fun x => x.eliminated) (fun _ => rfl),
     e (fun x => x.etrail) (fun _ => rfl), e (fun x => LKey x) (fun _ => rfl),
     e (fun x => x.frameUsed.size) (fun _ => rfl),
-    UsedIn.congr (e (fun x => x.frameUsed) (fun _ => rfl)) (e (fun x => x.levels) (fun _ => rfl))⟩
+    UsedIn.congr (e (fun x => x.frameUsed) (fun _ => rfl)) (e (fun x => x.levels) (fun _ => rfl)),
+    e (fun x => x.asg.aTrail) (fun _ => rfl)⟩
 
 theorem RF.fields {t s : Solver} (h : RF t s) : t.asg = s.asg ∧ t.clause = s.clause ∧ t.notPorted = s.notPorted ∧
     t.overflowed = s.overflowed ∧ t.outOfResources = s.outOfResources ∧ t.watches = s.watches ∧
@@ -700,7 +701,7 @@ theorem gsame_colPre {Φ : (Nat → Bool) → Prop} {u v : Solver} {start : Ref}
   have hlev : v.LevelOK := by
     have hl := hs.levelOK
     refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, DecOK.congr ea eFT eFD eLv hl.dec,
-      by rw [eFU, eFT]; exact hl.usz, UsedIn.congr eFU eLvs hl.uin⟩
+      by rw [eFU, eFT]; exact hl.usz, UsedIn.congr eFU eLvs hl.uin, TPos.congr ea hl.tpos⟩
     · rw [hT, hL, eLv]; exact hl.trueLe
     · rw [hTr, hL, hPL]; exact hl.pushLe
     · rw [hFr]; exact hl.sorted

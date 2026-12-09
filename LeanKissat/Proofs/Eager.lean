@@ -900,8 +900,45 @@ theorem LOut.insertLL {Φ : (Nat → Bool) → Prop} {s t : Solver} {r : Ref} (h
     fun hx => hx.congr (s := t) hS.arena hS.watches (by rw [insertLastLearned_eq])⟩
   unfold InvS; rw [hS.invSAt, hS.propagate]; exact h.invS c ((hS.inDB c).mp hc)
 
+/-- The size dispatch of `learnClause`. -/
+theorem learnClause_key {Φ : (Nat → Bool) → Prop} {s1 : Solver} {P : Nat} (hp1 : LPre Φ s1 P) (hsh1 : LShape s1)
+    (g : UInt32) :
+    LResU Φ s1 (if s1.clause.size == 1 then (INVALID_REF, s1.learnUnit (s1.clause.get! 0))
+      else if s1.clause.size == 2 then (INVALID_REF, s1.learnBinary (s1.clause.get! 0))
+      else s1.learnReference (s1.clause.get! 0) g).2
+      (if s1.clause.size == 1 then (INVALID_REF, s1.learnUnit (s1.clause.get! 0))
+      else if s1.clause.size == 2 then (INVALID_REF, s1.learnBinary (s1.clause.get! 0))
+      else s1.learnReference (s1.clause.get! 0) g).1 := by
+  have hpos1 : 0 < s1.level.toNat := by
+    have : s1.level.toNat ≠ 0 := fun e => hp1.level (UInt32.toNat_inj.mp (by simpa using e))
+    omega
+  split
+  · rename_i h1
+    have h1' : s1.clause.size = 1 := by simpa using h1
+    exact learnPrefix_spec hp1 hsh1 0 ⟨hpos1, fun k h1 h2 => by omega⟩ _ (fun s4 hok hc _ _ => by
+      have := learnUnitTail_spec hok (by rw [hc]; exact h1')
+      have hu := learnUnitTail_uf hok (by rw [hc]; exact h1')
+      rw [hc] at this hu; exact ⟨this, hu⟩)
+  · split
+    · rename_i _ h2
+      have h2' : s1.clause.size = 2 := by simpa using h2
+      have hj : (s1.level' (s1.clause.get! 1)).toNat < s1.level.toNat ∧ ∀ k, 1 ≤ k → k < s1.clause.size →
+          s1.lvl (s1.clause.get! k) ≤ (s1.level' (s1.clause.get! 1)).toNat :=
+        ⟨(hsh1.rest 1 (Nat.le_refl _) (by omega)).2, fun k h1 h2 => by rw [show k = 1 by omega]; exact Nat.le_refl _⟩
+      exact learnPrefix_spec hp1 hsh1 (s1.level' (s1.clause.get! 1)) hj
+        (learnBinaryTail (s1.clause.get! 0) (s1.clause.get! 1)) (fun s4 hok hc _ _ => by
+        have := learnBinaryTail_spec hok (by rw [hc]; exact h2')
+        have hu := learnBinaryTail_uf hok (by rw [hc]; exact h2')
+        rw [hc] at this hu; exact ⟨this, hu⟩)
+    · rename_i h1 h2
+      have := hsh1.pos
+      have r := learnReference_spec hp1 hsh1 (by simp at h1 h2; omega) g
+      -- the dispatch has type `UInt32 × Solver`, `learnReference` has `Ref × Solver`
+      generalize s1.learnReference (s1.clause.get! 0) g = X at r ⊢
+      exact r
+
 /-- Learning the clause in `s.clause` (with eager subsumption when `eagersubsume ≠ 0`). -/
-theorem learnClause_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {P : Nat} (h : LPre Φ s P) :
+theorem learnClause_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {P : Nat} (h : LPre Φ s P) (hsh : LShape s) :
     LRes Φ s s.learnClause := by
   unfold learnClause
   dsimp only
@@ -913,32 +950,10 @@ theorem learnClause_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {P : Nat} (
     hq.clause
   generalize (if !s.probing then s.updateLearned (UInt32.ofNat s.levels.size) (UInt32.ofNat s.clause.size) else s) = s1 at hq hcl ⊢
   have hp1 : LPre Φ s1 P := hq.lpre h
+  have hsh1 : LShape s1 := hsh.congr hcl hq.same.asg hq.same.level
   have hopt : s1.options = s.options := hq.same.options
   rw [← hcl]
-  have key : LResU Φ s1 (if s1.clause.size == 1 then (INVALID_REF, s1.learnUnit (s1.clause.get! 0))
-      else if s1.clause.size == 2 then (INVALID_REF, s1.learnBinary (s1.clause.get! 0))
-      else s1.learnReference (s1.clause.get! 0) (UInt32.ofNat s.levels.size)).2
-      (if s1.clause.size == 1 then (INVALID_REF, s1.learnUnit (s1.clause.get! 0))
-      else if s1.clause.size == 2 then (INVALID_REF, s1.learnBinary (s1.clause.get! 0))
-      else s1.learnReference (s1.clause.get! 0) (UInt32.ofNat s.levels.size)).1 := by
-    split
-    · rename_i h1
-      have h1' : s1.clause.size = 1 := by simpa using h1
-      exact learnPrefix_spec hp1 0 _ (fun s4 hok hc _ _ => by
-        have := learnUnitTail_spec hok (by rw [hc]; exact h1')
-        have hu := learnUnitTail_uf hok (by rw [hc]; exact h1')
-        rw [hc] at this hu; exact ⟨this, hu⟩)
-    · split
-      · rename_i _ h2
-        have h2' : s1.clause.size = 2 := by simpa using h2
-        exact learnPrefix_spec hp1 _ _ (fun s4 hok hc _ _ => by
-          have := learnBinaryTail_spec hok (by rw [hc]; exact h2')
-          have hu := learnBinaryTail_uf hok (by rw [hc]; exact h2')
-          rw [hc] at this hu; exact ⟨this, hu⟩)
-      · rename_i h1 h2
-        by_cases h0 : s1.clause.size = 0
-        · exact Or.inl (learnReference_zero hp1 h0 _ _)
-        · exact learnReference_spec hp1 (by simp at h1 h2; omega) _
+  have key := learnClause_key hp1 hsh1 (UInt32.ofNat s.levels.size)
   generalize (if s1.clause.size == 1 then (INVALID_REF, s1.learnUnit (s1.clause.get! 0))
       else if s1.clause.size == 2 then (INVALID_REF, s1.learnBinary (s1.clause.get! 0))
       else s1.learnReference (s1.clause.get! 0) (UInt32.ofNat s.levels.size)) = R at key ⊢

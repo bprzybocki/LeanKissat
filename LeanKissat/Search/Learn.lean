@@ -132,44 +132,10 @@ def updateLearned (s : Solver) (glue size : UInt32) : Solver :=
       fastGlue := a.fastGlue.update g
       slowGlue := a.slowGlue.update g }
 
-/-- Mark the literals `clause[i..n)`; `false` if a literal occurs twice. -/
-def markClauseLits (s : Solver) (i n : Nat) : Bool × Solver :=
-  if _h : i < n then
-    let lit := s.clause.get! i
-    if s.marks.size ≤ lit.toNat || s.mark lit != 0 then (false, s)
-    else markClauseLits { s with marks := s.marks.set! lit.toNat 1 } (i + 1) n
-  else (true, s)
-termination_by n - i
-
-/-- Clear the marks of the literals `clause[i..n)`. -/
-def unmarkClauseLits (s : Solver) (i n : Nat) : Solver :=
-  if _h : i < n then unmarkClauseLits { s with marks := s.marks.set! (s.clause.get! i).toNat 0 } (i + 1) n
-  else s
-termination_by n - i
-
-/-- All literals `clause[i..n)` are false. -/
-def clauseFalseFrom (s : Solver) (i n : Nat) : Bool :=
-  if _h : i < n then vFalse (s.value (s.clause.get! i)) && s.clauseFalseFrom (i + 1) n else true
-termination_by n - i
-
-/-- Checked assertion on the learned clause after backtracking (C: assertions in
-  `kissat_assign_*` and the clause invariants): the first literal is unassigned, the others
-  are false, and no literal occurs twice. -/
-def learnedClauseOK (s : Solver) : Bool × Solver :=
-  let n := s.clause.size
-  if 0 < n && s.value (s.clause.get! 0) == 0 && s.clauseFalseFrom 1 n then
-    let (ok, s) := s.markClauseLits 0 n
-    (ok, s.unmarkClauseLits 0 n)
-  else (false, s)
-
-/-- Backtracking before learning a unit or binary clause, with the checked assertions
-  (new level below the current one; see `learnedClauseOK`). -/
+/-- Backtracking before learning a unit or binary clause. -/
 @[inline] def learnPrefix (s : Solver) (jump : UInt32) (tail : Solver → Solver) : Solver :=
   let (newLevel, s) := s.determineNewLevel jump
-  if newLevel ≥ s.level then { s with overflowed := true } else   -- checked assertion
-  let s := s.backtrackAfterConflict newLevel
-  let (ok, s) := s.learnedClauseOK
-  if !ok then { s with overflowed := true } else tail s   -- checked assertion
+  tail (s.backtrackAfterConflict newLevel)
 
 /-- The assignment step of `learn_unit`. -/
 def learnUnitTail (notUip : Lit) (s : Solver) : Solver :=
@@ -227,10 +193,7 @@ def learnReference (s : Solver) (notUip : Lit) (glue : UInt32) : Ref × Solver :
   -- C allocates the clause before backtracking; the two steps touch disjoint state, so we
   -- backtrack first (then the new clause is never all-false in the database)
   let (newLevel, s) := s.determineNewLevel jumpLevel
-  if newLevel ≥ s.level then (INVALID_REF, { s with overflowed := true }) else   -- checked assertion
   let s := s.backtrackAfterConflict newLevel
-  let (ok, s) := s.learnedClauseOK
-  if !ok then (INVALID_REF, { s with overflowed := true }) else   -- checked assertion
   let (ref, s) := s.newRedundantClause glue
   if ref == INVALID_REF then (ref, s) else   -- arena exhausted
   let s := { s with arena := s.arena.setUsed ref MAX_USED }

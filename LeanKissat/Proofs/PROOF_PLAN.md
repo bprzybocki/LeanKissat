@@ -591,13 +591,16 @@ Code changes for provability (behavior-preserving, difftested `--plain`, `--basi
   satisfied). They are root-satisfied by the binary root condition of the watch invariant at a
   fully propagated root.
 * `shrink_along_binary` (shrink.c) ignores a failing `shrink_literal` on the binary reason
-  literal. This is sound only because a binary reason literal always has the same level as
-  the implied literal (binary propagation and `kissat_assign_binary` use the level of the other
-  literal). The port fails the shrink explicitly in that (unreachable) case.
-* Further checked assertions added (unreachable in practice, difftested): the sorted deduced
-  clause contains every deduced literal and every position of it was written; the shrinkable
-  stack is empty when a block is shrunk (`minimize_and_shrink_block`); every shrink block literal becomes shrinkable and its
-  recorded trail position (`assigned[idx].trail`) is correct and ≤ `max_trail`; shrinking and
-  resolution never resolve a decision.
+  literal, and so does the port. It is sound because a binary reason literal has the level of
+  the implied literal (`ReasonAt`; binary propagation and `kissat_assign_binary` use the level of
+  the other literal), which is the block level (`ShLvl`), so `shrink_literal` returns `0` or `1`
+  (`shrinkLiteral_spec`). Shrinking never resolves a decision (`shrink_along_reason` asserts
+  it): while more than one literal is open, another shrinkable literal of the block level lies
+  below `uip` on the trail, so `uip` does not start its level (`reason_ne_decision_lvl`, from
+  `DecOK`). Every block literal becomes shrinkable (`push_literals_of_block` asserts it): block
+  literals are distinct, on the block level and not yet shrinkable (`shrinkBlockLits_spec`).
+* Further checked assertions added (unreachable in practice, difftested): the shrinkable
+  stack is empty when a block is shrunk (`minimize_and_shrink_block`) and the recorded trail
+  position (`assigned[idx].trail`) of every block literal is correct and ≤ `max_trail`.
 * `Proofs/Minimize.lean`: `minimize_all` (the minimization recursion keeps `removable` marks
   justified).

@@ -163,12 +163,15 @@ Code changes for provability (behavior-preserving, difftested `--plain`, `--basi
   (`Final`, `Main`) under `PlainConfig` and the hypothesis `ReduceOK (PhiF F) Solver.reduce`.
   `solveCNF` now reserves `maxVar F` variables (as the binary after the header).
   Refactors (difftested): decide (`decideStart`/`decideOn`/`randomDraw`/`randomStart`), lucky
-  (`luckyAssume`/`luckyFlip`/`luckyFailed`/`luckySatLoop`/`luckyAssignLoop`/`luckySatPhases`),
+  (`luckyFlip`/`luckyFailed`/`luckySatLoop`/`luckyAssignLoop`/`luckySatPhases`),
   `initLimits` (`initLimitWith`), `startSearch` pipeline, functional `search`, `addClauseBody`/
   `addTail`/`clearClauseMarks`, `reserveImport`/`reserveActivate`, `growBytes`/`growU32`,
   `activateCore`, `markFlagBit`, `U32Vec.toArray` via `Array.ofFn`.
-  Checked assertions added: lucky (decision preconditions, root-conflict `inconsistent`, complete
-  assignment before `SAT`), flagged states end lucky / clause addition.
+  Checked assertions added: lucky (complete assignment before `SAT`), flagged states end lucky /
+  clause addition. The lucky decision preconditions and the root-conflict check were removed
+  (2026-12-09, audit A18/A19): `LuckyI` (the trail is propagated and `LvlExact`, every literal's
+  level is at least its push level, so backtracking keeps nothing), `analyze_level1`, and
+  `SearchPre` records level 0 with a propagated trail (`Stage.root`).
 * Reduce (2026-11-23, done): `reduce_ok : ReduceOK Φ Solver.reduce` (`RedMain`), so
   `solveCNF_unsat_sound`/`solveCNF_sat_sound` (`Soundness`) hold under `PlainConfig` and
   `CNF.ValidVars F` alone. Files: `RadixMem` (radix sort keeps its elements), `RedFlush`

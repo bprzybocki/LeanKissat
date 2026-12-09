@@ -1021,7 +1021,7 @@ theorem analyzeStep_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} 
   · -- forced (or flagged)
     rename_i hf
     refine ⟨fun e => by simp at e, Or.inl rfl, fun _ => ?_⟩
-    rcases hco with ⟨h1, _⟩ | ⟨_, lo, hcl⟩ | ⟨h1, _⟩
+    rcases hco with ⟨h1, _⟩ | ⟨_, lo, hcl, -⟩ | ⟨h1, _⟩
     · have : forced = false := h1; rw [this] at hf; exact absurd hf (by simp)
     · right; right
       have hcl1 : ∀ i b, AnaBit b → s1.abit i b = false := by
@@ -1040,7 +1040,7 @@ theorem analyzeStep_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} 
   -- the analysis precondition on the conflict level
   have hAP : 0 < cl.toNat → APost Φ s c s1 cl := by
     intro hpos
-    rcases hco with ⟨_, h0, _⟩ | ⟨h1, _⟩ | ⟨_, _, hap⟩
+    rcases hco with ⟨_, h0, _⟩ | ⟨h1, _⟩ | ⟨_, _, hap, -⟩
     · have : cl = 0 := h0; rw [this] at hpos; simp at hpos
     · have : forced = true := h1; rw [hff] at this; exact absurd this (by simp)
     · exact hap
@@ -1251,6 +1251,131 @@ theorem analyze_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} (h :
     exact ⟨fun e => by simp at e, Or.inl rfl, fun _ => l3 rfl⟩
   · subst e
     exact ⟨fun _ => l1 rfl, Or.inr rfl, fun e => by simp at e⟩
+
+/-! ### Analyzing a conflict on decision level one ends on the root level -/
+
+theorem backtrack_level (s : Solver) (n : UInt32) : (s.backtrackWithoutUpdatingPhases n).level = n := by
+  by_cases h : s.level = n
+  · unfold backtrackWithoutUpdatingPhases; rw [if_pos (by simp [h])]; exact h
+  · rw [backtrack_eq s n h]; unfold btFinish
+    generalize backtrackLoop _ _ _ _ _ _ = r
+    obtain ⟨a, b, c⟩ := r; rfl
+
+theorem learnUnits_level (n : Nat) : ∀ (s : Solver) (i : Nat), (s.learnUnits i n).level = s.level := by
+  intro s i
+  fun_induction learnUnits s i n with
+  | case1 s i h ih => rw [ih]; exact assign_level _ _ _ _ _ _
+  | case2 => rfl
+
+theorem failedLearn_level (s : Solver) : s.failedLearn.level = 0 := by
+  have key : ∀ t : Solver, ((t.backtrackWithoutUpdatingPhases 0).learnUnits 0
+      (t.backtrackWithoutUpdatingPhases 0).clause.size).level = 0 := by
+    intro t; rw [learnUnits_level, backtrack_level]
+  unfold failedLearn
+  dsimp only
+  generalize (if (!s.probing) = true then s.updateLearned 0 1 else s) = s1
+  have h3 := key s1
+  generalize (s1.backtrackWithoutUpdatingPhases 0).learnUnits 0
+    (s1.backtrackWithoutUpdatingPhases 0).clause.size = s3 at h3
+  split
+  · exact h3
+  · exact h3
+
+theorem analyzeFailedLiteral_level (s : Solver) (c : CRef) : (s.analyzeFailedLiteral c).level = 0 :=
+  failedLearn_level _
+
+theorem finishAnalysis_level (s : Solver) : s.finishAnalysis.level = s.level := by
+  have hc : ∀ (v : U32Vec) (b : UInt8) (n : Nat) (x : Solver) (k : Nat),
+      (x.clearBitsUp v b k n).level = x.level := by
+    intro v b n x k
+    induction x, k using clearBitsUp.induct v b n with
+    | case1 x k hk ih => rw [clearBitsUp]; simp only [hk, dite_true]; exact ih
+    | case2 x k hk => rw [clearBitsUp]; simp only [hk, dite_false]
+  unfold finishAnalysis
+  split
+  · have h1 : (if (!s.probing && s.options.bump != 0) = true then s.bumpAnalyzed else s).level = s.level := by
+      split
+      · exact (bumpAnalyzed_frame s).2.2.2.level
+      · rfl
+    rw [← h1]; unfold resetOnlyAnalyzedLiterals; exact hc _ _ _ _ _
+  · rfl
+
+/-- One analysis step on decision level one finishes, on the root level. -/
+theorem analyzeStep_level1 {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} (h : AStepPre Φ s c)
+    (h1 : s.level = 1) :
+    ((s.analyzeStep c).1 = .inl 1 ∨ (s.analyzeStep c).1 = .inl (-1)) ∧
+    ((s.analyzeStep c).1 = .inl 1 → (s.analyzeStep c).2.level = 0) := by
+  have hco := oneLiteralOnConflictLevel_spec h.cpre
+  unfold analyzeStep
+  generalize s.oneLiteralOnConflictLevel c = R at hco ⊢
+  obtain ⟨forced, cl, s1⟩ := R
+  dsimp only at hco ⊢
+  split
+  · rename_i hf
+    refine ⟨Or.inl rfl, fun _ => ?_⟩
+    rw [finishAnalysis_level]
+    rcases hco with ⟨h1', _⟩ | ⟨_, _, _, hlt⟩ | ⟨h1', _⟩
+    · simp [show forced = false from h1'] at hf
+    · rw [h1] at hlt
+      have := UInt32.lt_iff_toNat_lt.mp hlt
+      simp only [UInt32.toNat_one] at this
+      exact UInt32.toNat_inj.mp (by simp only [UInt32.toNat_zero]; omega)
+    · simp [show forced = false from h1'] at hf
+  rename_i hf
+  split
+  · exact ⟨Or.inr rfl, fun e => by simp at e⟩
+  rename_i h0
+  split
+  · exact ⟨Or.inl rfl, fun _ => by rw [finishAnalysis_level, analyzeFailedLiteral_level]⟩
+  rename_i h1c
+  exfalso
+  rcases hco with ⟨_, h0', _⟩ | ⟨hf', _⟩ | ⟨_, hpos, _, hle⟩
+  · exact h0 (by simp [show cl = 0 from h0'])
+  · exact hf (by simp [show forced = true from hf'])
+  · rw [h1] at hle
+    have h2 := UInt32.le_iff_toNat_le.mp hle
+    simp only [UInt32.toNat_one] at h2 hpos
+    have : cl = 1 := UInt32.toNat_inj.mp (by simp only [UInt32.toNat_one]; omega)
+    exact h1c (by simp [this])
+
+/-- Analyzing a conflict on decision level one ends on the root level (`assert (!solver->level)`
+  after `kissat_analyze` in `lucky.c`). -/
+theorem analyze_level1 {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} (h : AStepPre Φ s c)
+    (h1 : s.level = 1) : (s.analyze c).1 = 0 → (s.analyze c).2.level = 0 := by
+  unfold analyze
+  split
+  · intro e; simp at e
+  have hq : Quiet (if !s.probing then s.updateAnalysisAverages else s) s := by
+    split
+    · exact (modifyAverages_quiet _ _).trans ((modifyAverages_quiet _ _).trans (modifyAverages_quiet _ _))
+    · exact Quiet.refl _
+  have hc01 : (if !s.probing then s.updateAnalysisAverages else s).conflictLit0 = s.conflictLit0 ∧
+      (if !s.probing then s.updateAnalysisAverages else s).conflictLit1 = s.conflictLit1 := by
+    have := hq.ana; simp only [anaSide, Prod.mk.injEq] at this
+    exact ⟨this.2.2.2.2.2.2.2.2.2.2.2.2.2.1, this.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1⟩
+  dsimp only
+  generalize (if !s.probing then s.updateAnalysisAverages else s) = s1 at hq hc01 ⊢
+  have hA1 := hq.astepPre h hc01
+  have hl1 : s1.level = 1 := by rw [hq.same.level]; exact h1
+  obtain ⟨hr, hlev⟩ := analyzeStep_level1 hA1 hl1
+  have key : 0 < (s1.analyzeLoop c).1 → (s1.analyzeLoop c).2.level = 0 := by
+    rw [analyzeLoop]
+    split
+    · rename_i r' t' heq
+      rw [heq] at hr hlev
+      intro e
+      rcases hr with hr | hr
+      · cases hr; exact hlev rfl
+      · cases hr; simp at e
+    · rename_i c' t' heq
+      rw [heq] at hr; rcases hr with hr | hr <;> cases hr
+  generalize s1.analyzeLoop c = R at key ⊢
+  obtain ⟨r, t⟩ := R
+  dsimp only at key ⊢
+  intro e
+  by_cases hp : r > 0
+  · exact key hp
+  · rw [ite_eq_right_iff.mpr (fun h => absurd h hp)] at e; simp at e
 
 end Solver
 end LeanKissat

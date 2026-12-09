@@ -666,6 +666,9 @@ structure PropOut (Φ : (Nat → Bool) → Prop) (s0 : Solver) (i : Nat) (s1 : S
   vsize : s1.asg.values.size = s0.asg.values.size
   actR : ActStep s0 s1
   sz : SzMono s1 s0
+  /-- the assigned literals have at least the level of the propagated literal (`LvlNew`) -/
+  lvlNew : ∀ x, s0.trailL[i]? = some x → ∀ p l, s0.trailL.length ≤ p → s1.trailL[p]? = some l →
+    s0.lvl x ≤ s1.lvl l
 
 theorem sameView_of {t v : Solver} (ha : t.asg = v.asg) (har : t.arena = v.arena)
     (hf : t.frameTrail = v.frameTrail) (hp : t.propagate = v.propagate) (hv : t.vars = v.vars) :
@@ -713,8 +716,10 @@ theorem propagateLiteral_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {i : N
       (RunInv.init hctx.toS cold false) rfl ?_
     rw [← hcold]; exact ⟨hA, NSame.refl _ _ _, hD, rfl, hU.congr rfl rfl rfl rfl rfl rfl (fun _ => rfl)⟩
   have hsz1 := PS.run_sz s.probing jump lv (NOT lit) (s.entries (NOT lit)) (PS.init s cold)
+  have hLv := run_lvlNew hctx s.probing jump hlv' (s.entries (NOT lit)) (PS.init s cold) []
+    (RunInv.init hctx.toS cold false) (LvlNew.init s _ cold) rfl
   generalize PS.run s.probing jump lv (NOT lit) (PS.init s cold) (s.entries (NOT lit)) = st
-    at hcorr hR hW hJ hfr hbits hvs1 hact1 hactR hsz1
+    at hcorr hR hW hJ hfr hbits hvs1 hact1 hactR hsz1 hLv
   have hfr' : Frame st.s s := by
     refine hfr.trans ?_
     rw [← hcold]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
@@ -793,7 +798,12 @@ theorem propagateLiteral_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {i : N
       have := hact1 n hn ha; exact this, by rw [ea]; exact hvs1, fun hG hA hD hU => by
       obtain ⟨a1, a2, a3, a4⟩ := hactR hG hA hD hU
       exact ⟨by rw [ea, efl]; exact a1, by rw [ea, efl]; exact a2, by rw [ea, efl, eq1, esc, est]; exact a3,
-        (UnitsOK.congr (s := { st.s with asg := st.a }) eun efr.importLit efr.importBits efr.exportMap efr.vars ea (fun _ => by rw [efl]) a4.2)⟩, ?sz⟩
+        (UnitsOK.congr (s := { st.s with asg := st.a }) eun efr.importLit efr.importBits efr.exportMap efr.vars ea (fun _ => by rw [efl]) a4.2)⟩, ?sz, ?lvn⟩
+  case lvn =>
+    intro x hx p l hp hl
+    rw [hctx.atI] at hx
+    cases hx
+    rw [eL]; rw [eTr] at hl; exact hLv p l hp hl
   case sz =>
     obtain ⟨⟨z1, -, z3, z4, z5, z6⟩, ⟨a1, a2, a3, a4⟩⟩ := hsz1
     have hinit : (PS.init s cold).s = cold := rfl

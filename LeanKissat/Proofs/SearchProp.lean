@@ -807,6 +807,104 @@ theorem searchPropagate_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : S
     · rw [g7, e3.options, hfr2.options]
     · simp [spTail] at hc'; subst hc'; exact ⟨g8, g9, g10, g11, g12, by rw [g13, e3p]; exact hi1⟩
 
+/-! ### Levels along search propagation -/
+
+/-- Trail literals from position `n` on have level at least `m`. -/
+def LvlGe (s : Solver) (n m : Nat) : Prop := ∀ p l, n ≤ p → s.trailL[p]? = some l → m ≤ s.lvl l
+
+/-- Every trail literal has the level that was current when it was pushed: no literal is assigned
+  out of order (`LevelOK.pushLe` is the other direction). -/
+def LvlExact (s : Solver) : Prop := ∀ p l, s.trailL[p]? = some l → s.pushLevel p ≤ s.lvl l
+
+theorem lvlGe_step {Φ : (Nat → Bool) → Prop} {s s1 : Solver} {i : Nat} {res : Option CRef}
+    (hs : SInv Φ s) (po : PropOut Φ s i s1 res) (hi : i < s.asg.trail.size) {n m : Nat} (hni : n ≤ i)
+    (hL : LvlGe s n m) : LvlGe s1 n m := by
+  intro p l hp hl
+  obtain ⟨ext, hext⟩ := po.trail
+  by_cases hpl : p < s.trailL.length
+  · rw [hext, List.getElem?_append_left hpl] at hl
+    have ht : s.IsTrue l := hs.core.trailTrue l (List.mem_of_getElem? hl)
+    rw [(po.persist l ht).2]; exact hL p l hp hl
+  · have hat := trailL_getElem? s i hi
+    have h1 := po.lvlNew _ hat p l (by omega) hl
+    have h2 := hL i _ hni hat
+    omega
+
+/-- Propagating the trail from position `i ≥ n` assigns literals of level at least the minimum
+  level `m` of the trail literals from `n` on. -/
+theorem searchPropagateLoop_lvl {Φ : (Nat → Bool) → Prop} (bound : Nat) (s : Solver) (i : Nat) (n m : Nat) :
+    SInv Φ s → bound = s.vars.toNat → s.propagate ≤ i → i ≤ s.trailL.length →
+    (∀ c, s.InDB c → s.InvSAt i c) → n ≤ i → LvlGe s n m →
+    LvlGe (searchPropagateLoop bound s i).1 n m := by
+  fun_induction searchPropagateLoop bound s i with
+  | case1 s i hi lit s' res hpl hres =>
+    intro hs hb hp hil hinv hni hL
+    obtain ⟨po, _⟩ := propLit_step hs hi.1 hp hinv
+    simp only [lit, hpl] at po
+    exact lvlGe_step hs po hi.1 hni hL
+  | case2 s i hi lit s' res hpl hres ih =>
+    intro hs hb hp hil hinv hni hL
+    obtain ⟨po, hs'⟩ := propLit_step hs hi.1 hp hinv
+    simp only [lit, hpl] at po hs'
+    have hres' : res = none := by simpa using hres
+    obtain ⟨ext, hext⟩ := po.trail
+    exact ih hs' (by rw [po.frame.vars]; exact hb) (by rw [po.frame.propagate]; omega)
+      (by rw [hext]; simp; have := length_trailL s; omega) (po.invN hres') (by omega)
+      (lvlGe_step hs po hi.1 hni hL)
+  | case3 s i hi => intro _ _ _ _ _ _ hL; exact hL
+
+theorem lvlExact_of {s t : Solver} (h : LvlExact s) (ha : t.asg.aLevel = s.asg.aLevel)
+    (hf : t.frameTrail = s.frameTrail) (ht : t.trailL = s.trailL ∨ t.trailL = []) : LvlExact t := by
+  intro p l hl
+  have e1 : t.pushLevel p = s.pushLevel p := by unfold pushLevel framesL; rw [hf]
+  have e2 : t.lvl l = s.lvl l := by unfold lvl; rw [ha]
+  rw [e1, e2]
+  rcases ht with ht | ht
+  · rw [ht] at hl; exact h p l hl
+  · rw [ht] at hl; simp at hl
+
+theorem spTail_lvlExact (saved : Nat) (c : Option CRef) (s : Solver) (h : LvlExact s) :
+    LvlExact (spTail saved c s).1 := by
+  apply lvlExact_of h
+  all_goals (unfold spTail updateConflictsAndTrail; cases c <;> dsimp only <;> (repeat' split) <;>
+    simp [flushTrail, trailL, updateSearchPropagationStatistics, U32Vec.clear, U32Vec.view_shrink])
+
+/-- Search propagation keeps the trail in order. -/
+theorem searchPropagate_lvlExact {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInv Φ s)
+    (hinv : ∀ c, s.InDB c → s.InvS c) (hE : LvlExact s) : LvlExact s.searchPropagate.1 := by
+  rw [searchPropagate_eq]
+  have hs1 : SInv Φ { s with ticks := 0 } :=
+    Same.sinv (t := { s with ticks := 0 }) (s := s) ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ hs
+  have hL0 : LvlGe ({ s with ticks := 0 } : Solver) s.propagate s.level.toNat := by
+    intro p l hp hl
+    have := hE p l hl
+    rw [hs.levelOK.pushLevel_cur hp] at this
+    exact this
+  have L := searchPropagateLoop_spec (Φ := Φ) s.vars.toNat { s with ticks := 0 } s.propagate hs1 rfl
+    (Nat.le_refl _) hs.levelOK.propLe hinv
+  have L2 := searchPropagateLoop_lvl (Φ := Φ) s.vars.toNat { s with ticks := 0 } s.propagate s.propagate
+    s.level.toNat hs1 rfl (Nat.le_refl _) hs.levelOK.propLe hinv (Nat.le_refl _) hL0
+  generalize searchPropagateLoop s.vars.toNat { s with ticks := 0 } s.propagate = r at L L2
+  obtain ⟨s2, conflict, i⟩ := r
+  obtain ⟨-, hfr, -, -, hdb, ⟨ext, hext⟩, -, -, -, -⟩ := L
+  simp only at hfr hdb hext L2
+  have hE2 : LvlExact s2 := by
+    intro p l hl
+    have hpush : s2.pushLevel p = s.pushLevel p := by unfold pushLevel framesL; rw [hfr.frameTrail]
+    rw [hpush]
+    by_cases hpl : p < s.propagate
+    · have hpl' : p < s.trailL.length := Nat.lt_of_lt_of_le hpl hs.levelOK.propLe
+      have hext' : s2.trailL = s.trailL ++ ext := hext
+      rw [hext', List.getElem?_append_left hpl'] at hl
+      have ht : s.IsTrue l := hs.core.trailTrue l (List.mem_of_getElem? hl)
+      rw [(hdb.persist l ht).2]; exact hE p l hl
+    · have h3 := L2 p l (by omega) hl
+      have h4 : s.pushLevel p ≤ s.level.toNat := by
+        unfold pushLevel; rw [← hs.levelOK.len]; exact List.countP_le_length
+      omega
+  rw [searchPropFinish_eq]
+  exact spTail_lvlExact _ _ _ hE2
+
 end Solver
 end LeanKissat
 

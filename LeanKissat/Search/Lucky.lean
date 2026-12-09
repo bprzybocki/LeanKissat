@@ -56,31 +56,21 @@ def noAllPositiveClauses (s : Solver) : Bool := Id.run do
     if s.luckyBinScan false (s.watchesOf (LIT idx)) 0 then return false
   return true
 
-/-- `kissat_internal_assume` with its preconditions checked: the literal is valid and
-  unassigned and the trail is fully propagated (C asserts these; the port stops with
-  `unknown` if they fail). -/
-@[inline] def luckyAssume (s : Solver) (lit : Lit) : Option Solver :=
-  if IDX lit < s.vars && s.value lit == 0 && s.propagate == s.asg.trail.size then
-    some (s.internalAssume lit)
-  else none
-
-/-- The second polarity after a conflict on a decision level above one. -/
+/-- The second polarity after a conflict on a decision level above one. The assumed literal is
+  unassigned (C asserts it in `kissat_internal_assume`); lucky assigns in order, so backtracking
+  keeps no literal and the trail is propagated (`LuckyI`, `backtrackConflict_luckyI`). -/
 def luckyFlip (s : Solver) (first : Lit) : Option UInt32 × Solver :=
   let s := s.backtrackWithoutUpdatingPhases (s.level - 1)
-  match s.luckyAssume (NOT first) with
-  | none => (some 0, { s with notPorted := true })
-  | some s =>
-    match s.probingPropagate none true with
-    | (s, none) => (none, s)
-    | (s, some _) => (some 0, s.backtrackWithoutUpdatingPhases 0)
+  let s := s.internalAssume (NOT first)
+  match s.probingPropagate none true with
+  | (s, none) => (none, s)
+  | (s, some _) => (some 0, s.backtrackWithoutUpdatingPhases 0)
 
-/-- Propagating the units learned from a failed literal. -/
+/-- Propagating the units learned from a failed literal. A conflict is on the root level, so
+  analysis finds the state inconsistent (C asserts it; `luckyFailedRoot_spec`). -/
 def luckyFailedRoot (s : Solver) : Option UInt32 × Solver :=
   match s.probingPropagate none true with
-  | (s, some d) =>
-    match s.analyze d with
-    -- ASSERT (checked): C asserts `inconsistent` after analyzing the root conflict.
-    | (r, s) => if r == 20 then (some 20, s) else (some 0, { s with notPorted := true })
+  | (s, some d) => (some 20, (s.analyze d).2)
   | (s, none) => (none, s)
 
 /-- A failed literal on decision level one. -/
@@ -111,12 +101,11 @@ def luckyStep (s : Solver) (eidx : Nat) (firstPositive : Bool) : Option UInt32 �
   else if s.value lit != 0 then (none, s)
   else
   let first := if firstPositive then lit else NOT lit
-  match s.luckyAssume first with
-  | none => (some 0, { s with notPorted := true })
-  | some s =>
-    match s.probingPropagate none true with
-    | (s, none) => (none, s)
-    | (s, some c) => s.luckyConflict first c
+  -- `kissat_internal_assume`: the trail is propagated (`LuckyI`)
+  let s := s.internalAssume first
+  match s.probingPropagate none true with
+  | (s, none) => (none, s)
+  | (s, some c) => s.luckyConflict first c
 
 /-- The loop of `forward_*_satisfiable` / `backward_*_satisfiable` (lucky.c) from position `k`. -/
 def luckySatLoop (forward firstPositive : Bool) (n : Nat) (s : Solver) (k : Nat) : UInt32 × Solver :=
@@ -141,14 +130,12 @@ def luckyAssignLoop (positive : Bool) (n : Nat) (s : Solver) (i : Nat) : Solver 
     if !s.isActive idx then luckyAssignLoop positive n s (i + 1)
     else if s.value (LIT idx) != 0 then luckyAssignLoop positive n s (i + 1)
     else
-      match s.luckyAssume (if positive then LIT idx else NOT (LIT idx)) with
-      | none => { s with notPorted := true }
-      | some s =>
-        match s.probingPropagate none true with
-        -- DEVIATION: C asserts that no conflict occurs here (the polarity check above
-        -- guarantees it). If it ever did, we stop with `unknown` instead of claiming SAT.
-        | (s, some _) => { s with notPorted := true }
-        | (s, none) => luckyAssignLoop positive n s (i + 1)
+      let s := s.internalAssume (if positive then LIT idx else NOT (LIT idx))
+      match s.probingPropagate none true with
+      -- DEVIATION: C asserts that no conflict occurs here (the polarity check above
+      -- guarantees it). If it ever did, we stop with `unknown` instead of claiming SAT.
+      | (s, some _) => { s with notPorted := true }
+      | (s, none) => luckyAssignLoop positive n s (i + 1)
   else s
 termination_by n - i
 

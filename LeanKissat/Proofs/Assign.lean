@@ -197,6 +197,15 @@ theorem assign_frameTrail (s : Solver) (probing : Bool) (level : UInt32) (binary
   unfold Solver.assign
   split <;> simp [markFixedLiteral_frameTrail]
 
+theorem markFixedLiteral_level (s : Solver) (lit : Lit) : (s.markFixedLiteral lit).level = s.level := by
+  simp [markFixedLiteral, deactivateVariable, setVarFlag]
+  split <;> rfl
+
+theorem assign_level (s : Solver) (probing : Bool) (level : UInt32) (binary : Bool) (lit : Lit)
+    (reason : UInt32) : (s.assign probing level binary lit reason).level = s.level := by
+  unfold Solver.assign
+  split <;> simp [markFixedLiteral_level]
+
 end Solver
 end LeanKissat
 

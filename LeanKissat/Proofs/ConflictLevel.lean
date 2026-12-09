@@ -112,8 +112,8 @@ structure APost (Φ : (Nat → Bool) → Prop) (s : Solver) (c : CRef) (t : Solv
 /-- Result of `oneLiteralOnConflictLevel`. -/
 def COut (Φ : (Nat → Bool) → Prop) (s : Solver) (c : CRef) (r : Bool × UInt32 × Solver) : Prop :=
   (r.1 = false ∧ r.2.1 = 0 ∧ r.2.2.inconsistent = true ∧ ¬ ∃ β, Φ β) ∨
-  (r.1 = true ∧ LOut Φ s r.2.2 ∧ r.2.2.clause = s.clause) ∨
-  (r.1 = false ∧ 0 < r.2.1.toNat ∧ APost Φ s c r.2.2 r.2.1)
+  (r.1 = true ∧ LOut Φ s r.2.2 ∧ r.2.2.clause = s.clause ∧ r.2.2.level < s.level) ∨
+  (r.1 = false ∧ 0 < r.2.1.toNat ∧ APost Φ s c r.2.2 r.2.1 ∧ r.2.1 ≤ s.level)
 
 end Solver
 end LeanKissat
@@ -552,6 +552,12 @@ theorem assignBinary_irrMono {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : S
   unfold assignBinary; dsimp only
   split <;> exact assign_irrMono hs.core hx hun
 
+theorem assignBinary_level (s : Solver) (lit other : Lit) : (s.assignBinary lit other).level = s.level := by
+  unfold assignBinary; dsimp only; split <;> exact assign_level _ _ _ _ _ _
+
+theorem assignReference_level (s : Solver) (lit : Lit) (ref : Ref) :
+    (s.assignReference lit ref).level = s.level := assign_level _ _ _ _ _ _
+
 theorem oneLiteralOnConflictLevel_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} (h : CPre Φ s c) :
     COut Φ s c (s.oneLiteralOnConflictLevel c) := by
   have hs := h.inv
@@ -606,7 +612,7 @@ theorem oneLiteralOnConflictLevel_spec {Φ : (Nat → Bool) → Prop} {s : Solve
   split
   · -- analysis continues on the conflict level
     refine Or.inr (Or.inr ⟨rfl, hclpos, ⟨M2.inv, M2.stale, M2.stp, M2.level, M2.conflict, M2.invP, ?_, M2.bits, M2.ana,
-      M2.mono, M2.marks, M2.ll, M2.refs, M2.act, M2.x, hstT2.trans hstT⟩⟩)
+      M2.mono, M2.marks, M2.ll, M2.refs, M2.act, M2.x, hstT2.trans hstT⟩, hle⟩)
     obtain ⟨k, hk, hkx⟩ := M2.forced
     exact ⟨k, by rw [M2.size]; exact hk, by rw [hkx]; exact M2.flLvl⟩
   -- the forced literal
@@ -713,8 +719,9 @@ theorem oneLiteralOnConflictLevel_spec {Φ : (Nat → Bool) → Prop} {s : Solve
       u.propagate = s4.propagate → (∀ d, u.InDB d ↔ s4.InDB d) →
       (∀ i b, AnaBit b → u.abit i b = true → s4.abit i b = true) → anaSide u = anaSide s4 →
       IrrMono s4 u → u.marks = s4.marks → u.lastLearned = s4.lastLearned → u.arena = s4.arena →
-      (ActInv s4 → ActInv u) → u.stable = s4.stable → LOut Φ s u ∧ u.clause = s.clause := by
-    intro u hu hinvP hprop hdb hbit hana hmu hum hul hua hau hus
+      (ActInv s4 → ActInv u) → u.stable = s4.stable → u.level = s4.level →
+      LOut Φ s u ∧ u.clause = s.clause ∧ u.level < s.level := by
+    intro u hu hinvP hprop hdb hbit hana hmu hum hul hua hau hus hlu
     have hlr : ∀ r, u.LiveRef r → u.arena.redundant r = false → s4.LiveRef r ∧ s4.arena.redundant r = false := by
       intro r hr hred
       refine ⟨?_, ?_⟩
@@ -726,10 +733,13 @@ theorem oneLiteralOnConflictLevel_spec {Φ : (Nat → Bool) → Prop} {s : Solve
       fun hx => (hx4 hx).of_new (anaSide_li hana) (LiveSub.of_arena hua) (fun x hx => by unfold refsL at *; rw [hua]; exact hx)
         (fun d hd => Or.inl ((hdb d).mp hd)),
       hus.trans (hst4.trans (d1.hq.2.2.1.trans (hstT2.trans hstT)))⟩,
-      ?_⟩
+      ?_, ?_⟩
     · unfold InvS; rw [hprop]; exact hinvP _ d b1.levelOK.propLe (b3 d ((hdb d).mp hd))
     · rw [anaRest_of_ana hana, anaRest_of_ana hana4]
     · have := hana.trans hana4; simp only [anaSide, Prod.mk.injEq] at this; exact this.1
+    · rw [hlu, b2, UInt32.lt_iff_toNat_lt]
+      have := UInt32.le_iff_toNat_le.mp hle
+      omega
   cases c with
   | binConflict =>
     obtain ⟨hb, _, _⟩ := M2.conflict
@@ -777,7 +787,7 @@ theorem oneLiteralOnConflictLevel_spec {Φ : (Nat → Bool) → Prop} {s : Solve
         (assignBinary_aux _ _ _).1 (assignBinary_aux _ _ _).2.1 (assignBinary_aux _ _ _).2.2
         (fun ha => ha.assignBinary b1.core (by rw [hf0]; exact hv0) hun
           (ha.nv ((inDB_iff _ _).mpr (Or.inr ⟨_, _, hbin4, rfl⟩)) (by rw [hf0]; simp) (by rw [hf0]; exact hv0)) _)
-        (assignBinary_stable _ _ _)
+        (assignBinary_stable _ _ _) (assignBinary_level _ _ _)
     · dsimp only; rw [ho]
       obtain ⟨a1, a2, a3, a4, a5, a6⟩ := assignBinary_spec b1 (by rw [hf1]; exact hsym)
         (hfalse_other _ (Or.inl rfl) (by rw [hf1]; exact hne)) (by rw [hf1]; exact hv1) hun
@@ -785,7 +795,7 @@ theorem oneLiteralOnConflictLevel_spec {Φ : (Nat → Bool) → Prop} {s : Solve
         (assignBinary_aux _ _ _).1 (assignBinary_aux _ _ _).2.1 (assignBinary_aux _ _ _).2.2
         (fun ha => ha.assignBinary b1.core (by rw [hf1]; exact hv1) hun
           (ha.nv ((inDB_iff _ _).mpr (Or.inr ⟨_, _, hsym, rfl⟩)) (by rw [hf1]; simp) (by rw [hf1]; exact hv1)) _)
-        (assignBinary_stable _ _ _)
+        (assignBinary_stable _ _ _) (assignBinary_level _ _ _)
   | large r =>
     right; left
     refine ⟨rfl, ?_⟩
@@ -823,7 +833,7 @@ theorem oneLiteralOnConflictLevel_spec {Φ : (Nat → Bool) → Prop} {s : Solve
       (assign_irrMono b1.core hvfl hun) (assign_marks _ _ _ _ _ _) (assign_lastLearned _ _ _ _ _ _)
       (assign_arena _ _ _ _ _ _)
       (fun ha => ha.assign b1.core hvfl hun (ha.nv ((inDB_iff _ _).mpr (Or.inl ⟨r, hl4, rfl⟩)) hmem hvfl) _ _ _ _)
-      (assignReference_stable _ _ _)
+      (assignReference_stable _ _ _) (assignReference_level _ _ _)
 
 end Solver
 end LeanKissat

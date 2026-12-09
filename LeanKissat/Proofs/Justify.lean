@@ -210,6 +210,17 @@ theorem ufCount_iff (s : Solver) :
 theorem ReasonSizes.nodup {s : Solver} (h : s.ReasonSizes) : (s.trailL.map IDX).Nodup := h.2.2.2.1
 theorem ReasonSizes.ufc {s : Solver} (h : s.ReasonSizes) : s.asg.UFCount := h.2.2.2.2
 
+/-- Without unflushed units every trail literal is above the root level (C asserts
+  `a->level > 0` in `kissat_mark_reason_clauses`). -/
+theorem flushed_lvl_pos {s : Solver} (h : s.ReasonSizes) (hu : s.asg.unflushed = 0) :
+    ∀ l ∈ s.trailL, 0 < s.lvl l := by
+  intro l hl
+  have hc := (ufCount_iff s).mp h.ufc
+  rw [hu] at hc
+  have := List.countP_eq_zero.mp hc l hl
+  simp only [beq_iff_eq] at this
+  omega
+
 /-- True literals are valid. -/
 theorem ReasonSizes.valid {s : Solver} (h : s.ReasonSizes) {l : Lit} (hl : s.IsTrue l) :
     s.ValidLit l := by

@@ -137,21 +137,6 @@ theorem compact_out {Φ : (Nat → Bool) → Prop} {u : Solver} {Q : List Ref} (
   have hcov : CovRel u (u.sparseCollectP true 0) := fun F hF => H.cov hKA F ((hma.cov hSa.inv.core) F hF)
   exact ⟨_, hR.searchInv hSa hshr hKA hMK himp hmk hact, ⟨phiR_unsat, hcov⟩⟩
 
-theorem fm_unflushed {Φ : (Nat → Bool) → Prop} {s : Solver} (hS : SearchInv Φ s) (hp : s.propagate = s.trailL.length)
-    (huf : s.level = 0 → s.asg.unflushed = 0) (start : Ref) :
-    (s.flushAndMarkReasonClauses start).2.notPorted = true ∨ (s.flushAndMarkReasonClauses start).2.asg.unflushed = 0 := by
-  unfold flushAndMarkReasonClauses
-  split
-  · rcases bpft_unflushed s huf with h | h
-    · exact Or.inl h
-    obtain ⟨_, g2⟩ := bpft_spec hS hp
-    rcases g2 with g | ⟨_, _, _, n4⟩
-    · exact Or.inl g
-    · exact Or.inr (h n4)
-  · rename_i hu
-    obtain ⟨m1, _⟩ := markReasonClauses_spec s start true hS.inv
-    right; rw [m1.asg]; simpa using hu
-
 theorem ROutC.pre {Φ : (Nat → Bool) → Prop} {s c t : Solver} (hm : IMono s c) (hc : c.Core) (h : ROutC Φ c t) :
     ROutC Φ s t :=
   ⟨h.1, h.2.imp id (fun ⟨Φ', a, b⟩ => ⟨Φ', a, (hm.cont hc).trans b⟩)⟩
@@ -181,7 +166,7 @@ theorem reduceFrom_compact_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (hS 
   have hP : LayoutTo x.arena 0 (0 : Ref).toNat [] := rfl
   have hpre : ColPre Φ x 0 [] Q :=
     ⟨hx.inv, hx.invS, hpx, hP, hPQ, hQ, fun l ht hl hb hd hst => hrb l ht ⟨hl, hb, hd, hst⟩,
-      high_entries hx.inv⟩
+      high_entries hx.inv, hufx⟩
   have hQc : x.arena.chain 0 x.arena.sizeWards = Q := hQ.chain_eq _ (by have := hQ.length_le; omega)
   have hQsub : ∀ y ∈ x.arena.chain 0 x.arena.sizeWards, y ∈ x.arena.chain 0 x.arena.sizeWards := fun y hy => hy
   have hfrx := cfr_frok hlx hP hPQ hQ (fun c _ _ => UInt32.le_iff_toNat_le.mpr (Nat.zero_le _))
@@ -236,7 +221,7 @@ theorem reduce_mid {Φ : (Nat → Bool) → Prop} {s s1 : Solver} (hS1 : SearchI
   · simp only [Bool.false_eq_true, ite_false]
     split
     · rename_i hne
-      have := reduceFrom_spec hS1 hp1 s1.firstReducible rfl (by simpa using hne)
+      have := reduceFrom_spec hS1 hp1 huf1 s1.firstReducible rfl (by simpa using hne)
       exact ⟨this.1, this.2.elim Or.inl (fun ⟨a, b⟩ => Or.inr ⟨Φ, a, (hm1.trans b).cont a.inv.core⟩)⟩
     · exact ⟨hS1.incons, Or.inr ⟨Φ, hS1, hm1.cont hS1.inv.core⟩⟩
   · simp only [ite_true]

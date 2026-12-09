@@ -263,7 +263,8 @@ theorem flushAndMark_inv {Φ : (Nat → Bool) → Prop} {s : Solver} (hS : Searc
   unfold flushAndMarkReasonClauses
   split
   · exact bpft_inv hS
-  · exact Or.inr ((markReasonClauses_spec s start true hS.inv).1.searchInv hS)
+  · rename_i hu
+    exact Or.inr ((markReasonClauses_spec s start true hS.inv (by simpa using hu)).1.searchInv hS)
 
 /-- In the search loop, the queue after flushing is a chain from `first` (it links the active
   variables, `DecF.ql`). -/

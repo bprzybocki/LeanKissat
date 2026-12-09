@@ -172,9 +172,8 @@ def markReasonLoop (start : Ref) (mark : Bool) (n : Nat) (s : Solver) (i : Nat) 
   if i < n then
     let idx := IDX (s.asg.trail.get! i)
     let ref := s.reasonIdx idx
-    -- C asserts `a->level > 0` (checked)
-    let s := if s.levelIdx idx == 0 then { s with notPorted := true }
-      else if s.isBinaryReason idx || ref == DECISION_REASON || ref < start then s
+    -- `a->level > 0`: C asserts it, the trail is flushed (`flushed_lvl_pos`)
+    let s := if s.isBinaryReason idx || ref == DECISION_REASON || ref < start then s
       else { s with arena := s.arena.setReason ref mark }
     markReasonLoop start mark n s (i + 1)
   else s

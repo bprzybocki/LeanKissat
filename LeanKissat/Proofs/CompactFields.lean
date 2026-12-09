@@ -97,9 +97,7 @@ theorem markReasonLoop_impQ (start : Ref) (mark : Bool) (n : Nat) : ∀ (s : Sol
     refine Eq.trans ih ?_
     simp only [t']; split
     · rfl
-    · split
-      · rfl
-      · exact impQ_arena _ _
+    · exact impQ_arena _ _
   | case2 t i hi => rw [markReasonLoop, ite_eq_right hi]
 
 theorem moveClause_impQ (old : U32Vec) (s : Solver) (p q w : Nat) : impQ (moveClause old s p q w) = impQ s := by

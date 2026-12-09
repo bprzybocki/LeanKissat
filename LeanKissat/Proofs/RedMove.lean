@@ -211,7 +211,8 @@ def MarkedR (s0 : Solver) (start : Ref) (l : Lit) : Prop :=
 def stripAN (s : Solver) : Solver := { s with arena := default, notPorted := false }
 
 theorem markLoop_move (ref : Ref) (n : Nat) (t : Solver) (hlay : t.arena.Layout) (hn : n ≤ t.asg.trail.size)
-    (hch : ∀ l ∈ t.trailL, MarkedR t ref l → t.reasonOf l ∈ t.arena.chain 0 t.arena.sizeWards) :
+    (hch : ∀ l ∈ t.trailL, MarkedR t ref l → t.reasonOf l ∈ t.arena.chain 0 t.arena.sizeWards)
+    (hpos : ∀ l ∈ t.trailL, 0 < t.lvl l) :
     ∀ s i, i ≤ n → stripAN s = stripAN t → Arena.Same t.arena s.arena → EqOn s.arena t.arena 0 (4 * ref.toNat) →
       (∀ x ∈ t.arena.chain 0 t.arena.sizeWards, s.arena.reason x = true ↔
         t.arena.reason x = true ∨ ∃ j l, j < i ∧ t.trailL[j]? = some l ∧ MarkedR t ref l ∧ t.reasonOf l = x) →
@@ -228,8 +229,6 @@ theorem markLoop_move (ref : Ref) (n : Nat) (t : Solver) (hlay : t.arena.Layout)
     have ha : s.asg = t.asg := by have := congrArg Solver.asg hS; exact this
     have hlit : t.trailL[i]? = some (s.asg.trail.get! i) := by
       rw [ha]; exact trailL_getElem? t i (by omega)
-    have hlvl : s.levelIdx idx = t.asg.aLevel.get! (IDX (s.asg.trail.get! i)).toNat := by
-      show s.asg.aLevel.get! (IDX (s.asg.trail.get! i)).toNat = _; rw [ha]
     have hrf : s.reasonIdx idx = t.reasonOf (s.asg.trail.get! i) := by
       show s.asg.aReason.get! (IDX (s.asg.trail.get! i)).toNat = t.asg.aReason.get! (IDX (s.asg.trail.get! i)).toNat
       rw [ha]
@@ -243,65 +242,54 @@ theorem markLoop_move (ref : Ref) (n : Nat) (t : Solver) (hlay : t.arena.Layout)
           t.arena.reason x = true ∨ ∃ j l, j < i + 1 ∧ t.trailL[j]? = some l ∧ MarkedR t ref l ∧ t.reasonOf l = x) := by
       simp only [s']
       split
-      · rename_i hz
-        refine ⟨by rw [← hS]; rfl, hA, hE, fun x hx => (hR x hx).trans (or_congr_right ⟨fun ⟨j, l, hj, h⟩ =>
+      · rename_i hc
+        refine ⟨hS, hA, hE, fun x hx => (hR x hx).trans (or_congr_right ⟨fun ⟨j, l, hj, h⟩ =>
           ⟨j, l, by omega, h⟩, fun ⟨j, l, hj, hjl, hm, h⟩ => ⟨j, l, ?_, hjl, hm, h⟩⟩)⟩
         by_cases e : j = i
         · subst e; rw [hlit] at hjl; cases hjl
-          exfalso; have := hm.1; unfold lvl at this; rw [← hlvl] at this; simp at hz; rw [hz] at this
-          simp at this
+          exfalso
+          obtain ⟨_, hb, hd, hst⟩ := hm
+          rw [hbf, hrf'] at hc
+          simp only [Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq] at hc
+          rcases hc with (hc | hc) | hc
+          · rw [hb] at hc; simp at hc
+          · exact hd hc
+          · exact absurd hst (by rw [UInt32.le_iff_toNat_le]; rw [UInt32.lt_iff_toNat_lt] at hc; omega)
         · omega
-      · split
-        · rename_i _ hc
-          refine ⟨hS, hA, hE, fun x hx => (hR x hx).trans (or_congr_right ⟨fun ⟨j, l, hj, h⟩ =>
-            ⟨j, l, by omega, h⟩, fun ⟨j, l, hj, hjl, hm, h⟩ => ⟨j, l, ?_, hjl, hm, h⟩⟩)⟩
-          by_cases e : j = i
-          · subst e; rw [hlit] at hjl; cases hjl
-            exfalso
-            obtain ⟨_, hb, hd, hst⟩ := hm
-            rw [hbf, hrf'] at hc
-            simp only [Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq] at hc
-            rcases hc with (hc | hc) | hc
-            · rw [hb] at hc; simp at hc
-            · exact hd hc
-            · exact absurd hst (by rw [UInt32.le_iff_toNat_le]; rw [UInt32.lt_iff_toNat_lt] at hc; omega)
-          · omega
-        · rename_i hz hc
-          have hmi : MarkedR t ref (s.asg.trail.get! i) := by
-            rw [hbf, hrf'] at hc
-            simp only [Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq, not_or] at hc
-            refine ⟨?_, by simpa using hc.1.1, hc.1.2, by rw [UInt32.le_iff_toNat_le]; rw [UInt32.lt_iff_toNat_lt] at hc; omega⟩
-            unfold lvl; rw [← hlvl]
-            apply Nat.pos_of_ne_zero; intro e; apply hz; simp only [beq_iff_eq]
-            exact UInt32.toNat_inj.mp (by simpa using e)
-          have hmem : s.asg.trail.get! i ∈ t.trailL := List.mem_of_getElem? hlit
-          have hch' := hch _ hmem hmi
-          have hlayS : s.arena.Layout := hA.layout hlay
-          have hchS : s.reasonIdx idx ∈ s.arena.chain 0 s.arena.sizeWards := by rw [hA.chain, hrf]; exact hch'
-          have hge : 4 * ref.toNat ≤ base (s.reasonIdx idx) := by
-            have := hmi.2.2.2; rw [← hrf] at this; rw [UInt32.le_iff_toNat_le] at this; unfold base; omega
-          refine ⟨by rw [← hS]; rfl, hA.trans (setReason_same hlayS hchS true), ?_, fun x hx => ?_⟩
-          · intro j h1 h2
-            show (s.arena.setReason (s.reasonIdx idx) true).words.get! j = _
-            unfold setReason setFlag setWord0
-            dsimp only
-            rw [U32Vec.get!_set!_ne _ _ _ _ (by omega)]
-            exact hE j h1 h2
-          · have hxS : x ∈ s.arena.chain 0 s.arena.sizeWards := by rw [hA.chain]; exact hx
-            show (s.arena.setReason (s.reasonIdx idx) true).reason x = true ↔ _
-            rw [setReason_reason _ hlayS hchS hxS]
-            split
-            · rename_i hxr
-              simp only [true_iff]; right; exact ⟨i, _, by omega, hlit, hmi, by rw [← hrf, hxr]⟩
-            · rename_i hxr
-              rw [hR x hx]
-              apply or_congr_right
-              constructor
-              · rintro ⟨j, l, hj, h⟩; exact ⟨j, l, by omega, h⟩
-              · rintro ⟨j, l, hj, hjl, hm, h⟩
-                by_cases e : j = i
-                · subst e; rw [hlit] at hjl; cases hjl; exact absurd (by rw [hrf]; exact h.symm) hxr
-                · exact ⟨j, l, by omega, hjl, hm, h⟩
+      · rename_i hc
+        have hmem : s.asg.trail.get! i ∈ t.trailL := List.mem_of_getElem? hlit
+        have hmi : MarkedR t ref (s.asg.trail.get! i) := by
+          rw [hbf, hrf'] at hc
+          simp only [Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq, not_or] at hc
+          exact ⟨hpos _ hmem, by simpa using hc.1.1, hc.1.2,
+            by rw [UInt32.le_iff_toNat_le]; rw [UInt32.lt_iff_toNat_lt] at hc; omega⟩
+        have hch' := hch _ hmem hmi
+        have hlayS : s.arena.Layout := hA.layout hlay
+        have hchS : s.reasonIdx idx ∈ s.arena.chain 0 s.arena.sizeWards := by rw [hA.chain, hrf]; exact hch'
+        have hge : 4 * ref.toNat ≤ base (s.reasonIdx idx) := by
+          have := hmi.2.2.2; rw [← hrf] at this; rw [UInt32.le_iff_toNat_le] at this; unfold base; omega
+        refine ⟨by rw [← hS]; rfl, hA.trans (setReason_same hlayS hchS true), ?_, fun x hx => ?_⟩
+        · intro j h1 h2
+          show (s.arena.setReason (s.reasonIdx idx) true).words.get! j = _
+          unfold setReason setFlag setWord0
+          dsimp only
+          rw [U32Vec.get!_set!_ne _ _ _ _ (by omega)]
+          exact hE j h1 h2
+        · have hxS : x ∈ s.arena.chain 0 s.arena.sizeWards := by rw [hA.chain]; exact hx
+          show (s.arena.setReason (s.reasonIdx idx) true).reason x = true ↔ _
+          rw [setReason_reason _ hlayS hchS hxS]
+          split
+          · rename_i hxr
+            simp only [true_iff]; right; exact ⟨i, _, by omega, hlit, hmi, by rw [← hrf, hxr]⟩
+          · rename_i hxr
+            rw [hR x hx]
+            apply or_congr_right
+            constructor
+            · rintro ⟨j, l, hj, h⟩; exact ⟨j, l, by omega, h⟩
+            · rintro ⟨j, l, hj, hjl, hm, h⟩
+              by_cases e : j = i
+              · subst e; rw [hlit] at hjl; cases hjl; exact absurd (by rw [hrf]; exact h.symm) hxr
+              · exact ⟨j, l, by omega, hjl, hm, h⟩
     exact ih (by omega) key.1 key.2.1 key.2.2.1 key.2.2.2
   | case2 s i hi =>
     intro hin hS hA hE hR
@@ -1040,7 +1028,8 @@ theorem move_setup {w : Solver} {start : Ref} {Q : List Ref} {t : Solver} {N : L
     have hlv : 0 < w.lvl l := by rw [← eL]; exact hm.1
     exact hchain _ (rs_large (hO.reasons l ht hlv) hm.2.1 hm.2.2.1 (by
       have := hm.2.2.2; rw [UInt32.le_iff_toNat_le] at this hsr ⊢; omega)).1
-  obtain ⟨m1, m2, m3, m4⟩ := markLoop_move ref t.asg.trail.size t hO.lay (Nat.le_refl _) hch t 0 (Nat.zero_le _)
+  obtain ⟨m1, m2, m3, m4⟩ := markLoop_move ref t.asg.trail.size t hO.lay (Nat.le_refl _) hch
+    (fun l hl => by rw [eL]; exact hp.upos l (by rw [← eTr]; exact hl)) t 0 (Nat.zero_le _)
     rfl (Arena.Same.refl _) (fun _ _ _ => rfl) (fun x _ => by simp)
   refine ⟨N1, L2, hN, h1, h2, ?_, ?_, hch⟩ <;>
   generalize markReasonLoop ref true t.asg.trail.size t 0 = m at m1 m2 m3 m4 ⊢

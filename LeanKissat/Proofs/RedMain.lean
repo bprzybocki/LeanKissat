@@ -237,7 +237,8 @@ theorem flushAndMark_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (hS : Sear
     rcases g2 with g | ⟨n1, n2, n3, n4⟩
     · exact Or.inl g
     · exact Or.inr ⟨n1, n2, n3, rbp_level0 n1.inv n4 start⟩
-  · obtain ⟨m1, m2⟩ := markReasonClauses_spec s start true hS.inv
+  · rename_i hu
+    obtain ⟨m1, m2⟩ := markReasonClauses_spec s start true hS.inv (by simpa using hu)
     have hasg := m1.asg
     refine ⟨rfl, (m1.searchInv hS).incons, Or.inr ⟨m1.searchInv hS, m1.imono, ?_, fun l ht hm => ?_⟩⟩
     · have := congrArg Solver.propagate m1.strip
@@ -299,7 +300,8 @@ theorem colPre_rf {Φ : (Nat → Bool) → Prop} {x c : Solver} {start : Ref} {P
   refine ⟨hA.sinv h.sinv, fun d hd => ?_, by rw [f8, hA.trailL]; exact h.prop,
     h.lp.congr_ss (fun y hy => hss y (hP y hy)), by unfold refsL; rw [hch]; exact h.refs,
     by rw [hsw]; exact h.lq.congr_ss (fun y hy => hss y (hQ y hy)), fun l ht hl' hb hd hst => ?_,
-    fun l hl' => by unfold entries watchesOf at *; rw [f6]; exact h.empty l (by rw [← f9]; exact hl')⟩
+    fun l hl' => by unfold entries watchesOf at *; rw [f6]; exact h.empty l (by rw [← f9]; exact hl'),
+    by rw [f1]; exact h.uf⟩
   · unfold InvS; rw [hA.invSAt, f8]; exact h.invS d ((hA.inDB d).mp hd)
   · rw [hA.isTrue] at ht; rw [hA.lvl] at hl'; rw [hA.binOf] at hb; rw [hA.reasonOf] at hd hst ⊢
     have := h.rb l ht hl' hb hd hst
@@ -377,27 +379,46 @@ theorem flushAndMark_fr {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInv �
   unfold flushAndMarkReasonClauses
   split
   · exact LKey.fr (bpft_lkey s)
-  · have := congrArg Solver.firstReducible (markReasonClauses_spec s start true hs).1.strip; exact this
+  · rename_i hu
+    have := congrArg Solver.firstReducible (markReasonClauses_spec s start true hs (by simpa using hu)).1.strip
+    exact this
 
 theorem ColPre.setFr {Φ : (Nat → Bool) → Prop} {u : Solver} {start : Ref} {P Q : List Ref} (h : ColPre Φ u start P Q)
     (v : Ref) : ColPre Φ { u with firstReducible := v } start P Q :=
   ⟨(show Same { u with firstReducible := v } u from ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩).sinv h.sinv,
-    h.invS, h.prop, h.lp, h.refs, h.lq, h.rb, h.empty⟩
+    h.invS, h.prop, h.lp, h.refs, h.lq, h.rb, h.empty, h.uf⟩
 
 theorem IMono.setFr (s : Solver) (v : Ref) : IMono s { s with firstReducible := v } :=
   IMono.of (IrrMono.of_eq rfl rfl rfl) rfl
 
+theorem fm_unflushed {Φ : (Nat → Bool) → Prop} {s : Solver} (hS : SearchInv Φ s) (hp : s.propagate = s.trailL.length)
+    (huf : s.level = 0 → s.asg.unflushed = 0) (start : Ref) :
+    (s.flushAndMarkReasonClauses start).2.notPorted = true ∨ (s.flushAndMarkReasonClauses start).2.asg.unflushed = 0 := by
+  unfold flushAndMarkReasonClauses
+  split
+  · rcases bpft_unflushed s huf with h | h
+    · exact Or.inl h
+    obtain ⟨_, g2⟩ := bpft_spec hS hp
+    rcases g2 with g | ⟨_, _, _, n4⟩
+    · exact Or.inl g
+    · exact Or.inr (h n4)
+  · rename_i hu
+    have hu0 : s.asg.unflushed = 0 := by simpa using hu
+    obtain ⟨m1, _⟩ := markReasonClauses_spec s start true hS.inv hu0
+    right; rw [m1.asg]; exact hu0
+
 theorem reduceFrom_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (hS : SearchInv Φ s)
-    (hp : s.propagate = s.trailL.length) (start : Ref) (hst : start = s.firstReducible)
-    (hne : start ≠ INVALID_REF) :
+    (hp : s.propagate = s.trailL.length) (huf : s.level = 0 → s.asg.unflushed = 0) (start : Ref)
+    (hst : start = s.firstReducible) (hne : start ≠ INVALID_REF) :
     ROut Φ s (s.reduceFromP false start) := by
   obtain ⟨a1, a2, a3⟩ := flushAndMark_spec hS hp start
+  have a4 := fm_unflushed hS hp huf start
   have afr := flushAndMark_fr hS.inv start
   unfold reduceFromP
   dsimp only
-  generalize s.flushAndMarkReasonClauses start = R at a1 a2 a3 afr ⊢
+  generalize s.flushAndMarkReasonClauses start = R at a1 a2 a3 a4 afr ⊢
   obtain ⟨ok, x⟩ := R
-  dsimp only at a1 a2 a3 afr ⊢
+  dsimp only at a1 a2 a3 a4 afr ⊢
   subst a1
   rw [ite_eq_right (by simp)]
   by_cases hnp : x.notPorted = true
@@ -414,7 +435,7 @@ theorem reduceFrom_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (hS : Search
   obtain ⟨P, Q, hP, hPQ, hQ⟩ := layout_split_mem _ 0 _ (layoutFrom_iff.mp hlx.chain) hstm
   have hpre : ColPre Φ x start P Q :=
     ⟨hx.inv, hx.invS, hpx, hP, hPQ, hQ, fun l ht hl hb hd hst => hrb l ht ⟨hl, hb, hd, hst⟩,
-      high_entries hx.inv⟩
+      high_entries hx.inv, a4.resolve_left hnp⟩
   have hQc : x.arena.chain start x.arena.sizeWards = Q := hQ.chain_eq _ (by have := hQ.length_le; omega)
   have hQsub : ∀ y ∈ x.arena.chain start x.arena.sizeWards, y ∈ x.arena.chain 0 x.arena.sizeWards := by
     intro y hy; rw [hQc] at hy; rw [hPQ]; simp [hy]
@@ -431,7 +452,7 @@ theorem reduceFrom_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (hS : Search
   cases ro with
   | none =>
     dsimp only
-    obtain ⟨m1, _⟩ := markReasonClauses_spec c start false hSc.inv
+    obtain ⟨m1, _⟩ := markReasonClauses_spec c start false hSc.inv hpc.uf
     have hSd := m1.searchInv hSc
     exact ⟨hSd.incons, Or.inr ⟨hSd, hmc.trans m1.imono⟩⟩
   | some reds =>

@@ -31,6 +31,8 @@ structure SwPre (w : Solver) (start : Ref) (Q : List Ref) : Prop where
   varsBound : w.vars.toNat < 2 ^ 30
   rsize : w.vars.toNat ≤ w.asg.aReason.size ∧ w.vars.toNat ≤ w.asg.aBits.size
   pre : ∃ P, LayoutTo w.arena 0 start.toNat P ∧ w.refsL = P ++ Q
+  /-- the trail is flushed: no literal on it is fixed -/
+  upos : ∀ l ∈ w.trailL, 0 < w.lvl l
 
 /-- Status of the reason of a true literal `l` during the sweep. -/
 def RS (w : Solver) (start : Ref) (s : Solver) (rest N : List Ref) (l : Lit) : Prop :=

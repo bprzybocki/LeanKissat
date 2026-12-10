@@ -12,11 +12,6 @@ namespace LeanKissat
 namespace Solver
 open Arena
 
-theorem setVivify_af (t : Solver) (r : Ref) (b : Bool) (hl : t.arena.Layout) (hr : r ∈ t.arena.chain 0 t.arena.sizeWards) :
-    AF { t with arena := t.arena.setVivify r b } t :=
-  ⟨rfl, rfl, rfl, rfl, rfl, fun _ => rfl, rfl, setVivify_same hl hr b, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-    rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun h => h, rfl⟩
-
 theorem VC.setVivify {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (h : VC Φ s0 t) {r : Ref} (hr : r ∈ t.refsL)
     (b : Bool) : VC Φ s0 { t with arena := t.arena.setVivify r b } ∧
       ({ t with arena := t.arena.setVivify r b } : Solver).refsL = t.refsL := by
@@ -35,38 +30,52 @@ theorem back!_mem {α : Type} [Inhabited α] {a : Array α} (h : a.size ≠ 0) :
     simp only [Array.back!]; exact getElem!_pos a (a.size - 1) (by omega)
   rw [this]; exact Array.mem_toList_iff.mpr (Array.getElem_mem _)
 
-/-- The candidate loop of a vivification round. -/
-theorem vivifyRoundLoop_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} (limit : UInt64) (counts : Array UInt32)
-    (R : List Ref) : ∀ (schedule : Array Ref) (tried vivified : Nat) (s : Solver), VC Φ s0 s →
-    s.notPorted = false → s.refsL = R → (∀ c ∈ schedule.toList, c ∈ R) →
+/-- Popping the last element of a list of distinct elements. -/
+theorem pop_nodup_ne {α : Type} [Inhabited α] {a : Array α} (h : a.size ≠ 0) (hnd : a.toList.Nodup) :
+    a.pop.toList.Nodup ∧ ∀ x ∈ a.pop.toList, x ≠ a.back! := by
+  have hne : a.toList ≠ [] := by intro e; apply h; rw [← Array.length_toList, e]; rfl
+  have e1 : a.back! = a.toList.getLast hne := by
+    have : a.back! = a[a.size - 1] := by
+      simp only [Array.back!]; exact getElem!_pos a (a.size - 1) (by omega)
+    rw [this, List.getLast_eq_getElem]; simp
+  have e2 : a.toList = a.pop.toList ++ [a.back!] := by
+    rw [Array.toList_pop, e1, List.dropLast_concat_getLast]
+  rw [e2, List.nodup_append] at hnd
+  exact ⟨hnd.1, fun x hx => hnd.2.2 x hx _ (List.mem_singleton_self _)⟩
+
+/-- The candidate loop of a vivification round: the scheduled candidates are distinct live clauses,
+  and vivifying one keeps the other live clauses live. -/
+theorem vivifyRoundLoop_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} (limit : UInt64) (counts : Array UInt32) :
+    ∀ (schedule : Array Ref) (tried vivified : Nat) (s : Solver), VC Φ s0 s →
+    s.notPorted = false → schedule.toList.Nodup → (∀ c ∈ schedule.toList, s.LiveRef c) →
     RRes Φ s0 (vivifyRoundLoop limit counts schedule tried vivified s).1 := by
   intro schedule tried vivified s
   fun_induction vivifyRoundLoop limit counts schedule tried vivified s with
   | case1 => intro hC hnp _ _; exact Or.inr (Or.inr ⟨hC, hnp⟩)
   | case2 => intro hC hnp _ _; exact Or.inr (Or.inr ⟨hC, hnp⟩)
   | case3 => intro hC hnp _ _; exact Or.inr (Or.inr ⟨hC, hnp⟩)
-  | case4 => intro _ _ _ _; exact Or.inl rfl
-  | case5 sch t vv s hsz _ _ cand sch' hg t' s' res hvc vv' _ =>
-    intro hC hnp hR hsch
-    have hlive : s.LiveRef sch.back! := ⟨by rw [hR]; exact hsch _ (back!_mem hsz), by simpa using hg⟩
-    have hres := vivifyClause_spec hC hnp hlive counts
+  | case4 sch t vv s hsz _ _ cand sch' t' s' res hvc vv' _ =>
+    intro hC hnp _ hsch
+    have hres := vivifyClause_spec hC hnp (hsch _ (back!_mem hsz)) counts
     rw [hvc] at hres
     rcases hres with h | ⟨h1, h2, h3⟩ | ⟨h1, h2, _⟩
     · exact Or.inl h
     · exact Or.inr (Or.inl ⟨h1, h2, h3⟩)
     · exact Or.inr (Or.inr ⟨h1, h2⟩)
-  | case6 sch t vv s hsz _ _ cand sch' hg t' s' res hvc vv' hni s'' ih =>
-    intro hC hnp hR hsch
-    have hlive : s.LiveRef sch.back! := ⟨by rw [hR]; exact hsch _ (back!_mem hsz), by simpa using hg⟩
+  | case5 sch t vv s hsz _ _ cand sch' t' s' res hvc vv' hni s'' ih =>
+    intro hC hnp hnd hsch
+    have hlive : s.LiveRef sch.back! := hsch _ (back!_mem hsz)
     have hres := vivifyClause_spec hC hnp hlive counts
     rw [hvc] at hres
     simp only [Bool.or_eq_true, not_or, Bool.not_eq_true] at hni
-    rcases hres with h | ⟨h1, _, _⟩ | ⟨h1, h2, h3, -⟩
+    rcases hres with h | ⟨h1, _, _⟩ | ⟨h1, h2, h3, h4⟩
     · rw [hni.1] at h; exact absurd h (by simp)
     · rw [hni.2] at h1; exact absurd h1 (by simp)
     · have hm : sch.back! ∈ s'.refsL := by rw [h3]; exact hlive.1
-      obtain ⟨k1, k2⟩ := h1.setVivify hm false
-      exact ih k1 h2 (by rw [k2, h3, hR]) (fun c hc => hsch c (mem_of_mem_pop hc))
+      obtain ⟨k1, _⟩ := h1.setVivify hm false
+      have hA := setVivify_af s' sch.back! false h1.vb.inv.layout hm
+      obtain ⟨hnd', hne⟩ := pop_nodup_ne hsz hnd
+      exact ih k1 h2 hnd' (fun c hc => (hA.liveRef c).mpr (h4 c (hsch c (mem_of_mem_pop hc)) (hne c hc)))
 
 
 /-- The search invariant at the root from the root-level invariants without the analysis. -/
@@ -113,8 +122,8 @@ theorem vivifyRound_spec {Φ : (Nat → Bool) → Prop} {S t : Solver} (hP : PGo
   rw [vivifyRound_eq]
   split
   · exact Or.inr hP
-  obtain ⟨hC, hn, hsch⟩ := roundSetup_spec hP hc hnp v
-  exact RRes.final (vivifyRoundLoop_spec limit _ _ _ 0 0 _ hC hn rfl hsch)
+  obtain ⟨hC, hn, hnd, hsch⟩ := roundSetup_spec hP hc hnp v
+  exact RRes.final (vivifyRoundLoop_spec limit _ _ 0 0 _ hC hn hnd hsch)
 
 
 theorem PGood.sfr {Φ : (Nat → Bool) → Prop} {S t u : Solver} (h : PGood Φ S t) (hs : SFr u t) : PGood Φ S u := by

@@ -716,8 +716,8 @@ def vivifyRoundLoop (limit : UInt64) (counts : Array UInt32) (schedule : Array R
   else
     let cand := schedule.back!
     let schedule := schedule.pop
-    -- C asserts that the candidate is not garbage (checked)
-    if s.arena.garbage cand then ({ s with notPorted := true }, schedule, tried, vivified) else
+    -- C asserts that the candidate is not garbage: the scheduled candidates are distinct live
+    -- clauses, and vivifying one keeps the other live clauses live
     let tried := tried + 1
     let (s, res) := s.vivifyClause counts cand
     let vivified := if res then vivified + 1 else vivified

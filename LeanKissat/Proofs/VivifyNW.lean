@@ -288,6 +288,36 @@ theorem lgS6_eq (t : Solver) (R : Ref) (n : Nat) : lgS6 t R n = { t with arena :
   · rfl
   · rfl
 
+theorem viv_setGlue (w g : UInt32) :
+    ((w &&& ~~~MAX_GLUE) ||| (g &&& MAX_GLUE)) &&& ClauseHeader.vivifyBit = w &&& ClauseHeader.vivifyBit := by
+  simp only [MAX_GLUE, ClauseHeader.vivifyBit]; bv_k
+
+theorem viv_setShrunken (w : UInt32) :
+    (w ||| ClauseHeader.shrunkenBit) &&& ClauseHeader.vivifyBit = w &&& ClauseHeader.vivifyBit := by
+  simp only [ClauseHeader.shrunkenBit, ClauseHeader.vivifyBit]; bv_k
+
+/-- The promotion keeps the vivification flag. -/
+theorem scProm_viv (t : Solver) (R : Ref) (m : Nat) (hb0 : base R < t.arena.words.size) :
+    ((scProm t R m).arena.word0 R &&& ClauseHeader.vivifyBit) = (t.arena.word0 R &&& ClauseHeader.vivifyBit) := by
+  unfold scProm promoteClause
+  split
+  · split
+    · rfl
+    · show (t.arena.setGlue R _).word0 R &&& _ = _
+      unfold Arena.setGlue; rw [word0_setWord0 _ _ _ hb0, viv_setGlue]
+  · rfl
+
+/-- Marking a clause as shrunken keeps its vivification flag. -/
+theorem lgS6_viv (t : Solver) (R : Ref) (n : Nat) (hb0 : base R < t.arena.words.size) :
+    ((t.lgS6 R n).arena.word0 R &&& ClauseHeader.vivifyBit) = (t.arena.word0 R &&& ClauseHeader.vivifyBit) := by
+  unfold lgS6
+  split
+  · show ((t.arena.setShrunken R true).setLit R (n - 1) INVALID_LIT).word0 R &&& _ = _
+    rw [word0_setLit]
+    show (t.arena.setWord0 R (t.arena.word0 R ||| ClauseHeader.shrunkenBit)).word0 R &&& _ = _
+    rw [word0_setWord0 _ _ _ hb0]; exact viv_setShrunken _
+  · rfl
+
 /-- The arena after shrinking a clause in place to the literals `kept`. -/
 theorem scArena_spec {u : Solver} (hlay : u.arena.Layout) {c : Ref}
     (hR : c ∈ u.arena.chain 0 u.arena.sizeWards)
@@ -299,7 +329,7 @@ theorem scArena_spec {u : Solver} (hlay : u.arena.Layout) {c : Ref}
     (∀ x ∈ u.arena.chain 0 u.arena.sizeWards, x ≠ c → P.arena.word0 x = u.arena.word0 x ∧
       P.arena.size x = u.arena.size x ∧ P.arena.litsL x = u.arena.litsL x ∧ P.arena.searched x = u.arena.searched x) ∧
     P.arena.garbage c = u.arena.garbage c ∧ P.arena.redundant c = u.arena.redundant c ∧
-    P.arena.litsL c = kept.toList ∧ P.arena.searched c = 2 := by
+    P.arena.litsL c = kept.toList ∧ P.arena.searched c = 2 ∧ P.arena.vivify c = u.arena.vivify c := by
   have hl := hlay
   have hbnd := hl.mem_bounds hR
   have hfit := fits_ext' u.arena c
@@ -343,7 +373,8 @@ theorem scArena_spec {u : Solver} (hlay : u.arena.Layout) {c : Ref}
   -- the promotion
   obtain ⟨d4, sz4, se4, gr4, sh4, l4, e4⟩ := scProm_spec s3 c kept.size (u.arena.size c).toNat
     (by rw [hsz3]; unfold litPos base at *; omega)
-  generalize scProm s3 c kept.size = s4 at hP d4 sz4 se4 gr4 sh4 l4 e4
+  have v4 := scProm_viv s3 c kept.size (by rw [hsz3]; unfold litPos base at *; omega)
+  generalize scProm s3 c kept.size = s4 at hP d4 sz4 se4 gr4 sh4 l4 e4 v4
   have hsz4 : s4.arena.words.size = u.arena.words.size := by rw [d4.size, hsz3]
   have hsh4 : s4.arena.shrunken c = u.arena.shrunken c := by
     rw [sh4]; unfold Arena.shrunken Arena.flag; rw [w3, w2, w1]
@@ -352,8 +383,9 @@ theorem scArena_spec {u : Solver} (hlay : u.arena.Layout) {c : Ref}
     (by rw [hsz4]; unfold litPos base at *; omega) (by rw [hsz4]; unfold litPos at *; omega)
   rw [hsh4] at i5 k5
   have e5 := lgS6_eq s4 c (u.arena.size c).toNat
+  have v5 := lgS6_viv s4 c (u.arena.size c).toNat (by rw [hsz4]; unfold litPos base at *; omega)
   subst hP
-  generalize lgS6 s4 c (u.arena.size c).toNat = P at d5 sz5 se5 sh5 gr5 l5 i5 k5 e5 ⊢
+  generalize lgS6 s4 c (u.arena.size c).toNat = P at d5 sz5 se5 sh5 gr5 l5 i5 k5 e5 v5 ⊢
   -- the final arena
   have dtot : Diff u.arena P.arena c (u.arena.size c).toNat := d1.trans (d2.trans (d3.trans (d4.trans d5)))
   have hszP : P.arena.words.size = u.arena.words.size := dtot.size
@@ -409,10 +441,11 @@ theorem scArena_spec {u : Solver} (hlay : u.arena.Layout) {c : Ref}
       rw [getElem_litsL]
       have hk : k < kept.size := by rw [length_litsL, szP] at h1; exact h1
       rw [lP1 k (by omega), ite_eq_left hk, getElem!_pos kept k hk]; simp
-  refine ⟨?_, b1, b3, fun x hx hne => ?_, gg, gr, hlits, seP⟩
+  refine ⟨?_, b1, b3, fun x hx hne => ?_, gg, gr, hlits, seP, ?_⟩
   · rw [e5, e4, e3, e2, e1]
   · obtain ⟨a1, a2, a3, a4, _, _⟩ := b4 x hx hne
     exact ⟨a1, a2, a3, a4⟩
+  · unfold Arena.vivify Arena.flag; rw [v5, v4, w3, w2, w1]
 
 
 /-! ### Permuting the literals of clauses -/

@@ -519,10 +519,10 @@ theorem vivifyRoundLoop_sk (limit : UInt64) (counts : Array UInt32) :
     SKey (vivifyRoundLoop limit counts schedule tried vivified s).1 = SKey s := by
   intro schedule tried vivified s
   fun_induction vivifyRoundLoop limit counts schedule tried vivified s
-  case case5 =>
+  case case4 =>
     rename_i hv _ _
     exact vivifyClause_sk_of hv
-  case case6 =>
+  case case5 =>
     rename_i hv _ _ _ ih
     rw [ih]
     exact (SKey.arena_eq _ _).trans (vivifyClause_sk_of hv)

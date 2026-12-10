@@ -206,10 +206,6 @@ termination_by n - i
 def luckyAssignAll (s : Solver) (positive : Bool) : Solver :=
   luckyAssignLoop positive s.vars.toNat s 0
 
-/-- A lucky `SAT` answer: every variable assigned and propagated. -/
-@[inline] def luckyComplete (s : Solver) : Bool :=
-  s.asg.unassigned == 0 && s.propagate == s.asg.trail.size
-
 /-- The two `*_satisfiable` phases assigning all variables to the same polarity. -/
 def luckyAssignPhase (s : Solver) : UInt32 × Solver :=
   if s.noAllNegativeClauses then (10, s.luckyAssignAll true)
@@ -263,10 +259,9 @@ def lucky (s : Solver) (h : LuckyPre s) : UInt32 × Solver :=
         have := h (by simpa using h1) (by simpa using h2) (by simpa using h3); rw [ha] at this
         exact this (by simpa using hr)) else (res, s'')) with
     | (res, s) =>
-      -- ASSERT (checked): a lucky assignment is complete and propagated (C claims `SAT`
-      -- without checking); otherwise stop with `unknown`.
-      if res == 10 && !s.luckyComplete then (0, { s with probing := false, notPorted := true })
-      else (res, { s with probing := false })
+      -- C claims `SAT` without checking: every lucky step assigns or skips its variable and no
+      -- step activates or unassigns one, so the assignment is complete and propagated (`lucky_spec`).
+      (res, { s with probing := false })
 
 end Solver
 end LeanKissat

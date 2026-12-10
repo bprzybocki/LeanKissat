@@ -895,7 +895,9 @@ theorem learnUnits_spec {Φ : (Nat → Bool) → Prop} (n : Nat) :
       (∀ j, i ≤ j → j < n → Implied Φ [s.clause.get! j] ∧ s.ValidLit (s.clause.get! j) ∧
         ¬ s.IsTrue (s.clause.get! j) ∧ ¬ s.IsFalse (s.clause.get! j)) →
       (∀ j k, i ≤ j → j < k → k < n → IDX (s.clause.get! j) ≠ IDX (s.clause.get! k)) →
-      UOut Φ s (s.learnUnits i n) ∧ (UnitsNV s i n → ActInv s → ActInv (s.learnUnits i n)) := by
+      UOut Φ s (s.learnUnits i n) ∧ (∀ j, i ≤ j → j < n → (s.learnUnits i n).RootTrue (s.clause.get! j)) ∧
+      (UnitsNV s i n → ActInv s → ActInv (s.learnUnits i n) ∧
+        NSame s.flags s.asg (s.learnUnits i n).flags (s.learnUnits i n).asg s.vars.toNat) := by
   intro s i
   fun_induction learnUnits s i n with
   | case1 s i hi ih =>
@@ -905,7 +907,7 @@ theorem learnUnits_spec {Φ : (Nat → Bool) → Prop} (n : Nat) :
       fun j h1 h2 => hd i j (Nat.le_refl _) h1 h2
     have hN' : UnitsNV s i n → nvF s.flags s.asg (IDX (s.clause.get! i)).toNat = false :=
       fun hN => hN i (Nat.le_refl _) hi
-    generalize s.clause.get! i = lit at hi1 hi2 hi3 hi4 hdi hN' ih ⊢
+    generalize hlit : s.clause.get! i = lit at hi1 hi2 hi3 hi4 hdi hN' ih ⊢
     have hun : ¬ s.IsTrue lit ∧ ¬ s.IsFalse lit := ⟨hi3, hi4⟩
     obtain ⟨a1, a2, a3, a4⟩ := assign_sinv hs (probing := s.probing) (k := 0) (bb := false) (rr := UNIT_REASON)
       (hnd := fun h0 => absurd rfl h0)
@@ -956,25 +958,45 @@ theorem learnUnits_spec {Φ : (Nat → Bool) → Prop} (n : Nat) :
       rcases (assign_isFalse hs.core.sizes hi2 l).mp ht' with e | ⟨_, e⟩
       · exact hne (by rw [e, IDX_NOT])
       · exact hl e
-    obtain ⟨h', hact'⟩ := ih a1 hinv' (by rw [hlev, hl0]) (fun j hj1 hj2 => by
+    -- the unit is true on the root level
+    have hRT : (s.learnedUnit lit).RootTrue lit := by
+      refine ⟨?_, ?_⟩
+      · have ht' : (s.withAssign s.probing 0 false lit UNIT_REASON).IsTrue lit :=
+          (assign_isTrue hs.core.sizes hi2 lit).mpr (Or.inl rfl)
+        show (s.assign s.probing 0 false lit UNIT_REASON).IsTrue lit
+        unfold IsTrue at ht' ⊢; rw [a3.asg]; exact ht'
+      · have hl' := assign_lvl (s := s) (probing := s.probing) (level := 0) (binary := false)
+          (reason := UNIT_REASON) hs.core.sizes hi2 lit
+        rw [if_pos rfl] at hl'
+        show (s.assign s.probing 0 false lit UNIT_REASON).lvl lit = 0
+        unfold lvl at hl' ⊢; rw [a3.asg]; exact hl'
+    obtain ⟨h', hRT', hact'⟩ := ih a1 hinv' (by rw [hlev, hl0]) (fun j hj1 hj2 => by
       rw [hcl]; obtain ⟨u1, u2, u3, u4⟩ := hu j (by omega) hj2
       have hne := (hdi j (by omega) hj2).symm
       exact ⟨u1, by unfold ValidLit at *; rw [hvars]; exact u2, hT _ hne u3, hF _ hne u4⟩)
       (fun j k hj hjk hk => by rw [hcl]; exact hd j k (by omega) hjk hk)
     refine ⟨⟨h'.inv, h'.invS, fun j b hb hj => assign_abit_le _ _ _ _ _ _ j b hb (h'.bits j b hb hj),
       by rw [h'.ana, hana], by rw [h'.level, hlev],
-      (show IrrMono s (s.learnedUnit lit) from assign_irrMono hs.core hi2 hun).trans h'.mono⟩, ?_⟩
+      (show IrrMono s (s.learnedUnit lit) from assign_irrMono hs.core hi2 hun).trans h'.mono⟩, fun j hj1 hj2 => ?_, ?_⟩
+    · by_cases e : j = i
+      · subst e; rw [hlit]; exact h'.mono.roots _ hRT
+      · have := hRT' j (by omega) hj2; rw [hcl] at this; exact this
     intro hN ha
     have hN0 := hN' hN
     have hNS := (actF_solverAssign ha.core hs.core hi2 hun hN0 s.probing 0 false UNIT_REASON).2
-    refine hact' (fun j hj1 hj2 => ?_) (ha.assign hs.core hi2 hun hN0 _ _ _ _)
-    rw [hcl]
-    have hvj := (hu j (by omega) hj2).2.1
-    show nvF (s.assign s.probing 0 false lit UNIT_REASON).flags (s.assign s.probing 0 false lit UNIT_REASON).asg _ = false
-    rw [hNS _ hvj]; exact hN j (by omega) hj2
+    have hNV : UnitsNV (s.learnedUnit lit) (i + 1) n := by
+      intro j hj1 hj2
+      rw [hcl]
+      have hvj := (hu j (by omega) hj2).2.1
+      show nvF (s.assign s.probing 0 false lit UNIT_REASON).flags (s.assign s.probing 0 false lit UNIT_REASON).asg _ = false
+      rw [hNS _ hvj]; exact hN j (by omega) hj2
+    obtain ⟨r1, r2⟩ := hact' hNV (ha.assign hs.core hi2 hun hN0 _ _ _ _)
+    refine ⟨r1, NSame.trans (f' := (s.learnedUnit lit).flags) (a' := (s.learnedUnit lit).asg) hNS ?_⟩
+    rw [hvars] at r2; exact r2
   | case2 s i hi =>
     intro hs hinv _ _ _
-    exact ⟨⟨hs, hinv, fun _ _ _ h => h, rfl, rfl, IrrMono.refl _⟩, fun _ h => h⟩
+    exact ⟨⟨hs, hinv, fun _ _ _ h => h, rfl, rfl, IrrMono.refl _⟩, fun j h1 h2 => absurd (Nat.lt_of_le_of_lt h1 h2) hi,
+      fun _ h => ⟨h, NSame.refl _ _ _⟩⟩
 
 end Solver
 end LeanKissat
@@ -1010,6 +1032,10 @@ structure FOut (Φ : (Nat → Bool) → Prop) (s t : Solver) : Prop where
   act : ActInv s → ActInv t
   x : XInv s → XInv t
   stable : t.stable = s.stable
+  /-- no variable is activated -/
+  nsame : ActInv s → NSame s.flags s.asg t.flags t.asg s.vars.toNat
+  /-- the negated decision of level one is learned -/
+  learned : t.RootTrue (NOT (s.frameDecisionAt 1))
 
 theorem learnUnits_stable (n : Nat) : ∀ (s : Solver) (i : Nat), (s.learnUnits i n).stable = s.stable := by
   intro s i
@@ -1190,18 +1216,35 @@ theorem failedFinish_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {c : CRef
     obtain ⟨x, hx, rfl⟩ := List.mem_map.mp ha
     obtain ⟨f, hf1, hf2⟩ := hb.dec1
     exact hp.upos.nf f hf1 _ hf2 x hx (by rw [e, hb', IDX_NOT, hfd])
-  obtain ⟨hU, hUa⟩ := learnUnits_spec s4.clause.size s4 0 b1 b4 b2 hunits
+  obtain ⟨hU, hUr, hUa⟩ := learnUnits_spec s4.clause.size s4 0 b1 b4 b2 hunits
     (fun j k _ hjk hk => idx_get!_ne hnd4 hjk hk)
   · have lx := learnUnits_aux s4.clause.size s4 0
     have lw := learnUnits_wl s4.clause.size s4 0
     have hst5 := learnUnits_stable s4.clause.size s4 0
-    generalize s4.learnUnits 0 s4.clause.size = s5 at hU hUa lx lw hst5 ⊢
-    have hact5 : ActInv s0 → ActInv s5 := fun ha => by
-      have ha4 : ActInv s4 := b5.actInv (ukey_of_sides ba bx) (ActInv.of_key hq3.actKey (ActInv.of_key (t := s2) (by rw [← hs2]; rfl)
-        (ActInv.of_key hp.af.actKey ha)))
+    -- `NOT failed` is the last unit
+    have hRf : (s4.learnUnits 0 s4.clause.size).RootTrue (NOT failed) := by
+      have hsz : s4.clause.size = s.clause.size + 1 := by rw [hcl4]; simp
+      have e : s4.clause.get! s.clause.size = NOT failed := by
+        rw [hcl4, U32Vec.get!_push, if_neg (Nat.lt_irrefl _), if_pos rfl]
+      have := hUr s.clause.size (Nat.zero_le _) (by omega)
+      rw [e] at this; exact this
+    generalize s4.learnUnits 0 s4.clause.size = s5 at hU hUa lx lw hst5 hRf ⊢
+    have hv4 : s4.vars = s0.vars := by rw [b5.vars, hS3.vars, hp.af.vars]
+    have hact5 : ActInv s0 → ActInv s5 ∧ NSame s0.flags s0.asg s5.flags s5.asg s0.vars.toNat := fun ha => by
+      have ha3 : ActInv s3 := ActInv.of_key hq3.actKey (ActInv.of_key (t := s2) (by rw [← hs2]; rfl)
+        (ActInv.of_key hp.af.actKey ha))
+      have ha4 : ActInv s4 := b5.actInv (ukey_of_sides ba bx) ha3
       have hf4 : actF s4.flags = actF s0.flags := by
         rw [b5.flags, hq3.act, show s2.flags = s.flags by rw [← hs2], hp.af.act]
-      refine hUa (fun j _ hj => ?_) ha4
+      have n03 : NSame s0.flags s0.asg s3.flags s3.asg s0.vars.toNat := fun v _ => by
+        unfold nvF asgF
+        rw [show actF s3.flags = actF s0.flags by rw [hq3.act, show s2.flags = s.flags by rw [← hs2], hp.af.act],
+          hS3.asg, hp.af.values]
+      have n34 : NSame s3.flags s3.asg s4.flags s4.asg s0.vars.toNat := by
+        have := (b5.act _ ha3.core).2; rw [b5.flags]; rw [hS3.vars, hp.af.vars] at this; exact this
+      have key5 := hUa (fun j _ hj => ?_) ha4
+      · refine ⟨key5.1, n03.trans (n34.trans ?_)⟩
+        have := key5.2; rw [hv4] at this; exact this
       have hm := U32Vec.get!_mem_view _ _ hj
       generalize s4.clause.get! j = x at hm ⊢
       have hx : s0.IsFalse x ∧ s0.ValidLit x := by
@@ -1241,8 +1284,11 @@ theorem failedFinish_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {c : CRef
         (((hp.af.irrMono.trans (IrrMono.of_eq hS3.asg hS3.arena hS3.watches)).trans b5.irrMono).trans
           hU.mono).trans (IrrMono.of_eq hS7.asg hS7.arena hS7.watches), hm7.trans (lx.1.trans hmk4),
         hl7.trans (lx.2.1.trans hll4), by unfold refsL at *; rw [hS7.arena, lx.2.2]; exact hrf4,
-        fun ha => ActInv.of_key (hf7.actKey hS7.asg hS7.vars hS7.inDB) (hact5 ha), hxt,
-        hf7.stable.trans (hst5.trans (hst4.trans (hq3.hq.2.2.1.trans (by rw [← hs2]; exact hp.af.stable))))⟩
+        fun ha => ActInv.of_key (hf7.actKey hS7.asg hS7.vars hS7.inDB) (hact5 ha).1, hxt,
+        hf7.stable.trans (hst5.trans (hst4.trans (hq3.hq.2.2.1.trans (by rw [← hs2]; exact hp.af.stable)))),
+        fun ha => by
+          have := (hact5 ha).2; unfold NSame nvF asgF at this ⊢; rw [hf7.flags, hS7.asg]; exact this,
+        by rw [hfd]; unfold RootTrue IsTrue lvl at hRf ⊢; rw [hS7.asg]; exact hRf⟩
       · unfold InvS; rw [invSAt_congr hS7.asg hS7.frameTrail, hS7.propagate]
         exact hU.invS d ((hS7.inDB d).mp hd)
       · cases e : t.abit i b

@@ -569,9 +569,7 @@ noncomputable def luckyP (s : Solver) : UInt32 × Solver :=
   match s.luckyAssignPhase with
   | (res, s) =>
     match (if res == 0 then s.luckySatPhasesP else (res, s)) with
-    | (res, s) =>
-      if res == 10 && !s.luckyComplete then (0, { s with probing := false, notPorted := true })
-      else (res, { s with probing := false })
+    | (res, s) => (res, { s with probing := false })
 
 theorem lucky_eqP (s : Solver) (h : LuckyPre s) : s.lucky h = s.luckyP := by
   unfold lucky luckyP

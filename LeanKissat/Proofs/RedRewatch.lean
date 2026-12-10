@@ -77,6 +77,52 @@ theorem rwArena_spec (s : Solver) (ref : Ref) (h2 : 2 ≤ (s.arena.size ref).toN
     obtain ⟨k, hk, rfl⟩ := List.mem_map.mp hx
     exact ⟨k, List.mem_range.mp hk, hxv⟩
 
+/-- After rewatching a clause of at least three literals with two non-false ones, the second watch
+  is not false either. -/
+theorem rwArena_second (s : Solver) (ref : Ref) (h3 : 2 < (s.arena.size ref).toNat)
+    (hin : litPos ref 0 + (s.arena.size ref).toNat ≤ s.arena.words.size)
+    (h : ∃ x ∈ s.arena.litsL ref, ∃ y ∈ s.arena.litsL ref, x ≠ y ∧ vNeg (s.asg.values.get! x.toNat) = false ∧
+      vNeg (s.asg.values.get! y.toNat) = false) :
+    vNeg (s.asg.values.get! ((s.rwArena ref).lit ref 1).toNat) = false := by
+  obtain ⟨x, hx, y, hy, hxy, hvx, hvy⟩ := h
+  have a1 := (sortLiterals_spec s.asg.values (fun idx => s.asg.aLevel.get! idx.toNat) s.arena.words
+    (litPos ref 0) (s.arena.size ref).toNat (by omega) hin).1
+  change (s.rwWords ref).size = _ at a1
+  have hb : 4 * ref.toNat + 1 < s.arena.words.size := by unfold litPos base at hin; omega
+  have hl1 : (s.rwArena ref).lit ref 1 = (s.rwWords ref).get! (litPos ref 0 + 1) := by
+    unfold Arena.lit
+    show ((s.rwWords ref).set! (4 * ref.toNat + 1) 2).get! _ = _
+    rw [U32Vec.get!_set!, ite_eq_right (fun h => by unfold litPos base at h; omega)]
+    congr 1
+  rw [hl1]
+  have hseg0 : s.arena.litsL ref = seg s.arena.words (litPos ref 0) (s.arena.size ref).toNat := by
+    unfold litsL seg; rfl
+  rw [hseg0] at hx hy
+  obtain ⟨k1, hk1, rfl⟩ := List.mem_map.mp hx
+  obtain ⟨k2, hk2, rfl⟩ := List.mem_map.mp hy
+  exact sortLiterals_second _ _ _ _ _ h3 hin ⟨k1, k2, List.mem_range.mp hk1, List.mem_range.mp hk2,
+    fun e => hxy (by rw [e]), hvx, hvy⟩
+
+/-- Rewatching a clause whose false literals all have level `0`: the second literal is not false or
+  one of the first two literals before. -/
+theorem rwArena_root1 (s : Solver) (ref : Ref) (h3 : 2 < (s.arena.size ref).toNat)
+    (hin : litPos ref 0 + (s.arena.size ref).toNat ≤ s.arena.words.size)
+    (hlev : ∀ x ∈ s.arena.litsL ref, vNeg (s.asg.values.get! x.toNat) = true → s.asg.aLevel.get! (IDX x).toNat = 0) :
+    vNeg (s.asg.values.get! ((s.rwArena ref).lit ref 1).toNat) = false ∨
+    (s.rwArena ref).lit ref 1 = s.arena.lit ref 0 ∨ (s.rwArena ref).lit ref 1 = s.arena.lit ref 1 := by
+  have hb : 4 * ref.toNat + 1 < s.arena.words.size := by unfold litPos base at hin; omega
+  have hl1 : (s.rwArena ref).lit ref 1 = (s.rwWords ref).get! (litPos ref 0 + 1) := by
+    unfold Arena.lit
+    show ((s.rwWords ref).set! (4 * ref.toNat + 1) 2).get! _ = _
+    rw [U32Vec.get!_set!, ite_eq_right (fun h => by unfold litPos base at h; omega)]
+    congr 1
+  have e0 : s.arena.lit ref 0 = s.arena.words.get! (litPos ref 0) := by unfold Arena.lit; rfl
+  have e1 : s.arena.lit ref 1 = s.arena.words.get! (litPos ref 0 + 1) := by unfold Arena.lit; congr 1
+  rw [hl1, e0, e1]
+  have hseg0 : s.arena.litsL ref = seg s.arena.words (litPos ref 0) (s.arena.size ref).toNat := by
+    unfold litsL seg; rfl
+  exact sortLiterals_root1 _ _ _ _ _ h3 hin (fun b hb hn => hlev b (by rw [hseg0]; exact hb) hn)
+
 /-- The solver without arena and watch lists. -/
 def stripRW (s : Solver) : Solver := { s with arena := default, watches := #[] }
 

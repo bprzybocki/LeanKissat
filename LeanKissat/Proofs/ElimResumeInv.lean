@@ -80,7 +80,10 @@ structure RK (t T : Solver) : Prop where
   kept : ∀ r, T.LiveRef r → t.LiveRef r ∧ ¬ ColL t r ∧ T.arena.size r = t.arena.size r ∧
     T.arena.redundant r = t.arena.redundant r ∧ T.arena.searched r = 2 ∧ (T.clauseL r).Perm (t.clauseL r) ∧
     ((∃ x ∈ t.clauseL r, ¬ t.IsFalse x) → ¬ t.IsFalse (T.arena.lit r 0)) ∧
-    ((∀ x ∈ t.clauseL r, t.IsFalse x) → T.clauseL r = t.clauseL r)
+    ((∀ x ∈ t.clauseL r, t.IsFalse x) → T.clauseL r = t.clauseL r) ∧
+    ((∃ x ∈ t.clauseL r, ∃ y ∈ t.clauseL r, x ≠ y ∧ ¬ t.IsFalse x ∧ ¬ t.IsFalse y) →
+      ¬ t.IsFalse (T.arena.lit r 1)) ∧
+    (¬ t.IsFalse (T.arena.lit r 1) ∨ T.arena.lit r 1 = t.arena.lit r 0 ∨ T.arena.lit r 1 = t.arena.lit r 1)
   gone : ∀ r, t.LiveRef r → ¬ T.LiveRef r → ColL t r
   ent : ∀ l, ∃ E, T.entries l = t.entries l ++ E ∧
     (∀ e ∈ E, ∃ n, T.LiveRef n ∧ ((e = .large (T.arena.lit n 1) n ∧ l = T.arena.lit n 0) ∨
@@ -164,12 +167,15 @@ theorem resume_rk {S : Solver → Prop} {P : Nat} {t : Solver} (D : DI Φ S P fa
   refine ⟨rfl, hact, hfx, A1, hchR, fun r hr => ?_, fun r hr hn => ?_, fun l => ?_, hI.words, hI.wsz⟩
   · obtain ⟨hrN, hgr⟩ := (hliveT r).mp hr
     obtain ⟨g1, g2⟩ := hgA r hrN hgr
-    obtain ⟨d1, d2, d3⟩ := hI.done r hrN hgr
-    obtain ⟨-, -, gl⟩ := G.size hlay hrN
+    obtain ⟨d1, d2, d3, d4, d5⟩ := hI.done r hrN hgr
+    obtain ⟨gs, -, gl⟩ := G.size hlay hrN
     obtain ⟨-, gr, -⟩ := A3 r (hmA r hrN)
+    have h3r : 3 ≤ (t.arena.size r).toNat := (D.live r ⟨hrN, g1⟩).1
+    replace gs : A.size r = t.arena.size r := gs
+    replace gl : A.litsL r = t.arena.litsL r := gl
     refine ⟨⟨hrN, g1⟩, fun hC => by rw [(hcol r).mpr hC] at g2; exact absurd g2 (by simp),
       (A3 r (hmA r hrN)).2.2.trans (G.size hlay hrN).1, gr.trans (G.flags hrN).1, d1, ?_, fun ⟨x, hx, hnf⟩ => ?_,
-      fun hall => ?_⟩
+      fun hall => ?_, fun ⟨x, hx, y, hy, hxy, hnx, hny⟩ => ?_, ?_⟩
     · show (AR.litsL r).Perm (t.arena.litsL r)
       rw [← gl]; exact d2
     · apply not_false_of_vNeg (u := t)
@@ -177,6 +183,17 @@ theorem resume_rk {S : Solver → Prop} {P : Nat} {t : Solver} (D : DI Φ S P fa
       exact ⟨x, by rw [gl]; exact hx, vNeg_false_of_not_false hc hnf⟩
     · show AR.litsL r = t.arena.litsL r
       exact hAF r hrN hgr 0 (fun x hx => ⟨(vNeg_value hc x).mpr (hall x hx), hlv0 x (hall x hx)⟩)
+    · apply not_false_of_vNeg (u := t)
+      apply d4 (by show 2 < (A.size r).toNat; rw [gs]; omega)
+      exact ⟨x, by rw [gl]; exact hx, y, by rw [gl]; exact hy, hxy, vNeg_false_of_not_false hc hnx,
+        vNeg_false_of_not_false hc hny⟩
+    · have e0 : A.lit r 0 = t.arena.lit r 0 := lit_eq_of_litsL_eq gl (by rw [gs]; omega)
+      have e1 : A.lit r 1 = t.arena.lit r 1 := lit_eq_of_litsL_eq gl (by rw [gs]; omega)
+      rcases d5 (by show 2 < (A.size r).toNat; rw [gs]; omega)
+          (fun x _ hn => hlv0 x ((vNeg_value hc x).mp hn)) with h5 | h5 | h5
+      · exact Or.inl (not_false_of_vNeg h5)
+      · exact Or.inr (Or.inl (h5.trans e0))
+      · exact Or.inr (Or.inr (h5.trans e1))
   · have hrN := hr.1
     have hgA' : A.garbage r = true := by
       cases e : A.garbage r
@@ -387,38 +404,52 @@ theorem resume_inv {S : Solver → Prop} {P : Nat} {t T : Solver} (D : DI Φ S P
     show T.InvSAt T.propagate c
     rw [hTp]
     rcases hInDB c hc' with ⟨r, hr, rfl⟩ | ⟨a, b, hab, rfl⟩
-    · obtain ⟨hl, hnc, hsz, hred, -, hperm, hnf0, hid⟩ := K.kept r hr
+    · obtain ⟨hl, hnc, hsz, hred, -, hperm, hnf0, hid, hsec, hpos1⟩ := K.kept r hr
       have hs3 := h3 r hr
-      refine ⟨fun w0 w1 rest he k0 k1 f0 f1 => ?_, fun a b he => ?_⟩
-      · exfalso
-        obtain ⟨e0, e1⟩ := litsL_cons2 he
-        have hF0 : t.IsFalse w0 := (hIF w0).mp f0.1
-        have hFF : ∀ w k, T.PropFalseAt 0 w k → FF t w := by
-          rintro w k ⟨hf, ⟨p, -, hp, -⟩ | ⟨hn, -, -⟩⟩
-          · omega
-          · exact ⟨(hIF w).mp hf, by rw [← hTr]; exact hn⟩
+      have hFF : ∀ w k, T.PropFalseAt 0 w k → FF t w := by
+        rintro w k ⟨hf, ⟨p, -, hp, -⟩ | ⟨hn, -, -⟩⟩
+        · omega
+        · exact ⟨(hIF w).mp hf, by rw [← hTr]; exact hn⟩
+      -- an irredundant clause has two non-false literals (it is not satisfied)
+      have hirr : t.arena.redundant r = false →
+          ∃ x ∈ t.clauseL r, ∃ y ∈ t.clauseL r, x ≠ y ∧ ¬ t.IsFalse x ∧ ¬ t.IsFalse y := by
+        intro hrd
+        rcases D.good r hl hrd with ⟨x, hx, hxt⟩ | h2 | ⟨x, hx, p, hp, hpt⟩
+        · exact absurd hxt (hnoTrue r hr x hx)
+        · exact h2
+        · have : t.trailL[p]? = none := List.getElem?_eq_none (by omega)
+          rw [this] at hpt; cases hpt
+      have hno0 : ¬ FF t (T.arena.lit r 0) := by
+        intro ⟨hf, hn⟩
         by_cases hnf : ∃ x ∈ t.clauseL r, ¬ t.IsFalse x
-        · exact hnf0 hnf (by rw [e0]; exact hF0)
+        · exact hnf0 hnf hf
         have hall : ∀ x ∈ t.clauseL r, t.IsFalse x := fun x hx =>
           Classical.byContradiction fun h => hnf ⟨x, hx, h⟩
-        have hcl := hid hall
-        have l0 : T.arena.lit r 0 = t.arena.lit r 0 := lit_eq_of_litsL_eq hcl (by omega)
-        have l1 : T.arena.lit r 1 = t.arena.lit r 1 := lit_eq_of_litsL_eq hcl (by omega)
+        have l0 : T.arena.lit r 0 = t.arena.lit r 0 := lit_eq_of_litsL_eq (hid hall) (by omega)
         cases hrd : t.arena.redundant r
-        · rcases D.good r hl hrd with ⟨x, hx, hxt⟩ | ⟨x, hx, hx2⟩
+        · obtain ⟨x, hx, -, -, -, hnx, -⟩ := hirr hrd
+          exact hnx (hall x hx)
+        · rcases D.red r hl hrd with ⟨x, hx, hxt⟩ | ⟨n0, -⟩
           · exact hnoTrue r hr x hx hxt
-          · rcases hx2 with h | ⟨p, hp, hpt⟩
-            · exact h (hall x hx)
-            · have : t.trailL[p]? = none := List.getElem?_eq_none (by omega)
-              rw [this] at hpt; cases hpt
-        · rcases D.red r hl hrd with ⟨x, hx, hxt⟩ | hnff
+          · exact n0 (by rw [← l0]; exact ⟨hf, hn⟩)
+      have hno1 : ¬ FF t (T.arena.lit r 1) := by
+        intro ⟨hf, hn⟩
+        cases hrd : t.arena.redundant r
+        · exact hsec (hirr hrd) hf
+        · rcases D.red r hl hrd with ⟨x, hx, hxt⟩ | ⟨n0, n1⟩
           · exact hnoTrue r hr x hx hxt
-          · apply hnff
-            rw [← l0, ← l1, e0, e1]
-            exact ⟨hFF _ _ f0, hFF _ _ f1⟩
-      · exfalso
-        have := congrArg List.length he
-        rw [clauseL_length] at this; simp at this; omega
+          · rcases hpos1 with h1 | h1 | h1
+            · exact h1 hf
+            · exact n0 (by rw [← h1]; exact ⟨hf, hn⟩)
+            · exact n1 (by rw [← h1]; exact ⟨hf, hn⟩)
+      refine ⟨fun w0 w1 rest he k0 k1 f0 _ => ?_, fun w0 w1 rest he k f1 _ => ?_,
+        fun w0 w1 x rest he k f0 _ => ?_⟩
+      · obtain ⟨e0, -⟩ := litsL_cons2 he
+        exact absurd (by rw [e0]; exact hFF _ _ f0) hno0
+      · obtain ⟨-, e1⟩ := litsL_cons2 he
+        exact absurd (by rw [e1]; exact hFF _ _ f1) hno1
+      · obtain ⟨e0, -⟩ := litsL_cons2 he
+        exact absurd (by rw [e0]; exact hFF _ _ f0) hno0
     · rw [invSAt_congr (t := T) (s := ({ dsh t with propagate := 0 } : Solver)) (by rw [hTa]; rfl) (by rw [hTf]; rfl)]
       have := hY.invS _ (hYdb a b hab)
       exact this

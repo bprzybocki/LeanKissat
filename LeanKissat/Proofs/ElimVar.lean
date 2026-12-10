@@ -116,12 +116,7 @@ theorem DI.markElim {S : Solver → Prop} {P : Nat} {conn : Bool} {t : Solver} (
   · rw [eL] at hr; rw [ea] at hred; rw [eC] at hy; rw [eW]
     exact h.conn hc r hr hred y hy
   · rw [eL] at hr; rw [ea] at hred
-    rcases h.good r hr hred with ⟨y, hy, hyt⟩ | ⟨y, hy, hyf⟩
-    · exact Or.inl ⟨y, by rw [eC]; exact hy, (eT y).mpr hyt⟩
-    · refine Or.inr ⟨y, by rw [eC]; exact hy, ?_⟩
-      rcases hyf with hyf | hyf
-      · exact Or.inl (fun e => hyf ((eF y).mp e))
-      · rw [eTr]; exact Or.inr hyf
+    exact (h.good r hr hred).transfer (eC r) eT eF eTr
   · rw [eL] at hr; rw [ea] at hred
     have hFF : ∀ y, FF M y ↔ FF t y := fun y => by unfold FF; rw [eF, eTr]
     rcases h.red r hr hred with ⟨y, hy, hyt⟩ | hn

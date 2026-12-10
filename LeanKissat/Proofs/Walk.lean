@@ -27,7 +27,14 @@ structure WLI (t : Solver) (s : Solver) (Dn M : List Ref) : Prop where
   done : ∀ n ∈ Dn, t.arena.garbage n = false →
     s.arena.searched n = 2 ∧ (s.arena.litsL n).Perm (t.arena.litsL n) ∧
     ((∃ x ∈ t.arena.litsL n, vNeg (t.asg.values.get! x.toNat) = false) →
-      vNeg (t.asg.values.get! (s.arena.lit n 0).toNat) = false)
+      vNeg (t.asg.values.get! (s.arena.lit n 0).toNat) = false) ∧
+    (2 < (t.arena.size n).toNat → (∃ x ∈ t.arena.litsL n, ∃ y ∈ t.arena.litsL n, x ≠ y ∧
+      vNeg (t.asg.values.get! x.toNat) = false ∧ vNeg (t.asg.values.get! y.toNat) = false) →
+      vNeg (t.asg.values.get! (s.arena.lit n 1).toNat) = false) ∧
+    (2 < (t.arena.size n).toNat → (∀ x ∈ t.arena.litsL n, vNeg (t.asg.values.get! x.toNat) = true →
+      t.asg.aLevel.get! (IDX x).toNat = 0) →
+      vNeg (t.asg.values.get! (s.arena.lit n 1).toNat) = false ∨ s.arena.lit n 1 = t.arena.lit n 0 ∨
+      s.arena.lit n 1 = t.arena.lit n 1)
   skip : ∀ n ∈ Dn, t.arena.garbage n = true →
     EqOn s.arena t.arena (4 * n.toNat) (4 * n.toNat + 4 * wardsOfClause (t.arena.ext n))
   ent : ∀ l, ∃ E, s.entries l = t.entries l ++ E ∧
@@ -157,13 +164,24 @@ theorem wl_step {t : Solver} {s : Solver} {Dn M : List Ref} {ref : Ref}
   · intro n hn hgn
     rw [sA]
     rcases List.mem_append.mp hn with hn | hn
-    · obtain ⟨d1, _, _, d4, d5, _⟩ := hlitD n hn
-      obtain ⟨o3, o4, o5⟩ := hI.done n hn hgn
-      exact ⟨d4.trans o3, by rw [d1]; exact o4, fun h => by rw [d5 hgn]; exact o5 h⟩
+    · obtain ⟨d1, _, _, d4, d5, d6⟩ := hlitD n hn
+      obtain ⟨o3, o4, o5, o6, o7⟩ := hI.done n hn hgn
+      exact ⟨d4.trans o3, by rw [d1]; exact o4, fun h => by rw [d5 hgn]; exact o5 h,
+        fun h3 h => by rw [d6 hgn]; exact o6 h3 h, fun h3 h => by rw [d6 hgn]; exact o7 h3 h⟩
     · simp at hn; subst hn
-      refine ⟨r5, by rw [← e3]; exact r6, fun h => ?_⟩
-      have := r7 (by rw [e3]; obtain ⟨x, hx, hxv⟩ := h; exact ⟨x, hx, by rw [hsasg]; exact hxv⟩)
-      rw [hsasg] at this; exact this
+      refine ⟨r5, by rw [← e3]; exact r6, fun h => ?_, fun h3 h => ?_, fun h3 hl => ?_⟩
+      · have := r7 (by rw [e3]; obtain ⟨x, hx, hxv⟩ := h; exact ⟨x, hx, by rw [hsasg]; exact hxv⟩)
+        rw [hsasg] at this; exact this
+      · have := rwArena_second s n (by rw [e2]; exact h3) hin (by
+          rw [e3]; obtain ⟨x, hx, y, hy, hxy, hvx, hvy⟩ := h
+          exact ⟨x, hx, y, hy, hxy, by rw [hsasg]; exact hvx, by rw [hsasg]; exact hvy⟩)
+        rw [hsasg] at this; exact this
+      · have := rwArena_root1 s n (by rw [e2]; exact h3) hin (by
+          intro x hx hn
+          rw [hasg] at hn ⊢; exact hl x (by rw [← e3]; exact hx) hn)
+        rw [hsasg, lit_eq_of_litsL_eq e3 (k := 0) (by rw [e2]; omega),
+          lit_eq_of_litsL_eq e3 (k := 1) (by rw [e2]; omega)] at this
+        exact this
   · intro n hn hgn
     rcases List.mem_append.mp hn with hn | hn
     · have hne : n ≠ ref := fun e => hrefD (e ▸ hn)
@@ -1587,7 +1605,9 @@ structure RebuildPre (u : Solver) (A : Arena) (W : Array WVec) (P : List (Lit ×
   gmono : ∀ x ∈ u.refsL, u.arena.garbage x = true → A.garbage x = true
   live : ∀ x ∈ u.refsL, A.garbage x = false → A.redundant x = u.arena.redundant x ∧ A.size x = u.arena.size x ∧
     A.searched x = 2 ∧ (A.litsL x).Perm (u.arena.litsL x) ∧
-    ((∃ y ∈ u.arena.litsL x, ¬ u.IsFalse y) → ¬ u.IsFalse (A.lit x 0))
+    ((∃ y ∈ u.arena.litsL x, ¬ u.IsFalse y) → ¬ u.IsFalse (A.lit x 0)) ∧
+    (2 < (u.arena.size x).toNat → (∃ y ∈ u.arena.litsL x, ∃ z ∈ u.arena.litsL x, y ≠ z ∧ ¬ u.IsFalse y ∧
+      ¬ u.IsFalse z) → ¬ u.IsFalse (A.lit x 1))
   gsat : ∀ x ∈ u.refsL, A.garbage x = true → u.arena.garbage x = false →
     u.arena.redundant x = false ∧ ∃ l ∈ u.arena.litsL x, u.IsTrue l
   wsize : W.size = u.watches.size
@@ -1771,9 +1791,60 @@ theorem RebuildPre.invS (h : RebuildPre u A W P) (hS : SearchInv Φ u) (ht : u.t
   have hpF : ∀ w k, (rebuilt u q A W).PropFalseAt (rebuilt u q A W).propagate w k → u.IsFalse w :=
     fun w k hf => hf.1
   rcases h.inDB hS.inv hc with ⟨r, hlu, hg, rfl, hperm⟩ | ⟨a, b, rfl, _, ha, hb⟩
-  · obtain ⟨h3, _, _, _, _, _, _⟩ := hS.inv.ws.live r hlu
-    obtain ⟨_, hsz, _, _, h0⟩ := h.live r hlu.1 hg
-    refine ⟨fun w0 w1 rest hc k0 k1 f0 _ => ?_, fun a b hc => ?_⟩
+  · obtain ⟨h3, hnd, _, _, _, _, _⟩ := hS.inv.ws.live r hlu
+    obtain ⟨_, hsz, _, hperm, h0, h1⟩ := h.live r hlu.1 hg
+    -- in `u` (empty trail), the clause has a true literal or two non-false watches
+    have hTW : (∃ t ∈ u.arena.litsL r, u.IsTrue t) ∨
+        (¬ u.IsFalse (u.arena.lit r 0) ∧ ¬ u.IsFalse (u.arena.lit r 1)) := by
+      have hI : u.InvS (u.arena.litsL r) := hS.invS _ (Or.inl ⟨r, hlu, rfl⟩)
+      obtain ⟨x0, x1, x2, rs, hv⟩ : ∃ x0 x1 x2 rs, u.arena.litsL r = x0 :: x1 :: x2 :: rs := by
+        have hlen : 3 ≤ (u.arena.litsL r).length := by rw [length_litsL]; exact h3
+        rcases hv : u.arena.litsL r with _ | ⟨x0, _ | ⟨x1, _ | ⟨x2, rs⟩⟩⟩
+        · rw [hv] at hlen; simp at hlen
+        · rw [hv] at hlen; simp at hlen
+        · rw [hv] at hlen; simp at hlen
+        · exact ⟨x0, x1, x2, rs, rfl⟩
+      obtain ⟨e0, e1⟩ := litsL_cons2 hv
+      have hroot : ∀ w, (w = x0 ∨ w = x1) → u.IsFalse w → ∃ t ∈ u.arena.litsL r, u.IsTrue t := by
+        intro w hw hf
+        have hnt : u.IsTrue (NOT w) := (hS.inv.core.valCons (NOT w)).1.mpr (by rw [NOT_NOT]; exact hf)
+        have hl0 : u.lvl w = 0 := by
+          rcases hS.inv.core.trueOnTrail _ hnt with hm | hm
+          · rw [ht] at hm; simp at hm
+          · rw [← hS.inv.core.lvlVar]; exact hm
+        have hpf : u.PropFalseAt u.propagate w 0 := ⟨hf, Or.inr ⟨by rw [ht]; simp, hl0, rfl⟩⟩
+        obtain ⟨t, htm, htt, _⟩ := hI.rootWatch hv hw hpf hl0
+        exact ⟨t, htm, htt⟩
+      by_cases f0 : u.IsFalse (u.arena.lit r 0)
+      · exact Or.inl (hroot _ (Or.inl e0) f0)
+      · by_cases f1 : u.IsFalse (u.arena.lit r 1)
+        · exact Or.inl (hroot _ (Or.inr e1) f1)
+        · exact Or.inr ⟨f0, f1⟩
+    have hT0 : ∀ t ∈ u.arena.litsL r, u.IsTrue t → u.lvl t = 0 := by
+      intro t _ htt
+      rcases hS.inv.core.trueOnTrail _ htt with hm | hm
+      · rw [ht] at hm; simp at hm
+      · exact hm
+    have hne01 : u.arena.lit r 0 ≠ u.arena.lit r 1 := by
+      intro e
+      have hnd' : (u.arena.litsL r).Nodup := hnd
+      have g0' : (u.arena.litsL r)[0]'(by rw [length_litsL]; omega) = u.arena.lit r 0 := getElem_litsL _ _ _ _
+      have g1' : (u.arena.litsL r)[1]'(by rw [length_litsL]; omega) = u.arena.lit r 1 := getElem_litsL _ _ _ _
+      have := (List.Nodup.getElem_inj hnd').mp (g0'.trans (e.trans g1'.symm))
+      omega
+    have hm0 : u.arena.lit r 0 ∈ u.arena.litsL r := lit_mem_litsL _ _ _ (by omega)
+    have hm1 : u.arena.lit r 1 ∈ u.arena.litsL r := lit_mem_litsL _ _ _ (by omega)
+    refine ⟨fun w0 w1 rest hc k0 k1 f0 _ => ?_, fun w0 w1 rest hc k f1 _ => ?_,
+      fun w0 w1 z rest hc k f0 _ => ?_⟩
+    rotate_left
+    · obtain ⟨_, e1⟩ := litsL_cons2 hc
+      rcases hTW with ⟨t, htm, htt⟩ | ⟨g0, g1⟩
+      · exact ⟨t, hperm.mem_iff.mpr htm, htt, show u.lvl t ≤ k by have := hT0 t htm htt; omega⟩
+      · exact absurd (by rw [e1]; exact hpF _ _ f1) (h1 h3 ⟨_, hm0, _, hm1, hne01, g0, g1⟩)
+    · obtain ⟨e0, _⟩ := litsL_cons2 hc
+      rcases hTW with ⟨t, htm, htt⟩ | ⟨g0, g1⟩
+      · exact ⟨t, hperm.mem_iff.mpr htm, htt, show u.lvl t ≤ k by have := hT0 t htm htt; omega⟩
+      · exact absurd (by rw [e0]; exact hpF _ _ f0) (h0 ⟨_, hm0, g0⟩)
     · exfalso
       have hw0 : w0 = A.lit r 0 := by
         obtain ⟨rest', e⟩ := clauseL_head (s := rebuilt u q A W) (r := r)
@@ -1783,14 +1854,11 @@ theorem RebuildPre.invS (h : RebuildPre u A W P) (hS : SearchInv Φ u) (ht : u.t
       obtain ⟨x, hx, hnf⟩ := nonFalse_of_invS hS.inv (by rw [hp, ht]; rfl)
         (hS.invS _ (Or.inl ⟨r, hlu, rfl⟩)) (by unfold clauseL; simp; omega)
       exact h0 ⟨x, hx, hnf⟩ (by rw [← hw0]; exact hpF _ _ f0)
-    · exfalso
-      have := congrArg List.length hc
-      have hl : (A.litsL r).length = (A.size r).toNat := by unfold litsL; simp
-      rw [hl, hsz] at this; simp at this; omega
-  · refine ⟨fun w0 w1 rest hc k0 k1 f0 _ => ?_, fun a' b' hc k f _ => ?_⟩
+  · refine ⟨fun w0 w1 rest hc k0 k1 f0 _ => ?_, fun a' b' rest hc k f _ => ?_,
+      fun w0 w1 z rest hc => by simp at hc⟩
     · simp at hc; obtain ⟨rfl, _⟩ := hc
       exact absurd ha (value_ne_of_isFalse (hpF _ _ f0))
-    · simp at hc; obtain ⟨_, rfl⟩ := hc
+    · simp at hc; obtain ⟨_, rfl, _⟩ := hc
       exact absurd hb (value_ne_of_isFalse (hpF _ _ f))
 
 theorem root_of_binary {s : Solver} (hS : SearchInv Φ s) (h0 : s.level = 0) (ht : s.trailL = []) {a b : Lit} (hab : s.BinWatched a b) (hfb : s.IsFalse b) :
@@ -1801,7 +1869,7 @@ theorem root_of_binary {s : Solver} (hS : SearchInv Φ s) (h0 : s.level = 0) (ht
   have hlv : s.lvl b = 0 := by
     have := hS.inv.levelOK.trueLe _ hnb; rw [h0] at this; rw [← hc.lvlVar]; simpa using this
   have hpf : s.PropFalseAt s.propagate b 0 := ⟨hfb, Or.inr ⟨by rw [ht]; simp, hlv, rfl⟩⟩
-  obtain ⟨x, hx, hxt, hxl⟩ := (hS.invS [a, b] (Or.inr ⟨a, b, hab, rfl⟩)).2 a b rfl 0 hpf hlv
+  obtain ⟨x, hx, hxt, hxl⟩ := (hS.invS [a, b] (Or.inr ⟨a, b, hab, rfl⟩)).binRoot rfl hpf hlv
   exact ⟨x, hx, hxt, by omega⟩
 
 theorem RebuildPre.irrMono (h : RebuildPre u A W P) (hS : SearchInv Φ u) (h0 : u.level = 0) (ht : u.trailL = []) :
@@ -2125,14 +2193,21 @@ theorem resume_spec {Φ : (Nat → Bool) → Prop} {u v : Solver} {irr : U32Vec}
       obtain ⟨g1, g2, g3⟩ := A3 x hx3
       have hg3 : f3.arena.garbage x = false := by rw [← g1]; exact hg
       obtain ⟨hlu', e3, e2⟩ := hlive3 x hx3 hg3
-      obtain ⟨d1, d2, d3⟩ := hI.done x hx3 hg3
-      refine ⟨by rw [g2, f3ar]; exact (hD.gset.flags hx).1, by rw [g3, e2], d1, by rw [← e3]; exact d2, ?_⟩
-      intro ⟨y, hy, hny⟩
-      apply not_false_of_vNeg (u := u)
-      rw [← hval3]
-      apply d3
-      refine ⟨y, by rw [e3]; exact hy, ?_⟩
-      rw [hval3]; exact vNeg_false_of_not_false hS.inv.core hny
+      obtain ⟨d1, d2, d3, d4, -⟩ := hI.done x hx3 hg3
+      refine ⟨by rw [g2, f3ar]; exact (hD.gset.flags hx).1, by rw [g3, e2], d1, by rw [← e3]; exact d2, ?_, ?_⟩
+      · intro ⟨y, hy, hny⟩
+        apply not_false_of_vNeg (u := u)
+        rw [← hval3]
+        apply d3
+        refine ⟨y, by rw [e3]; exact hy, ?_⟩
+        rw [hval3]; exact vNeg_false_of_not_false hS.inv.core hny
+      · intro h3 ⟨y, hy, z, hz, hyz, hny, hnz⟩
+        apply not_false_of_vNeg (u := u)
+        rw [← hval3]
+        apply d4 (by rw [e2]; exact h3)
+        refine ⟨y, by rw [e3]; exact hy, z, by rw [e3]; exact hz, hyz, ?_, ?_⟩
+        · rw [hval3]; exact vNeg_false_of_not_false hS.inv.core hny
+        · rw [hval3]; exact vNeg_false_of_not_false hS.inv.core hnz
     · have : v.arena.garbage x = true := by rw [← hgv x hx]; exact hg
       exact hD.gsat x hx this hg0
     · obtain ⟨E, hE, hEm, _⟩ := hI.ent l

@@ -197,12 +197,12 @@ theorem SInvA.framesL_lt {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInvA
     k.toNat < s.framesL.length := by
   rw [hs.levelOK.len]; exact UInt32.lt_iff_toNat_lt.mp hk
 
-/-- Backtracking after a conflict to `newLevel < level`. -/
-theorem backtrackAfterConflict_specA {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInvA Φ s) (hst : StaleOK s)
-    (hl0 : s.level ≠ 0) {newLevel : UInt32} (hnl : newLevel < s.level) {P : Nat}
-    (hP : ∀ c, s.InDB c → s.InvSAt P c) (hPle : ∀ f ∈ s.framesL, f ≤ P) :
+/-- Backtracking after a conflict to `newLevel < level`, for the clauses satisfying `Q`. -/
+theorem backtrackAfterConflict_specQ {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInvA Φ s) (hst : StaleOK s)
+    (hl0 : s.level ≠ 0) {newLevel : UInt32} (hnl : newLevel < s.level) {P : Nat} {Q : List Lit → Prop}
+    (hP : ∀ c, s.InDB c → Q c → s.InvSAt P c) (hPle : ∀ f ∈ s.framesL, f ≤ P) :
     SInv Φ (s.backtrackAfterConflict newLevel) ∧ (s.backtrackAfterConflict newLevel).level = newLevel ∧
-    (∀ c, (s.backtrackAfterConflict newLevel).InDB c → (s.backtrackAfterConflict newLevel).InvS c) ∧
+    (∀ c, (s.backtrackAfterConflict newLevel).InDB c → Q c → (s.backtrackAfterConflict newLevel).InvS c) ∧
     anaSide (s.backtrackAfterConflict newLevel) = anaSide s ∧
     (∀ c, (s.backtrackAfterConflict newLevel).InDB c ↔ s.InDB c) ∧
     (s.backtrackAfterConflict newLevel).arena = s.arena ∧
@@ -226,7 +226,7 @@ theorem backtrackAfterConflict_specA {Φ : (Nat → Bool) → Prop} {s : Solver}
       omega
     rw [UInt32.lt_iff_toNat_lt, UInt32.toNat_sub_of_le _ _ (by rw [UInt32.le_iff_toNat_le]; simp; omega)]
     simp; omega
-  obtain ⟨b1, b2, _, b4, b5⟩ := backtrack_specA hs hst hlt1 hP
+  obtain ⟨b1, b2, _, b4, b5⟩ := backtrack_specQ hs hst hlt1 hP
     (hPle _ (List.getElem_mem (hs.framesL_lt hlt1)))
   have a1 := backtrack_anaSide s (s.level - 1)
   have x1 := backtrack_auxSide s (s.level - 1)
@@ -239,10 +239,10 @@ theorem backtrackAfterConflict_specA {Φ : (Nat → Bool) → Prop} {s : Solver}
   generalize s1.updateTargetAndBestPhases = s2 at hU aU fU kU ⊢
   have hact2 : ActInv s → ActInv s2 := fun ha => (b5.actInv (ukey_of_sides a1 x1) ha).of_key kU
   have hs2 : SInv Φ s2 := hU.sinv b1
-  have hinv2 : ∀ c, s2.InDB c → s2.InvS c := by
-    intro c hc
+  have hinv2 : ∀ c, s2.InDB c → Q c → s2.InvS c := by
+    intro c hc hq
     unfold InvS; rw [invSAt_congr hU.asg hU.frameTrail, hU.propagate]
-    exact b4 c ((hU.inDB c).mp hc)
+    exact b4 c ((hU.inDB c).mp hc) hq
   have hdb2 : ∀ c, s2.InDB c ↔ s.InDB c := by
     intro c; rw [hU.inDB c, inDB_congr b5.watches b5.arena c]
   by_cases heq : s2.level = newLevel
@@ -267,7 +267,7 @@ theorem backtrackAfterConflict_specA {Φ : (Nat → Bool) → Prop} {s : Solver}
       rw [UInt32.lt_iff_toNat_lt]
       rw [UInt32.toNat_sub_of_le _ _ (by rw [UInt32.le_iff_toNat_le]; simp; omega)] at h2 ⊢
       simp at h2 ⊢; omega
-    obtain ⟨c1, c2, _, c4, c5⟩ := backtrack_spec hs2 hlt2 hinv2
+    obtain ⟨c1, c2, _, c4, c5⟩ := backtrack_specQ hs2.toA (StaleOK.of_sinv hs2) hlt2 hinv2
       (hs2.levelOK.framesLe _ (List.getElem_mem (hs2.framesL_lt hlt2)))
     have a2 := backtrack_anaSide s2 newLevel
     have x2 := backtrack_auxSide s2 newLevel
@@ -288,6 +288,26 @@ theorem backtrackAfterConflict_specA {Φ : (Nat → Bool) → Prop} {s : Solver}
       rw [hlt1']; omega
     · rw [eL2, eL1]; exact hlv
 
+
+/-- Backtracking after a conflict to `newLevel < level`. -/
+theorem backtrackAfterConflict_specA {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInvA Φ s) (hst : StaleOK s)
+    (hl0 : s.level ≠ 0) {newLevel : UInt32} (hnl : newLevel < s.level) {P : Nat}
+    (hP : ∀ c, s.InDB c → s.InvSAt P c) (hPle : ∀ f ∈ s.framesL, f ≤ P) :
+    SInv Φ (s.backtrackAfterConflict newLevel) ∧ (s.backtrackAfterConflict newLevel).level = newLevel ∧
+    (∀ c, (s.backtrackAfterConflict newLevel).InDB c → (s.backtrackAfterConflict newLevel).InvS c) ∧
+    anaSide (s.backtrackAfterConflict newLevel) = anaSide s ∧
+    (∀ c, (s.backtrackAfterConflict newLevel).InDB c ↔ s.InDB c) ∧
+    (s.backtrackAfterConflict newLevel).arena = s.arena ∧
+    (s.backtrackAfterConflict newLevel).watches = s.watches ∧
+    (s.backtrackAfterConflict newLevel).vars = s.vars ∧
+    (s.backtrackAfterConflict newLevel).asg.aBits = s.asg.aBits ∧
+    (s.backtrackAfterConflict newLevel).asg.aLevel = s.asg.aLevel ∧
+    (∀ l, s.IsTrue l → s.lvl l ≤ newLevel.toNat → (s.backtrackAfterConflict newLevel).IsTrue l) ∧
+    (∀ l, (s.backtrackAfterConflict newLevel).IsTrue l → s.IsTrue l) ∧
+    (ActInv s → ActInv (s.backtrackAfterConflict newLevel)) ∧
+    (s.backtrackAfterConflict newLevel).flags = s.flags := by
+  obtain ⟨a1, a2, a3, a4⟩ := backtrackAfterConflict_specQ (Q := fun _ => True) hs hst hl0 hnl (fun c hc _ => hP c hc) hPle
+  exact ⟨a1, a2, fun c hc => a3 c hc trivial, a4⟩
 
 theorem backtrackAfterConflict_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInv Φ s)
     (hl0 : s.level ≠ 0) {newLevel : UInt32} (hnl : newLevel < s.level) {P : Nat}

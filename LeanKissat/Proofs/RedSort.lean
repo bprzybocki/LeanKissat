@@ -190,4 +190,362 @@ theorem sortLiterals_spec (values : ByteArray) (level : UInt32 → UInt32) (lits
     · exact a2 j (by omega)
     · exact a3 j hj
 
+
+/-- With `satisfiedIsEnough`, the scan loop stops at a non-false literal when there is one. -/
+theorem moveSmallestLoop_sat (values : ByteArray) (level : UInt32 → UInt32) (lits : U32Vec)
+    (off size start : Nat) :
+    ∀ (pos : Nat) (best : Lit) (u : Value) (k : UInt32) (i : Nat), start + 1 ≤ i →
+    (∃ k', i ≤ k' ∧ k' < size ∧ vNeg (values.get! (lits.get! (off + k')).toNat) = false) →
+    (moveSmallestLoop values level true lits off size pos best u k i).1 ≠ 0 ∧
+    vNeg (moveSmallestLoop values level true lits off size pos best u k i).2.2 = false := by
+  intro pos best u k i
+  induction pos, best, u, k, i using moveSmallestLoop.induct values level true lits off size with
+  | case1 pos best u k i hi b v hv =>
+    intro h1 _
+    rw [moveSmallestLoop, ite_eq_left hi]; dsimp only; rw [ite_eq_left hv]
+    refine ⟨by omega, ?_⟩
+    simp only [Bool.and_true, Bool.or_eq_true, beq_iff_eq] at hv
+    rcases hv with hv | hv
+    · show vNeg v = false; rw [hv]; rfl
+    · exact vPos_vNeg _ hv
+  | case2 pos best u k i hi b v hv l better hb ih =>
+    intro h1 ⟨k', hk1, hk2, hk3⟩
+    rw [moveSmallestLoop, ite_eq_left hi]; dsimp only; rw [ite_eq_right hv]
+    simp only [l, better, b, v, dite_eq_ite] at hb ih ⊢
+    rw [ite_eq_left hb]
+    apply ih (by omega)
+    refine ⟨k', ?_, hk2, hk3⟩
+    by_cases e : k' = i
+    · exfalso; subst e
+      have hv0 : values.get! (lits.get! (off + k')).toNat ≠ 0 := by intro e; apply hv; simp [v, b, e]
+      have := vNeg_vPos _ hv0 hk3
+      apply hv; simp [v, b, this]
+    · omega
+  | case3 pos best u k i hi b v hv l better hb ih =>
+    intro h1 ⟨k', hk1, hk2, hk3⟩
+    rw [moveSmallestLoop, ite_eq_left hi]; dsimp only; rw [ite_eq_right hv]
+    simp only [l, better, b, v, dite_eq_ite] at hb ih ⊢
+    rw [ite_eq_right hb]
+    apply ih (by omega)
+    refine ⟨k', ?_, hk2, hk3⟩
+    by_cases e : k' = i
+    · exfalso; subst e
+      have hv0 : values.get! (lits.get! (off + k')).toNat ≠ 0 := by intro e; apply hv; simp [v, b, e]
+      have := vNeg_vPos _ hv0 hk3
+      apply hv; simp [v, b, this]
+    · omega
+  | case4 pos best u k i hi =>
+    intro _ ⟨k', hk1, hk2, _⟩
+    omega
+
+/-- More on `move_smallest_literal_to_front`: the returned value is the one of the new literal at
+  `start`, and with `satisfiedIsEnough` that literal is not false when some literal is not. -/
+theorem moveSmallest_extra (values : ByteArray) (level : UInt32 → UInt32) (sat : Bool) (lits : U32Vec)
+    (off start size : Nat) (hst : start < size) (hsz : off + size ≤ lits.size) :
+    (moveSmallestLiteralToFront values level sat lits off start size).1 =
+      values.get! ((moveSmallestLiteralToFront values level sat lits off start size).2.get! (off + start)).toNat ∧
+    (sat = true → (∃ k, start ≤ k ∧ k < size ∧ vNeg (values.get! (lits.get! (off + k)).toNat) = false) →
+      vNeg (values.get! ((moveSmallestLiteralToFront values level sat lits off start size).2.get! (off + start)).toNat)
+        = false) := by
+  unfold moveSmallestLiteralToFront
+  dsimp only
+  by_cases h0 : ((values.get! (lits.get! (off + start)).toNat == 0) ||
+      (vPos (values.get! (lits.get! (off + start)).toNat) && sat)) = true
+  · rw [ite_eq_left h0]
+    refine ⟨rfl, fun hs _ => ?_⟩
+    simp only [hs, Bool.and_true, Bool.or_eq_true, beq_iff_eq] at h0
+    rcases h0 with h0 | h0
+    · rw [h0]; rfl
+    · exact vPos_vNeg _ h0
+  · rw [ite_eq_right h0]
+    have hu0 : values.get! (lits.get! (off + start)).toNat ≠ 0 := by
+      intro e; apply h0; simp [e]
+    have L := moveSmallestLoop_spec values level sat lits off size start 0 (lits.get! (off + start))
+      (values.get! (lits.get! (off + start)).toNat)
+      (if values.get! (lits.get! (off + start)).toNat != 0 then level (IDX (lits.get! (off + start)))
+        else UInt32.ofNat 4294967295) (start + 1) (Nat.le_refl _) (fun _ => rfl) (fun h => absurd rfl h) rfl hu0
+      (fun _ hn k h1 h2 => by rw [show k = start by omega]; exact hn)
+    have S : sat = true → (∃ k, start ≤ k ∧ k < size ∧ vNeg (values.get! (lits.get! (off + k)).toNat) = false) →
+        (moveSmallestLoop values level sat lits off size 0 (lits.get! (off + start))
+          (values.get! (lits.get! (off + start)).toNat)
+          (if values.get! (lits.get! (off + start)).toNat != 0 then level (IDX (lits.get! (off + start)))
+            else UInt32.ofNat 4294967295) (start + 1)).1 ≠ 0 ∧
+        vNeg (moveSmallestLoop values level sat lits off size 0 (lits.get! (off + start))
+          (values.get! (lits.get! (off + start)).toNat)
+          (if values.get! (lits.get! (off + start)).toNat != 0 then level (IDX (lits.get! (off + start)))
+            else UInt32.ofNat 4294967295) (start + 1)).2.2 = false := by
+      intro hs ⟨k, hk1, hk2, hk3⟩
+      subst hs
+      apply moveSmallestLoop_sat values level lits off size start _ _ _ _ _ (Nat.le_refl _)
+      refine ⟨k, ?_, hk2, hk3⟩
+      by_cases e : k = start
+      · exfalso; subst e
+        have := vNeg_vPos _ hu0 hk3
+        apply h0; simp [this]
+      · omega
+    generalize moveSmallestLoop values level sat lits off size 0 (lits.get! (off + start))
+      (values.get! (lits.get! (off + start)).toNat)
+      (if values.get! (lits.get! (off + start)).toNat != 0 then level (IDX (lits.get! (off + start)))
+        else UInt32.ofNat 4294967295) (start + 1) = r at L S ⊢
+    obtain ⟨pos, best, u⟩ := r
+    obtain ⟨l1, l2, l3, _⟩ := L
+    dsimp only at l1 l2 l3 S ⊢
+    by_cases hp : pos = 0
+    · rw [ite_eq_left (by simp [hp])]
+      refine ⟨by rw [l3, l1 hp], fun hs hk => absurd hp (S hs hk).1⟩
+    · rw [ite_eq_right (by simp [hp])]
+      obtain ⟨p1, p2, p3⟩ := l2 hp
+      have hne : off + start ≠ off + pos := by omega
+      have e : ((lits.set! (off + start) best).set! (off + pos) (lits.get! (off + start))).get! (off + start) = best := by
+        rw [U32Vec.get!_set!_ne _ _ _ _ (Ne.symm hne), U32Vec.get!_set!_self _ _ _ (by omega)]
+      rw [e]
+      exact ⟨l3, fun hs hk => by rw [← l3]; exact (S hs hk).2⟩
+
+/-- Two positions of a list satisfying `p` give a count of at least two. -/
+theorem two_le_countP {α : Type} {p : α → Bool} :
+    ∀ {l : List α} {i j : Nat} (hi : i < l.length) (hj : j < l.length), i ≠ j → p l[i] = true → p l[j] = true →
+      2 ≤ l.countP p
+  | [], _, _, hi, _, _, _, _ => by simp at hi
+  | _ :: _, 0, 0, _, _, hij, _, _ => absurd rfl hij
+  | a :: t, 0, j + 1, _, hj, _, hpi, hpj => by
+    have h1 : 0 < t.countP p := List.countP_pos_iff.mpr ⟨t[j]'(by simp at hj; omega), List.getElem_mem _, hpj⟩
+    have h2 : p a = true := hpi
+    rw [List.countP_cons, ite_eq_left h2]; omega
+  | a :: t, i + 1, 0, hi, _, _, hpi, hpj => by
+    have h1 : 0 < t.countP p := List.countP_pos_iff.mpr ⟨t[i]'(by simp at hi; omega), List.getElem_mem _, hpi⟩
+    have h2 : p a = true := hpj
+    rw [List.countP_cons, ite_eq_left h2]; omega
+  | _ :: t, i + 1, j + 1, hi, hj, hij, hpi, hpj => by
+    have := two_le_countP (l := t) (i := i) (j := j) (by simp at hi; omega) (by simp at hj; omega)
+      (by omega) hpi hpj
+    rw [List.countP_cons]; split <;> omega
+
+/-- After `kissat_sort_literals` on at least three literals with two non-false ones, the second
+  literal is not false either. -/
+theorem sortLiterals_second (values : ByteArray) (level : UInt32 → UInt32) (lits : U32Vec) (off size : Nat)
+    (h3 : 2 < size) (hsz : off + size ≤ lits.size)
+    (h : ∃ k1 k2, k1 < size ∧ k2 < size ∧ k1 ≠ k2 ∧ vNeg (values.get! (lits.get! (off + k1)).toNat) = false ∧
+      vNeg (values.get! (lits.get! (off + k2)).toNat) = false) :
+    vNeg (values.get! ((sortLiterals values level lits off size).get! (off + 1)).toNat) = false := by
+  obtain ⟨k1, k2, hk1, hk2, hne, hv1, hv2⟩ := h
+  unfold sortLiterals
+  obtain ⟨a1, _, _, a4, a5⟩ := moveSmallest_spec values level false lits off 0 size (by omega) hsz
+  obtain ⟨e1, _⟩ := moveSmallest_extra values level false lits off 0 size (by omega) hsz
+  generalize moveSmallestLiteralToFront values level false lits off 0 size = R at a1 a4 a5 e1 ⊢
+  obtain ⟨u, l1⟩ := R
+  dsimp only at a1 a4 a5 e1 ⊢
+  have hu : vNeg u = false := by
+    rw [e1]; have := a5 rfl ⟨k1, Nat.zero_le _, hk1, hv1⟩; simpa using this
+  rw [ite_eq_left (by simpa using h3), hu]
+  apply (moveSmallest_extra values level (!false) l1 off 1 size (by omega) (by omega)).2 rfl
+  -- a second non-false literal is at a position `≥ 1` of `l1`
+  let q : UInt32 → Bool := fun v => !vNeg (values.get! v.toNat)
+  have hc : 2 ≤ (seg lits off size).countP q :=
+    two_le_countP (i := k1) (j := k2) (by rw [seg_length]; exact hk1) (by rw [seg_length]; exact hk2) hne
+      (by rw [seg_getElem]; simp [q, hv1]) (by rw [seg_getElem]; simp [q, hv2])
+  rw [← a4.countP_eq] at hc
+  obtain ⟨n, hn⟩ : ∃ n, size = n + 1 := ⟨size - 1, by omega⟩
+  have hseg : seg l1 off size = l1.get! (off + 0) :: (List.range n).map (fun k => l1.get! (off + (k + 1))) := by
+    unfold seg; rw [hn, List.range_succ_eq_map]; simp
+  rw [hseg, List.countP_cons] at hc
+  have hpos : 0 < ((List.range n).map (fun k => l1.get! (off + (k + 1)))).countP q := by
+    split at hc <;> omega
+  obtain ⟨x, hx, hqx⟩ := List.countP_pos_iff.mp hpos
+  obtain ⟨k, hk, rfl⟩ := List.mem_map.mp hx
+  refine ⟨k + 1, by omega, by simp at hk; omega, by simpa [q] using hqx⟩
+
+/-- The scan loop from a true best only picks true literals. -/
+theorem moveSmallestLoop_pos (values : ByteArray) (level : UInt32 → UInt32) (sat : Bool) (lits : U32Vec)
+    (off size : Nat) :
+    ∀ (pos : Nat) (best : Lit) (u : Value) (k : UInt32) (i : Nat), vPos u = true →
+    vNeg (moveSmallestLoop values level sat lits off size pos best u k i).2.2 = false := by
+  intro pos best u k i
+  induction pos, best, u, k, i using moveSmallestLoop.induct values level sat lits off size with
+  | case1 pos best u k i hi b v hv =>
+    intro _
+    rw [moveSmallestLoop, ite_eq_left hi]; dsimp only; rw [ite_eq_left hv]
+    simp only [Bool.or_eq_true, beq_iff_eq, Bool.and_eq_true] at hv
+    rcases hv with hv | ⟨hv, _⟩
+    · show vNeg v = false; rw [hv]; rfl
+    · exact vPos_vNeg _ hv
+  | case2 pos best u k i hi b v hv l better hb ih =>
+    intro hu
+    rw [moveSmallestLoop, ite_eq_left hi]; dsimp only; rw [ite_eq_right hv]
+    simp only [l, better, b, v, dite_eq_ite] at hb ih ⊢
+    rw [ite_eq_left hb]
+    have hv0 : values.get! (lits.get! (off + i)).toNat ≠ 0 := by
+      intro e; apply hv; simp [v, b, e]
+    apply ih
+    apply vNeg_vPos _ hv0
+    apply Classical.byContradiction; intro hn
+    have hn' : vNeg (values.get! (lits.get! (off + i)).toNat) = true := by simpa using hn
+    have hnu : vNeg u = false := vPos_vNeg _ hu
+    rw [ite_eq_right (by simp [hnu]), ite_eq_left (by simp [hu, hn'])] at hb
+    exact absurd hb (by simp)
+  | case3 pos best u k i hi b v hv l better hb ih =>
+    intro hu
+    rw [moveSmallestLoop, ite_eq_left hi]; dsimp only; rw [ite_eq_right hv]
+    simp only [l, better, b, v, dite_eq_ite] at hb ih ⊢
+    rw [ite_eq_right hb]
+    exact ih hu
+  | case4 pos best u k i hi =>
+    intro hu
+    rw [moveSmallestLoop, ite_eq_right hi]
+    exact vPos_vNeg _ hu
+
+/-- The scan loop from a false best of level `0`, when every false literal has level `0`: the best
+  position is kept or the new best is not false. -/
+theorem moveSmallestLoop_root (values : ByteArray) (level : UInt32 → UInt32) (sat : Bool) (lits : U32Vec)
+    (off size : Nat) (hlev : ∀ j, j < size → vNeg (values.get! (lits.get! (off + j)).toNat) = true →
+      level (IDX (lits.get! (off + j))) = 0) :
+    ∀ (pos : Nat) (best : Lit) (u : Value) (k : UInt32) (i : Nat), vNeg u = true → k = 0 →
+    (moveSmallestLoop values level sat lits off size pos best u k i).1 = pos ∨
+    vNeg (moveSmallestLoop values level sat lits off size pos best u k i).2.2 = false := by
+  intro pos best u k i
+  induction pos, best, u, k, i using moveSmallestLoop.induct values level sat lits off size with
+  | case1 pos best u k i hi b v hv =>
+    intro _ _
+    rw [moveSmallestLoop, ite_eq_left hi]; dsimp only; rw [ite_eq_left hv]
+    right
+    simp only [Bool.or_eq_true, beq_iff_eq, Bool.and_eq_true] at hv
+    rcases hv with hv | ⟨hv, _⟩
+    · show vNeg v = false; rw [hv]; rfl
+    · exact vPos_vNeg _ hv
+  | case2 pos best u k i hi b v hv l better hb ih =>
+    intro hu hk
+    rw [moveSmallestLoop, ite_eq_left hi]; dsimp only; rw [ite_eq_right hv]
+    simp only [l, better, b, v, dite_eq_ite] at hb ih ⊢
+    rw [ite_eq_left hb]
+    have hv0 : values.get! (lits.get! (off + i)).toNat ≠ 0 := by
+      intro e; apply hv; simp [v, b, e]
+    by_cases hp : vPos (values.get! (lits.get! (off + i)).toNat) = true
+    · right; exact moveSmallestLoop_pos values level sat lits off size _ _ _ _ _ hp
+    · exfalso
+      have hn : vNeg (values.get! (lits.get! (off + i)).toNat) = true := by
+        apply Classical.byContradiction; intro hn
+        exact hp (vNeg_vPos _ hv0 (by simpa using hn))
+      have hl := hlev i hi hn
+      have hpu : vPos u = false := by
+        apply Classical.byContradiction; intro h'
+        have := vPos_vNeg u (by simpa using h'); rw [hu] at this; exact absurd this (by simp)
+      rw [ite_eq_right (by simp [hp]), ite_eq_right (by simp [hpu]), ite_eq_left hu,
+        ite_eq_left (by simpa using hv0), hl, hk] at hb
+      exact absurd hb (by decide)
+  | case3 pos best u k i hi b v hv l better hb ih =>
+    intro hu hk
+    rw [moveSmallestLoop, ite_eq_left hi]; dsimp only; rw [ite_eq_right hv]
+    simp only [l, better, b, v, dite_eq_ite] at hb ih ⊢
+    rw [ite_eq_right hb]
+    exact ih hu hk
+  | case4 pos best u k i hi =>
+    intro _ _
+    rw [moveSmallestLoop, ite_eq_right hi]
+    left; rfl
+
+/-- `move_smallest_literal_to_front` when every false literal has level `0`: the literal at
+  `start` is kept or replaced by a non-false one; the other positions keep their literal or get
+  the one of `start`. -/
+theorem moveSmallest_root (values : ByteArray) (level : UInt32 → UInt32) (sat : Bool) (lits : U32Vec)
+    (off start size : Nat) (hst : start < size) (hsz : off + size ≤ lits.size)
+    (hlev : ∀ j, j < size → vNeg (values.get! (lits.get! (off + j)).toNat) = true →
+      level (IDX (lits.get! (off + j))) = 0) :
+    ((moveSmallestLiteralToFront values level sat lits off start size).2.get! (off + start) =
+        lits.get! (off + start) ∨
+      vNeg (values.get! ((moveSmallestLiteralToFront values level sat lits off start size).2.get!
+        (off + start)).toNat) = false) ∧
+    (∀ j, j < size → j ≠ start →
+      (moveSmallestLiteralToFront values level sat lits off start size).2.get! (off + j) = lits.get! (off + j) ∨
+      (moveSmallestLiteralToFront values level sat lits off start size).2.get! (off + j) =
+        lits.get! (off + start)) := by
+  unfold moveSmallestLiteralToFront
+  dsimp only
+  by_cases h0 : ((values.get! (lits.get! (off + start)).toNat == 0) ||
+      (vPos (values.get! (lits.get! (off + start)).toNat) && sat)) = true
+  · rw [ite_eq_left h0]
+    exact ⟨Or.inl rfl, fun _ _ _ => Or.inl rfl⟩
+  · rw [ite_eq_right h0]
+    have hu0 : values.get! (lits.get! (off + start)).toNat ≠ 0 := by
+      intro e; apply h0; simp [e]
+    have L := moveSmallestLoop_spec values level sat lits off size start 0 (lits.get! (off + start))
+      (values.get! (lits.get! (off + start)).toNat)
+      (if values.get! (lits.get! (off + start)).toNat != 0 then level (IDX (lits.get! (off + start)))
+        else UInt32.ofNat 4294967295) (start + 1) (Nat.le_refl _) (fun _ => rfl) (fun h => absurd rfl h) rfl hu0
+      (fun _ hn k h1 h2 => by rw [show k = start by omega]; exact hn)
+    have R : vNeg (moveSmallestLoop values level sat lits off size 0 (lits.get! (off + start))
+          (values.get! (lits.get! (off + start)).toNat)
+          (if values.get! (lits.get! (off + start)).toNat != 0 then level (IDX (lits.get! (off + start)))
+            else UInt32.ofNat 4294967295) (start + 1)).2.2 = false ∨
+        (moveSmallestLoop values level sat lits off size 0 (lits.get! (off + start))
+          (values.get! (lits.get! (off + start)).toNat)
+          (if values.get! (lits.get! (off + start)).toNat != 0 then level (IDX (lits.get! (off + start)))
+            else UInt32.ofNat 4294967295) (start + 1)).1 = 0 := by
+      by_cases hp : vPos (values.get! (lits.get! (off + start)).toNat) = true
+      · exact Or.inl (moveSmallestLoop_pos values level sat lits off size _ _ _ _ _ hp)
+      · have hn : vNeg (values.get! (lits.get! (off + start)).toNat) = true := by
+          apply Classical.byContradiction; intro hn
+          exact hp (vNeg_vPos _ hu0 (by simpa using hn))
+        rcases moveSmallestLoop_root values level sat lits off size hlev 0 (lits.get! (off + start))
+          (values.get! (lits.get! (off + start)).toNat)
+          (if values.get! (lits.get! (off + start)).toNat != 0 then level (IDX (lits.get! (off + start)))
+            else UInt32.ofNat 4294967295) (start + 1) hn
+          (by rw [ite_eq_left (by simpa using hu0)]; exact hlev start hst hn) with e | e
+        · exact Or.inr e
+        · exact Or.inl e
+    generalize moveSmallestLoop values level sat lits off size 0 (lits.get! (off + start))
+      (values.get! (lits.get! (off + start)).toNat)
+      (if values.get! (lits.get! (off + start)).toNat != 0 then level (IDX (lits.get! (off + start)))
+        else UInt32.ofNat 4294967295) (start + 1) = r at L R ⊢
+    obtain ⟨pos, best, u⟩ := r
+    obtain ⟨l1, l2, l3, _⟩ := L
+    dsimp only at l1 l2 l3 R ⊢
+    by_cases hp : pos = 0
+    · rw [ite_eq_left (by simp [hp])]
+      exact ⟨Or.inl rfl, fun _ _ _ => Or.inl rfl⟩
+    · rw [ite_eq_right (by simp [hp])]
+      obtain ⟨p1, p2, p3⟩ := l2 hp
+      have hne : off + start ≠ off + pos := by omega
+      refine ⟨Or.inr ?_, fun j hj hjs => ?_⟩
+      · rw [U32Vec.get!_set!_ne _ _ _ _ (Ne.symm hne), U32Vec.get!_set!_self _ _ _ (by omega), ← l3]
+        rcases R with R | R
+        · exact R
+        · exact absurd R hp
+      · by_cases ej : j = pos
+        · subst ej
+          right; rw [U32Vec.get!_set!_self _ _ _ (by simp; omega)]
+        · left
+          rw [U32Vec.get!_set!_ne _ _ _ _ (by omega), U32Vec.get!_set!_ne _ _ _ _ (by omega)]
+
+/-- `kissat_sort_literals` when every false literal has level `0`: the second literal is not false
+  or one of the first two literals before sorting. -/
+theorem sortLiterals_root1 (values : ByteArray) (level : UInt32 → UInt32) (lits : U32Vec) (off size : Nat)
+    (h3 : 2 < size) (hsz : off + size ≤ lits.size)
+    (hlev : ∀ b ∈ seg lits off size, vNeg (values.get! b.toNat) = true → level (IDX b) = 0) :
+    vNeg (values.get! ((sortLiterals values level lits off size).get! (off + 1)).toNat) = false ∨
+    (sortLiterals values level lits off size).get! (off + 1) = lits.get! off ∨
+    (sortLiterals values level lits off size).get! (off + 1) = lits.get! (off + 1) := by
+  have hpos : ∀ (v : U32Vec), (∀ b ∈ seg v off size, vNeg (values.get! b.toNat) = true → level (IDX b) = 0) →
+      ∀ j, j < size → vNeg (values.get! (v.get! (off + j)).toNat) = true → level (IDX (v.get! (off + j))) = 0 := by
+    intro v hv j hj hn
+    apply hv _ _ hn
+    have : j < (seg v off size).length := by rw [seg_length]; exact hj
+    rw [← seg_getElem v off size j this]; exact List.getElem_mem this
+  unfold sortLiterals
+  obtain ⟨_, _, _, a4, _⟩ := moveSmallest_spec values level false lits off 0 size (by omega) hsz
+  obtain ⟨_, m2⟩ := moveSmallest_root values level false lits off 0 size (by omega) hsz (hpos lits hlev)
+  have a1 := (moveSmallest_spec values level false lits off 0 size (by omega) hsz).1
+  generalize moveSmallestLiteralToFront values level false lits off 0 size = R at a1 a4 m2 ⊢
+  obtain ⟨u, l1⟩ := R
+  dsimp only at a1 a4 m2 ⊢
+  rw [ite_eq_left (by simpa using h3)]
+  have hl1 : ∀ b ∈ seg l1 off size, vNeg (values.get! b.toNat) = true → level (IDX b) = 0 :=
+    fun b hb => hlev b (a4.subset hb)
+  obtain ⟨n1, _⟩ := moveSmallest_root values level (!vNeg u) l1 off 1 size (by omega) (by omega) (hpos l1 hl1)
+  rcases n1 with e | e
+  · right
+    rw [e]
+    rcases m2 1 (by omega) (by omega) with e' | e'
+    · right; exact e'
+    · left; simpa using e'
+  · left; exact e
+
 end LeanKissat

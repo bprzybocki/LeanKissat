@@ -173,7 +173,7 @@ theorem wli_setGarbage {tb s : Solver} {Dn M : List Ref} {ref : Ref}
   · dsimp only at hg ⊢
     obtain ⟨hne, hn'⟩ := hD n hn
     have hgt : tb.arena.garbage n = false := by rw [← hgar n hn]; exact hg
-    obtain ⟨d1, d2, d3⟩ := hI.done n hn hgt
+    obtain ⟨d1, d2, d3, d4, d5⟩ := hI.done n hn hgt
     obtain ⟨-, o2, -, -⟩ := hI.sizeD n hn
     have hmono := wardsOfClause_mono (size_le_ext tb.arena n)
     have eS' : EqOn s.arena (s.arena.setGarbage ref true) (4 * n.toNat)
@@ -183,10 +183,15 @@ theorem wli_setGarbage {tb s : Solver} {Dn M : List Ref} {ref : Ref}
         (4 * n.toNat + 4 * wardsOfClause (tb.arena.size n).toNat) :=
       (hfix n hn' hne tb.arena).mono (Nat.le_refl _) (by omega)
     obtain ⟨-, a1, -, a3⟩ := clause_eq_of_eqOn eS'
-    obtain ⟨-, -, -, b3⟩ := clause_eq_of_eqOn eT'
-    refine ⟨by rw [← a1]; exact d1, by rw [← a3, ← b3]; exact d2, fun h => ?_⟩
-    rw [(hkeep n hn hgt).1]
-    exact d3 (by rw [b3]; exact h)
+    obtain ⟨-, -, b2, b3⟩ := clause_eq_of_eqOn eT'
+    refine ⟨by rw [← a1]; exact d1, by rw [← a3, ← b3]; exact d2, fun h => ?_, fun h3 h => ?_, fun h3 hl => ?_⟩
+    · rw [(hkeep n hn hgt).1]
+      exact d3 (by rw [b3]; exact h)
+    · rw [(hkeep n hn hgt).2]
+      exact d4 (by rw [b2]; exact h3) (by rw [b3]; exact h)
+    · rw [(hkeep n hn hgt).2, ← lit_eq_of_litsL_eq b3 (k := 0) (by rw [b2]; omega),
+        ← lit_eq_of_litsL_eq b3 (k := 1) (by rw [b2]; omega)]
+      exact d5 (by rw [b2]; exact h3) (by rw [b3]; exact hl)
   · dsimp only at hg ⊢
     obtain ⟨hne, hn'⟩ := hD n hn
     have hgt : tb.arena.garbage n = true := by rw [← hgar n hn]; exact hg

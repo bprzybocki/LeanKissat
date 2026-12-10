@@ -584,7 +584,8 @@ theorem bin_next {Φ : (Nat → Bool) → Prop} {s : Solver} {L P p : Nat} {uip 
     rw [hab] at hy
     have key : ∀ x z, (x = a ∧ z = b) ∨ (x = b ∧ z = a) → t.InvSAt (t.framesL[L - 1]!) [x, z] := by
       intro x z hxz
-      refine ⟨fun w0 w1 rest heq k0 k1 h0 h1 => ?_, fun a' b' hab'' k hk hl => ?_⟩
+      refine ⟨fun w0 w1 rest heq k0 k1 h0 h1 => ?_, fun w0 w1 rest hab'' k hk hl => ?_,
+        fun w0 w1 y rest he => by simp at he⟩
       · exfalso
         simp only [List.cons.injEq] at heq
         obtain ⟨rfl, rfl, _⟩ := heq
@@ -595,8 +596,8 @@ theorem bin_next {Φ : (Nat → Bool) → Prop} {s : Solver} {L P p : Nat} {uip 
         · exact not_propFalse_last hlo hc hlvt (by omega) (by rw [eL]; exact hyL) k1 h1
         · exact not_propFalse_last hlo hc hlvt (by omega) (by rw [eL]; exact hyL) k0 h0
       · exfalso
-        simp only [List.cons.injEq, and_true] at hab''
-        obtain ⟨_, rfl⟩ := hab''
+        simp only [List.cons.injEq] at hab''
+        obtain ⟨_, rfl, _⟩ := hab''
         rw [eL] at hl
         rcases hxz with ⟨_, hz⟩ | ⟨_, hz⟩
         · rw [hz] at hl; exact (habR b (by simp)).2.2 hl

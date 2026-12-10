@@ -25,7 +25,7 @@ theorem bin_rootFalse {Φ : (Nat → Bool) → Prop} {u : Solver} (hS : SInv Φ 
     rw [huf] at hc
     have := List.countP_eq_zero.mp hc (NOT b) hm
     simp [hnl] at this
-  obtain ⟨t, ht, htt, htl⟩ := hI.2 a b rfl 0 ⟨hb, Or.inr ⟨hnt, hbl, rfl⟩⟩ hbl
+  obtain ⟨t, ht, htt, htl⟩ := hI.binRoot rfl (k := 0) ⟨hb, Or.inr ⟨hnt, hbl, rfl⟩⟩ hbl
   simp only [List.mem_cons, List.not_mem_nil, or_false] at ht
   rcases ht with rfl | rfl
   · exact ⟨htt, by omega⟩

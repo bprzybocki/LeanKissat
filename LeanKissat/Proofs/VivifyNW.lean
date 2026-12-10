@@ -38,7 +38,10 @@ structure NW (Φ : (Nat → Bool) → Prop) (S t : Solver) : Prop where
   varsBound : t.vars.toNat < 2 ^ 30
   binCnt : ∀ a b, (t.entries a).count (.bin b) = (t.entries b).count (.bin a)
   live : ∀ r, t.LiveRef r → 3 ≤ (t.arena.size r).toNat ∧ (t.clauseL r).Nodup ∧ ∀ x ∈ t.clauseL r, t.ValidLit x
-  nonFalse : ∀ r, t.LiveRef r → ∃ x ∈ t.clauseL r, ¬ t.IsFalse x
+  /-- a live clause is satisfied or has two distinct non-false literals (from the root part of
+  the watch invariant: no root-false watch without a true literal) -/
+  nonFalse : ∀ r, t.LiveRef r → (∃ x ∈ t.clauseL r, t.IsTrue x) ∨
+    ∃ x ∈ t.clauseL r, ∃ y ∈ t.clauseL r, x ≠ y ∧ ¬ t.IsFalse x ∧ ¬ t.IsFalse y
   binRoot : ∀ a b, t.BinWatched a b → t.IsFalse b → t.IsTrue a
   clean : ∀ i b, AnaBit b → t.abit i b = false
   clauseEmpty : t.clause.size = 0
@@ -53,6 +56,12 @@ structure NW (Φ : (Nat → Bool) → Prop) (S t : Solver) : Prop where
   cont : Cont Φ S Φ t
   high : ∀ l : Lit, 2 * t.vars.toNat ≤ l.toNat → t.entries l = []
   x : XInv t
+
+theorem NW.nonFalse1 {Φ : (Nat → Bool) → Prop} {S t : Solver} (h : NW Φ S t) (r : Ref) (hr : t.LiveRef r) :
+    ∃ x ∈ t.clauseL r, ¬ t.IsFalse x := by
+  rcases h.nonFalse r hr with ⟨x, hx, hxt⟩ | ⟨x, hx, _, _, _, hnx, _⟩
+  · exact ⟨x, hx, fun hf => (h.core.valCons x).2 ⟨hxt, hf⟩⟩
+  · exact ⟨x, hx, hnx⟩
 
 theorem NW.cref0 {Φ : (Nat → Bool) → Prop} {S t : Solver} (h : NW Φ S t) {r : Ref} (hr : t.LiveRef r) (l : Lit) :
     countRef r (t.entries l) = 0 :=
@@ -86,11 +95,15 @@ theorem NW.rewatch {Φ : (Nat → Bool) → Prop} {S t : Solver} (h : NW Φ S t)
     · rintro ⟨h1, h2⟩; exact ⟨h1, by rw [← hgar r h1]; exact h2⟩
     · rintro ⟨h1, h2⟩; exact ⟨h1, by rw [hgar r h1]; exact h2⟩
   have hdone : ∀ r, t.LiveRef r → A.searched r = 2 ∧ (A.litsL r).Perm (t.arena.litsL r) ∧
-      ¬ t.IsFalse (A.lit r 0) := by
+      ¬ t.IsFalse (A.lit r 0) ∧ ((∃ x ∈ t.clauseL r, t.IsTrue x) ∨ ¬ t.IsFalse (A.lit r 1)) := by
     intro r hr
-    obtain ⟨d1, d2, d3⟩ := hI.done r hr.1 hr.2
-    obtain ⟨x, hx, hnf⟩ := h.nonFalse r hr
-    exact ⟨d1, d2, not_false_of_vNeg (d3 ⟨x, hx, vNeg_false_of_not_false hc hnf⟩)⟩
+    obtain ⟨d1, d2, d3, d4, -⟩ := hI.done r hr.1 hr.2
+    obtain ⟨x, hx, hnf⟩ := h.nonFalse1 r hr
+    refine ⟨d1, d2, not_false_of_vNeg (d3 ⟨x, hx, vNeg_false_of_not_false hc hnf⟩), ?_⟩
+    rcases h.nonFalse r hr with ht | ⟨x, hx, y, hy, hxy, hnx, hny⟩
+    · exact Or.inl ht
+    · exact Or.inr (not_false_of_vNeg (d4 (h.live r hr).1
+        ⟨x, hx, y, hy, hxy, vNeg_false_of_not_false hc hnx, vNeg_false_of_not_false hc hny⟩))
   have hsz : ∀ r, t.LiveRef r → A.size r = t.arena.size r := fun r hr => (A3 r hr.1).2.2
   -- the watches
   have hent : ∀ l, ∃ E, ({ t with watches := W, arena := A } : Solver).entries l = t.entries l ++ E ∧
@@ -207,15 +220,19 @@ theorem NW.rewatch {Φ : (Nat → Bool) → Prop} {S t : Solver} (h : NW Φ S t)
     by show t.propagate = t.trailL.length; rw [h.prop, h.trail]; rfl, h.clean, h.clauseEmpty, h.marks⟩
   · rw [invSAt_congr (t := ({ t with watches := W, arena := A } : Solver)) (s := t) rfl rfl]
     rcases hInDB c hc' with ⟨r, hr, rfl⟩ | ⟨a, b, hab, rfl⟩
-    · obtain ⟨_, _, d3⟩ := hdone r hr
-      have hs3 : 3 ≤ (A.size r).toNat := by rw [hsz r hr]; exact (h.live r hr).1
-      refine ⟨fun w0 w1 rest he k0 k1 f0 _ => ?_, fun a b he => ?_⟩
+    · obtain ⟨_, hpm, d3, d4⟩ := hdone r hr
+      refine ⟨fun w0 w1 rest he k0 k1 f0 _ => ?_, fun w0 w1 rest he k f1 _ => ?_,
+        fun w0 w1 x rest he k f0 _ => ?_⟩
       · have := (litsL_cons2 he).1; rw [this] at d3; exact absurd f0.1 d3
-      · have := congrArg List.length he; rw [length_litsL] at this; simp at this; omega
-    · refine ⟨fun w0 w1 rest he k0 k1 f0 f1 => ?_, fun a' b' he k f _ => ?_⟩
+      · rcases d4 with ⟨x, hx, hxt⟩ | d4
+        · exact ⟨x, hpm.mem_iff.mpr hx, hxt, by rw [hlv0 x hxt]; exact Nat.zero_le _⟩
+        · have := (litsL_cons2 he).2; rw [this] at d4; exact absurd f1.1 d4
+      · have := (litsL_cons2 he).1; rw [this] at d3; exact absurd f0.1 d3
+    · refine ⟨fun w0 w1 rest he k0 k1 f0 f1 => ?_, fun a' b' rest he k f _ => ?_,
+        fun _ _ _ _ he => by simp at he⟩
       · simp at he; obtain ⟨rfl, rfl, -⟩ := he
         exact absurd f0.1 (hTF _ (h.binRoot _ _ hab f1.1))
-      · simp at he; obtain ⟨e1, e2⟩ := he
+      · simp at he; obtain ⟨e1, e2, -⟩ := he
         subst e1; subst e2
         have ha := h.binRoot _ _ hab f.1
         exact ⟨a, by simp, ha, by rw [hlv0 a ha]; exact Nat.zero_le _⟩
@@ -513,8 +530,10 @@ theorem NW.arenaPerm {Φ : (Nat → Bool) → Prop} {S t : Solver} (h : NW Φ S 
     obtain ⟨l1, l2, l3⟩ := h.live r hr'
     refine ⟨by show 3 ≤ (A.size r).toNat; rw [hA.size r hr'.1]; exact l1, (hperm r hr').nodup_iff.mpr l2,
       fun x hx => l3 x ((hperm r hr').subset hx)⟩
-  · obtain ⟨x, hx, hnf⟩ := h.nonFalse r ((hlive r).mp hr)
-    exact ⟨x, (hperm r ((hlive r).mp hr)).symm.subset hx, hnf⟩
+  · have hr' := (hlive r).mp hr
+    rcases h.nonFalse r hr' with ⟨x, hx, hxt⟩ | ⟨x, hx, y, hy, hxy, hnx, hny⟩
+    · exact Or.inl ⟨x, (hperm r hr').symm.subset hx, hxt⟩
+    · exact Or.inr ⟨x, (hperm r hr').symm.subset hx, y, (hperm r hr').symm.subset hy, hxy, hnx, hny⟩
   · refine h.act.of_mem rfl rfl rfl rfl rfl rfl rfl rfl (fun c hc' x hx => Or.inl ?_)
     rcases hInDB c hc' with ⟨r, hr, rfl⟩ | ⟨a, b, hab, rfl⟩
     · exact ⟨t.clauseL r, Or.inl ⟨r, hr, rfl⟩, (hperm r hr).subset hx⟩

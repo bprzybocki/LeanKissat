@@ -578,10 +578,8 @@ theorem body_main {Φ : (Nat → Bool) → Prop} {base s : Solver} {c : CNF.Clau
       · unfold InvS; rw [invSAt_congr g6 g10, g9]
         rcases (g5 d).mp hd with hold | rfl
         · exact hsinvS d hold
-        · exact invSAt_unassigned_first (x := s.clause.get! 0) (hnotF _ (hmem 0 (by omega)))
-            (by rw [U32Vec.get!_eq_view]; cases hv : s.clause.view with
-              | nil => have := congrArg List.length hv; simp at this; omega
-              | cons y ys => simp) (by simp; omega)
+        · exact invSAt_of_watches fun w0 w1 rest hc =>
+            ⟨hnotF w0 (by rw [hc]; simp), hnotF w1 (by rw [hc]; simp)⟩
       · rw [g9, hS.propagate, hb.prop]; simp [trailL, g6, hS.asg]
       · rw [g8, hS.level, hb.level]
       · intro i bb hbb'; unfold abit abits; rw [g6, hS.asg]; exact hb.search.clean i bb hbb'

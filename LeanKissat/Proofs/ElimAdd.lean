@@ -170,14 +170,10 @@ theorem DI.alloc {S : Solver → Prop} {P : Nat} {t : Solver} (h : DI Φ S P fal
     intro x hx hred
     rcases (hlive x).mp hx with hx | rfl
     · rw [hredo x hx.1] at hred
-      rcases h.good x hx hred with ⟨y, hy, hyt⟩ | ⟨y, hy, hyf⟩
-      · exact Or.inl ⟨y, by rw [hclo x hx.1]; exact hy, (eXT y).mpr hyt⟩
-      · refine Or.inr ⟨y, by rw [hclo x hx.1]; exact hy, ?_⟩
-        rcases hyf with hyf | hyf
-        · exact Or.inl (fun e => hyf ((eXF y).mp e))
-        · rw [eXtr]; exact Or.inr hyf
-    · obtain ⟨y, hy⟩ := hmem0
-      exact Or.inr ⟨y, by rw [hclr]; exact hy, Or.inl (fun e => hnf y hy ((eXF y).mp e))⟩
+      exact (h.good x hx hred).transfer (hclo x hx.1) eXT eXF eXtr
+    · obtain ⟨y, hy, z, hz, hyz⟩ := exists_two_of_nodup hnd (by simp; omega)
+      exact Or.inr (Or.inl ⟨y, by rw [hclr]; exact hy, z, by rw [hclr]; exact hz, hyz,
+        fun e => hnf y hy ((eXF y).mp e), fun e => hnf z hz ((eXF z).mp e)⟩)
   · -- red
     intro x hx hred
     rcases (hlive x).mp hx with hx | rfl
@@ -486,12 +482,14 @@ theorem DI.watchBin {S : Solver → Prop} {P : Nat} {conn : Bool} {t : Solver} (
     · intro x y hxy
       rcases (hdT x y).mp hxy with h1 | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
       · exact hIT _ (hY.invS [x, y] (Or.inr ⟨x, y, h1, rfl⟩))
-      · refine ⟨fun w0 w1 rest he k0 k1 f0 _ => ?_, fun x' y' he k f _ => ?_⟩
+      · refine ⟨fun w0 w1 rest he k0 k1 f0 _ => ?_, fun x' y' rest he k f _ => ?_,
+          fun _ _ _ _ he => by simp at he⟩
         · simp only [List.cons.injEq] at he; obtain ⟨e1, -, -⟩ := he; rw [← e1] at f0
           exact absurd (by have := f0.1; unfold IsFalse at this ⊢; rw [← eTasg]; exact this) hfa
         · simp only [List.cons.injEq] at he; obtain ⟨-, e2, -⟩ := he; rw [← e2] at f
           exact absurd (by have := f.1; unfold IsFalse at this ⊢; rw [← eTasg]; exact this) hfb
-      · refine ⟨fun w0 w1 rest he k0 k1 f0 _ => ?_, fun x' y' he k f _ => ?_⟩
+      · refine ⟨fun w0 w1 rest he k0 k1 f0 _ => ?_, fun x' y' rest he k f _ => ?_,
+          fun _ _ _ _ he => by simp at he⟩
         · simp only [List.cons.injEq] at he; obtain ⟨e1, -, -⟩ := he; rw [← e1] at f0
           exact absurd (by have := f0.1; unfold IsFalse at this ⊢; rw [← eTasg]; exact this) hfb
         · simp only [List.cons.injEq] at he; obtain ⟨-, e2, -⟩ := he; rw [← e2] at f

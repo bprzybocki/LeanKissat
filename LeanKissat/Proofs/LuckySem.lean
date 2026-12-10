@@ -342,7 +342,7 @@ theorem luckyModel_sat {Φ : (Nat → Bool) → Prop} {s0 : Solver} (h : SearchI
           exact ⟨_, hy, Or.inl ⟨q, hq, by rw [hp]; exact hql, rfl⟩⟩
         · exact ⟨0, hy, Or.inr ⟨hm, hly, rfl⟩⟩
       obtain ⟨k, hk⟩ := hpf
-      obtain ⟨t, ht, htt, -⟩ := (h.invS [x, y] (Or.inr ⟨x, y, hxy, rfl⟩)).2 x y rfl k hk hly
+      obtain ⟨t, ht, htt, -⟩ := (h.invS [x, y] (Or.inr ⟨x, y, hxy, rfl⟩)).binRoot rfl hk hly
       simp only [List.mem_cons, List.not_mem_nil, or_false] at ht
       rcases ht with rfl | rfl
       · exact htt

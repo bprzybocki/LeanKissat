@@ -223,8 +223,9 @@ theorem DI.replaceC {S : Solver → Prop} {P : Nat} {t : Solver} (h : DI Φ S P 
   · have hx' := hlive x hx
     by_cases e : x = c
     · subst e
-      obtain ⟨y, hy⟩ : ∃ y, y ∈ K := ⟨K[0]'(by omega), List.getElem_mem _⟩
-      exact Or.inr ⟨y, by rw [hcK]; exact hy, Or.inl (fun hf => hnf y hy ((hF y).mp hf))⟩
+      obtain ⟨y, hy, z, hz, hyz⟩ := exists_two_of_nodup hnd (by omega)
+      exact Or.inr (Or.inl ⟨y, by rw [hcK]; exact hy, z, by rw [hcK]; exact hz, hyz,
+        fun hf => hnf y hy ((hF y).mp hf), fun hf => hnf z hz ((hF z).mp hf)⟩)
     · obtain ⟨-, k2, k3, -⟩ := hO x hx'.1 e
       rw [k2] at hrd
       exact DGood.congr hasg k3 (h.good x hx' hrd)
@@ -241,8 +242,8 @@ theorem DI.replaceC {S : Solver → Prop} {P : Nat} {t : Solver} (h : DI Φ S P 
       · exact Or.inl ⟨y, by rw [k3]; exact hy, (hT y).mpr hyt⟩
       · right
         rw [e0, e1]
-        intro ⟨⟨a1, a2⟩, ⟨b1, b2⟩⟩
-        exact hnff ⟨⟨(hF _).mp a1, by rw [← hTr]; exact a2⟩, ⟨(hF _).mp b1, by rw [← hTr]; exact b2⟩⟩
+        exact ⟨fun ⟨a1, a2⟩ => hnff.1 ⟨(hF _).mp a1, by rw [← hTr]; exact a2⟩,
+          fun ⟨b1, b2⟩ => hnff.2 ⟨(hF _).mp b1, by rw [← hTr]; exact b2⟩⟩
   · have e : u.lastIrredundant = t.lastIrredundant := by rw [hsh]
     exact h.li.mono e hLS x hx hrd
   · have hx' := hlive x hx

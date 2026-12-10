@@ -1002,19 +1002,28 @@ theorem CollOut.final (hC : CollOut u start P Q N f) (h : ColPre Φ u start P Q)
         have : ¬ (u.IsFalse x ∧ u.lvl x = 0) := fun e => hxf e.1
         rw [← rootF_iff] at this; simpa using this⟩
       have h0 := not_false_of_vNeg (hfront ⟨x, hxF, vNeg_false_of_not_false hs.core hxf⟩)
-      refine ⟨fun w0 w1 rest e k0 k1 hw0 _ => ?_, fun a b e => ?_⟩
+      refine ⟨fun w0 w1 rest e k0 k1 hw0 _ => ?_, fun w0 w1 rest e k hw1 hl0 => ?_,
+        fun w0 w1 z rest e k hw0 _ => ?_⟩
       · obtain ⟨rest', hr'⟩ := clauseL_head (s := f) (r := n) (by omega)
         rw [hr'] at e
         have : w0 = f.lit0 n := (List.cons.inj e).1.symm
         rw [this] at hw0
         exact absurd hw0.1 h0
-      · exfalso
-        have hl := congrArg List.length e
-        simp [clauseL] at hl
-        omega
+      · -- the kept literals are not root-false
+        exfalso
+        have hm : w1 ∈ filt u o := hp.subset (show w1 ∈ f.clauseL n by rw [e]; simp)
+        have hnr := (List.mem_filter.mp hm).2
+        have hr : u.rootF w1 = true := (rootF_iff w1).mpr ⟨hw1.1, hl0⟩
+        simp [hr] at hnr
+      · obtain ⟨rest', hr'⟩ := clauseL_head (s := f) (r := n) (by omega)
+        rw [hr'] at e
+        have : w0 = f.lit0 n := (List.cons.inj e).1.symm
+        rw [this] at hw0
+        exact absurd hw0.1 h0
     · exact h.invS _ (Or.inr ⟨a, b, hab, rfl⟩)
     · -- a new binary clause: its two literals are not both false
-      refine ⟨fun w0 w1 rest e k0 k1 hw0 hw1 => ?_, fun a' b' e k hb hl0 => ?_⟩
+      refine ⟨fun w0 w1 rest e k0 k1 hw0 hw1 => ?_, fun a' b' rest' e k hb hl0 => ?_,
+        fun w0 w1 z rest e => by simp at e⟩
       rotate_left
       · exfalso
         have eb : b = b' := (List.cons.inj (List.cons.inj e).2).1

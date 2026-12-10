@@ -36,7 +36,8 @@ theorem NW.of_lf {Φ : (Nat → Bool) → Prop} {S t u : Solver} (h : NW Φ S t)
     (hcnt : ∀ a b, (u.entries a).count (.bin b) = (u.entries b).count (.bin a))
     (hbinRoot : ∀ a b, u.BinWatched a b → t.IsFalse b → t.IsTrue a)
     (hlive : ∀ r, u.LiveRef r → 3 ≤ (u.arena.size r).toNat ∧ (u.clauseL r).Nodup ∧ ∀ x ∈ u.clauseL r, t.ValidLit x)
-    (hnf : ∀ r, u.LiveRef r → ∃ x ∈ u.clauseL r, ¬ t.IsFalse x)
+    (hnf : ∀ r, u.LiveRef r → (∃ x ∈ u.clauseL r, t.IsTrue x) ∨
+      ∃ x ∈ u.clauseL r, ∃ y ∈ u.clauseL r, x ≠ y ∧ ¬ t.IsFalse x ∧ ¬ t.IsFalse y)
     (hdb : ∀ c, u.InDB c → Implied Φ c ∧ ∀ x ∈ c, ∃ c', t.InDB c' ∧ x ∈ c')
     (hll : LLOK u)
     (hirr : ∀ d, t.InIrrDB d → (∃ x ∈ d, t.RootTrue x) ∨ ∃ d', u.InIrrDB d' ∧ ∀ x ∈ d', x ∈ d)
@@ -64,8 +65,9 @@ theorem NW.of_lf {Φ : (Nat → Bool) → Prop} {S t u : Solver} (h : NW Φ S t)
     exact ⟨k1, (eV a).mpr k2, (eV b).mpr k3, k4⟩
   · obtain ⟨l1, l2, l3⟩ := hlive r hr
     exact ⟨l1, l2, fun x hx => (eV x).mpr (l3 x hx)⟩
-  · obtain ⟨x, hx, hnx⟩ := hnf r hr
-    exact ⟨x, hx, fun hf => hnx ((eF x).mp hf)⟩
+  · rcases hnf r hr with ⟨x, hx, hxt⟩ | ⟨x, hx, y, hy, hxy, hnx, hny⟩
+    · exact Or.inl ⟨x, hx, (eT x).mpr hxt⟩
+    · exact Or.inr ⟨x, hx, y, hy, hxy, fun hf => hnx ((eF x).mp hf), fun hf => hny ((eF y).mp hf)⟩
   · rcases hirr d hd with ⟨x, hx, hr⟩ | h'
     · exact Or.inl ⟨x, hx, (rootTrue_congr f1 x).mpr hr⟩
     · exact Or.inr h'
@@ -354,9 +356,17 @@ theorem NW.shrink {Φ : (Nat → Bool) → Prop} {S t : Solver} (h : NW Φ S t) 
     by_cases e : r = c
     · subst e
       rw [hClc]
-      obtain ⟨x, hx⟩ := List.exists_mem_of_ne_nil kept.toList (by
-        intro e; have := congrArg List.length e; rw [Array.length_toList, List.length_nil] at this; omega)
-      exact ⟨x, hx, ((hk x).mp hx).2⟩
+      have hl3 : 3 ≤ kept.toList.length := by rw [Array.length_toList]; exact h3
+      obtain ⟨x, y, rest, hxy⟩ : ∃ x y rest, kept.toList = x :: y :: rest := by
+        rcases hv : kept.toList with _ | ⟨x, _ | ⟨y, rest⟩⟩
+        · rw [hv] at hl3; simp at hl3
+        · rw [hv] at hl3; simp at hl3
+        · exact ⟨x, y, rest, rfl⟩
+      have hmx : x ∈ kept.toList := by rw [hxy]; simp
+      have hmy : y ∈ kept.toList := by rw [hxy]; simp
+      have hne : x ≠ y := by
+        intro e; subst e; have := hknd; rw [hxy] at this; simp at this
+      exact Or.inr ⟨x, hmx, y, hmy, hne, ((hk x).mp hmx).2, ((hk y).mp hmy).2⟩
     · rw [hCl r hr'.1 e]; exact h.nonFalse r hr'
   · unfold InDB at hd
     rcases hd with ⟨r, hr, rfl⟩ | ⟨a, b, hab, rfl⟩

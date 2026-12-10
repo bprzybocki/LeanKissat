@@ -391,7 +391,8 @@ theorem VB.rewatch {Φ : (Nat → Bool) → Prop} {s0 b : Solver} (h : VB Φ s0 
         · omega
         · exact hNroot y (hNc y hy) ⟨by rw [← eF]; exact hpf.1, by rw [← eL]; exact hl⟩
       refine ⟨fun w0 w1 rest he k0 k1 h0 _ => absurd h0 (hnf w0 (by rw [he]; simp) k0),
-        fun x y he k hy _ => absurd hy (hnf y (by rw [he]; simp) k)⟩
+        fun x y rest he k hy _ => absurd hy (hnf y (by rw [he]; simp) k),
+        fun x y z rest he k hy _ => absurd hy (hnf x (by rw [he]; simp) k)⟩
   · rw [eTr] at hq; rw [eL, eP]; exact h.ord q l hq
   · rw [g5] at hj2; rw [g8, eT, eL]; exact h.fd j hj1 hj2
   · rw [eT] at hl; rw [eL] at hl0 ⊢; rw [eB] at hb'; rw [eR] at hr; rw [g8]; exact h.dr l hl hl0 hb' hr

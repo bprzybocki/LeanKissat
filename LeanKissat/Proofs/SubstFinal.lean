@@ -192,18 +192,20 @@ theorem bst_final {t : Solver} (hB : BSt Φ t) (hN : NoFF t) :
       largeClausesWatchedAfterBinaryClauses := true, propagate := 0 } : Solver)) (s := t) rfl rfl]
     rcases hInDB c hc' with ⟨r, hr, rfl⟩ | ⟨a, b, hab, rfl⟩
     · have hs3 : 3 ≤ (A.size r).toNat := by rw [hsz r hr]; exact (hB.live r hr).1
-      refine ⟨fun w0 w1 rest he k0 k1 f0 _ => ?_, fun a b he => ?_⟩
-      · have hw0 : w0 ∈ t.clauseL r := by
-          have : w0 ∈ A.litsL r := by rw [he]; simp
-          exact (hdone r hr).2.subset this
+      have hno : ∀ w ∈ A.litsL r, ∀ k, ¬ t.PropFalseAt 0 w k := by
+        intro w hw k f0
+        have hw0 : w ∈ t.clauseL r := (hdone r hr).2.subset hw
         rcases f0.2 with ⟨p, -, hp, -⟩ | ⟨hn, -, -⟩
         · omega
-        · exact absurd (hN r hr w0 hw0 f0.1) hn
-      · have := congrArg List.length he; rw [length_litsL] at this; simp at this; omega
-    · refine ⟨fun w0 w1 rest he k0 k1 f0 f1 => ?_, fun a' b' he k f _ => ?_⟩
+        · exact absurd (hN r hr w hw0 f0.1) hn
+      refine ⟨fun w0 w1 rest he k0 k1 f0 _ => absurd f0 (hno w0 (by rw [he]; simp) k0),
+        fun w0 w1 rest he k f1 _ => absurd f1 (hno w1 (by rw [he]; simp) k),
+        fun w0 w1 x rest he k f0 _ => absurd f0 (hno w0 (by rw [he]; simp) k)⟩
+    · refine ⟨fun w0 w1 rest he k0 k1 f0 f1 => ?_, fun a' b' rest he k f _ => ?_,
+        fun _ _ _ _ he => by simp at he⟩
       · simp at he; obtain ⟨rfl, rfl, -⟩ := he
         exact absurd f0.1 (hTF _ (hB.binComp hab f1.1))
-      · simp at he; obtain ⟨e1, e2⟩ := he
+      · simp at he; obtain ⟨e1, e2, -⟩ := he
         subst e1; subst e2
         have ha := hB.binComp hab f.1
         exact ⟨a, by simp, ha, by rw [hlv0 a ha]; exact Nat.zero_le _⟩

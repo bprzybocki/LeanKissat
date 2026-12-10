@@ -11,9 +11,10 @@ the connected irredundant large clauses. The invariant `DI` of dense mode states
   garbage): assignments, binary clauses, import maps, extension stack, activity;
 * the facts on the large clauses (well formed, implied, active), on the occurrences, and the
   propagation facts needed when the clauses are watched again: every live irredundant clause has a
-  true literal, a non-false literal or a false literal still to propagate (`DGood`), and the two
-  first literals of a redundant clause are not both false before elimination unless the clause is
-  satisfied (`RGood`);
+  true literal, two non-false literals or a false literal still to propagate (`DGood`), and the
+  two first literals of a redundant clause are not false before elimination unless the clause is
+  satisfied (`RGood`). These give the root part of the watch invariant when the clauses are watched
+  again (`resume_sparse_mode` propagates the trail only);
 * the coverage of the binary view `bv t` (only the binary watches).
 -/
 
@@ -52,16 +53,33 @@ def DBin (t : Solver) (a b : Lit) : Prop :=
 /-- `x` is false before the elimination (its negation is not on the trail). -/
 def FF (t : Solver) (x : Lit) : Prop := t.IsFalse x ∧ NOT x ∉ t.trailL
 
-/-- A live irredundant clause has a true literal, a non-false literal, or a false literal whose
+/-- A live irredundant clause has a true literal, two non-false literals, or a false literal whose
   negation is on the trail at position `P` or later. -/
 def DGood (t : Solver) (P : Nat) (r : Ref) : Prop :=
   (∃ x ∈ t.clauseL r, t.IsTrue x) ∨
-  ∃ x ∈ t.clauseL r, ¬ t.IsFalse x ∨ ∃ p, P ≤ p ∧ t.trailL[p]? = some (NOT x)
+  (∃ x ∈ t.clauseL r, ∃ y ∈ t.clauseL r, x ≠ y ∧ ¬ t.IsFalse x ∧ ¬ t.IsFalse y) ∨
+  ∃ x ∈ t.clauseL r, ∃ p, P ≤ p ∧ t.trailL[p]? = some (NOT x)
 
-/-- The first two literals of a redundant clause are not both false before the elimination unless
-  the clause is satisfied. -/
+/-- The first two literals of a redundant clause are not false before the elimination unless the
+  clause is satisfied. -/
 def RGood (t : Solver) (r : Ref) : Prop :=
-  (∃ x ∈ t.clauseL r, t.IsTrue x) ∨ ¬ (FF t (t.arena.lit r 0) ∧ FF t (t.arena.lit r 1))
+  (∃ x ∈ t.clauseL r, t.IsTrue x) ∨ (¬ FF t (t.arena.lit r 0) ∧ ¬ FF t (t.arena.lit r 1))
+
+theorem exists_two_of_nodup {α : Type} {l : List α} (hnd : l.Nodup) (h : 2 ≤ l.length) :
+    ∃ x ∈ l, ∃ y ∈ l, x ≠ y := by
+  match l, hnd, h with
+  | a :: b :: rest, hnd, _ =>
+    exact ⟨a, by simp, b, by simp, by intro e; subst e; simp at hnd⟩
+
+/-- `DGood` only depends on the clause, the values and the trail. -/
+theorem DGood.transfer {t u : Solver} {P : Nat} {r r' : Ref} (hc : u.clauseL r' = t.clauseL r)
+    (eT : ∀ y, u.IsTrue y ↔ t.IsTrue y) (eF : ∀ y, u.IsFalse y ↔ t.IsFalse y) (eTr : u.trailL = t.trailL)
+    (h : DGood t P r) : DGood u P r' := by
+  rcases h with ⟨y, hy, hyt⟩ | ⟨y, hy, z, hz, hyz, hny, hnz⟩ | ⟨y, hy, p, hp, hpe⟩
+  · exact Or.inl ⟨y, by rw [hc]; exact hy, (eT y).mpr hyt⟩
+  · exact Or.inr (Or.inl ⟨y, by rw [hc]; exact hy, z, by rw [hc]; exact hz, hyz,
+      fun e => hny ((eF y).mp e), fun e => hnz ((eF z).mp e)⟩)
+  · exact Or.inr (Or.inr ⟨y, by rw [hc]; exact hy, p, hp, by rw [eTr]; exact hpe⟩)
 
 theorem binOnly_data (ws : WVec) : (binOnly ws).data.toList = ws.data.toList.filter watchIsBinary := by
   unfold binOnly; simp
@@ -341,7 +359,8 @@ theorem di_entry {E : Solver} (hS : SearchInv Φ E) (hl : E.level = 0) (hp : E.p
       have hab' := (hTB a b).mp hab
       have hroot := hN.binRoot a b hab'
       have hc' := hN.core
-      refine ⟨fun w0 w1 rest he k0 k1 f0 f1 => ?_, fun a' b' he k f hl0 => ?_⟩
+      refine ⟨fun w0 w1 rest he k0 k1 f0 f1 => ?_, fun a' b' rest he k f hl0 => ?_,
+        fun _ _ _ _ he => by simp at he⟩
       · simp only [List.cons.injEq] at he
         obtain ⟨e1, e2, -⟩ := he
         rw [← e1] at f0; rw [← e2] at f1
@@ -374,8 +393,9 @@ theorem di_entry {E : Solver} (hS : SearchInv Φ E) (hl : E.level = 0) (hp : E.p
     unfold entries at hh
     rw [parse_eq_map_of_allBin (hallB l)] at hh
     exact List.map_eq_nil_iff.mp hh
-  · obtain ⟨x, hx, hnf⟩ := hN.nonFalse r hr
-    exact Or.inr ⟨x, hx, Or.inl hnf⟩
+  · rcases hN.nonFalse r hr with ⟨x, hx, hxt⟩ | ⟨x, hx, y, hy, hxy, hnx, hny⟩
+    · exact Or.inl ⟨x, hx, hxt⟩
+    · exact Or.inr (Or.inl ⟨x, hx, y, hy, hxy, hnx, hny⟩)
   · -- the first two literals of a redundant clause
     have hE : E.InDB (E.clauseL r) := Or.inl ⟨r, by
       have : u.LiveRef r := hr
@@ -383,28 +403,40 @@ theorem di_entry {E : Solver} (hS : SearchInv Φ E) (hl : E.level = 0) (hp : E.p
     have hinv := hS.invS _ hE
     unfold InvS at hinv; rw [hp0] at hinv
     have h3 := (hN.live r hr).1
-    have hcl : E.clauseL r = E.arena.lit r 0 :: E.arena.lit r 1 :: (E.clauseL r).drop 2 := by
-      rw [clauseL_eq_litsL]; exact litsL_eq_cons2 (by rw [← hua]; omega)
-    by_cases hff : FF { u with watching := false } (({ u with watching := false } : Solver).arena.lit r 0) ∧
-        FF { u with watching := false } (({ u with watching := false } : Solver).arena.lit r 1)
-    · left
-      have hlvE : ∀ x, E.IsFalse x → E.lvl x = 0 := fun x hx => by
-        have hT : E.IsTrue (NOT x) := (hS.inv.core.valCons (NOT x)).1.mpr (by rw [NOT_NOT]; exact hx)
-        have := hS.inv.levelOK.trueLe _ hT; rw [hl] at this
-        unfold lvl at this ⊢; rw [IDX_NOT] at this; simpa using this
-      obtain ⟨⟨f0, n0⟩, ⟨f1, n1⟩⟩ := hff
-      have ea : ({ u with watching := false } : Solver).arena = E.arena := hua
-      have eas : ({ u with watching := false } : Solver).asg = E.asg := by show u.asg = E.asg; rw [F0]
-      have hf0 : E.IsFalse (E.arena.lit r 0) := by unfold IsFalse at f0 ⊢; rw [eas, ea] at f0; exact f0
-      have hf1 : E.IsFalse (E.arena.lit r 1) := by unfold IsFalse at f1 ⊢; rw [eas, ea] at f1; exact f1
-      have hn0 : NOT (E.arena.lit r 0) ∉ E.trailL := by rw [ht]; simp
-      have hn1 : NOT (E.arena.lit r 1) ∉ E.trailL := by rw [ht]; simp
-      obtain ⟨x, hx, hxt, -⟩ := hinv.1 _ _ _ hcl 0 0 ⟨hf0, Or.inr ⟨hn0, hlvE _ hf0, rfl⟩⟩
-        ⟨hf1, Or.inr ⟨hn1, hlvE _ hf1, rfl⟩⟩
+    have hcl3 : E.clauseL r = E.arena.lit r 0 :: E.arena.lit r 1 :: E.arena.lit r 2 :: (E.clauseL r).drop 3 := by
+      have hlen : 3 ≤ (E.arena.litsL r).length := by rw [Arena.length_litsL, ← hua]; exact h3
+      rw [clauseL_eq_litsL]
+      rcases hv : E.arena.litsL r with _ | ⟨x0, _ | ⟨x1, _ | ⟨x2, rs⟩⟩⟩
+      · rw [hv] at hlen; simp at hlen
+      · rw [hv] at hlen; simp at hlen
+      · rw [hv] at hlen; simp at hlen
+      · have g0 := Arena.getElem_litsL E.arena r 0 (by rw [hv]; simp)
+        have g1 := Arena.getElem_litsL E.arena r 1 (by rw [hv]; simp)
+        have g2 := Arena.getElem_litsL E.arena r 2 (by rw [hv]; simp)
+        simp only [hv, List.getElem_cons_zero, List.getElem_cons_succ] at g0 g1 g2
+        rw [← g0, ← g1, ← g2]; simp
+    have hlvE : ∀ x, E.IsFalse x → E.lvl x = 0 := fun x hx => by
+      have hT : E.IsTrue (NOT x) := (hS.inv.core.valCons (NOT x)).1.mpr (by rw [NOT_NOT]; exact hx)
+      have := hS.inv.levelOK.trueLe _ hT; rw [hl] at this
+      unfold lvl at this ⊢; rw [IDX_NOT] at this; simpa using this
+    have ea : ({ u with watching := false } : Solver).arena = E.arena := hua
+    have eas : ({ u with watching := false } : Solver).asg = E.asg := by show u.asg = E.asg; rw [F0]
+    -- a watch false before the elimination gives a true literal (root part of the watch invariant)
+    have hroot : ∀ w, (w = E.arena.lit r 0 ∨ w = E.arena.lit r 1) →
+        FF { u with watching := false } w →
+        ∃ x ∈ ({ u with watching := false } : Solver).clauseL r, ({ u with watching := false } : Solver).IsTrue x := by
+      intro w hw ⟨f0, n0⟩
+      have hf0 : E.IsFalse w := by unfold IsFalse at f0 ⊢; rw [eas] at f0; exact f0
+      have hn0 : NOT w ∉ E.trailL := by rw [ht]; simp
+      obtain ⟨x, hx, hxt, -⟩ := hinv.rootWatch hcl3 hw ⟨hf0, Or.inr ⟨hn0, hlvE _ hf0, rfl⟩⟩ (hlvE _ hf0)
       refine ⟨x, ?_, ?_⟩
       · show x ∈ (List.range (u.arena.size r).toNat).map (u.arena.lit r); rw [hua]; exact hx
       · unfold IsTrue at hxt ⊢; rw [eas]; exact hxt
-    · exact Or.inr hff
+    by_cases hff0 : FF { u with watching := false } (({ u with watching := false } : Solver).arena.lit r 0)
+    · exact Or.inl (hroot _ (Or.inl (by rw [ea])) hff0)
+    by_cases hff1 : FF { u with watching := false } (({ u with watching := false } : Solver).arena.lit r 1)
+    · exact Or.inl (hroot _ (Or.inr (by rw [ea])) hff1)
+    exact Or.inr ⟨hff0, hff1⟩
   · -- the coverage
     have hc1 : CovRel u (bv { u with watching := false }) := by
       refine CovRel.of_tau (fun τ hτ => ⟨hτ.neg, fun d hd => hτ.irr d ?_, fun x hx => hτ.roots x hx⟩) rfl rfl rfl

@@ -376,6 +376,26 @@ theorem count_bin_dd (R : List WEntry) (y : Lit) :
   · rw [ite_eq_left ((mem_dd R [] y).mpr (Or.inr hm)), ite_eq_left hm]
   · rw [ite_eq_right (fun h => by rcases (mem_dd R [] y).mp h with h | h; simp at h; exact hm h), ite_eq_right hm]
 
+/-- At the root (false literals have level 0), the root part of the watch invariant makes a
+clause of at least three distinct literals satisfied or with two distinct non-false literals. -/
+theorem nonFalse2_of_invS {u : Solver} {Φ : (Nat → Bool) → Prop} (hs : SInv Φ u)
+    (hprop : u.propagate = u.trailL.length) (hlf : ∀ x, u.IsFalse x → u.lvl x = 0)
+    {c : List Lit} (hinv : u.InvS c) (hnd : c.Nodup) (hlen : 3 ≤ c.length) :
+    (∃ x ∈ c, u.IsTrue x) ∨ ∃ x ∈ c, ∃ y ∈ c, x ≠ y ∧ ¬ u.IsFalse x ∧ ¬ u.IsFalse y := by
+  match c, hlen, hinv, hnd with
+  | w0 :: w1 :: x :: rest, _, hinv, hnd =>
+    have hc := hs.core
+    by_cases f0 : u.IsFalse w0
+    · obtain ⟨k0, h0⟩ := propFalse_of_complete hc.valCons hc.trueOnTrail hc.lvlVar hprop f0
+      obtain ⟨t, ht, htt, _⟩ := hinv.2.2 w0 w1 x rest rfl k0 h0 (hlf _ f0)
+      exact Or.inl ⟨t, ht, htt⟩
+    · by_cases f1 : u.IsFalse w1
+      · obtain ⟨k1, h1⟩ := propFalse_of_complete hc.valCons hc.trueOnTrail hc.lvlVar hprop f1
+        obtain ⟨t, ht, htt, _⟩ := hinv.2.1 w0 w1 (x :: rest) rfl k1 h1 (hlf _ f1)
+        exact Or.inl ⟨t, ht, htt⟩
+      · refine Or.inr ⟨w0, by simp, w1, by simp, ?_, f0, f1⟩
+        intro e; subst e; simp at hnd
+
 /-- Flushing the large watches of a probing state gives a round state without large watches. -/
 theorem flush_nw {Φ : (Nat → Bool) → Prop} {S t : Solver} (hP : PGood Φ S t) (hc : t.inconsistent = false) :
     NW Φ S t.flushLargeWatches ∧ t.flushLargeWatches.refsL = t.refsL ∧
@@ -463,8 +483,14 @@ theorem flush_nw {Φ : (Nat → Bool) → Prop} {S t : Solver} (hP : PGood Φ S 
     exact ⟨(hbinI b a).mpr k1, k2, k3, k4⟩
   · obtain ⟨g1, g2, _, _, _, _, g7⟩ := hW.live r hr
     exact ⟨g1, g2, g7⟩
-  · obtain ⟨g1, _, _, _, _, _, _⟩ := hW.live r hr
-    exact nonFalse_of_invS hs hp (hS.invS _ (Or.inl ⟨r, hr, rfl⟩)) (by show 2 ≤ (t.arena.litsL r).length; rw [length_litsL]; omega)
+  · obtain ⟨g1, g2, _, _, _, _, _⟩ := hW.live r hr
+    have hlf : ∀ x, t.IsFalse x → t.lvl x = 0 := fun x hx => by
+      have hnt : t.IsTrue (NOT x) := (hs.core.valCons (NOT x)).1.mpr (by rw [NOT_NOT]; exact hx)
+      rcases hs.core.trueOnTrail _ hnt with hm | hm
+      · rw [ht] at hm; simp at hm
+      · rw [← hs.core.lvlVar]; exact hm
+    exact nonFalse2_of_invS hs hp hlf (hS.invS _ (Or.inl ⟨r, hr, rfl⟩)) g2
+      (by show 3 ≤ (t.arena.litsL r).length; rw [length_litsL]; omega)
   · obtain ⟨x, hx, hxt, _⟩ := root_of_binary hS hl0 ht ((hbinI a b).mp hab) hfb
     simp at hx
     rcases hx with rfl | rfl

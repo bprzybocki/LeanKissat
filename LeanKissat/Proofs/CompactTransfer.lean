@@ -553,7 +553,8 @@ theorem Ren.propFalse {R : RenMap} {a b : Solver} (hR : Ren R a b) {x : Lit} (hx
 
 theorem Ren.invSAt {R : RenMap} {a b : Solver} (hR : Ren R a b) {P : Nat} {d : List Lit} (hK : ∀ x ∈ d, R.KL x)
     (h : a.InvSAt P d) : b.InvSAt P (d.map R.rL) := by
-  refine ⟨fun w0 w1 rest hc k0 k1 h0 h1 => ?_, fun x' y' hc k hy hl => ?_⟩
+  refine ⟨fun w0 w1 rest hc k0 k1 h0 h1 => ?_, fun w0 w1 rest hc k hy hl => ?_,
+    fun w0 w1 x rest hc k hy hl => ?_⟩
   · match d, hc, hK with
     | x0 :: x1 :: rest', hc, hK =>
       simp only [List.map_cons, List.cons.injEq] at hc
@@ -563,11 +564,18 @@ theorem Ren.invSAt {R : RenMap} {a b : Solver} (hR : Ren R a b) {P : Nat} {d : L
       obtain ⟨t, ht, htt, htl⟩ := h.1 x0 x1 rest' rfl k0 k1 ((hR.propFalse k0' P k0).mp h0) ((hR.propFalse k1' P k1).mp h1)
       exact ⟨R.rL t, List.mem_map_of_mem ht, (hR.isTrue_rL (hK t ht)).mpr htt, by rw [hR.lvl_rL (hK t ht)]; exact htl⟩
   · match d, hc, hK with
-    | [x0, x1], hc, hK =>
-      simp only [List.map_cons, List.map_nil, List.cons.injEq, and_true] at hc
-      obtain ⟨rfl, rfl⟩ := hc
+    | x0 :: x1 :: rest', hc, hK =>
+      simp only [List.map_cons, List.cons.injEq] at hc
+      obtain ⟨rfl, rfl, _⟩ := hc
       have k1' := hK x1 (by simp)
-      obtain ⟨t, ht, htt, htl⟩ := h.2 x0 x1 rfl k ((hR.propFalse k1' P k).mp hy) (by rw [← hR.lvl_rL k1']; exact hl)
+      obtain ⟨t, ht, htt, htl⟩ := h.2.1 x0 x1 rest' rfl k ((hR.propFalse k1' P k).mp hy) (by rw [← hR.lvl_rL k1']; exact hl)
+      exact ⟨R.rL t, List.mem_map_of_mem ht, (hR.isTrue_rL (hK t ht)).mpr htt, by rw [hR.lvl_rL (hK t ht)]; exact htl⟩
+  · match d, hc, hK with
+    | x0 :: x1 :: x2 :: rest', hc, hK =>
+      simp only [List.map_cons, List.cons.injEq] at hc
+      obtain ⟨rfl, rfl, rfl, _⟩ := hc
+      have k0' := hK x0 (by simp)
+      obtain ⟨t, ht, htt, htl⟩ := h.2.2 x0 x1 x2 rest' rfl k ((hR.propFalse k0' P k).mp hy) (by rw [← hR.lvl_rL k0']; exact hl)
       exact ⟨R.rL t, List.mem_map_of_mem ht, (hR.isTrue_rL (hK t ht)).mpr htt, by rw [hR.lvl_rL (hK t ht)]; exact htl⟩
 
 theorem Ren.invS {R : RenMap} {a b : Solver} (hR : Ren R a b) (h : ∀ c, a.InDB c → a.InvS c) :

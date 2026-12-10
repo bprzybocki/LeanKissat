@@ -732,7 +732,8 @@ theorem invSAt_bin0 {T : Solver} (hL : T.LevelOK) (h0 : T.level = 0) {a b : Lit}
     (hab : T.IsFalse b → T.IsTrue a) (P : Nat) : T.InvSAt P [a, b] := by
   have hlv : ∀ x, T.IsTrue x → T.lvl x = 0 := fun x hx => by
     have := hL.trueLe x hx; rw [h0] at this; simpa using this
-  refine ⟨fun w0 w1 rest hc' k0 k1 _ h1' => ?_, fun a' b' hc' k hb _ => ?_⟩
+  refine ⟨fun w0 w1 rest hc' k0 k1 _ h1' => ?_, fun a' b' rest hc' k hb _ => ?_,
+    fun _ _ _ _ hc' => by simp at hc'⟩
   · simp only [List.cons.injEq] at hc'
     obtain ⟨e0, e1, -⟩ := hc'
     subst e0 e1
@@ -754,7 +755,7 @@ theorem binComp_of {Y : Solver} (hY : SearchInv Φ Y) (h0 : Y.level = 0) (hp : Y
   have hnb : Y.IsTrue (NOT b) := (hc.valCons (NOT b)).1.mpr (by rw [NOT_NOT]; exact hf)
   have hlb : Y.lvl b = 0 := by
     have := hY.inv.levelOK.trueLe _ hnb; rw [h0, hc.lvlVar b] at this; simpa using this
-  obtain ⟨t, ht, htt, -⟩ := hinv.2 a b rfl k hk hlb
+  obtain ⟨t, ht, htt, -⟩ := hinv.binRoot rfl hk hlb
   simp only [List.mem_cons, List.not_mem_nil, or_false] at ht
   rcases ht with rfl | rfl
   · exact htt

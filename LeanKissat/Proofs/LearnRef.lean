@@ -147,7 +147,10 @@ theorem assignReference_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : S
     (∀ P c, P ≤ s.trailL.length → s.InvSAt P c → (s.assignReference lit ref).InvSAt P c) ∧
     Same' (s.assignReference lit ref) (s.withAssign s.probing (s.assignmentLevel lit ref) false lit ref) ∧
     (s.assignReference lit ref).propagate = s.propagate ∧
-    (s.assignReference lit ref).IsTrue lit := by
+    (s.assignReference lit ref).IsTrue lit ∧
+    ((s.assignReference lit ref).lvl lit = 0 ∨
+      ∃ y ∈ s.clauseL ref, y ≠ lit ∧ (s.assignReference lit ref).lvl lit = s.lvl y) ∧
+    (∀ y, s.IsFalse y → (s.assignReference lit ref).lvl y = s.lvl y) := by
   have hcl : ∀ j, j < (s.arena.size ref).toNat → s.arena.lit ref j ∈ s.clauseL ref :=
     fun j hj => lit_mem_litsL _ _ _ hj
   have hlvEq : ∀ y, s.asg.aLevel.get! (IDX y).toNat = UInt32.ofNat (s.lvl y) := by
@@ -183,12 +186,31 @@ theorem assignReference_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : S
     exact hs.roots _ ht (by rw [hs.core.lvlVar]; exact h0')
   obtain ⟨a1, a2, a3, a4⟩ := assign_sinv hs (probing := s.probing) hx hun hk hnew hroot
     (fun _ _ => liveRef_ne_decision hs.layout hlive)
-  refine ⟨a1, a2, a3, a4, ?_⟩
-  have ht := (assign_core (probing := s.probing) (level := s.assignmentLevel lit ref) (binary := false)
-    (reason := ref) hs.core hx hun).2.1
   have e : (s.assignReference lit ref).asg = (s.withAssign s.probing (s.assignmentLevel lit ref) false lit ref).asg :=
     a3.asg
-  unfold IsTrue at *; rw [e]; exact ht
+  have hlv : (s.assignReference lit ref).lvl lit = (s.assignmentLevel lit ref).toNat := by
+    have := assign_lvl (s := s) (probing := s.probing) (level := s.assignmentLevel lit ref) (binary := false)
+      (reason := ref) hs.core.sizes hx lit
+    rw [ite_eq_left rfl] at this
+    rw [← this]; unfold lvl; rw [e]
+  refine ⟨a1, a2, a3, a4, ?_, ?_, fun y hy => ?_⟩
+  rotate_left 2
+  · have := assign_lvl (s := s) (probing := s.probing) (level := s.assignmentLevel lit ref) (binary := false)
+      (reason := ref) hs.core.sizes hx y
+    rw [ite_eq_right] at this
+    · rw [← this]; unfold lvl; rw [e]
+    · intro hi
+      rcases (IDX_eq_iff y lit).mp hi with rfl | rfl
+      · exact hun.2 hy
+      · exact hun.1 ((hs.core.valCons lit).1.mpr hy)
+  · have ht := (assign_core (probing := s.probing) (level := s.assignmentLevel lit ref) (binary := false)
+      (reason := ref) hs.core hx hun).2.1
+    unfold IsTrue at *; rw [e]; exact ht
+  · rw [hlv]
+    rcases asgAssignmentLevel_attained s.arena s.asg.aLevel lit ref 0 (s.arena.size ref).toNat 0 with
+      e0 | ⟨j, _, hj, hne, he⟩
+    · left; show (asgAssignmentLevel _ _ _ _ _ _ _).toNat = 0; rw [e0]; rfl
+    · right; exact ⟨_, hcl j hj, hne, by unfold lvl; show (asgAssignmentLevel _ _ _ _ _ _ _).toNat = _; rw [← he]⟩
 
 end Solver
 end LeanKissat
@@ -516,14 +538,6 @@ theorem ClauseOK.otherFalse {Φ : (Nat → Bool) → Prop} {s : Solver} (h : Cla
   have : j ≠ 0 := by intro e; subst e; exact hne rfl
   exact h.others j (by omega) hj
 
-/-- The watch invariant holds for a large clause whose first literal is not false. -/
-theorem invSAt_unassigned_first {s : Solver} {P : Nat} {c : List Lit} {x : Lit} (hx : ¬ s.IsFalse x)
-    (hc : c.head? = some x) (hlen : 3 ≤ c.length) : s.InvSAt P c := by
-  refine ⟨fun w0 w1 rest he k0 k1 h0 _ => ?_, fun a b he => ?_⟩
-  · rw [he] at hc; simp at hc; subst hc
-    exact absurd h0.1 hx
-  · rw [he] at hlen; simp at hlen
-
 /-- A propagated false literal has a level at most its push level. -/
 theorem PropFalseAt.lvl_le {s : Solver} (hL : s.LevelOK) (hc : s.Core) {P : Nat} {w : Lit} {k : Nat}
     (h : s.PropFalseAt P w k) : s.lvl w ≤ k := by
@@ -531,6 +545,22 @@ theorem PropFalseAt.lvl_le {s : Solver} (hL : s.LevelOK) (hc : s.Core) {P : Nat}
   · have := hL.pushLe p _ hp
     rw [hc.lvlVar] at this; rw [hk]; exact this
   · omega
+
+/-- The watch invariant holds for a clause `x :: y :: rest` with `x` true at a level at most that
+  of `y`. -/
+theorem invSAt_true_first {s : Solver} (hL : s.LevelOK) (hc : s.Core) {P : Nat} {c : List Lit} {x y : Lit}
+    {rest : List Lit} (hcx : c = x :: y :: rest) (hx : s.IsTrue x) (hle : s.lvl x ≤ s.lvl y) :
+    s.InvSAt P c := by
+  have hnx : ¬ s.IsFalse x := fun hf => (hc.valCons x).2 ⟨hx, hf⟩
+  subst hcx
+  refine ⟨fun w0 w1 rs he k0 k1 h0 _ => ?_, fun w0 w1 rs he k h1 _ => ?_, fun w0 w1 z rs he k h0 _ => ?_⟩
+  · simp at he; obtain ⟨rfl, _, _⟩ := he
+    exact absurd h0.1 hnx
+  · simp at he; obtain ⟨_, h1', _⟩ := he
+    rw [← h1'] at h1
+    exact ⟨x, by simp, hx, Nat.le_trans hle (h1.lvl_le hL hc)⟩
+  · simp at he; obtain ⟨rfl, _, _⟩ := he
+    exact absurd h0.1 hnx
 
 def withUsed (t : Solver) (ref : Ref) : Solver := { t with arena := t.arena.setUsed ref MAX_USED }
 
@@ -590,7 +620,8 @@ theorem largeTail_out {Φ : (Nat → Bool) → Prop} {s : Solver} (h : ClauseOK 
     (nA : t.marks = s.marks ∧ t.lastLearned = s.lastLearned ∧ t.refsL = s.refsL ++ [ref])
     (nF : actF t.flags = actF s.flags) (nX : fxS t.flags = fxS s.flags) (nK : unitsKey t = unitsKey s)
     (nQ : t.queue = s.queue ∧ t.scores = s.scores ∧ t.stable = s.stable)
-    (nXI : XInv s → XInv t) :
+    (nXI : XInv s → XInv t)
+    (hmax : ∀ j, 1 ≤ j → j < s.clause.size → s.lvl (s.clause.get! j) ≤ s.lvl (s.clause.get! 1)) :
     LOut Φ s ((withUsed t ref).assignReference (s.clause.get! 0) ref) := by
   -- the clause buffer is unchanged
   have hcl : t.clause = s.clause := by have := n6; simp only [anaSide, Prod.mk.injEq] at this; exact this.1
@@ -615,7 +646,7 @@ theorem largeTail_out {Φ : (Nat → Bool) → Prop} {s : Solver} (h : ClauseOK 
       | nil => have := h.pos; rw [← U32Vec.length_view, hv] at this; simp at this
       | cons a rest => exact ⟨a, rest, rfl⟩
     rw [U32Vec.get!_eq_view, he]; simp
-  obtain ⟨a1, a2, a3, a4, _⟩ := assignReference_spec hu1 huL (by rw [huC]; exact hmem02) hval0 hun0
+  obtain ⟨a1, a2, a3, a4, a5, a6, a7⟩ := assignReference_spec hu1 huL (by rw [huC]; exact hmem02) hval0 hun0
     (fun y hy hne => (eF y).mpr (h.otherFalse y (by rw [huC] at hy; exact hy) hne))
   refine ⟨a1, ?_, ?_, ?_, (n12.trans hu.irrMono).trans (assign_irrMono hu1.core hval0 hun0), ?mk, ?ll, ?refs, ?act,
     ?xx, ?st⟩
@@ -647,26 +678,38 @@ theorem largeTail_out {Φ : (Nat → Bool) → Prop} {s : Solver} (h : ClauseOK 
       have := a3.watches; have := a3.arena
       exact (inDB_congr (by rw [a3.watches]; rfl) (by rw [a3.arena]; rfl) c).mp hc
     unfold InvS; rw [a4]
-    apply a2 _ c hu1.levelOK.propLe
     have hc2 : t.InDB c := (hu.inDB c).mp hc'
-    rw [hu.invSAt]
     rcases (n4 c).mp hc2 with hold | rfl
     · -- old clauses: the watch invariant at `s.propagate`
+      apply a2 _ c hu1.levelOK.propLe
+      rw [hu.invSAt]
       have := h.invS c hold
       unfold InvS at this
       have e := invSAt_congr (t := t) (s := s) n5 n9 s.propagate c
       rw [hu.propagate, n8]
       exact e.mpr this
-    · apply invSAt_unassigned_first (x := s.clause.get! 0)
-      · intro hf; exact hfirst.2 ((show t.IsFalse _ ↔ s.IsFalse _ by unfold IsFalse; rw [n5]).mp hf)
-      rotate_left
-      · simpa using hn
-      · cases hv : s.clause.view with
-        | nil => rw [hv] at hmem0; simp at hmem0
-        | cons a rest =>
-          have : s.clause.get! 0 = a := by
-            rw [U32Vec.get!_eq_view, hv]; rfl
-          simp [this]
+    · -- the new clause: its first literal is true at the level of the second one
+      obtain ⟨x0, x1, rest, hv⟩ : ∃ x0 x1 rest, s.clause.view = x0 :: x1 :: rest := by
+        have hlen : 3 ≤ s.clause.view.length := by simpa using hn
+        rcases hv : s.clause.view with _ | ⟨x0, _ | ⟨x1, rest⟩⟩
+        · rw [hv] at hlen; simp at hlen
+        · rw [hv] at hlen; simp at hlen
+        · exact ⟨x0, x1, rest, rfl⟩
+      have e0 : s.clause.get! 0 = x0 := by rw [U32Vec.get!_eq_view, hv]; rfl
+      have e1 : s.clause.get! 1 = x1 := by rw [U32Vec.get!_eq_view, hv]; rfl
+      rw [hv]
+      refine invSAt_true_first a1.levelOK a1.core rfl (by rw [← e0]; exact a5) ?_
+      rw [← e0, ← e1]
+      have eW : (withUsed t ref).lvl = s.lvl := by funext l; unfold lvl; rw [withUsed_asg, n5]
+      have hyF : (withUsed t ref).IsFalse (s.clause.get! 1) := (eF _).mpr (h.others 1 (by omega) (by omega))
+      rw [a7 _ hyF, eW]
+      rcases a6 with e | ⟨z, hz, hne, e⟩
+      · rw [e]; exact Nat.zero_le _
+      · rw [e, eW]
+        rw [huC] at hz
+        obtain ⟨j, hj, rfl⟩ := U32Vec.mem_view_pos _ _ hz
+        have : j ≠ 0 := by intro e'; subst e'; exact hne rfl
+        exact hmax j (by omega) hj
   · intro i c hc hb
     have := assign_abit_le _ _ _ _ _ _ i c hc hb
     have e : (withUsed t ref).abit i c = s.abit i c := by unfold abit abits; rw [show (withUsed t ref).asg = s.asg by rw [withUsed_asg, n5]]
@@ -683,6 +726,7 @@ namespace Solver
 open Arena
 
 theorem learnLargeTail_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (h : ClauseOK Φ s) (hn : 3 ≤ s.clause.size)
+    (hmax : ∀ j, 1 ≤ j → j < s.clause.size → s.lvl (s.clause.get! j) ≤ s.lvl (s.clause.get! 1))
     (glue : UInt32) :
     ((s.largeTail (s.clause.get! 0) glue).2.outOfResources = true ∧
       QKey (s.largeTail (s.clause.get! 0) glue).2 = QKey s) ∨ LOut Φ s (s.largeTail (s.clause.get! 0) glue).2 := by
@@ -715,7 +759,7 @@ theorem learnLargeTail_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (h : Cla
   obtain ⟨ref, t⟩ := R
   simp only at hinv n1 n2 n3 n4 n5 n6 n7 n8 n9 n10 n11 n12 nR ⊢
   rw [ite_eq_right (by simpa using hinv)]
-  exact largeTail_out h hn n1 n2 n3 n4 n5 n6 n7 n8 n9 n10 n11 n12 nA nF nX nK nQ nR
+  exact largeTail_out h hn n1 n2 n3 n4 n5 n6 n7 n8 n9 n10 n11 n12 nA nF nX nK nQ nR hmax
 
 theorem Quiet.lpre {Φ : (Nat → Bool) → Prop} {s t : Solver} {P : Nat} (h : LPre Φ s P) (hq : Quiet t s) :
     LPre Φ t P := by
@@ -949,7 +993,13 @@ theorem learnReference_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {P : Nat
   have hn3 : 3 ≤ s3.clause.size := by rw [hcl3, hcl2]; exact hsz1
   have hnot3 : s1.clause.get! 0 = s3.clause.get! 0 := by rw [hcl3, hcl2]
   rw [hnot3]
-  have tail := learnLargeTail_spec hCOK hn3 glue
+  have hmax3 : ∀ j, 1 ≤ j → j < s3.clause.size → s3.lvl (s3.clause.get! j) ≤ s3.lvl (s3.clause.get! 1) := by
+    have eL3 : s3.lvl = s1.lvl := by funext l; unfold lvl; rw [b10, d1.same.asg]
+    have e1 : s1.clause.get! 1 = jl := by rw [hcl1]; exact U32Vec.get!_set!_self _ _ _ (by simp; omega)
+    have hjl : s1.lvl jl = jlev.toNat := by rw [eL1]; exact congrArg UInt32.toNat jl1.symm
+    rw [hcl3, hcl2, eL3, e1, hjl]
+    exact hj1.2
+  have tail := learnLargeTail_spec hCOK hn3 hmax3 glue
   have tailU := learnLargeTail_uf hCOK hn3 glue
   have heq : ∀ (x : Ref × Solver), x = s3.largeTail (s3.clause.get! 0) glue →
       ((x.2.overflowed = true ∧ QPres s x.2) ∨ (x.2.outOfResources = true ∧ QPres s x.2) ∨
@@ -1060,21 +1110,17 @@ open Arena
 
 theorem invSAt_unassigned_second {s : Solver} {P : Nat} {a b : Lit} (hb : ¬ s.IsFalse b) :
     s.InvSAt P [a, b] := by
-  refine ⟨fun w0 w1 rest he k0 k1 _ h1 => ?_, fun a' b' he k hb' _ => ?_⟩
+  refine ⟨fun w0 w1 rest he k0 k1 _ h1 => ?_, fun w0 w1 rest he k h1 _ => ?_, fun w0 w1 z rest he => ?_⟩
   · simp at he; obtain ⟨_, rfl, _⟩ := he
     exact absurd h1.1 hb
-  · simp at he; obtain ⟨_, rfl⟩ := he
-    exact absurd hb'.1 hb
+  · simp at he; obtain ⟨_, rfl, _⟩ := he
+    exact absurd h1.1 hb
+  · simp at he
 
 /-- A binary clause `[a, b]` with `a` true at a level at most that of `b`. -/
 theorem invSAt_bin_true {s : Solver} (hL : s.LevelOK) (hc : s.Core) {P : Nat} {a b : Lit}
-    (ha : s.IsTrue a) (hle : s.lvl a ≤ s.lvl b) : s.InvSAt P [a, b] := by
-  have hna : ¬ s.IsFalse a := fun hf => (hc.valCons a).2 ⟨ha, hf⟩
-  refine ⟨fun w0 w1 rest he k0 k1 h0 _ => ?_, fun a' b' he k hb' _ => ?_⟩
-  · simp at he; obtain ⟨rfl, _, _⟩ := he
-    exact absurd h0.1 hna
-  · simp at he; obtain ⟨rfl, rfl⟩ := he
-    exact ⟨a, by simp, ha, Nat.le_trans hle (hb'.lvl_le hL hc)⟩
+    (ha : s.IsTrue a) (hle : s.lvl a ≤ s.lvl b) : s.InvSAt P [a, b] :=
+  invSAt_true_first hL hc rfl ha hle
 
 theorem view_one (c : U32Vec) (h : c.size = 1) : c.view = [c.get! 0] := by
   apply List.ext_getElem (by simp [h])

@@ -18,16 +18,17 @@ def ScanOK (s : Solver) (c : Ref) (notLit : Lit) : DScan → Prop
   | .sat => ∃ y ∈ s.clauseL c, s.IsTrue y
   | .cnt 0 _ => ∀ y ∈ s.clauseL c, y ≠ notLit → s.IsFalse y
   | .cnt 1 u => u ∈ s.clauseL c ∧ ¬ s.IsTrue u ∧ ¬ s.IsFalse u ∧ ∀ y ∈ s.clauseL c, y ≠ notLit → y ≠ u → s.IsFalse y
-  | .cnt _ _ => ∃ y ∈ s.clauseL c, ¬ s.IsTrue y ∧ ¬ s.IsFalse y
+  | .cnt _ _ => ∃ y ∈ s.clauseL c, ∃ z ∈ s.clauseL c, y ≠ z ∧ ¬ s.IsFalse y ∧ ¬ s.IsFalse z
 
 theorem mem_clauseL_iff {s : Solver} {c : Ref} {y : Lit} :
     y ∈ s.clauseL c ↔ ∃ k, k < (s.arena.size c).toNat ∧ s.arena.lit c k = y := by
   unfold clauseL; simp [List.mem_map, List.mem_range]
 
-theorem denseScan_spec {s : Solver} (hc : s.Core) (c : Ref) (notLit : Lit) :
+theorem denseScan_spec {s : Solver} (hc : s.Core) (c : Ref) (notLit : Lit) (hnd : (s.clauseL c).Nodup) :
     ∀ m i nonFalse unit, (s.arena.size c).toNat - i = m →
       (nonFalse = 0 → ∀ k < i, s.arena.lit c k ≠ notLit → s.IsFalse (s.arena.lit c k)) →
-      (nonFalse = 1 → unit ∈ s.clauseL c ∧ ¬ s.IsTrue unit ∧ ¬ s.IsFalse unit ∧
+      (nonFalse = 1 → unit ∈ s.clauseL c ∧ (∃ q, q < i ∧ s.arena.lit c q = unit) ∧ ¬ s.IsTrue unit ∧
+        ¬ s.IsFalse unit ∧
         ∀ k < i, s.arena.lit c k ≠ notLit → s.arena.lit c k ≠ unit → s.IsFalse (s.arena.lit c k)) →
       nonFalse ≤ 1 →
       ScanOK s c notLit (s.denseScan c notLit i nonFalse unit) := by
@@ -42,7 +43,7 @@ theorem denseScan_spec {s : Solver} (hc : s.Core) (c : Ref) (notLit : Lit) :
       obtain ⟨k, hk, rfl⟩ := mem_clauseL_iff.mp hy
       exact h0 rfl k (by omega) hne
     · subst e
-      obtain ⟨a1, a2, a3, a4⟩ := h1 rfl
+      obtain ⟨a1, -, a2, a3, a4⟩ := h1 rfl
       refine ⟨a1, a2, a3, fun y hy hne hnu => ?_⟩
       obtain ⟨k, hk, rfl⟩ := mem_clauseL_iff.mp hy
       exact a4 k (by omega) hne hnu
@@ -52,11 +53,12 @@ theorem denseScan_spec {s : Solver} (hc : s.Core) (c : Ref) (notLit : Lit) :
     rw [denseScan, ite_eq_left hi]
     dsimp only
     have hmem : s.arena.lit c i ∈ s.clauseL c := mem_clauseL_iff.mpr ⟨i, hi, rfl⟩
+    have hm1 : (s.arena.size c).toNat - (i + 1) = m := by clear h0 h1; omega
     have step : ∀ nf u, (nf = 0 → ∀ k < i + 1, s.arena.lit c k ≠ notLit → s.IsFalse (s.arena.lit c k)) →
-        (nf = 1 → u ∈ s.clauseL c ∧ ¬ s.IsTrue u ∧ ¬ s.IsFalse u ∧
+        (nf = 1 → u ∈ s.clauseL c ∧ (∃ q, q < i + 1 ∧ s.arena.lit c q = u) ∧ ¬ s.IsTrue u ∧ ¬ s.IsFalse u ∧
           ∀ k < i + 1, s.arena.lit c k ≠ notLit → s.arena.lit c k ≠ u → s.IsFalse (s.arena.lit c k)) →
         nf ≤ 1 → ScanOK s c notLit (s.denseScan c notLit (i + 1) nf u) :=
-      fun nf u a b d => ih (i + 1) nf u (by omega) a b d
+      fun nf u a b d => ih (i + 1) nf u hm1 a b d
     by_cases e1 : (s.arena.lit c i == notLit) = true
     · rw [ite_eq_left e1]
       have e1' : s.arena.lit c i = notLit := by simpa using e1
@@ -64,8 +66,8 @@ theorem denseScan_spec {s : Solver} (hc : s.Core) (c : Ref) (notLit : Lit) :
       · by_cases hki : k = i
         · subst hki; exact absurd e1' hne
         · exact h0 e k (by omega) hne
-      · obtain ⟨a1, a2, a3, a4⟩ := h1 e
-        refine ⟨a1, a2, a3, fun k hk hne hnu => ?_⟩
+      · obtain ⟨a1, ⟨q, hq, hq'⟩, a2, a3, a4⟩ := h1 e
+        refine ⟨a1, ⟨q, by omega, hq'⟩, a2, a3, fun k hk hne hnu => ?_⟩
         by_cases hki : k = i
         · subst hki; exact absurd e1' hne
         · exact a4 k (by omega) hne hnu
@@ -78,8 +80,8 @@ theorem denseScan_spec {s : Solver} (hc : s.Core) (c : Ref) (notLit : Lit) :
       · by_cases hki : k = i
         · subst hki; exact hf
         · exact h0 e k (by omega) hne
-      · obtain ⟨a1, a2, a3, a4⟩ := h1 e
-        refine ⟨a1, a2, a3, fun k hk hne hnu => ?_⟩
+      · obtain ⟨a1, ⟨q, hq, hq'⟩, a2, a3, a4⟩ := h1 e
+        refine ⟨a1, ⟨q, by omega, hq'⟩, a2, a3, fun k hk hne hnu => ?_⟩
         by_cases hki : k = i
         · subst hki; exact hf
         · exact a4 k (by omega) hne hnu
@@ -93,13 +95,22 @@ theorem denseScan_spec {s : Solver} (hc : s.Core) (c : Ref) (notLit : Lit) :
     by_cases e4 : (nonFalse == 0) = true
     · rw [ite_eq_left e4]
       have e4' : nonFalse = 0 := by simpa using e4
-      refine step 1 (s.arena.lit c i) (fun e => absurd e (by simp)) (fun _ => ⟨hmem, hnt, hnf, fun k hk hne hnu => ?_⟩)
-        (by omega)
+      refine step 1 (s.arena.lit c i) (fun e => absurd e (by simp))
+        (fun _ => ⟨hmem, ⟨i, by omega, rfl⟩, hnt, hnf, fun k hk hne hnu => ?_⟩) (by omega)
       by_cases hki : k = i
       · subst hki; exact absurd rfl hnu
       · exact h0 e4' k (by omega) hne
     · rw [ite_eq_right e4]
-      exact ⟨_, hmem, hnt, hnf⟩
+      have e4' : nonFalse = 1 := by simp at e4; omega
+      obtain ⟨a1, ⟨q, hq, hq'⟩, -, a3, -⟩ := h1 e4'
+      refine ⟨unit, a1, _, hmem, fun e => ?_, a3, hnf⟩
+      have hnd' : (s.arena.litsL c).Nodup := hnd
+      have g1 : (s.arena.litsL c)[q]'(by rw [Arena.length_litsL]; omega) = s.arena.lit c q :=
+        Arena.getElem_litsL _ _ _ _
+      have g2 : (s.arena.litsL c)[i]'(by rw [Arena.length_litsL]; omega) = s.arena.lit c i :=
+        Arena.getElem_litsL _ _ _ _
+      have := (List.Nodup.getElem_inj hnd').mp (g1.trans (hq'.trans (e.trans g2.symm)))
+      omega
 
 
 /-! ### The propagation position is not read by the dense propagation -/
@@ -225,7 +236,8 @@ theorem propFalseAt_succ {s : Solver} {P : Nat} {x n : Lit} (hn : s.trailL[P]? =
 theorem invSAt_bin_succ {s : Solver} {P : Nat} {n a b : Lit} (hc : s.Core) (hn : s.trailL[P]? = some (NOT n))
     (hl0 : ∀ y, s.IsTrue y → s.lvl y = 0)
     (ha : b = n → s.IsTrue a) (hb : a = n → s.IsTrue b) (h : s.InvSAt P [a, b]) : s.InvSAt (P + 1) [a, b] := by
-  refine ⟨fun w0 w1 rest he k0 k1 h0 h1 => ?_, fun a' b' he k hb' hl => ?_⟩
+  refine ⟨fun w0 w1 rest he k0 k1 h0 h1 => ?_, fun a' b' rest he k hb' hl => ?_,
+    fun _ _ _ _ he => by simp at he⟩
   · simp only [List.cons.injEq] at he
     obtain ⟨e0, e1, e2⟩ := he
     rw [← e0] at h0; rw [← e1] at h1
@@ -238,7 +250,7 @@ theorem invSAt_bin_succ {s : Solver} {P : Nat} {n a b : Lit} (hc : s.Core) (hn :
     obtain ⟨-, e1, -⟩ := he
     rw [← e1] at hb' hl
     rcases propFalseAt_succ hn hb' with g | g
-    · exact h.2 _ _ rfl k g hl
+    · exact h.2.1 _ _ _ rfl k g hl
     · exact ⟨a, by simp, ha g, by rw [hl0 a (ha g)]; exact Nat.zero_le _⟩
 
 /-- The shadow after propagating a trail literal whose negation `n` only has true binary
@@ -279,39 +291,7 @@ theorem DGood.congr {t u : Solver} {P : Nat} {r : Ref} (ha : u.asg = t.asg) (hc 
   have eT : ∀ y, u.IsTrue y ↔ t.IsTrue y := fun y => by simp only [IsTrue, ha]
   have eF : ∀ y, u.IsFalse y ↔ t.IsFalse y := fun y => by simp only [IsFalse, ha]
   have eL : u.trailL = t.trailL := by simp only [trailL, ha]
-  rcases h with ⟨y, hy, hyt⟩ | ⟨y, hy, hy'⟩
-  · exact Or.inl ⟨y, by rw [hc]; exact hy, (eT y).mpr hyt⟩
-  · refine Or.inr ⟨y, by rw [hc]; exact hy, ?_⟩
-    rw [eF, eL]; exact hy'
-
-theorem isTrue_learnedUnit {t : Solver} (hc : t.Core) {x : Lit} (hx : t.ValidLit x) (hun : ¬ t.IsFalse x)
-    {y : Lit} (hy : t.IsTrue y) : (t.learnedUnit x).IsTrue y :=
-  (learnedUnit_isTrue hc hx y).mpr (Or.inr ⟨fun e => by
-    rw [e] at hy; exact hun ((hc.valCons (NOT x)).1.mp hy |> fun h' => by rw [NOT_NOT] at h'; exact h'), hy⟩)
-
-theorem dgood_learnedUnit {t : Solver} {P : Nat} {r : Ref} (hc : t.Core) {x : Lit} (hx : t.ValidLit x)
-    (hun : ¬ t.IsTrue x ∧ ¬ t.IsFalse x) (hP : P ≤ t.trailL.length) (h : DGood t P r) :
-    DGood (t.learnedUnit x) P r := by
-  obtain ⟨f1, -, -, -⟩ := learnedUnit_fields t x
-  have hF := learnedUnit_isFalse hc hx
-  have hTr := learnedUnit_trailL t x
-  have hcl : (t.learnedUnit x).clauseL r = t.clauseL r := by unfold clauseL; rw [f1]
-  rcases h with ⟨y, hy, hyt⟩ | ⟨y, hy, hy'⟩
-  · exact Or.inl ⟨y, by rw [hcl]; exact hy, isTrue_learnedUnit hc hx hun.2 hyt⟩
-  · refine Or.inr ⟨y, by rw [hcl]; exact hy, ?_⟩
-    rcases hy' with hnf | ⟨p, hp, hpe⟩
-    · by_cases hf' : (t.learnedUnit x).IsFalse y
-      · right
-        rcases (hF y).mp hf' with e | ⟨_, hf⟩
-        · refine ⟨t.trailL.length, hP, ?_⟩
-          rw [hTr, e, NOT_NOT]; simp
-        · exact absurd hf hnf
-      · exact Or.inl hf'
-    · right
-      refine ⟨p, hp, ?_⟩
-      rw [hTr]
-      have hpl' : p < t.trailL.length := (List.getElem?_eq_some_iff.mp hpe).1
-      rw [List.getElem?_append_left hpl']; exact hpe
+  exact h.transfer hc eT eF eL
 
 /-- The live clauses after marking a clause as garbage. -/
 theorem mcg_live {t : Solver} (hlay : t.arena.Layout) {r : Ref} (hr : r ∈ t.refsL) {r' : Ref}
@@ -492,7 +472,7 @@ theorem denseWatchLoop_spec {S : Solver → Prop} {P : Nat} {conn : Bool} {i : N
     have hr : s.LiveRef (watchRef ws[j]) := ⟨o1, hg'⟩
     have hnm := o3 hg'
     have hlive := D.live _ hr
-    have hscan := denseScan_spec hc (watchRef ws[j]) n _ 0 0 INVALID_LIT rfl
+    have hscan := denseScan_spec hc (watchRef ws[j]) n hlive.2.1 _ 0 0 INVALID_LIT rfl
       (fun _ k hk => absurd hk (by omega)) (fun h => absurd h (by simp)) (by omega)
     split
     · rename_i heq
@@ -550,8 +530,7 @@ theorem denseWatchLoop_spec {S : Solver → Prop} {P : Nat} {conn : Bool} {i : N
       rcases k with _ | _ | k
       · exact (h0 rfl).elim
       · exact (h1 rfl).elim
-      · obtain ⟨y, hy, -, hyf⟩ := hscan
-        exact Or.inr ⟨y, hy, Or.inl hyf⟩
+      · exact Or.inr (Or.inl hscan)
 
 end WLoop
 
@@ -597,10 +576,9 @@ theorem DI.advance {S : Solver → Prop} {P : Nat} {conn : Bool} {s : Solver} {i
     · simp only [Bool.false_eq_true, ite_false]; exact D.good r hr hred
     · simp only [ite_true]
       have hPi : P = i := D.pconn hconn
-      rcases D.good r hr hred with h1 | ⟨x, hx, hx'⟩
+      rcases D.good r hr hred with h1 | h1 | ⟨x, hx, p, hp, hpe⟩
       · exact Or.inl h1
-      rcases hx' with hnf | ⟨p, hp, hpe⟩
-      · exact Or.inr ⟨x, hx, Or.inl hnf⟩
+      · exact Or.inr (Or.inl h1)
       by_cases e : p = i
       · rw [e] at hpe
         have hxn : x = n := by
@@ -615,7 +593,7 @@ theorem DI.advance {S : Solver → Prop} {P : Nat} {conn : Bool} {s : Solver} {i
         have := (hW k hk hk).2 (by rw [ek]; exact largeWatch_not_binary r) (by rw [hwr]; exact hr)
           (by rw [hwr]; exact hred)
         rw [hwr] at this; exact this
-      · exact Or.inr ⟨x, hx, Or.inr ⟨p, by omega, hpe⟩⟩
+      · exact Or.inr (Or.inr ⟨x, hx, p, by omega, hpe⟩)
 
 /-- The outcome of the propagation loop from trail position `i`. -/
 structure DPOut (Φ : (Nat → Bool) → Prop) (S : Solver → Prop) (P : Nat) (conn : Bool) (bound i : Nat) (s : Solver)

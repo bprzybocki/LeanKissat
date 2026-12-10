@@ -153,6 +153,36 @@ theorem learnedUnit_elimF (s : Solver) (x : Lit) (v : Nat) (hv : v ≠ (IDX x).t
   rw [e]; exact this
 
 /-- Learning an implied unassigned unit keeps the invariant of dense mode. -/
+theorem isTrue_learnedUnit {t : Solver} (hc : t.Core) {x : Lit} (hx : t.ValidLit x) (hun : ¬ t.IsFalse x)
+    {y : Lit} (hy : t.IsTrue y) : (t.learnedUnit x).IsTrue y :=
+  (learnedUnit_isTrue hc hx y).mpr (Or.inr ⟨fun e => by
+    rw [e] at hy; exact hun ((hc.valCons (NOT x)).1.mp hy |> fun h' => by rw [NOT_NOT] at h'; exact h'), hy⟩)
+
+/-- A learned unit keeps `DGood`: a non-false literal made false is on the trail at its end. -/
+theorem dgood_learnedUnit {t : Solver} {P : Nat} {r : Ref} (hc : t.Core) {x : Lit} (hx : t.ValidLit x)
+    (hun : ¬ t.IsTrue x ∧ ¬ t.IsFalse x) (hP : P ≤ t.trailL.length) (h : DGood t P r) :
+    DGood (t.learnedUnit x) P r := by
+  obtain ⟨f1, -, -, -⟩ := learnedUnit_fields t x
+  have hF := learnedUnit_isFalse hc hx
+  have hTr := learnedUnit_trailL t x
+  have hcl : (t.learnedUnit x).clauseL r = t.clauseL r := by unfold clauseL; rw [f1]
+  rcases h with ⟨y, hy, hyt⟩ | ⟨y, hy, z, hz, hyz, hny, hnz⟩ | ⟨y, hy, p, hp, hpe⟩
+  · exact Or.inl ⟨y, by rw [hcl]; exact hy, isTrue_learnedUnit hc hx hun.2 hyt⟩
+  · have pend : ∀ w ∈ t.clauseL r, ¬ t.IsFalse w → (t.learnedUnit x).IsFalse w →
+        DGood (t.learnedUnit x) P r := by
+      intro w hw hnw hf'
+      rcases (hF w).mp hf' with e | ⟨_, hf⟩
+      · exact Or.inr (Or.inr ⟨w, by rw [hcl]; exact hw, t.trailL.length, hP, by rw [hTr, e, NOT_NOT]; simp⟩)
+      · exact absurd hf hnw
+    by_cases fy : (t.learnedUnit x).IsFalse y
+    · exact pend y hy hny fy
+    by_cases fz : (t.learnedUnit x).IsFalse z
+    · exact pend z hz hnz fz
+    exact Or.inr (Or.inl ⟨y, by rw [hcl]; exact hy, z, by rw [hcl]; exact hz, hyz, fy, fz⟩)
+  · refine Or.inr (Or.inr ⟨y, by rw [hcl]; exact hy, p, hp, ?_⟩)
+    have hpl' : p < t.trailL.length := (List.getElem?_eq_some_iff.mp hpe).1
+    rw [hTr, List.getElem?_append_left hpl']; exact hpe
+
 theorem DI.unit {S : Solver → Prop} {P0 : Nat} {conn : Bool} {t : Solver} (h : DI Φ S P0 conn t) {x : Lit}
     (hx : t.ValidLit x) (hun : ¬ t.IsTrue x ∧ ¬ t.IsFalse x) (hnv : nvF t.flags t.asg (IDX x).toNat = false)
     (hi : Implied Φ [x]) : DI Φ S P0 conn (t.learnedUnit x) := by
@@ -212,38 +242,20 @@ theorem DI.unit {S : Solver → Prop} {P0 : Nat} {conn : Bool} {t : Solver} (h :
     unfold watchesOf; rw [f2]; exact this
   · have hr' := (hlive r).mp hr
     rw [f1] at hred
-    rcases h.good r hr' hred with ⟨y, hy, hyt⟩ | ⟨y, hy, hy'⟩
-    · exact Or.inl ⟨y, by rw [hcl]; exact hy, (hT y).mpr (Or.inr ⟨fun e => by
-        rw [e] at hyt; exact hun.2 ((hc.valCons (NOT x)).1.mp hyt |> fun h' => by rw [NOT_NOT] at h'; exact h'), hyt⟩)⟩
-    · refine Or.inr ⟨y, by rw [hcl]; exact hy, ?_⟩
-      rcases hy' with hnf | ⟨p, hp, hpe⟩
-      · by_cases hf' : (t.learnedUnit x).IsFalse y
-        · right
-          rcases (hF y).mp hf' with e | ⟨_, hf⟩
-          · refine ⟨t.trailL.length, by have := h.p0; omega, ?_⟩
-            rw [hTr, e, NOT_NOT]; simp
-          · exact absurd hf hnf
-        · exact Or.inl hf'
-      · right
-        refine ⟨p, hp, ?_⟩
-        rw [hTr]
-        have hpl' : p < t.trailL.length := (List.getElem?_eq_some_iff.mp hpe).1
-        rw [List.getElem?_append_left hpl']; exact hpe
+    exact dgood_learnedUnit hc hx hun (by have := h.p0; omega) (h.good r hr' hred)
   · have hr' := (hlive r).mp hr
     rw [f1] at hred
     rcases h.red r hr' hred with ⟨y, hy, hyt⟩ | hnff
     · exact Or.inl ⟨y, by rw [hcl]; exact hy, (hT y).mpr (Or.inr ⟨fun e => by
         rw [e] at hyt; exact hun.2 ((hc.valCons (NOT x)).1.mp hyt |> fun h' => by rw [NOT_NOT] at h'; exact h'), hyt⟩)⟩
     · right
-      intro ⟨⟨a1, a2⟩, ⟨b1, b2⟩⟩
-      apply hnff
-      have back : ∀ y, (t.learnedUnit x).IsFalse y → NOT y ∉ (t.learnedUnit x).trailL → FF t y := by
-        intro y hy hn
+      have back : ∀ y, FF (t.learnedUnit x) y → FF t y := by
+        intro y ⟨hy, hn⟩
         rcases (hF y).mp hy with e | ⟨_, hf⟩
         · exfalso; apply hn; rw [hTr, e, NOT_NOT]; simp
         · exact ⟨hf, fun hm => hn (by rw [hTr]; exact List.mem_append_left _ hm)⟩
-      rw [f1] at a1 a2 b1 b2
-      exact ⟨back _ a1 a2, back _ b1 b2⟩
+      rw [f1]
+      exact ⟨fun hf => hnff.1 (back _ hf), fun hf => hnff.2 (back _ hf)⟩
   · -- coverage: units only add root-true literals
     have hc2 : TRel (bv t) (bv (t.learnedUnit x)) := by
       have ea1 : ((dsh t).learnedUnit x).asg = (t.learnedUnit x).asg := by rw [← dsh_learnedUnit]; rfl
@@ -345,12 +357,7 @@ theorem DI.garbage {S : Solver → Prop} {P0 : Nat} {conn : Bool} {t : Solver} (
   have hval : ∀ y, u.ValidLit y ↔ t.ValidLit y := fun y => by unfold ValidLit; rw [hv]
   have hgood : ∀ x, t.LiveRef x → x ≠ r → ∀ P, DGood t P x → DGood u P x := by
     intro x hx hne P hg
-    rcases hg with ⟨y, hy, hyt⟩ | ⟨y, hy, hy'⟩
-    · exact Or.inl ⟨y, by rw [hcl x hx.1]; exact hy, (hT y).mpr hyt⟩
-    · refine Or.inr ⟨y, by rw [hcl x hx.1]; exact hy, ?_⟩
-      rcases hy' with h1 | h1
-      · exact Or.inl (fun hf => h1 ((hF y).mp hf))
-      · rw [hTr]; exact Or.inr h1
+    exact hg.transfer (hcl x hx.1) hT hF hTr
   refine ⟨hshd, hlu, by rw [hsh]; exact h.level, by rw [hsh]; exact h.incons, by rw [hsh]; exact h.dense,
     by rw [hsh]; exact h.p0, fun hc => by rw [hsh]; exact h.pconn hc, fun l hl w hw hb => ?_, fun l hl => ?_,
     fun x hx => ?_, fun x hx => ?_, fun x hx hrd y hy => ?_, fun x hx y hy => ?_, fun hc x hx hrd y hy => ?_,
@@ -392,8 +399,8 @@ theorem DI.garbage {S : Solver → Prop} {P0 : Nat} {conn : Bool} {t : Solver} (
     · exact Or.inl ⟨y, by rw [hcl x hx'.1]; exact hy, (hT y).mpr hyt⟩
     · right
       rw [e0, e1]
-      intro ⟨⟨a1, a2⟩, ⟨b1, b2⟩⟩
-      exact hnff ⟨⟨(hF _).mp a1, by rw [← hTr]; exact a2⟩, ⟨(hF _).mp b1, by rw [← hTr]; exact b2⟩⟩
+      exact ⟨fun ⟨a1, a2⟩ => hnff.1 ⟨(hF _).mp a1, by rw [← hTr]; exact a2⟩,
+        fun ⟨b1, b2⟩ => hnff.2 ⟨(hF _).mp b1, by rw [← hTr]; exact b2⟩⟩
   · have e : u.lastIrredundant = t.lastIrredundant := by rw [hsh]
     exact h.li.mono e (fun r hr => ⟨(hlive r hr).1, hred r (hlive r hr).1.1⟩) x hx hrd
 

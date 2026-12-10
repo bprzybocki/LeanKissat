@@ -277,8 +277,16 @@ theorem reducePreLoop (s : Solver) (h : LoopInv s) : ReducePre s := by
   · obtain ⟨L, hL, -⟩ := hT.act.dec.ql
     exact hL.fwd.chain
 
+/-- The moves of the focused-mode reordering get the queue invariant (`DecF.ql`) and the active
+  variables sorted by weight (`sortActive_act`). -/
+theorem reorderPreLoop (s : Solver) (h : LoopInv s) : ReorderAt s := by
+  obtain ⟨⟨Φ, hS⟩, _, _⟩ := h
+  intro _
+  exact ⟨⟨hS.act.dec.ql, hS.act.core.bound⟩, sortActive_act (INC! s reordered) _⟩
+
 /-- The procedures scheduled by `kissat_search`. -/
-def procedures : Procedures LoopInv := mkProcedures rephaseHooks reduceHooks reducePreLoop decPreLoop
+def procedures : Procedures LoopInv :=
+  mkProcedures rephaseHooks reduceHooks reducePreLoop decPreLoop reorderPreLoop
 
 end Solver
 end LeanKissat

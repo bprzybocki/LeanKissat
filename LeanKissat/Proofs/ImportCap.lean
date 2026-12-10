@@ -18,7 +18,7 @@ theorem CapOK.room {N : Nat} {s : Solver} (h : CapOK N s) (hv : s.vars.toNat + 1
 
 /-! ### Operations of the add phase keep the array sizes -/
 
-theorem activateLiterals_sz (L : List Lit) : ∀ s : Solver, SzMono (L.foldl activateLiteral s) s := by
+theorem activateLiterals_sz (L : List Lit) : ∀ s : Solver, SzMono (L.foldl activateLiteralP s) s := by
   induction L with
   | nil => intro s; exact SzMono.refl _
   | cons x xs ih => intro s; exact (ih _).trans (activateLiteral_sz _ _)
@@ -80,9 +80,9 @@ theorem markAddedLiteralsA_sz (s : Solver) (lits : Array Lit) : SzMono (s.markAd
   have := markAddedLiterals_sz lits.toList s
   unfold markAddedLiterals; rw [Array.foldl_toList] at this; exact this
 
-theorem activateLiteralsA_sz (s : Solver) (lits : Array Lit) : SzMono (s.activateLiterals lits) s := by
+theorem activateLiteralsA_sz (s : Solver) (lits : Array Lit) : SzMono (s.activateLiteralsP lits) s := by
   have := activateLiterals_sz lits.toList s
-  unfold activateLiterals; rw [Array.foldl_toList] at this; exact this
+  unfold activateLiteralsP; rw [Array.foldl_toList] at this; exact this
 
 theorem modifyWatches_sz (s : Solver) (lit : Lit) (f : WVec → WVec) : SzMono (s.modifyWatches lit f) s :=
   SzMono.of_eq rfl rfl rfl rfl rfl (by simp [modifyWatches]) rfl rfl rfl rfl rfl

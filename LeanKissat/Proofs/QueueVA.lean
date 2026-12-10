@@ -651,116 +651,98 @@ theorem QVA.lastEnqueued {A : Nat → Bool} {n : Nat} {q : Queue} {values : Byte
 /-! ### Reassigning the stamps -/
 
 theorem reassignLoop_spec (next : U32Vec) : ∀ (R : List UInt32) (x : UInt32) (stamps : U32Vec) (st0 : UInt32)
-    (fuel : Nat), Linked next x R → R.Nodup → R.length ≤ fuel → st0.toNat + R.length < 2 ^ 32 →
+    (h : ChainPre next x), Linked next x R → R.Nodup → st0.toNat + R.length < 2 ^ 32 →
     (∀ y ∈ R, y.toNat < stamps.size) →
-    (reassignLoop next stamps x st0 fuel).2.toNat = st0.toNat + R.length ∧
-    R.Pairwise (fun a b => ((reassignLoop next stamps x st0 fuel).1.get! a.toNat).toNat <
-      ((reassignLoop next stamps x st0 fuel).1.get! b.toNat).toNat) ∧
-    (∀ y ∈ R, st0.toNat < ((reassignLoop next stamps x st0 fuel).1.get! y.toNat).toNat ∧
-      ((reassignLoop next stamps x st0 fuel).1.get! y.toNat).toNat ≤ st0.toNat + R.length) ∧
-    (∀ j, (∀ y ∈ R, y.toNat ≠ j) → (reassignLoop next stamps x st0 fuel).1.get! j = stamps.get! j)
-  | [], x, stamps, st0, fuel, hl, _, _, _, _ => by
+    (reassignLoop next stamps x st0 h).2.toNat = st0.toNat + R.length ∧
+    R.Pairwise (fun a b => ((reassignLoop next stamps x st0 h).1.get! a.toNat).toNat <
+      ((reassignLoop next stamps x st0 h).1.get! b.toNat).toNat) ∧
+    (∀ y ∈ R, st0.toNat < ((reassignLoop next stamps x st0 h).1.get! y.toNat).toNat ∧
+      ((reassignLoop next stamps x st0 h).1.get! y.toNat).toNat ≤ st0.toNat + R.length) ∧
+    (∀ j, (∀ y ∈ R, y.toNat ≠ j) → (reassignLoop next stamps x st0 h).1.get! j = stamps.get! j)
+  | [], x, stamps, st0, h, hl, _, _, _ => by
     have hx : x = DISCONNECT := hl
-    have e : reassignLoop next stamps x st0 fuel = (stamps, st0) := by
-      cases fuel with
-      | zero => rfl
-      | succ f => unfold reassignLoop; rw [hx, ite_eq_left disconnected_disc]
+    subst hx
+    have e : reassignLoop next stamps DISCONNECT st0 h = (stamps, st0) := by
+      rw [reassignLoop, dif_pos disconnected_disc]
     rw [e]
     exact ⟨by simp, List.Pairwise.nil, fun _ h => absurd h List.not_mem_nil, fun _ _ => rfl⟩
-  | y :: R, x, stamps, st0, fuel, ⟨hx, hy31, hl⟩, hnd, hlen, hst, hsz => by
-    cases fuel with
-    | zero => simp at hlen
-    | succ f =>
-      unfold reassignLoop
-      rw [hx, ite_eq_right (by rw [disconnected_of_lt hy31]; decide)]
-      dsimp only
-      have hnd' := List.nodup_cons.mp hnd
-      have hlen' : R.length ≤ f := by simp only [List.length_cons] at hlen; omega
-      have hst' : st0.toNat + 1 + R.length < 2 ^ 32 := by simp only [List.length_cons] at hst; omega
-      have hs1 : (st0 + 1).toNat = st0.toNat + 1 := by
-        rw [UInt32.toNat_add]; simp; omega
-      obtain ⟨i1, i2, i3, i4⟩ := reassignLoop_spec next R _ (stamps.set! y.toNat (st0 + 1)) (st0 + 1) f hl
-        hnd'.2 hlen' (by rw [hs1]; omega)
-        (by intro z hz; rw [U32Vec.size_set!]; exact hsz z (List.mem_cons_of_mem _ hz))
-      generalize reassignLoop next (stamps.set! y.toNat (st0 + 1)) (next.get! y.toNat) (st0 + 1) f = res
-        at i1 i2 i3 i4 ⊢
-      have hyv : res.1.get! y.toNat = st0 + 1 := by
-        rw [i4 y.toNat (fun z hz e => hnd'.1 (by rw [← UInt32.toNat_inj.mp e]; exact hz)),
-          U32Vec.get!_set!_self _ _ _ (hsz y (List.mem_cons_self ..))]
-      refine ⟨by rw [i1, hs1]; simp only [List.length_cons]; omega, ?_, ?_, ?_⟩
-      · rw [List.pairwise_cons]; refine ⟨fun z hz => ?_, i2⟩
-        rw [hyv, hs1]; have := (i3 z hz).1; rw [hs1] at this; omega
-      · intro z hz
-        rcases List.mem_cons.mp hz with rfl | hz
-        · rw [hyv, hs1]; simp only [List.length_cons]; omega
-        · have := i3 z hz; rw [hs1] at this; simp only [List.length_cons]; omega
-      · intro j hj
-        rw [i4 j (fun z hz => hj z (List.mem_cons_of_mem _ hz)),
-          U32Vec.get!_set!_ne _ _ _ _ (hj y (List.mem_cons_self ..))]
+  | y :: R, x, stamps, st0, h, ⟨hx, hy31, hl⟩, hnd, hst, hsz => by
+    subst y
+    have hnd' := List.nodup_cons.mp hnd
+    have hst' : st0.toNat + 1 + R.length < 2 ^ 32 := by simp only [List.length_cons] at hst; omega
+    have hs1 : (st0 + 1).toNat = st0.toNat + 1 := by
+      rw [UInt32.toNat_add]; simp; omega
+    have hne : x ≠ DISCONNECT := disc_ne_of_lt hy31
+    obtain ⟨i1, i2, i3, i4⟩ := reassignLoop_spec next R _ (stamps.set! x.toNat (st0 + 1)) (st0 + 1)
+      (chainPre_next h hne) hl hnd'.2 (by rw [hs1]; omega)
+      (by intro z hz; rw [U32Vec.size_set!]; exact hsz z (List.mem_cons_of_mem _ hz))
+    rw [reassignLoop, dif_neg (by rw [disconnected_of_lt hy31]; decide)]
+    generalize reassignLoop next (stamps.set! x.toNat (st0 + 1)) (next.get! x.toNat) (st0 + 1)
+      (chainPre_next h hne) = res at i1 i2 i3 i4 ⊢
+    have hyv : res.1.get! x.toNat = st0 + 1 := by
+      rw [i4 x.toNat (fun z hz e => hnd'.1 (by rw [← UInt32.toNat_inj.mp e]; exact hz)),
+        U32Vec.get!_set!_self _ _ _ (hsz x (List.mem_cons_self ..))]
+    refine ⟨by rw [i1, hs1]; simp only [List.length_cons]; omega, ?_, ?_, ?_⟩
+    · rw [List.pairwise_cons]; refine ⟨fun z hz => ?_, i2⟩
+      rw [hyv, hs1]; have := (i3 z hz).1; rw [hs1] at this; omega
+    · intro z hz
+      rcases List.mem_cons.mp hz with rfl | hz
+      · rw [hyv, hs1]; simp only [List.length_cons]; omega
+      · have := i3 z hz; rw [hs1] at this; simp only [List.length_cons]; omega
+    · intro j hj
+      rw [i4 j (fun z hz => hj z (List.mem_cons_of_mem _ hz)),
+        U32Vec.get!_set!_ne _ _ _ _ (hj x (List.mem_cons_self ..))]
 
-theorem reassignStamps_links (q : Queue) :
-    q.reassignStamps.prev = q.prev ∧ q.reassignStamps.next = q.next ∧ q.reassignStamps.first = q.first ∧
-    q.reassignStamps.last = q.last ∧ q.reassignStamps.searchIdx = q.searchIdx := by
-  obtain ⟨prev, next, stamps, first, last, stamp, searchIdx, searchStamp⟩ := q
-  exact ⟨rfl, rfl, rfl, rfl, rfl⟩
-
-theorem reassignStamps_spec (q : Queue) (L : List UInt32) (hf : Linked q.next q.first L) (hnd : L.Nodup)
-    (hlen : L.length ≤ q.next.size) (hn : L.length < 2 ^ 32) (hsz : ∀ y ∈ L, y.toNat < q.stamps.size)
+theorem reassignStamps_spec (q : Queue) (hc0 : ChainPre q.next q.first) (L : List UInt32)
+    (hf : Linked q.next q.first L) (hnd : L.Nodup)
+    (hn : L.length < 2 ^ 32) (hsz : ∀ y ∈ L, y.toNat < q.stamps.size)
     (hc : q.searchIdx = DISCONNECT ∨ q.searchIdx ∈ L) :
-    L.Pairwise (fun a b => q.reassignStamps.st a < q.reassignStamps.st b) ∧
-    (∀ y ∈ L, 0 < q.reassignStamps.stamps.get! y.toNat ∧ q.reassignStamps.stamps.get! y.toNat ≤ q.reassignStamps.stamp) ∧
-    (q.searchIdx ≠ DISCONNECT → q.reassignStamps.searchStamp = q.reassignStamps.stamps.get! q.searchIdx.toNat) ∧
-    (q.searchIdx = DISCONNECT → q.reassignStamps.searchStamp = q.searchStamp) ∧
-    q.reassignStamps.stamps.size = q.stamps.size := by
-  obtain ⟨prev, next, stamps, first, last, stamp, searchIdx, searchStamp⟩ := q
-  simp only at hf hlen hsz hc ⊢
-  obtain ⟨i1, i2, i3, _⟩ := reassignLoop_spec next L first stamps 0 next.size hf hnd hlen (by simpa using hn) hsz
-  have hsize := size_reassignLoop next stamps first 0 next.size
+    L.Pairwise (fun a b => (q.reassignStamps hc0).st a < (q.reassignStamps hc0).st b) ∧
+    (∀ y ∈ L, 0 < (q.reassignStamps hc0).stamps.get! y.toNat ∧
+      (q.reassignStamps hc0).stamps.get! y.toNat ≤ (q.reassignStamps hc0).stamp) ∧
+    (q.searchIdx ≠ DISCONNECT →
+      (q.reassignStamps hc0).searchStamp = (q.reassignStamps hc0).stamps.get! q.searchIdx.toNat) ∧
+    (q.searchIdx = DISCONNECT → (q.reassignStamps hc0).searchStamp = q.searchStamp) ∧
+    (q.reassignStamps hc0).stamps.size = q.stamps.size := by
+  obtain ⟨i1, i2, i3, _⟩ := reassignLoop_spec q.next L q.first q.stamps 0 hc0 hf hnd (by simpa using hn) hsz
+  have hsize := size_reassignLoop q.next q.stamps q.first 0 hc0
   unfold reassignStamps
-  dsimp only
-  generalize reassignLoop next stamps first 0 next.size = res at i1 i2 i3 hsize ⊢
+  generalize reassignLoop q.next q.stamps q.first 0 hc0 = res at i1 i2 i3 hsize ⊢
   obtain ⟨stamps', stamp'⟩ := res
   simp only at i1 i2 i3 hsize ⊢
   refine ⟨i2, fun y hy => ⟨?_, ?_⟩, fun hne => ?_, fun hd => ?_, hsize⟩
   · rw [UInt32.lt_iff_toNat_lt]; have := (i3 y hy).1; simpa using this
   · rw [UInt32.le_iff_toNat_le, i1]; have := (i3 y hy).2; simpa using this
-  · have hcL : searchIdx ∈ L := hc.resolve_left hne
+  · have hcL : q.searchIdx ∈ L := hc.resolve_left hne
     rw [ite_eq_left (by rw [disconnected_of_lt (hf.small hcL)]; decide)]
   · rw [hd, ite_eq_right (by rw [disconnected_disc]; decide)]
 
 /-! ### Appending to the queue -/
 
-/-- The queue in `kissat_enqueue_links` before the stamp update. -/
-def enqPre (q : Queue) (i : UInt32) : Queue :=
-  { q with prev := q.prev.set! i.toNat q.last, last := i,
-           first := if DISCONNECTED q.last then i else q.first,
-           next := if DISCONNECTED q.last then q.next else q.next.set! q.last.toNat i }
-
-theorem enqueueLinks_eq (q : Queue) (i : UInt32) :
-    (q.stamp = UINT_MAX ∧ q.enqueueLinks i = (enqPre q i).reassignStamps) ∨
-    (q.stamp ≠ UINT_MAX ∧ q.enqueueLinks i =
-      { enqPre q i with stamps := q.stamps.set! i.toNat (q.stamp + 1), stamp := q.stamp + 1 }) := by
-  obtain ⟨prev, next, stamps, first, last, stamp, searchIdx, searchStamp⟩ := q
-  unfold enqueueLinks enqPre
-  dsimp only
-  by_cases h : stamp = UINT_MAX
-  · left; refine ⟨h, ?_⟩; rw [ite_eq_left (by simp [h])]; split <;> rfl
-  · right; refine ⟨h, ?_⟩; rw [ite_eq_right (by simpa using h)]; split <;> rfl
+theorem enqueueLinks_eq (q : Queue) (i : UInt32) (hc : EnqueuePre q i) :
+    (q.stamp = UINT_MAX ∧ q.enqueueLinks i hc = (q.appendLink i).reassignStamps hc) ∨
+    (q.stamp ≠ UINT_MAX ∧ q.enqueueLinks i hc =
+      { q.appendLink i with stamps := q.stamps.set! i.toNat (q.stamp + 1), stamp := q.stamp + 1 }) := by
+  unfold enqueueLinks
+  obtain ⟨-, -, -, -, -, a6, a7, -⟩ := appendLink_fields q i
+  by_cases h : q.stamp = UINT_MAX
+  · left; exact ⟨h, by rw [if_pos (by simp [h])]⟩
+  · right; refine ⟨h, ?_⟩; rw [if_neg (by simpa using h)]; dsimp only; rw [a6, a7]
 
 /-! #### The size of the stamps -/
 
-theorem reassignStamps_ssize (q : Queue) : q.reassignStamps.stamps.size = q.stamps.size := by
-  obtain ⟨prev, next, stamps, first, last, stamp, searchIdx, searchStamp⟩ := q
+theorem reassignStamps_ssize (q : Queue) (hc : ChainPre q.next q.first) :
+    (q.reassignStamps hc).stamps.size = q.stamps.size := by
   unfold reassignStamps
-  dsimp only
-  have := size_reassignLoop next stamps first 0 next.size
-  generalize reassignLoop next stamps first 0 next.size = r at this ⊢
+  have := size_reassignLoop q.next q.stamps q.first 0 hc
+  generalize reassignLoop q.next q.stamps q.first 0 hc = r at this ⊢
   obtain ⟨st, sp⟩ := r
   exact this
 
-theorem enqueueLinks_ssize (q : Queue) (i : UInt32) : (q.enqueueLinks i).stamps.size = q.stamps.size := by
-  rcases enqueueLinks_eq q i with ⟨_, e⟩ | ⟨_, e⟩
-  · rw [e, reassignStamps_ssize]; rfl
+theorem enqueueLinks_ssize (q : Queue) (i : UInt32) (hc : EnqueuePre q i) :
+    (q.enqueueLinks i hc).stamps.size = q.stamps.size := by
+  rcases enqueueLinks_eq q i hc with ⟨_, e⟩ | ⟨_, e⟩
+  · rw [e, reassignStamps_ssize, (appendLink_fields q i).2.2.2.2.2.1]
   · rw [e]; exact U32Vec.size_set! _ _ _
 
 theorem dequeue_stamps (q : Queue) (i : UInt32) : (q.dequeue i).stamps = q.stamps := by
@@ -773,26 +755,32 @@ theorem dequeue_stamps (q : Queue) (i : UInt32) : (q.dequeue i).stamps = q.stamp
 theorem addUnassignedBack_stamps (q : Queue) (i : UInt32) : (q.addUnassignedBack i).stamps = q.stamps := by
   unfold addUnassignedBack; split <;> rfl
 
-theorem moveToFront_ssize (q : Queue) (i : UInt32) (b : Bool) :
-    (q.moveToFront i b).stamps.size = q.stamps.size := by
-  have key : ∀ q1 : Queue, q1.stamps = q.stamps →
-      ((q1.dequeueLinks i).enqueueLinks i).stamps.size = q.stamps.size := fun q1 h1 => by
-    rw [enqueueLinks_ssize, (dequeueLinks_st _ i).1, h1]
+theorem mtfCursor_stamps (q : Queue) (i : UInt32) (b : Bool) : (q.mtfCursor i b).stamps = q.stamps := by
+  unfold mtfCursor; split
+  · dsimp only; split <;> rfl
+  · rfl
+
+theorem moveToFront_ssize (q : Queue) (i : UInt32) (b : Bool) (hc : MoveToFrontPre q i b) :
+    (q.moveToFront i b hc).stamps.size = q.stamps.size := by
   unfold moveToFront
+  have key : (((q.mtfCursor i b).dequeueLinks i).enqueueLinks i hc).stamps.size = q.stamps.size := by
+    rw [enqueueLinks_ssize, (dequeueLinks_st _ i).1, mtfCursor_stamps]
   split
   · rfl
   · dsimp only
     split
-    · exact key _ (by split <;> (try split) <;> rfl)
-    · exact key _ (by split <;> (try split) <;> rfl)
+    · exact key
+    · exact key
 
-theorem enqueue_ssize (q : Queue) (i : UInt32) (b : Bool) : (q.enqueue i b).stamps.size = q.stamps.size := by
-  obtain ⟨prev, next, stamps, first, last, stamp, searchIdx, searchStamp⟩ := q
+theorem enqueue_ssize (q : Queue) (i : UInt32) (b : Bool) (hc : EnqueuePre (q.detach i) i) :
+    (q.enqueue i b hc).stamps.size = q.stamps.size := by
   unfold enqueue
+  have key : ((q.detach i).enqueueLinks i hc).stamps.size = q.stamps.size := by
+    rw [enqueueLinks_ssize, (detach_fields q i).2.2.2.2.2.1]
   dsimp only
   split
-  · exact enqueueLinks_ssize _ _
-  · exact enqueueLinks_ssize _ _
+  · exact key
+  · exact key
 
 theorem lastEnqueued_stamps (q : Queue) (values : ByteArray) (hw) :
     (q.lastEnqueuedUnassigned values hw).2.stamps = q.stamps := by
@@ -804,38 +792,41 @@ theorem enqueueLinks_stamps {A A' : Nat → Bool} {n : Nat} {q : Queue} {M : Lis
     (hsorted : M.Pairwise (fun x y => q.st x < q.st y)) (htop : ∀ x ∈ M, q.stamps.get! x.toNat ≤ q.stamp)
     (hpos : ∀ x ∈ M, 0 < q.stamps.get! x.toNat) (hisz : i.toNat < q.stamps.size)
     (hss : q.searchIdx ∈ M → q.searchStamp = q.stamps.get! q.searchIdx.toNat)
-    (hcur : q.searchIdx = DISCONNECT ∨ q.searchIdx ∈ M ∨ q.searchIdx = i) :
-    QLL A' n (q.enqueueLinks i) (M ++ [i]) ∧
-    (M ++ [i]).Pairwise (fun x y => (q.enqueueLinks i).st x < (q.enqueueLinks i).st y) ∧
-    (∀ x ∈ M ++ [i], (q.enqueueLinks i).stamps.get! x.toNat ≤ (q.enqueueLinks i).stamp) ∧
-    (∀ x ∈ M ++ [i], 0 < (q.enqueueLinks i).stamps.get! x.toNat) ∧
-    (q.enqueueLinks i).searchIdx = q.searchIdx ∧
-    (q.searchIdx ∈ M → (q.enqueueLinks i).searchStamp = (q.enqueueLinks i).stamps.get! q.searchIdx.toNat) ∧
-    (q.searchIdx = DISCONNECT → (q.enqueueLinks i).searchStamp = q.searchStamp) ∧
-    (q.enqueueLinks i).stamps.size = q.stamps.size := by
-  have hQ := h.enqueueLinks hi31 hi hAi hA' hA''
+    (hcur : q.searchIdx = DISCONNECT ∨ q.searchIdx ∈ M ∨ q.searchIdx = i) (hc : EnqueuePre q i) :
+    QLL A' n (q.enqueueLinks i hc) (M ++ [i]) ∧
+    (M ++ [i]).Pairwise (fun x y => (q.enqueueLinks i hc).st x < (q.enqueueLinks i hc).st y) ∧
+    (∀ x ∈ M ++ [i], (q.enqueueLinks i hc).stamps.get! x.toNat ≤ (q.enqueueLinks i hc).stamp) ∧
+    (∀ x ∈ M ++ [i], 0 < (q.enqueueLinks i hc).stamps.get! x.toNat) ∧
+    (q.enqueueLinks i hc).searchIdx = q.searchIdx ∧
+    (q.searchIdx ∈ M → (q.enqueueLinks i hc).searchStamp = (q.enqueueLinks i hc).stamps.get! q.searchIdx.toNat) ∧
+    (q.searchIdx = DISCONNECT → (q.enqueueLinks i hc).searchStamp = q.searchStamp) ∧
+    (q.enqueueLinks i hc).stamps.size = q.stamps.size := by
+  have hQ := h.enqueueLinks hi31 hi hAi hA' hA'' hc
   have hiM : i ∉ M := fun h' => by rw [((h.mem i).mp h').2] at hAi; simp at hAi
   have hszM : ∀ x ∈ M, x.toNat < q.stamps.size := fun x hx => lt_size_of_pos (hpos x hx)
   have hne : ∀ x ∈ M, x.toNat ≠ i.toNat := fun x hx e => hiM (by rw [← UInt32.toNat_inj.mp e]; exact hx)
-  have hsi := enqueueLinks_search q i
+  have hsi := enqueueLinks_search q i hc
   refine ⟨hQ, ?_⟩
-  rcases enqueueLinks_eq q i with ⟨hst, e⟩ | ⟨hst, e⟩
+  rcases enqueueLinks_eq q i hc with ⟨hst, e⟩ | ⟨hst, e⟩
   · -- the stamps are reassigned
-    obtain ⟨l1, l2, l3, l4, l5⟩ := reassignStamps_links (enqPre q i)
-    have hf : Linked (enqPre q i).next (enqPre q i).first (M ++ [i]) := by
+    obtain ⟨l1, l2, l3, l4, l5⟩ := reassignStamps_links (q.appendLink i) hc
+    obtain ⟨a1, -, -, -, -, a6, -, a8⟩ := appendLink_fields q i
+    have hf : Linked (q.appendLink i).next (q.appendLink i).first (M ++ [i]) := by
       have := hQ.fwd; rw [e, l2, l3] at this; exact this
-    obtain ⟨r1, r2, r3, r4, r5⟩ := reassignStamps_spec (enqPre q i) (M ++ [i]) hf hQ.nodup
-      (by have := hQ.length_le; have := hQ.size.2; rw [e, l2] at this; omega)
+    obtain ⟨r1, r2, r3, r4, r5⟩ := reassignStamps_spec (q.appendLink i) hc (M ++ [i]) hf hQ.nodup
       (by have := hQ.length_small; omega)
-      (by intro y hy; show y.toNat < q.stamps.size
+      (by intro y hy; rw [a6]
           rcases List.mem_append.mp hy with hy | hy
           · exact hszM y hy
           · simp at hy; rw [hy]; exact hisz)
-      (by show q.searchIdx = DISCONNECT ∨ q.searchIdx ∈ M ++ [i]
+      (by rw [a1]
           rcases hcur with h' | h' | h'
           · exact Or.inl h'
           · exact Or.inr (List.mem_append_left _ h')
           · exact Or.inr (by rw [h']; simp))
+    rw [a1] at l5 r3 r4
+    rw [a8] at r4
+    rw [a6] at r5
     rw [e]
     exact ⟨r1, fun x hx => (r2 x hx).2, fun x hx => (r2 x hx).1, l5,
       fun hm => r3 (qll_ne_disc h hm), r4, r5⟩
@@ -889,7 +880,7 @@ theorem prec_snoc {M : List UInt32} {i c v : UInt32} (hp : Prec (M ++ [i]) c v) 
 /-- `kissat_move_to_front` keeps the search invariant (`b`: the variable is assigned). -/
 theorem QVA.moveToFront {A : Nat → Bool} {n : Nat} {S : Nat → Bool} {stb : Bool} {q : Queue}
     (h : QVA A n S stb q) {i : UInt32} (hi : i.toNat < n) (hAi : A i.toNat = true) {b : Bool}
-    (hb : b = S i.toNat) : QVA A n S stb (q.moveToFront i b) := by
+    (hb : b = S i.toNat) (hc : MoveToFrontPre q i b) : QVA A n S stb (q.moveToFront i b hc) := by
   obtain ⟨L, hL, hs, hq⟩ := h
   have hiL : i ∈ L := (hL.mem i).mpr ⟨hi, hAi⟩
   have hi31 : i.toNat < 2 ^ 31 := hL.fwd.small hiL
@@ -919,20 +910,22 @@ theorem QVA.moveToFront {A : Nat → Bool} {n : Nat} {S : Nat → Bool} {stb : B
     · exact hiP h'
     · exact hiQ h'
   -- the cursor before moving
-  generalize hq1 : (if (b && q.searchIdx == i) = true then
-      (if (!DISCONNECTED (q.prev.get! i.toNat)) = true then q.updateQueue (q.prev.get! i.toNat)
-        else q.updateQueue (q.next.get! i.toNat)) else q) = q1
-  have hq1 : q1.prev = q.prev ∧ q1.next = q.next ∧ q1.first = q.first ∧ q1.last = q.last ∧
-      q1.stamps = q.stamps ∧ q1.stamp = q.stamp ∧
-      (q1.searchIdx = DISCONNECT ∨ q1.searchIdx ∈ P ++ Q ∨ (b = false ∧ q1.searchIdx = i)) ∧
-      (q1.searchIdx ∈ P ++ Q → q1.searchStamp = q.stamps.get! q1.searchIdx.toNat) ∧
-      (q1.searchIdx = DISCONNECT → q.searchIdx = DISCONNECT ∧ q1.searchStamp = q.searchStamp) ∧
-      (b = true → stb = false → ∀ v, Prec (P ++ Q) q1.searchIdx v → S v.toNat = true) := by
-    rw [← hq1]
-    by_cases hc : (b && q.searchIdx == i) = true
-    · rw [ite_eq_left hc]
-      have hbt : b = true := by simp at hc; exact hc.1
-      have hci : q.searchIdx = i := by simp at hc; exact hc.2
+  have hq1 : (q.mtfCursor i b).prev = q.prev ∧ (q.mtfCursor i b).next = q.next ∧
+      (q.mtfCursor i b).first = q.first ∧ (q.mtfCursor i b).last = q.last ∧
+      (q.mtfCursor i b).stamps = q.stamps ∧ (q.mtfCursor i b).stamp = q.stamp ∧
+      ((q.mtfCursor i b).searchIdx = DISCONNECT ∨ (q.mtfCursor i b).searchIdx ∈ P ++ Q ∨
+        (b = false ∧ (q.mtfCursor i b).searchIdx = i)) ∧
+      ((q.mtfCursor i b).searchIdx ∈ P ++ Q →
+        (q.mtfCursor i b).searchStamp = q.stamps.get! (q.mtfCursor i b).searchIdx.toNat) ∧
+      ((q.mtfCursor i b).searchIdx = DISCONNECT → q.searchIdx = DISCONNECT ∧
+        (q.mtfCursor i b).searchStamp = q.searchStamp) ∧
+      (b = true → stb = false → ∀ v, Prec (P ++ Q) (q.mtfCursor i b).searchIdx v → S v.toNat = true) := by
+    unfold Queue.mtfCursor
+    by_cases hcc : (b && q.searchIdx == i) = true
+    · rw [if_pos hcc]
+      dsimp only
+      have hbt : b = true := by simp at hcc; exact hcc.1
+      have hci : q.searchIdx = i := by simp at hcc; exact hcc.2
       split
       · rename_i hpc
         cases hP : P.reverse with
@@ -984,7 +977,7 @@ theorem QVA.moveToFront {A : Nat → Bool} {n : Nat} {S : Nat → Bool} {stb : B
           have h2 : q.st i < q.st a := prec_pairwise hq.sorted hia
           have hvL := hmemM v (prec_mem hv).2
           exact hq.fwd hst v (by rw [hci]; exact (lt_iff_prec hq.sorted hiL hvL).mp (by omega))
-    · rw [ite_eq_right hc]
+    · rw [if_neg hcc]
       refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, ?_, fun hm => hq.sstamp (qll_ne_disc hL (hmemM _ hm)),
         fun e => ⟨e, rfl⟩, fun hbt hst v hv => ?_⟩
       · rcases hs with e | e
@@ -993,10 +986,14 @@ theorem QVA.moveToFront {A : Nat → Bool} {n : Nat} {S : Nat → Bool} {stb : B
           · right; right; refine ⟨?_, hci⟩
             cases b with
             | false => rfl
-            | true => simp [hci] at hc
+            | true => simp [hci] at hcc
           · right; left; rw [← hE]; exact (List.mem_erase_of_ne hci).mpr e
       · apply hq.fwd hst v
         rw [hPQ]; exact prec_of_erase hv
+  revert hc
+  show ∀ hc : EnqueuePre ((q.mtfCursor i b).dequeueLinks i) i, _
+  generalize q.mtfCursor i b = q1 at hq1
+  intro hc
   obtain ⟨g1, g2, g3, g4, g5, g6, g7, g8, g9, g10⟩ := hq1
   have hL1 : QLL A n q1 L := hL.congr_q g1 g2 g3 g4
   let A' : Nat → Bool := fun j => if j = i.toNat then false else A j
@@ -1017,8 +1014,8 @@ theorem QVA.moveToFront {A : Nat → Bool} {n : Nat} {S : Nat → Bool} {stb : B
     (by rw [ds]; rcases g7 with e | e | ⟨_, e⟩
         · exact Or.inl e
         · exact Or.inr (Or.inl e)
-        · exact Or.inr (Or.inr e))
-  generalize (q1.dequeueLinks i).enqueueLinks i = q3 at e1 e2 e3 e4 e5 e6 e7 e8 ⊢
+        · exact Or.inr (Or.inr e)) hc
+  generalize (q1.dequeueLinks i).enqueueLinks i hc = q3 at e1 e2 e3 e4 e5 e6 e7 e8 ⊢
   rw [ds] at e5 e6 e7
   have hmem3 : ∀ x, x ∈ P ++ Q ++ [i] → x ∈ L := fun x hx => by
     rcases List.mem_append.mp hx with h' | h'
@@ -1063,29 +1060,22 @@ theorem QVA.moveToFront {A : Nat → Bool} {n : Nat} {S : Nat → Bool} {stb : B
 theorem QVA.enqueue {A A' : Nat → Bool} {n : Nat} {S : Nat → Bool} {stb : Bool} {q : Queue}
     (h : QVA A n S stb q) {i : UInt32} (hi31 : i.toNat < 2 ^ 31) (hi : i.toNat < n) (hAi : A i.toNat = false)
     (hA' : A' i.toNat = true) (hA'' : ∀ j, j ≠ i.toNat → A' j = A j) (hisz : i.toNat < q.stamps.size)
-    {b : Bool} (hb : b = S i.toNat) : QVA A' n S stb (q.enqueue i b) := by
+    {b : Bool} (hb : b = S i.toNat) (hc : EnqueuePre (q.detach i) i) : QVA A' n S stb (q.enqueue i b hc) := by
   obtain ⟨L, hL, hs, hq⟩ := h
   have hiL : i ∉ L := fun h' => by rw [(hL.mem i).mp h' |>.2] at hAi; simp at hAi
-  have hpi : q.prev.get! i.toNat = DISCONNECT := hL.outP _ (by have := hL.size.1; omega) (by rw [hAi]; simp)
-  have hni : q.next.get! i.toNat = DISCONNECT := hL.outN _ (by have := hL.size.2; omega) (by rw [hAi]; simp)
-  obtain ⟨prev, next, stamps, first, last, stamp, searchIdx, searchStamp⟩ := q
-  simp only at hpi hni hisz hs
+  have hL0 : QLL A n (q.detach i) L := hL.detach hi hAi
+  obtain ⟨-, -, -, -, d5, d6, d7, d8⟩ := detach_fields q i
   unfold Queue.enqueue
   dsimp only
-  have hL0 : QLL A n ⟨prev.set! i.toNat DISCONNECT, next.set! i.toNat DISCONNECT, stamps, first, last, stamp,
-      searchIdx, searchStamp⟩ L :=
-    hL.congr_get (fun j => by show (prev.set! i.toNat DISCONNECT).get! j = _; rw [← hpi]; exact set!_get!_same _ _ j)
-      (fun j => by show (next.set! i.toNat DISCONNECT).get! j = _; rw [← hni]; exact set!_get!_same _ _ j)
-      (by simp) (by simp) rfl rfl
   obtain ⟨e1, e2, e3, e4, e5, e6, e7, e8⟩ := enqueueLinks_stamps (A := A) (A' := A') hL0 hi31 hi hAi hA' hA''
-    hq.sorted hq.top hq.pos hisz (fun hm => hq.sstamp (qll_ne_disc hL hm))
-    (by rcases hs with e | e
+    (by unfold Queue.st; rw [d6]; exact hq.sorted) (by rw [d6, d7]; exact hq.top) (by rw [d6]; exact hq.pos)
+    (by rw [d6]; exact hisz) (fun hm => by rw [d5] at hm ⊢; rw [d8, d6]; exact hq.sstamp (qll_ne_disc hL hm))
+    (by rw [d5]; rcases hs with e | e
         · exact Or.inl e
-        · exact Or.inr (Or.inl e))
-  generalize ((⟨prev.set! i.toNat DISCONNECT, next.set! i.toNat DISCONNECT, stamps, first, last, stamp, searchIdx,
-    searchStamp⟩ : Queue).enqueueLinks i) = q3
-    at e1 e2 e3 e4 e5 e6 e7 e8 ⊢
-  simp only at e5 e6 e7
+        · exact Or.inr (Or.inl e)) hc
+  generalize (q.detach i).enqueueLinks i hc = q3 at e1 e2 e3 e4 e5 e6 e7 e8 ⊢
+  rw [d5] at e5 e6 e7
+  rw [d8] at e7
   cases b with
   | false =>
     rw [ite_eq_left (show (!false) = true from rfl)]
@@ -1111,6 +1101,69 @@ theorem QVA.enqueue {A A' : Nat → Bool} {n : Nat} {S : Nat → Bool} {stb : Bo
       rcases List.mem_append.mp hv with h' | h'
       · exact hq.dall hst hd v h'
       · simp at h'; rw [h']; exact hb.symm
+
+
+/-! ### Non-dependent forms
+
+The queue operations that may reassign the stamps take the fact that the `next` chain is finite.
+The proofs use non-dependent forms: they make the call when the fact holds (classically) and
+agree with the code for every proof of it (`enqueue_eqP`, `moveToFront_eqP`). -/
+
+open Classical in
+/-- `kissat_enqueue` when its precondition holds. -/
+noncomputable def enqueueP (q : Queue) (i : UInt32) (b : Bool) : Queue :=
+  if h : EnqueuePre (q.detach i) i then q.enqueue i b h else q
+
+theorem enqueue_eqP (q : Queue) (i : UInt32) (b : Bool) (h : EnqueuePre (q.detach i) i) :
+    q.enqueue i b h = q.enqueueP i b := by
+  unfold enqueueP; rw [dif_pos h]
+
+open Classical in
+/-- `kissat_move_to_front` when its precondition holds. -/
+noncomputable def moveToFrontP (q : Queue) (i : UInt32) (b : Bool) : Queue :=
+  if h : MoveToFrontPre q i b then q.moveToFront i b h else q
+
+theorem moveToFront_eqP (q : Queue) (i : UInt32) (b : Bool) (h : MoveToFrontPre q i b) :
+    q.moveToFront i b h = q.moveToFrontP i b := by
+  unfold moveToFrontP; rw [dif_pos h]
+
+theorem enqueueP_sizes (q : Queue) (i : UInt32) (b : Bool) :
+    (q.enqueueP i b).prev.size = q.prev.size ∧ (q.enqueueP i b).next.size = q.next.size := by
+  unfold enqueueP; split
+  · exact enqueue_sizes _ _ _ _
+  · exact ⟨rfl, rfl⟩
+
+theorem enqueueP_ssize (q : Queue) (i : UInt32) (b : Bool) : (q.enqueueP i b).stamps.size = q.stamps.size := by
+  unfold enqueueP; split
+  · exact enqueue_ssize _ _ _ _
+  · rfl
+
+theorem moveToFrontP_sizes (q : Queue) (i : UInt32) (b : Bool) :
+    (q.moveToFrontP i b).prev.size = q.prev.size ∧ (q.moveToFrontP i b).next.size = q.next.size := by
+  unfold moveToFrontP; split
+  · exact moveToFront_sizes _ _ _ _
+  · exact ⟨rfl, rfl⟩
+
+theorem moveToFrontP_ssize (q : Queue) (i : UInt32) (b : Bool) :
+    (q.moveToFrontP i b).stamps.size = q.stamps.size := by
+  unfold moveToFrontP; split
+  · exact moveToFront_ssize _ _ _ _
+  · rfl
+
+theorem moveToFrontP_ok {G : UInt32 → Prop} {q : Queue} (h : QOK G q) {i : UInt32} (hi : G i) (b : Bool) :
+    QOK G (q.moveToFrontP i b) := by
+  unfold moveToFrontP; split
+  · exact moveToFront_ok h hi b _
+  · exact h
+
+theorem QL.moveToFrontP {A : Nat → Bool} {n : Nat} {q : Queue} (h : QL A n q) {i : UInt32}
+    (hi : i.toNat < n) (hAi : A i.toNat = true) (b : Bool) : QL A n (q.moveToFrontP i b) := by
+  rw [← moveToFront_eqP q i b (h.moveToFrontPre hi hAi b)]; exact h.moveToFront hi hAi b _
+
+theorem QVA.moveToFrontP {A : Nat → Bool} {n : Nat} {S : Nat → Bool} {stb : Bool} {q : Queue}
+    (h : QVA A n S stb q) {i : UInt32} (hi : i.toNat < n) (hAi : A i.toNat = true) {b : Bool}
+    (hb : b = S i.toNat) : QVA A n S stb (q.moveToFrontP i b) := by
+  rw [← moveToFront_eqP q i b (h.ql.moveToFrontPre hi hAi b)]; exact h.moveToFront hi hAi hb _
 
 end Queue
 end LeanKissat

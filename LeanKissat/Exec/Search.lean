@@ -22,14 +22,14 @@ theorem classify_stable (s : Solver) : s.classify.stable = s.stable := by
   unfold classify; dsimp only; split <;> rfl
 
 theorem luckyIf_flagged {x : Solver} (hf : Flagged x) (b : Bool) :
-    (if b then x.lucky else (0, x)) = (0, x) := by
+    (if b then x.luckyP else (0, x)) = (0, x) := by
   split
   · exact lucky_flagged x hf
   · rfl
 
 theorem luckyIf_pre {Φ : (Nat → Bool) → Prop} {x : Solver} (hx : SearchInv Φ x) (hc : x.inconsistent = false)
     (h0 : x.level = 0) (hp : x.propagate = x.trailL.length) (hfr : x.firstReducible = INVALID_REF)
-    (b : Bool) {r : UInt32} {t : Solver} (e : (if b then x.lucky else (0, x)) = (r, t)) (hr : r = 0)
+    (b : Bool) {r : UInt32} {t : Solver} (e : (if b then x.luckyP else (0, x)) = (r, t)) (hr : r = 0)
     (hnf : ¬ Flagged t) : SearchInv Φ t ∧ t.inconsistent = false ∧ t.options = x.options ∧ t.stable = x.stable ∧
       t.level = 0 ∧ t.propagate = t.trailL.length ∧ t.firstReducible = INVALID_REF := by
   split at e
@@ -40,14 +40,50 @@ theorem luckyIf_pre {Φ : (Nat → Bool) → Prop} {x : Solver} (hx : SearchInv 
     · exact ⟨a1, a3 hc, a4, a5, a6, a7, a8.trans hfr⟩
   · cases e; exact ⟨hx, hc, rfl, rfl, h0, hp, hfr⟩
 
+/-- `kissat_lucky` when the option `b` is set (`luckyearly`, `luckylate`). -/
+def luckyIf (b : Bool) (s : Solver) (h : LuckyPre s) : UInt32 × Solver :=
+  if b then s.lucky h else (0, s)
+
+theorem luckyIf_eqP (b : Bool) (s : Solver) (h : LuckyPre s) :
+    luckyIf b s h = if b then s.luckyP else (0, s) := by
+  unfold luckyIf; rw [lucky_eqP]
+
+theorem luckyPre_early {s : Solver} (h : SearchPre s) : LuckyPre s := by
+  intro hi hf
+  obtain ⟨⟨Φ, hS⟩, -, h0, hp, hfr⟩ := h.1 (Flagged.of_bool (by simp [hf])) hi
+  exact luckyPre_of hS hp h0 hfr hi hf
+
+theorem luckyPre_late {P : Procedures LoopInv} (hpre : ∀ s, (P.preprocess s).1 = 0 ∧ Flagged (P.preprocess s).2)
+    {s : Solver} (h : SearchPre s) (hi : ¬ s.inconsistent = true)
+    {r1 : UInt32} {s1 : Solver} (h1 : (if s.options.luckyearly != 0 then s.luckyP else (0, s)) = (r1, s1))
+    (e1 : ¬ (r1 != 0) = true)
+    {r2 : UInt32} {s2 : Solver} (h2 : (if s1.options.preprocess != 0 && s1.options.probe != 0 &&
+      s1.options.preprocessprobe != 0 then P.preprocess s1 else (0, s1)) = (r2, s2)) : LuckyPre s2 := by
+  intro hc2 hf2
+  have hn2 : ¬ Flagged s2 := Flagged.of_bool (by simp [hf2])
+  have r1z : r1 = 0 := by simpa using e1
+  have hs12 : s2 = s1 := by
+    split at h2
+    · exact absurd (by have := (hpre s1).2; rw [h2] at this; exact this) hn2
+    · cases h2; rfl
+  subst hs12
+  have hn : ¬ Flagged s := by
+    intro f
+    rw [luckyIf_flagged f] at h1
+    cases h1; exact hn2 f
+  have hc : s.inconsistent = false := by simpa using hi
+  obtain ⟨⟨Φ, hS⟩, -, h0, hp, hfr⟩ := h.1 hn hc
+  obtain ⟨a1, -, -, -, a5, a6, a7⟩ := luckyIf_pre hS hc h0 hp hfr _ h1 r1z hn2
+  exact luckyPre_of a1 a6 a5 a7 hc2 hf2
+
 /-- The state at the start of the search loop satisfies the loop invariant (unless flagged). -/
 theorem search_loop_pre {P : Procedures LoopInv} (hpre : ∀ s, (P.preprocess s).1 = 0 ∧ Flagged (P.preprocess s).2)
     {s : Solver} (h : SearchPre s) (hi : ¬ s.inconsistent = true)
-    {r1 : UInt32} {s1 : Solver} (h1 : (if s.options.luckyearly != 0 then s.lucky else (0, s)) = (r1, s1))
+    {r1 : UInt32} {s1 : Solver} (h1 : (if s.options.luckyearly != 0 then s.luckyP else (0, s)) = (r1, s1))
     (e1 : ¬ (r1 != 0) = true)
     {r2 : UInt32} {s2 : Solver} (h2 : (if s1.options.preprocess != 0 && s1.options.probe != 0 &&
       s1.options.preprocessprobe != 0 then P.preprocess s1 else (0, s1)) = (r2, s2))
-    {r3 : UInt32} {s3 : Solver} (h3 : (if s2.options.luckylate != 0 then s2.lucky else (0, s2)) = (r3, s3))
+    {r3 : UInt32} {s3 : Solver} (h3 : (if s2.options.luckylate != 0 then s2.luckyP else (0, s2)) = (r3, s3))
     (e3 : ¬ (r3 != 0) = true) :
     ¬ Flagged s3.classify.startSearch → LoopInv s3.classify.startSearch := by
   intro hnf
@@ -83,20 +119,22 @@ def search (P : Procedures LoopInv) (hP : ∀ Φ, ProcsOK Φ P) (hG : ProcsProg 
     (hpre : ∀ s, (P.preprocess s).1 = 0 ∧ Flagged (P.preprocess s).2) (s : Solver) (h : SearchPre s) :
     UInt32 × Solver :=
   if hi : s.inconsistent then (20, s) else
-  match h1 : (if s.options.luckyearly != 0 then s.lucky else (0, s)) with
+  match h1 : luckyIf (s.options.luckyearly != 0) s (luckyPre_early h) with
   | (res, s1) =>
     if e1 : res != 0 then (res, s1) else
     match h2 : (if s1.options.preprocess != 0 && s1.options.probe != 0 && s1.options.preprocessprobe != 0 then
         P.preprocess s1 else (0, s1)) with
     | (res, s2) =>
       if res != 0 then (res, s2) else
-      match h3 : (if s2.options.luckylate != 0 then s2.lucky else (0, s2)) with
+      match h3 : luckyIf (s2.options.luckylate != 0) s2
+          (luckyPre_late hpre h hi ((luckyIf_eqP _ _ _).symm.trans h1) e1 h2) with
       | (res, s3) =>
         if e3 : res != 0 then (res, s3) else
         let s4 := s3.classify
         if s4.searching then
           let s5 := s4.startSearch
-          match searchLoopN P hP hG s5 (search_loop_pre hpre h hi h1 e1 h2 h3 e3) with
+          match searchLoopN P hP hG s5 (search_loop_pre hpre h hi ((luckyIf_eqP _ _ _).symm.trans h1) e1 h2
+              ((luckyIf_eqP _ _ _).symm.trans h3) e3) with
           | (r, s') => (r, s'.stopSearch)
         else (0, s4)
 
@@ -114,7 +152,7 @@ theorem search_flagged {P : Procedures LoopInv} (hP : ∀ Φ, ProcsOK Φ P) (hG 
   · rename_i e; rw [hi] at e; exact absurd e (by simp)
   split
   rename_i res s1 h1
-  rw [luckyIf_flagged hf] at h1
+  rw [luckyIf_eqP, luckyIf_flagged hf] at h1
   cases h1
   split
   · rename_i e; exact absurd e (by simp)
@@ -130,7 +168,7 @@ theorem search_flagged {P : Procedures LoopInv} (hP : ∀ Φ, ProcsOK Φ P) (hG 
   · rename_i e; exact absurd e (by simp)
   split
   rename_i res s3 h3
-  rw [luckyIf_flagged hf2] at h3
+  rw [luckyIf_eqP, luckyIf_flagged hf2] at h3
   cases h3
   split
   · rename_i e; exact absurd e (by simp)
@@ -157,7 +195,7 @@ theorem kissatSearch_spec {Φ : (Nat → Bool) → Prop} {P : Procedures LoopInv
   rename_i hi
   have hi' : s.inconsistent = false := by simpa using hi
   have hfr : s.firstReducible = INVALID_REF := (h.1 (fun hf => hfs ⟨hf, hi'⟩) hi').2.2.2.2
-  have L1 : LuckyOut Φ s (if s.options.luckyearly != 0 then s.lucky else (0, s)) := by
+  have L1 : LuckyOut Φ s (if s.options.luckyearly != 0 then s.luckyP else (0, s)) := by
     by_cases hf : Flagged s
     · rw [luckyIf_flagged hf]; exact ⟨fun e => by simp at e, fun e => by simp at e, fun _ => Or.inl hf⟩
     obtain ⟨-, -, h0, hp, hfr⟩ := h.1 hf hi'
@@ -166,6 +204,7 @@ theorem kissatSearch_spec {Φ : (Nat → Bool) → Prop} {P : Procedures LoopInv
     · exact ⟨fun e => by simp at e, fun e => by simp at e, fun _ => Or.inr ⟨hS, IMono.refl _, id, rfl, rfl, h0, hp, rfl⟩⟩
   split
   rename_i r1 s1 h1
+  rw [luckyIf_eqP] at h1
   rw [h1] at L1
   obtain ⟨a1, a2, a3⟩ := L1
   dsimp only at a1 a2 a3
@@ -193,7 +232,7 @@ theorem kissatSearch_spec {Φ : (Nat → Bool) → Prop} {P : Procedures LoopInv
   subst b1
   split
   · rename_i e; exact absurd e (by simp)
-  have L3 : LuckyOut Φ s (if s2.options.luckylate != 0 then s2.lucky else (0, s2)) := by
+  have L3 : LuckyOut Φ s (if s2.options.luckylate != 0 then s2.luckyP else (0, s2)) := by
     rcases G2 with hf | ⟨g1, g2, g3, g4, g5, g6, g7, g8⟩
     · rw [luckyIf_flagged hf]; exact ⟨fun e => by simp at e, fun e => by simp at e, fun _ => Or.inl hf⟩
     · split
@@ -206,6 +245,7 @@ theorem kissatSearch_spec {Φ : (Nat → Bool) → Prop} {P : Procedures LoopInv
           fun _ => Or.inr ⟨g1, g2, fun _ => g3, g4, g5, g6, g7, g8.trans hfr.symm⟩⟩
   split
   rename_i r3 s3 h3
+  rw [luckyIf_eqP] at h3
   rw [h3] at L3
   obtain ⟨c1, c2, c3⟩ := L3
   dsimp only at c1 c2 c3

@@ -93,8 +93,17 @@ theorem Flagged.of_bool {s : Solver} (hf : ¬ (s.overflowed || s.outOfResources 
     ¬ Flagged s := by
   unfold Flagged; intro h; apply hf; rcases h with h | h | h <;> simp [h]
 
+/-- The bumps of the conflict analysis after a propagation conflict get the queue invariant. -/
+theorem anaPre_loop {s s1 : Solver} {c : CRef} (h : LoopInv s) (hp : s.searchPropagate = (s1, some c)) :
+    AnaPre s1 c := by
+  obtain ⟨⟨Φ, hS⟩, _, _⟩ := h
+  have sp := searchProp_spec hS
+  rw [hp] at sp
+  obtain ⟨b1, -, -, -, -, b6, -⟩ := sp.2.2 c rfl
+  exact anaPre_of b1 b6
+
 theorem inv_after_analyze {s s1 s2 : Solver} {c : CRef} (h : LoopInv s)
-    (hp : s.searchPropagate = (s1, some c)) (ha : s1.analyze c = (0, s2))
+    (hp : s.searchPropagate = (s1, some c)) (ha : s1.analyzeP c = (0, s2))
     (hf : ¬ (s2.overflowed || s2.outOfResources || s2.notPorted) = true) : LoopInv s2 := by
   obtain ⟨⟨Φ, hS⟩, _, o, ho⟩ := h
   have sp := searchProp_spec hS
@@ -681,13 +690,14 @@ def searchLoopN (P : Procedures LoopInv) (hP : ∀ Φ, ProcsOK Φ P) (hG : Procs
   | (s1, some c) =>
     -- documented change: `CONFLICTS` wraps around past `2^64` (C keeps running)
     if hw : s1.nConflicts < s.nConflicts then (0, { s1 with overflowed := true }) else
-    match ha : s1.analyze c with
+    match ha : s1.analyze c (anaPre_loop (h (Flagged.of_bool hfl)) hp) with
     | (res, s2) =>
       if hr : res != 0 then (res, s2)
       else if hf : s2.overflowed || s2.outOfResources || s2.notPorted then (0, s2)
       -- documented change: `CONFLICTS` wraps around past `2^64` (C keeps running)
       else if hw2 : s2.nConflicts < s1.nConflicts then (0, { s2 with overflowed := true })
       else searchLoopN P hP hG s2 (fun _ => inv_after_analyze (h (Flagged.of_bool hfl)) hp (by
+        rw [← analyze_eqP _ _ (anaPre_loop (h (Flagged.of_bool hfl)) hp)]
         simpa using ha.trans (by simp only [bne_iff_ne, ne_eq, Decidable.not_not] at hr; rw [hr])) hf)
   | (s1, none) =>
     match hn : searchStepNone P s1 (prop_none_inv (h (Flagged.of_bool hfl)) hp).1 with
@@ -737,6 +747,7 @@ theorem searchLoopN_spec {P : Procedures LoopInv} (hP : ∀ Φ, ProcsOK Φ P) (h
   | case3 s h hfl s1 c hp hw res s2 ha hr =>
     intro Φ hS hi
     have := stepSome_spec hS hp
+    rw [analyze_eqP] at ha
     rw [ha] at this
     dsimp only at this
     rw [ite_eq_left hr] at this
@@ -744,6 +755,7 @@ theorem searchLoopN_spec {P : Procedures LoopInv} (hP : ∀ Φ, ProcsOK Φ P) (h
   | case6 s h hfl s1 c hp hw res s2 ha hr hf hw2 ih =>
     intro Φ hS hi
     have := stepSome_spec hS hp
+    rw [analyze_eqP] at ha
     rw [ha] at this
     dsimp only at this
     rw [ite_eq_right hr] at this

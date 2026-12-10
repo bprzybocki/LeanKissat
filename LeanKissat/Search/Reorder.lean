@@ -110,17 +110,34 @@ def sortActiveVariablesByWeight (s : Solver) (weights : FloatArray) : U32Vec := 
     let q := s.queue
     return Sorting.sortU32 (lessFocusedOrder q weights) sorted
 
-/-- Port of `reorder_focused` (reorder.c). INC (reordered_focused): STATISTIC. -/
-def reorderFocused (s : Solver) : Solver := Id.run do
-  let weights := s.computeWeights
-  let sorted := s.sortActiveVariablesByWeight weights
-  let mut q := s.queue
-  let s := { s with queue := {} }
-  for i in [0:sorted.size] do
+/-- The moves of `reorder_focused` (reorder.c) from position `i` of the sorted variables. Moving
+  needs the queue invariant (`Queue.QL`), which each move keeps, and the sorted variables to be
+  active. -/
+def reorderMoves (s : Solver) (hb : ∀ v, ((s.flags.get! v &&& VarFlags.active) != 0) = true → v < s.vars.toNat)
+    (sorted : U32Vec) (hs : ∀ i < sorted.size, s.isActive (sorted.get! i) = true) (i : Nat) (q : Queue)
+    (hq : Queue.QL (fun v => (s.flags.get! v &&& VarFlags.active) != 0) s.vars.toNat q) : Queue :=
+  if hi : i < sorted.size then
     let idx := sorted.get! i
     let assigned := s.value (LIT idx) != 0
-    q := q.moveToFront idx assigned
-  return { s with queue := q }
+    s.reorderMoves hb sorted hs (i + 1)
+      (q.moveToFront idx assigned (hq.moveToFrontPre (hb _ (hs i hi)) (hs i hi) _))
+      (hq.moveToFront (hb _ (hs i hi)) (hs i hi) _ _)
+  else q
+termination_by sorted.size - i
+
+/-- The precondition of `reorder_focused`: the queue invariant, and the sorted variables are
+  active (`sort_active_variables_by_weight`). -/
+abbrev ReorderPre (s : Solver) : Prop :=
+  QueueOK s ∧ ∀ i < (s.sortActiveVariablesByWeight s.computeWeights).size,
+    s.isActive ((s.sortActiveVariablesByWeight s.computeWeights).get! i) = true
+
+/-- Port of `reorder_focused` (reorder.c). INC (reordered_focused): STATISTIC. -/
+def reorderFocused (s : Solver) (h : ReorderPre s) : Solver :=
+  let weights := s.computeWeights
+  let sorted := s.sortActiveVariablesByWeight weights
+  let q := s.queue
+  let s' := { s with queue := {} }
+  { s' with queue := s'.reorderMoves h.1.2 sorted h.2 0 q h.1.1 }
 
 /-- Port of `reorder_stable` (reorder.c). INC (reordered_stable): STATISTIC. -/
 def reorderStable (s : Solver) : Solver := Id.run do
@@ -138,10 +155,14 @@ def reorderStable (s : Solver) : Solver := Id.run do
     h := h.update idx newScore
   return { s with scores := h }
 
+/-- The precondition of `kissat_reorder`: `ReorderPre` in focused mode. -/
+abbrev ReorderAt (s : Solver) : Prop :=
+  (INC! s reordered).stable = false → ReorderPre (INC! s reordered)
+
 /-- Port of `kissat_reorder` (reorder.c). -/
-def reorder (s : Solver) : Solver :=
-  let s := INC! s reordered
-  let s := if s.stable then s.reorderStable else s.reorderFocused
+def reorder (s : Solver) (h : ReorderAt s) : Solver :=
+  let t := INC! s reordered
+  let s := if hs : t.stable then t.reorderStable else t.reorderFocused (h (by simpa using hs))
   -- UPDATE_CONFLICT_LIMIT (reorder, reordered, LINEAR, false)
   if s.inconsistent then s else
   let delta := s.updateConflictLimitDelta s.options.reorderint s.stats.reordered kLinear false

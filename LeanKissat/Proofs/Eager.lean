@@ -900,6 +900,88 @@ theorem LOut.insertLL {Φ : (Nat → Bool) → Prop} {s t : Solver} {r : Ref} (h
     fun hx => hx.congr (s := t) hS.arena hS.watches (by rw [insertLastLearned_eq])⟩
   unfold InvS; rw [hS.invSAt, hS.propagate]; exact h.invS c ((hS.inDB c).mp hc)
 
+theorem qkey_markRemovedLiteral (s : Solver) (lit : Lit) : QKey (s.markRemovedLiteral lit) = QKey s := by
+  have h1 := actF_markRemovedLiteral s lit
+  have h2 : (s.markRemovedLiteral lit).queue = s.queue := by
+    unfold markRemovedLiteral; dsimp only; split
+    · rfl
+    · split <;> rfl
+  have h3 : (s.markRemovedLiteral lit).vars = s.vars := by
+    unfold markRemovedLiteral; dsimp only; split
+    · rfl
+    · split <;> rfl
+  unfold QKey; rw [h1, h2, h3]
+
+theorem qkey_markRemovedLiterals (L : List Lit) : ∀ s : Solver, QKey (L.foldl markRemovedLiteral s) = QKey s := by
+  induction L with
+  | nil => intro s; rfl
+  | cons x xs ih => intro s; rw [List.foldl_cons, ih, qkey_markRemovedLiteral]
+
+theorem markClauseAsGarbage_qkey (s : Solver) (r : Ref) : QKey (s.markClauseAsGarbage r) = QKey s := by
+  have k2 : ∀ u : Solver, (if !s.arena.redundant r then s.markRemovedLiterals (s.arena.lits r) else s) = u →
+      QKey u = QKey s := by
+    intro u hu; subst hu
+    split
+    · unfold markRemovedLiterals; rw [← Array.foldl_toList]; exact qkey_markRemovedLiterals _ _
+    · rfl
+  unfold markClauseAsGarbage decClause
+  obtain ⟨u, hu⟩ : ∃ u, (if !s.arena.redundant r then s.markRemovedLiterals (s.arena.lits r) else s) = u := ⟨_, rfl⟩
+  have := k2 u hu
+  simp only [hu]
+  split
+  · exact this
+  · split <;> exact this
+
+/-- The fields of `QKey` agree with those of `t0`. -/
+def EKey (t0 y : Solver) : Prop := actF y.flags = actF t0.flags ∧ y.vars = t0.vars ∧ y.queue = t0.queue
+
+theorem eager_qkey (t0 : Solver) : QKey t0.eagerlySubsumeLastLearned = QKey t0 := by
+  let F : Solver → Prop := EKey t0
+  suffices h : EKey t0 t0.eagerlySubsumeLastLearned by unfold QKey; rw [h.1, h.2.1, h.2.2]
+  unfold eagerlySubsumeLastLearned
+  dsimp only [Id.run]
+  refine id_bind_inv (P := F) (Q := F) ?_ ?_
+  · apply forIn_range_inv F _ _ ?_ _ ⟨rfl, rfl, rfl⟩
+    intro _ u hu; exact hu
+  intro x hx
+  refine id_bind_inv (P := F) (Q := fun r : Solver × Nat => F r.1) ?_ ?_
+  · apply forIn_range_inv (fun r : Solver × Nat => F r.1) _ _ ?_ _ (by exact hx)
+    intro i ⟨t, k⟩ ht
+    dsimp only
+    split
+    · exact ht
+    split
+    · exact ht
+    split
+    · exact ht
+    split
+    · exact ht
+    refine id_bind_inv (P := fun (y : ForInStep (Solver × Nat)) => F (ForInStep.value y).1)
+      (Q := fun _ => True) trivial ?_
+    intro _ _
+    split
+    · exact ht
+    · have g := markClauseAsGarbage_qkey t t.lastLearned[i]!
+      simp only [QKey, Prod.mk.injEq] at g
+      show EKey t0 (t.markClauseAsGarbage t.lastLearned[i]!)
+      exact ⟨g.1.trans ht.1, g.2.1.trans ht.2.1, g.2.2.trans ht.2.2⟩
+  intro r hr
+  obtain ⟨t2, k⟩ := r
+  dsimp only at hr ⊢
+  refine id_bind_inv (P := F) (Q := F) ?_ ?_
+  · apply forIn_range_inv F _ _ ?_ _ (by exact hr)
+    intro _ u hu; exact hu
+  intro y hy
+  split
+  · rw [flushLastLearned_eq]; exact hy
+  · exact hy
+
+theorem insertLastLearned_qkey (s : Solver) (r : Ref) : QKey (s.insertLastLearned r) = QKey s := by
+  rw [insertLastLearned_eq]; rfl
+
+theorem QPres.quiet {s s1 t : Solver} (hq : Quiet s1 s) (h : QPres s1 t) : QPres s t :=
+  fun hcl ha => h (fun y hy => by rw [hq.act]; rw [hq.clause] at hy; exact hcl y hy) (ActInv.of_key hq.actKey ha)
+
 /-- The size dispatch of `learnClause`. -/
 theorem learnClause_key {Φ : (Nat → Bool) → Prop} {s1 : Solver} {P : Nat} (hp1 : LPre Φ s1 P) (hsh1 : LShape s1)
     (g : UInt32) :
@@ -962,8 +1044,8 @@ theorem learnClause_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {P : Nat} (
   by_cases hes : s.options.eagersubsume = 0
   · rw [ite_eq_right (by simp [hes])]
     rcases key with k | k | ⟨k, _⟩
-    · exact Or.inl k
-    · exact Or.inr (Or.inl k)
+    · exact Or.inl ⟨k.1, k.2.quiet hq⟩
+    · exact Or.inr (Or.inl ⟨k.1, k.2.quiet hq⟩)
     · exact Or.inr (Or.inr (k.trans_quiet hq))
   rw [ite_eq_left (by simpa using hes)]
   have hf : ((if ref != INVALID_REF then t.eagerlySubsumeLastLearned.insertLastLearned ref
@@ -974,9 +1056,14 @@ theorem learnClause_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {P : Nat} (
     split
     · rw [(insertLastLearned_flags _ _).1, (insertLastLearned_flags _ _).2]; exact this
     · exact this
+  have hk : QKey (if ref != INVALID_REF then t.eagerlySubsumeLastLearned.insertLastLearned ref
+      else t.eagerlySubsumeLastLearned) = QKey t := by
+    split
+    · rw [insertLastLearned_qkey, eager_qkey]
+    · exact eager_qkey t
   rcases key with k | k | ⟨k, hu⟩
-  · exact Or.inl (by rw [hf.1]; exact k)
-  · exact Or.inr (Or.inl (by rw [hf.2]; exact k))
+  · exact Or.inl ⟨by rw [hf.1]; exact k.1, QPres.quiet hq (fun hcl ha => QueueOK.of_key hk (k.2 hcl ha))⟩
+  · exact Or.inr (Or.inl ⟨by rw [hf.2]; exact k.1, QPres.quiet hq (fun hcl ha => QueueOK.of_key hk (k.2 hcl ha))⟩)
   have hl : LLOK t := k.ll hp1.ll
   have E := eager_spec k.inv k.invS (hp1.marks.congr k.marks (Flg.vars (flg_of_anaRest k.rest))) hl hu
   have k2 := k.trans_eout E

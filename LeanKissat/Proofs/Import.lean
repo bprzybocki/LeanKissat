@@ -450,39 +450,6 @@ theorem markRemovedLiteral_flags (s : Solver) (lit : Lit) :
       · exact h
   · exact ⟨AFr.refl _, rfl, fun _ _ => rfl, id⟩
 
-theorem or_active (w b : UInt32) (h : (w &&& VarFlags.active != 0) = true) :
-    ((w ||| b) &&& VarFlags.active != 0) = true := by
-  simp only [bne_iff_ne, ne_eq] at *; intro e; apply h; revert e; unfold VarFlags.active; bv_k
-
-theorem markFlagBit_get (p : U32Vec × Counters) (i : Nat) (bit : UInt32) (c : Nat) (j : Nat) :
-    ((markFlagBit p i bit c).1.get! j = p.1.get! j ∨ j = i) ∧
-    ((p.1.get! i &&& VarFlags.active != 0) = true → ((markFlagBit p i bit c).1.get! i &&& VarFlags.active != 0) = true) := by
-  unfold markFlagBit
-  split
-  · constructor
-    · by_cases hj : j = i
-      · exact Or.inr hj
-      · left; exact U32Vec.get!_set!_ne _ _ _ _ (Ne.symm hj)
-    · intro h; dsimp only; rw [U32Vec.get!_set!]; split
-      · exact or_active _ _ h
-      · exact h
-  · exact ⟨Or.inl rfl, id⟩
-
-theorem markAddedFlags_get (flags : U32Vec) (stats : Counters) (lit : Lit) (j : Nat) :
-    ((markAddedFlags flags stats lit).1.get! j = flags.get! j ∨ j = (IDX lit).toNat) ∧
-    ((flags.get! (IDX lit).toNat &&& VarFlags.active != 0) = true →
-      ((markAddedFlags flags stats lit).1.get! (IDX lit).toNat &&& VarFlags.active != 0) = true) := by
-  unfold markAddedFlags
-  dsimp only
-  obtain ⟨a1, a2⟩ := markFlagBit_get (flags, stats) (IDX lit).toNat VarFlags.subsume Counters.idx_variables_subsume j
-  generalize markFlagBit (flags, stats) (IDX lit).toNat VarFlags.subsume Counters.idx_variables_subsume = p at a1 a2
-  obtain ⟨b1, b2⟩ := markFlagBit_get p (IDX lit).toNat
-    ((1 : UInt32) <<< (if NEGATED lit then (1 : UInt32) else 0) <<< VarFlags.factorShift) Counters.idx_literals_factor j
-  refine ⟨?_, fun h => b2 (a2 h)⟩
-  rcases b1 with e | e
-  · rw [e]; exact a1
-  · exact Or.inr e
-
 theorem markAddedLiteral_flags (s : Solver) (lit : Lit) :
     AFr (s.markAddedLiteral lit) s ∧ (s.markAddedLiteral lit).asg.unassigned = s.asg.unassigned ∧
     (∀ j, j ≠ (IDX lit).toNat → (s.markAddedLiteral lit).flags.get! j = s.flags.get! j) ∧
@@ -498,12 +465,12 @@ theorem IDX_LIT' (idx : UInt32) (h : idx.toNat < 2 ^ 31) : IDX (LIT idx) = idx :
   UInt32.toNat_inj.mp (IDX_LIT_toNat idx h)
 
 theorem activateCore_spec (s : Solver) (idx : UInt32) (hfs : idx.toNat < s.flags.size) :
-    AFr (s.activateCore idx) s ∧ (s.activateCore idx).asg.unassigned = s.asg.unassigned + 1 ∧
-    (s.activateCore idx).isActive idx = true ∧
-    (∀ j, j ≠ idx.toNat → (s.activateCore idx).flags.get! j = s.flags.get! j) := by
-  have hf : (s.activateCore idx).flags = (s.setVarFlag idx VarFlags.active true).flags := rfl
-  have ha : AFr (s.activateCore idx) s := by afr_rfl
-  have hu : (s.activateCore idx).asg.unassigned = s.asg.unassigned + 1 := rfl
+    AFr (s.activateCoreP idx) s ∧ (s.activateCoreP idx).asg.unassigned = s.asg.unassigned + 1 ∧
+    (s.activateCoreP idx).isActive idx = true ∧
+    (∀ j, j ≠ idx.toNat → (s.activateCoreP idx).flags.get! j = s.flags.get! j) := by
+  have hf : (s.activateCoreP idx).flags = (s.setVarFlag idx VarFlags.active true).flags := rfl
+  have ha : AFr (s.activateCoreP idx) s := by afr_rfl
+  have hu : (s.activateCoreP idx).asg.unassigned = s.asg.unassigned + 1 := rfl
   refine ⟨ha, hu, ?_, fun j hj => ?_⟩
   · unfold isActive varFlags; rw [hf]; simp only [setVarFlag, varFlags, ite_true]
     rw [U32Vec.get!_set!]; split
@@ -513,17 +480,17 @@ theorem activateCore_spec (s : Solver) (idx : UInt32) (hfs : idx.toNat < s.flags
 
 theorem activateLiteral_spec (s : Solver) (idx : UInt32) (hidx : idx.toNat < 2 ^ 31)
     (hfs : idx.toNat < s.flags.size) (hna : s.isActive idx = false) :
-    AFr (s.activateLiteral (LIT idx)) s ∧
-    (s.activateLiteral (LIT idx)).asg.unassigned = s.asg.unassigned + 1 ∧
-    (s.activateLiteral (LIT idx)).isActive idx = true ∧
-    (∀ j, j ≠ idx.toNat → (s.activateLiteral (LIT idx)).flags.get! j = s.flags.get! j) := by
+    AFr (s.activateLiteralP (LIT idx)) s ∧
+    (s.activateLiteralP (LIT idx)).asg.unassigned = s.asg.unassigned + 1 ∧
+    (s.activateLiteralP (LIT idx)).isActive idx = true ∧
+    (∀ j, j ≠ idx.toNat → (s.activateLiteralP (LIT idx)).flags.get! j = s.flags.get! j) := by
   have hI := IDX_LIT' idx hidx
-  unfold activateLiteral
+  unfold activateLiteralP
   rw [hI, ite_eq_right (by simp [hna])]
   have hS : IDX (STRIP (LIT idx)) = idx := by
     unfold STRIP; rw [show LIT idx &&& ~~~1 = LIT idx by unfold LIT; bv_k]; exact hI
   obtain ⟨h1, h2, h3, h4⟩ := activateCore_spec s idx hfs
-  generalize s.activateCore idx = X at h1 h2 h3 h4
+  generalize s.activateCoreP idx = X at h1 h2 h3 h4
   obtain ⟨r1, r2, r3, r4⟩ := markRemovedLiteral_flags X (STRIP (LIT idx))
   obtain ⟨q1, q2, q3, q4⟩ := markAddedLiteral_flags (X.markRemovedLiteral (STRIP (LIT idx))) (STRIP (LIT idx))
   rw [hS] at r3 r4 q3 q4
@@ -543,28 +510,28 @@ theorem hq_markRemovedLiteral (s : Solver) (lit : Lit) :
 theorem activateCore_dec {s : Solver} {n : Nat} (idx : UInt32) (hn : n < 2 ^ 30) (hi : idx.toNat < n)
     (hfs : idx.toNat < s.flags.size) (hna : actF s.flags idx.toNat = false) (hu : asgF s.asg idx.toNat = false)
     (hd : DecF s.flags s.asg n s.queue s.scores s.stable) :
-    DecF (s.activateCore idx).flags (s.activateCore idx).asg n (s.activateCore idx).queue
-      (s.activateCore idx).scores (s.activateCore idx).stable := by
+    DecF (s.activateCoreP idx).flags (s.activateCoreP idx).asg n (s.activateCoreP idx).queue
+      (s.activateCoreP idx).scores (s.activateCoreP idx).stable := by
   obtain ⟨_, _, h3, h4⟩ := activateCore_spec s idx hfs
-  have hact : ∀ v, actF (s.activateCore idx).flags v = (actF s.flags v || v == idx.toNat) := by
+  have hact : ∀ v, actF (s.activateCoreP idx).flags v = (actF s.flags v || v == idx.toNat) := by
     intro v
     by_cases e : v = idx.toNat
     · subst e
-      have : actF (s.activateCore idx).flags idx.toNat = true := h3
+      have : actF (s.activateCoreP idx).flags idx.toNat = true := h3
       rw [this]; simp
     · have := h4 v e; unfold actF; rw [this]; simp [e]
-  have hval : (s.activateCore idx).asg.values = s.asg.values := rfl
-  have hA : ∀ v, asgF (s.activateCore idx).asg v = asgF s.asg v := fun v => by unfold asgF; rw [hval]
-  have hN : ∀ v, nvF (s.activateCore idx).flags (s.activateCore idx).asg v =
+  have hval : (s.activateCoreP idx).asg.values = s.asg.values := rfl
+  have hA : ∀ v, asgF (s.activateCoreP idx).asg v = asgF s.asg v := fun v => by unfold asgF; rw [hval]
+  have hN : ∀ v, nvF (s.activateCoreP idx).flags (s.activateCoreP idx).asg v =
       (nvF s.flags s.asg v && v != idx.toNat) := by
     intro v; unfold nvF; rw [hact, hA]
     cases actF s.flags v <;> cases asgF s.asg v <;> cases h : (v == idx.toNat) <;> simp [bne, h]
   have hlit : (LIT idx).toNat = 2 * idx.toNat := LIT_toNat' idx (by omega)
   have hv0 : s.asg.values.get! (LIT idx).toNat = 0 := by
     rw [hlit]; unfold asgF at hu; simpa using hu
-  have hG : ∀ x : UInt32, goodV s.flags s.asg n x → goodV (s.activateCore idx).flags (s.activateCore idx).asg n x := by
+  have hG : ∀ x : UInt32, goodV s.flags s.asg n x → goodV (s.activateCoreP idx).flags (s.activateCoreP idx).asg n x := by
     intro x ⟨h1, h2⟩; refine ⟨h1, ?_⟩; rw [hN, h2]; rfl
-  have hG' : ∀ x : UInt32, goodV (s.activateCore idx).flags (s.activateCore idx).asg n x →
+  have hG' : ∀ x : UInt32, goodV (s.activateCoreP idx).flags (s.activateCoreP idx).asg n x →
       goodV s.flags s.asg n x ∨ x = idx := by
     intro x ⟨h1, h2⟩
     by_cases e : x = idx
@@ -572,17 +539,19 @@ theorem activateCore_dec {s : Solver} {n : Nat} (idx : UInt32) (hn : n < 2 ^ 30)
     · left; refine ⟨h1, ?_⟩
       have e' : x.toNat ≠ idx.toNat := fun h => e (UInt32.toNat_inj.mp h)
       rw [hN] at h2; simpa [e'] using h2
-  have hgi : goodV (s.activateCore idx).flags (s.activateCore idx).asg n idx := ⟨hi, by rw [hN]; simp⟩
-  have eQ : (s.activateCore idx).queue = s.queue.enqueue idx (s.asg.values.get! (LIT idx).toNat != 0) := rfl
-  obtain ⟨sc, eH⟩ : ∃ sc, (s.activateCore idx).scores =
+  have hgi : goodV (s.activateCoreP idx).flags (s.activateCoreP idx).asg n idx := ⟨hi, by rw [hN]; simp⟩
+  have hpre : Queue.EnqueuePre (s.queue.detach idx) idx := hd.ql.enqueuePre (by omega) hi hna
+  have eQ : (s.activateCoreP idx).queue = s.queue.enqueue idx (s.asg.values.get! (LIT idx).toNat != 0) hpre := by
+    rw [Queue.enqueue_eqP]; rfl
+  obtain ⟨sc, eH⟩ : ∃ sc, (s.activateCoreP idx).scores =
       (if (s.stable && s.asg.values.get! (LIT idx).toNat == 0) = true then (s.scores.update idx sc).push idx
         else s.scores.update idx sc) := ⟨_, rfl⟩
-  have eS : (s.activateCore idx).stable = s.stable := rfl
+  have eS : (s.activateCoreP idx).stable = s.stable := rfl
   have hq := Queue.enqueue_ok hd.queue hG hG' hgi ⟨by have := hd.qsize.1; omega, by have := hd.qsize.2; omega⟩
-    (s.asg.values.get! (LIT idx).toNat != 0)
-  obtain ⟨es1, es2⟩ := Queue.enqueue_sizes s.queue idx (s.asg.values.get! (LIT idx).toNat != 0)
-  have hqs : n ≤ (s.queue.enqueue idx (s.asg.values.get! (LIT idx).toNat != 0)).prev.size ∧
-      n ≤ (s.queue.enqueue idx (s.asg.values.get! (LIT idx).toNat != 0)).next.size :=
+    (s.asg.values.get! (LIT idx).toNat != 0) hpre
+  obtain ⟨es1, es2⟩ := Queue.enqueue_sizes s.queue idx (s.asg.values.get! (LIT idx).toNat != 0) hpre
+  have hqs : n ≤ (s.queue.enqueue idx (s.asg.values.get! (LIT idx).toNat != 0) hpre).prev.size ∧
+      n ≤ (s.queue.enqueue idx (s.asg.values.get! (LIT idx).toNat != 0) hpre).next.size :=
     ⟨by rw [es1]; exact hd.qsize.1, by rw [es2]; exact hd.qsize.2⟩
   obtain ⟨u1, u2, _, _, _, u6, u7⟩ := Heap.update_spec s.scores hd.wf idx sc (by have := hd.hsize; omega)
   have hvars := hd.hvars
@@ -591,12 +560,12 @@ theorem activateCore_dec {s : Solver} {n : Nat} (idx : UInt32) (hn : n < 2 ^ 30)
     cases e : s.scores.cont idx.toNat
     · rfl
     · exfalso; have := (hd.sound _ e).2; unfold nvF at this; rw [hu, hna] at this; simp at this
-  have hql : Queue.QVA (actF (s.activateCore idx).flags) n (asgF (s.activateCore idx).asg) s.stable
-      (s.queue.enqueue idx (s.asg.values.get! (LIT idx).toNat != 0)) := by
-    have e : asgF (s.activateCore idx).asg = asgF s.asg := funext hA
+  have hql : Queue.QVA (actF (s.activateCoreP idx).flags) n (asgF (s.activateCoreP idx).asg) s.stable
+      (s.queue.enqueue idx (s.asg.values.get! (LIT idx).toNat != 0) hpre) := by
+    have e : asgF (s.activateCoreP idx).asg = asgF s.asg := funext hA
     rw [e]
     exact hd.vq.enqueue (by omega) hi hna (by rw [hact]; simp) (fun j hj => by rw [hact]; simp [hj])
-      (by have := hd.ssize; have := hd.qsize.1; omega) (by rw [hlit]; rfl)
+      (by have := hd.ssize; have := hd.qsize.1; omega) (by rw [hlit]; rfl) hpre
   rw [eQ, eH, eS]
   by_cases hc : (s.stable && s.asg.values.get! (LIT idx).toNat == 0) = true
   · rw [ite_eq_left hc]
@@ -633,16 +602,16 @@ theorem activateCore_dec {s : Solver} {n : Nat} (idx : UInt32) (hn : n < 2 ^ 30)
 theorem activateLiteral_dec {s : Solver} {n : Nat} (lit : Lit) (hn : n < 2 ^ 30) (hi : (IDX lit).toNat < n)
     (hfs : (IDX lit).toNat < s.flags.size) (hu : asgF s.asg (IDX lit).toNat = false)
     (hd : DecF s.flags s.asg n s.queue s.scores s.stable) :
-    DecF (s.activateLiteral lit).flags (s.activateLiteral lit).asg n (s.activateLiteral lit).queue
-      (s.activateLiteral lit).scores (s.activateLiteral lit).stable := by
-  unfold activateLiteral
+    DecF (s.activateLiteralP lit).flags (s.activateLiteralP lit).asg n (s.activateLiteralP lit).queue
+      (s.activateLiteralP lit).scores (s.activateLiteralP lit).stable := by
+  unfold activateLiteralP
   dsimp only
   split
   · exact hd
   · rename_i hna
     have hna' : actF s.flags (IDX lit).toNat = false := by simpa [isActive, varFlags, actF] using hna
     have h1 := activateCore_dec (IDX lit) hn hi hfs hna' hu hd
-    generalize s.activateCore (IDX lit) = X at h1
+    generalize s.activateCoreP (IDX lit) = X at h1
     obtain ⟨r1, -, -, -⟩ := markRemovedLiteral_flags X (STRIP lit)
     have r2 := actF_markRemovedLiteral X (STRIP lit)
     obtain ⟨r3, r4, r5⟩ := hq_markRemovedLiteral X (STRIP lit)
@@ -656,12 +625,12 @@ theorem activateLiteral_dec {s : Solver} {n : Nat} (lit : Lit) (hn : n < 2 ^ 30)
     obtain ⟨q3, q4, q5⟩ := hq_markAddedLiteral Y (STRIP lit)
     rw [q3, q4, q5]; exact h2.of_vals q2 q1.values
 
-theorem activateLiteral_flagsSize (s : Solver) (lit : Lit) : (s.activateLiteral lit).flags.size = s.flags.size := by
-  unfold activateLiteral
+theorem activateLiteral_flagsSize (s : Solver) (lit : Lit) : (s.activateLiteralP lit).flags.size = s.flags.size := by
+  unfold activateLiteralP
   dsimp only
   split
   · rfl
-  · have h1 : (s.activateCore (IDX lit)).flags.size = s.flags.size := by
+  · have h1 : (s.activateCoreP (IDX lit)).flags.size = s.flags.size := by
       show (s.setVarFlag (IDX lit) VarFlags.active true).flags.size = _; simp [setVarFlag]
     have h2 : ∀ u : Solver, (u.markRemovedLiteral (STRIP lit)).flags.size = u.flags.size := by
       intro u; unfold markRemovedLiteral; dsimp only; split
@@ -676,29 +645,29 @@ theorem activateLiteral_flagsSize (s : Solver) (lit : Lit) : (s.activateLiteral 
       unfold markAddedFlags; dsimp only; rw [hb, hb]
     rw [h3, h2, h1]
 
-theorem fxS_activateLiteral (s : Solver) (lit : Lit) : fxS (s.activateLiteral lit).flags = fxS s.flags := by
-  unfold activateLiteral; dsimp only; split
+theorem fxS_activateLiteral (s : Solver) (lit : Lit) : fxS (s.activateLiteralP lit).flags = fxS s.flags := by
+  unfold activateLiteralP; dsimp only; split
   · rfl
   · rw [fxS_markAddedLiteral, fxS_markRemovedLiteral]
-    unfold activateCore; simp only [setVarFlag, ite_true, varFlags]
+    unfold activateCoreP activateCoreQ; simp only [setVarFlag, ite_true, varFlags]
     exact fxS_set_or _ _ _ (by decide)
 
 theorem fxS_reserveActivate (n : Nat) : ∀ (s : Solver) (idx : Nat),
-    fxS (s.reserveActivate idx n).flags = fxS s.flags := by
+    fxS (s.reserveActivateP idx n).flags = fxS s.flags := by
   intro s idx
-  fun_induction reserveActivate s idx n with
+  fun_induction reserveActivateP s idx n with
   | case1 s idx h ih => rw [ih, fxS_activateLiteral]
   | case2 s idx h => rfl
 
 theorem reserveActivate_spec (n : Nat) (hn : n < 2 ^ 30) : ∀ (s : Solver) (idx : Nat), idx ≤ n →
     (∀ v, v < n → (s.isActive (UInt32.ofNat v) = true ↔ v < idx)) → n ≤ s.flags.size →
     s.asg.unassigned.toNat = idx →
-    AFr (s.reserveActivate idx n) s ∧
-    (s.reserveActivate idx n).asg.unassigned.toNat = n ∧
-    (∀ v, v < n → (s.reserveActivate idx n).isActive (UInt32.ofNat v) = true) ∧
-    (s.reserveActivate idx n).flags.size = s.flags.size := by
+    AFr (s.reserveActivateP idx n) s ∧
+    (s.reserveActivateP idx n).asg.unassigned.toNat = n ∧
+    (∀ v, v < n → (s.reserveActivateP idx n).isActive (UInt32.ofNat v) = true) ∧
+    (s.reserveActivateP idx n).flags.size = s.flags.size := by
   intro s idx
-  fun_induction reserveActivate s idx n with
+  fun_induction reserveActivateP s idx n with
   | case1 s idx h ih =>
     intro _ hact hfs hu0
     have hidx : (UInt32.ofNat idx).toNat = idx := by simp; omega
@@ -712,7 +681,7 @@ theorem reserveActivate_spec (n : Nat) (hn : n < 2 ^ 30) : ∀ (s : Solver) (idx
         by_cases e : v = idx
         · subst e; simp [a3]
         · have hv' : (UInt32.ofNat v).toNat = v := by simp; omega
-          have : (s.activateLiteral (LIT (UInt32.ofNat idx))).isActive (UInt32.ofNat v) = s.isActive (UInt32.ofNat v) := by
+          have : (s.activateLiteralP (LIT (UInt32.ofNat idx))).isActive (UInt32.ofNat v) = s.isActive (UInt32.ofNat v) := by
             unfold isActive varFlags; rw [a4 _ (by rw [hv', hidx]; exact e)]
           rw [this, hact v hv]; omega) (by rw [hsz]; exact hfs) (by rw [a2, UInt32.toNat_add, hu0]; simp; omega)
     exact ⟨r1.trans a1, r2, r3, by rw [r4, hsz]⟩
@@ -724,11 +693,11 @@ theorem reserveActivate_spec (n : Nat) (hn : n < 2 ^ 30) : ∀ (s : Solver) (idx
 theorem reserveActivate_dec (n : Nat) (hn : n < 2 ^ 30) : ∀ (s : Solver) (idx : Nat), idx ≤ n →
     (∀ v, actF s.flags v = true → v < idx) → n ≤ s.flags.size → (∀ v, asgF s.asg v = false) →
     DecF s.flags s.asg n s.queue s.scores s.stable →
-    DecF (s.reserveActivate idx n).flags (s.reserveActivate idx n).asg n (s.reserveActivate idx n).queue
-      (s.reserveActivate idx n).scores (s.reserveActivate idx n).stable ∧
-    (∀ v, actF (s.reserveActivate idx n).flags v = true → v < n) := by
+    DecF (s.reserveActivateP idx n).flags (s.reserveActivateP idx n).asg n (s.reserveActivateP idx n).queue
+      (s.reserveActivateP idx n).scores (s.reserveActivateP idx n).stable ∧
+    (∀ v, actF (s.reserveActivateP idx n).flags v = true → v < n) := by
   intro s idx
-  fun_induction reserveActivate s idx n with
+  fun_induction reserveActivateP s idx n with
   | case1 s idx h ih =>
     intro _ hb hfs hA hd
     have hidx : (UInt32.ofNat idx).toNat = idx := by simp; omega
@@ -875,21 +844,21 @@ structure Reserved (s : Solver) (opts : Options) (n : Nat) : Prop where
   all : ∀ e, 1 ≤ e → e ≤ n → s.Imported e
   emsz : s.exportMap.size = s.vars.toNat
 
-theorem reserveActivate_sz (n : Nat) : ∀ (s : Solver) (idx : Nat), SzMono (s.reserveActivate idx n) s := by
+theorem reserveActivate_sz (n : Nat) : ∀ (s : Solver) (idx : Nat), SzMono (s.reserveActivateP idx n) s := by
   intro s idx
-  fun_induction reserveActivate s idx n with
+  fun_induction reserveActivateP s idx n with
   | case1 s idx h ih => exact ih.trans (activateLiteral_sz _ _)
   | case2 => exact SzMono.refl _
 
 theorem EXTERNAL_MAX_VAR_eq : EXTERNAL_MAX_VAR = 2 ^ 30 - 1 := by decide
 
 theorem reserve_ok (s : Solver) (n : Nat) (hn : n < 2 ^ 30) :
-    s.reserve n = (let s := s.increaseSize (UInt32.ofNat n)
-      if s.options.tumble == 0 then (s.reserveImport 1 n).reserveActivate 0 n else s) := by
-  unfold reserve; rw [ite_eq_right (by rw [EXTERNAL_MAX_VAR_eq]; omega)]
+    s.reserveP n = (let s := s.increaseSize (UInt32.ofNat n)
+      if s.options.tumble == 0 then (s.reserveImport 1 n).reserveActivateP 0 n else s) := by
+  unfold reserveP; rw [ite_eq_right (by rw [EXTERNAL_MAX_VAR_eq]; omega)]
 
 theorem init_reserve_spec (opts : Options) (n : Nat) (hn : n < 2 ^ 30) (ht : opts.tumble = 0) :
-    Reserved ((Solver.init opts).reserve n) opts n ∧ CapOK n ((Solver.init opts).reserve n) := by
+    Reserved ((Solver.init opts).reserveP n) opts n ∧ CapOK n ((Solver.init opts).reserveP n) := by
   rw [reserve_ok _ n hn]
   generalize hs0 : Solver.init opts = s0
   have i1 : s0.vars = 0 := by rw [← hs0]; rfl
@@ -960,7 +929,7 @@ theorem init_reserve_spec (opts : Options) (n : Nat) (hn : n < 2 ^ 30) (ht : opt
     (by rw [hfl2]; exact G.flagsSize) (fun v => by unfold asgF; rw [m3.asg, G.values]; rfl) hD2
   have hsz3 := reserveActivate_sz n s2 0
   have hx3 := fxS_reserveActivate n s2 0
-  generalize s2.reserveActivate 0 n = s3 at a1 a2 a3 a4 d1 d2 hsz3 hx3
+  generalize s2.reserveActivateP 0 n = s3 at a1 a2 a3 a4 d1 d2 hsz3 hx3
   have eA : s3.asg.values = s1.asg.values := a1.values.trans (by rw [m3.asg])
   have hv3 : s3.vars.toNat = n := by rw [a1.vars, m2]
   have f1 : s1.arena = s0.arena := G.ifr.arena
@@ -1091,7 +1060,7 @@ theorem init_reserve_spec (opts : Options) (n : Nat) (hn : n < 2 ^ 30) (ht : opt
 /-- `kissat_reserve` with `tumble ≠ 0` only enlarges the per-variable arrays; variables are imported
   lazily by `kissat_add`. -/
 theorem init_reserve_lazy (opts : Options) (n : Nat) (hn : n < 2 ^ 30) (ht : opts.tumble ≠ 0) :
-    Reserved ((Solver.init opts).reserve n) opts 0 ∧ CapOK n ((Solver.init opts).reserve n) := by
+    Reserved ((Solver.init opts).reserveP n) opts 0 ∧ CapOK n ((Solver.init opts).reserveP n) := by
   rw [reserve_ok _ n hn]
   generalize hs0 : Solver.init opts = s0
   have i1 : s0.vars = 0 := by rw [← hs0]; rfl

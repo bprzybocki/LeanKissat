@@ -19,7 +19,7 @@ abbrev cfrU (s : Solver) (M : ByteArray) (C : U32Vec) (a b c : Bool) : Solver :=
   { s with marks := M, clause := C, clauseSatisfied := a, clauseTrivial := b, clauseShrink := c }
 
 theorem activateCore_cfr (s : Solver) (M : ByteArray) (C : U32Vec) (a b c : Bool) (idx : UInt32) :
-    (cfrU s M C a b c).activateCore idx = cfrU (s.activateCore idx) M C a b c := rfl
+    (cfrU s M C a b c).activateCoreP idx = cfrU (s.activateCoreP idx) M C a b c := rfl
 
 theorem markAddedLiteral_cfr (s : Solver) (M : ByteArray) (C : U32Vec) (a b c : Bool) (lit : Lit) :
     (cfrU s M C a b c).markAddedLiteral lit = cfrU (s.markAddedLiteral lit) M C a b c := rfl
@@ -37,8 +37,8 @@ theorem markRemovedLiteral_cfr (s : Solver) (M : ByteArray) (C : U32Vec) (a b c 
     · rw [ite_eq_right h2, ite_eq_right h2]
 
 theorem activateLiteral_cfr (s : Solver) (M : ByteArray) (C : U32Vec) (a b c : Bool) (x : Lit) :
-    (cfrU s M C a b c).activateLiteral x = cfrU (s.activateLiteral x) M C a b c := by
-  unfold activateLiteral
+    (cfrU s M C a b c).activateLiteralP x = cfrU (s.activateLiteralP x) M C a b c := by
+  unfold activateLiteralP
   have e : (cfrU s M C a b c).isActive (IDX x) = s.isActive (IDX x) := rfl
   simp only [e]
   by_cases h : s.isActive (IDX x) = true
@@ -46,21 +46,21 @@ theorem activateLiteral_cfr (s : Solver) (M : ByteArray) (C : U32Vec) (a b c : B
   · rw [ite_eq_right h, ite_eq_right h, activateCore_cfr, markRemovedLiteral_cfr, markAddedLiteral_cfr]
 
 theorem activateLiterals_cfr (L : List Lit) : ∀ (s : Solver) (M : ByteArray) (C : U32Vec) (a b c : Bool),
-    L.foldl activateLiteral (cfrU s M C a b c) = cfrU (L.foldl activateLiteral s) M C a b c := by
+    L.foldl activateLiteralP (cfrU s M C a b c) = cfrU (L.foldl activateLiteralP s) M C a b c := by
   induction L with
   | nil => intro s M C a b c; rfl
   | cons x xs ih => intro s M C a b c; simp only [List.foldl_cons]; rw [activateLiteral_cfr, ih]
 
 /-! ### One activation -/
 
-theorem activateLiteral_strip (s : Solver) (x : Lit) : s.activateLiteral x = s.activateLiteral (LIT (IDX x)) := by
+theorem activateLiteral_strip (s : Solver) (x : Lit) : s.activateLiteralP x = s.activateLiteralP (LIT (IDX x)) := by
   have e1 : IDX (LIT (IDX x)) = IDX x := by unfold IDX LIT; bv_k
   have e2 : STRIP (LIT (IDX x)) = STRIP x := by unfold STRIP IDX LIT; bv_k
-  unfold activateLiteral; rw [e1, e2]
+  unfold activateLiteralP; rw [e1, e2]
 
 theorem activateLiteral_asg (s : Solver) (x : Lit) :
-    (s.activateLiteral x).asg = { s.asg with unassigned := (s.activateLiteral x).asg.unassigned } := by
-  unfold activateLiteral; dsimp only; split
+    (s.activateLiteralP x).asg = { s.asg with unassigned := (s.activateLiteralP x).asg.unassigned } := by
+  unfold activateLiteralP; dsimp only; split
   · rfl
   · unfold markAddedLiteral markRemovedLiteral; dsimp only; split
     · rfl
@@ -106,11 +106,11 @@ theorem ImpStruct.of_afr {N : Nat} {s t : Solver} (hs : ImpStruct N s) (hA : AFr
     fun e he => hs.range e ((hI e).mp he), fun e he => by rw [hA.importBits]; exact hs.bits e (fun h => he ((hI e).mpr h)),
     by unfold nImp; rw [hA.vars, hB]; exact hs.count, fun ht e h1 h2 => (hI e).mpr (hs.tumble (by rw [← hA.options]; exact ht) e h1 h2)⟩
 
-theorem activateLiteral_units (s : Solver) (x : Lit) : (s.activateLiteral x).units = s.units := by
-  unfold activateLiteral; dsimp only
+theorem activateLiteral_units (s : Solver) (x : Lit) : (s.activateLiteralP x).units = s.units := by
+  unfold activateLiteralP; dsimp only
   split
   · rfl
-  · show ((s.activateCore (IDX x)).markRemovedLiteral (STRIP x)).units = s.units
+  · show ((s.activateCoreP (IDX x)).markRemovedLiteral (STRIP x)).units = s.units
     unfold markRemovedLiteral; dsimp only
     split
     · rfl
@@ -120,10 +120,10 @@ theorem activateLiteral_units (s : Solver) (x : Lit) : (s.activateLiteral x).uni
 theorem activateLiteral_actInv {s : Solver} {x : Lit} (ha : ActInv s) (hv : (IDX x).toNat < s.vars.toNat)
     (hfs : (IDX x).toNat < s.flags.size) (hu : asgF s.asg (IDX x).toNat = false) (hsm : s.vars.toNat < 2 ^ 30)
     (hne : elimF s.flags (IDX x).toNat = false) :
-    ActInv (s.activateLiteral x) ∧ actF (s.activateLiteral x).flags (IDX x).toNat = true ∧
-    (∀ v, actF s.flags v = true → actF (s.activateLiteral x).flags v = true) ∧ AFr (s.activateLiteral x) s := by
+    ActInv (s.activateLiteralP x) ∧ actF (s.activateLiteralP x).flags (IDX x).toNat = true ∧
+    (∀ v, actF s.flags v = true → actF (s.activateLiteralP x).flags v = true) ∧ AFr (s.activateLiteralP x) s := by
   by_cases hact : s.isActive (IDX x) = true
-  · have e : s.activateLiteral x = s := by unfold activateLiteral; dsimp only; rw [ite_eq_left hact]
+  · have e : s.activateLiteralP x = s := by unfold activateLiteralP; dsimp only; rw [ite_eq_left hact]
     rw [e]; exact ⟨ha, by simpa [isActive, varFlags, actF] using hact, fun _ h => h, AFr.refl _⟩
   have hna : s.isActive (IDX x) = false := by simpa using hact
   have hD := activateLiteral_dec (s := s) x hsm hv hfs hu ha.dec
@@ -132,7 +132,7 @@ theorem activateLiteral_actInv {s : Solver} {x : Lit} (ha : ActInv s) (hv : (IDX
   obtain ⟨a1, a2, a3, a4⟩ := activateLiteral_spec s (IDX x) hidx hfs hna
   have hx := fxS_activateLiteral s (LIT (IDX x))
   have hun := activateLiteral_units s (LIT (IDX x))
-  generalize s.activateLiteral (LIT (IDX x)) = t at hD a1 a2 a3 a4 hx hun ⊢
+  generalize s.activateLiteralP (LIT (IDX x)) = t at hD a1 a2 a3 a4 hx hun ⊢
   have hvt : t.vars = s.vars := a1.vars
   have hA : asgF t.asg = asgF s.asg := by funext v; unfold asgF; rw [a1.values]
   have hF : ∀ w, w ≠ (IDX x).toNat → actF t.flags w = actF s.flags w := by
@@ -202,10 +202,10 @@ theorem activateLiteral_actInv {s : Solver} {x : Lit} (ha : ActInv s) (hv : (IDX
 theorem activate_fold {Φ : (Nat → Bool) → Prop} {N : Nat} :
     ∀ (L : List Lit) (s : Solver), ImpBase Φ s → ImpStruct N s →
       (∀ x ∈ L, s.ValidLit x ∧ asgF s.asg (IDX x).toNat = false) →
-      ImpBase Φ (L.foldl activateLiteral s) ∧ ImpStruct N (L.foldl activateLiteral s) ∧
-      AFr (L.foldl activateLiteral s) s ∧ (∀ x ∈ L, actF (L.foldl activateLiteral s).flags (IDX x).toNat = true) ∧
-      (∀ v, actF s.flags v = true → actF (L.foldl activateLiteral s).flags v = true) ∧
-      (L.foldl activateLiteral s).asg = { s.asg with unassigned := (L.foldl activateLiteral s).asg.unassigned } := by
+      ImpBase Φ (L.foldl activateLiteralP s) ∧ ImpStruct N (L.foldl activateLiteralP s) ∧
+      AFr (L.foldl activateLiteralP s) s ∧ (∀ x ∈ L, actF (L.foldl activateLiteralP s).flags (IDX x).toNat = true) ∧
+      (∀ v, actF s.flags v = true → actF (L.foldl activateLiteralP s).flags v = true) ∧
+      (L.foldl activateLiteralP s).asg = { s.asg with unassigned := (L.foldl activateLiteralP s).asg.unassigned } := by
   intro L
   induction L with
   | nil => intro s hb hs _; exact ⟨hb, hs, AFr.refl _, fun x hx => by simp at hx, fun _ h => h, rfl⟩
@@ -219,10 +219,10 @@ theorem activate_fold {Φ : (Nat → Bool) → Prop} {N : Nat} :
       · rfl
       · exact absurd ((hb.search.act.units.2.2.2.2.2 _ hxv).mp e) (hs.noElim _)
     obtain ⟨b1, b2, b3, b4⟩ := activateLiteral_actInv hb.search.act hxv hfs hxu hs.small hne
-    have hb1 : ImpBase Φ (s.activateLiteral x) := hb.of_afr b4 (activateLiteral_asg s x) b1
-    have hs1 : ImpStruct N (s.activateLiteral x) := hs.of_afr b4 (activateLiteral_sz s x)
-    have hA : asgF (s.activateLiteral x).asg = asgF s.asg := by funext v; unfold asgF; rw [b4.values]
-    obtain ⟨c1, c2, c3, c4, c5, c6⟩ := ih (s.activateLiteral x) hb1 hs1 (fun y hy => by
+    have hb1 : ImpBase Φ (s.activateLiteralP x) := hb.of_afr b4 (activateLiteral_asg s x) b1
+    have hs1 : ImpStruct N (s.activateLiteralP x) := hs.of_afr b4 (activateLiteral_sz s x)
+    have hA : asgF (s.activateLiteralP x).asg = asgF s.asg := by funext v; unfold asgF; rw [b4.values]
+    obtain ⟨c1, c2, c3, c4, c5, c6⟩ := ih (s.activateLiteralP x) hb1 hs1 (fun y hy => by
       obtain ⟨h1, h2⟩ := hL y (List.mem_cons_of_mem _ hy)
       exact ⟨by unfold ValidLit at *; rw [b4.vars]; exact h1, by rw [hA]; exact h2⟩)
     simp only [List.foldl_cons]

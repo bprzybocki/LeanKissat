@@ -470,26 +470,36 @@ theorem dec_of_queue2 {f : U32Vec} {a : Asg} {n : Nat} {q q' : Queue} {h : Heap}
     DecF f a n q' h st :=
   dec_of_queue hd hq.1 hq.2.1 hq.2.2.1 hq.2.2.2.1 hq.2.2.2.2
 
-theorem reorderFocused_sf (s : Solver) : SFr s.reorderFocused s := by
+/-- An invariant kept by each move of `reorderMovesP` holds after the moves. -/
+theorem reorderMovesP_inv (s : Solver) (sorted : U32Vec) (P : Queue → Prop)
+    (step : ∀ i q, i < sorted.size → P q →
+      P (q.moveToFrontP (sorted.get! i) (s.value (LIT (sorted.get! i)) != 0))) (i : Nat) (q : Queue)
+    (hq : P q) : P (s.reorderMovesP sorted i q) := by
+  rw [reorderMovesP]
+  by_cases hi : i < sorted.size
+  · rw [if_pos hi]; exact reorderMovesP_inv s sorted P step (i + 1) _ (step i q hi hq)
+  · rw [if_neg hi]; exact hq
+termination_by sorted.size - i
+
+theorem reorderFocused_sf (s : Solver) : SFr s.reorderFocusedP s := by
   have hact := sortActive_act s s.computeWeights
-  unfold reorderFocused
-  dsimp only [Id.run]
+  unfold reorderFocusedP
+  dsimp only
   refine ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun hA hD => ?_, rfl, rfl⟩
   refine dec_of_queue2 hD ?_
-  apply forIn_range_inv' (fun q : Queue => Queue.QOK (goodV s.flags s.asg s.vars.toNat) q ∧
+  refine reorderMovesP_inv _ _ (fun q : Queue => Queue.QOK (goodV s.flags s.asg s.vars.toNat) q ∧
     q.prev.size = s.queue.prev.size ∧ q.next.size = s.queue.next.size ∧
     Queue.QVA (actF s.flags) s.vars.toNat (asgF s.asg) s.stable q ∧ q.stamps.size = s.queue.stamps.size)
-  · intro i q hi hq
-    try dsimp only
-    have hg : goodV s.flags s.asg s.vars.toNat ((s.sortActiveVariablesByWeight s.computeWeights).get! i) := by
-      have h1 := hact i hi
-      exact ⟨hA.bound _ h1, by unfold nvF; rw [show actF s.flags _ = true from h1]; rfl⟩
-    obtain ⟨m1, m2⟩ := Queue.moveToFront_sizes q ((s.sortActiveVariablesByWeight s.computeWeights).get! i)
-      (({ s with queue := {} } : Solver).value (LIT ((s.sortActiveVariablesByWeight s.computeWeights).get! i)) != 0)
-    exact ⟨Queue.moveToFront_ok hq.1 hg _, m1.trans hq.2.1, m2.trans hq.2.2.1,
-      hq.2.2.2.1.moveToFront hg.1 (hact i hi) (value_asgF _ _ (hq.2.2.2.1.small hg.1 (hact i hi))),
-      (Queue.moveToFront_ssize _ _ _).trans hq.2.2.2.2⟩
-  · exact ⟨hD.queue, rfl, rfl, hD.vq, rfl⟩
+    ?_ 0 _ ⟨hD.queue, rfl, rfl, hD.vq, rfl⟩
+  intro i q hi hq
+  have hg : goodV s.flags s.asg s.vars.toNat ((s.sortActiveVariablesByWeight s.computeWeights).get! i) := by
+    have h1 := hact i hi
+    exact ⟨hA.bound _ h1, by unfold nvF; rw [show actF s.flags _ = true from h1]; rfl⟩
+  obtain ⟨m1, m2⟩ := Queue.moveToFrontP_sizes q ((s.sortActiveVariablesByWeight s.computeWeights).get! i)
+    (({ s with queue := {} } : Solver).value (LIT ((s.sortActiveVariablesByWeight s.computeWeights).get! i)) != 0)
+  exact ⟨Queue.moveToFrontP_ok hq.1 hg _, m1.trans hq.2.1, m2.trans hq.2.2.1,
+    hq.2.2.2.1.moveToFrontP hg.1 (hact i hi) (value_asgF _ _ (hq.2.2.2.1.small hg.1 (hact i hi))),
+    (Queue.moveToFrontP_ssize _ _ _).trans hq.2.2.2.2⟩
 
 theorem update_hok {n : Nat} {h0 h : Heap} (hh : HOK n h0 h) {idx : UInt32} (hi : idx.toNat < n) (sc : Float) :
     HOK n h0 (h.update idx sc) := by
@@ -519,16 +529,16 @@ theorem reorderStable_sf (s : Solver) : SFr s.reorderStable s := by
     exact update_hok hh (hA.bound _ (hact _ (by omega))) _
   · exact rescalePair_hok ⟨hD.wf, hD.hsize, hD.hvars, rfl⟩ s.scinc
 
-theorem reorder_sf (s : Solver) : SFr s.reorder s := by
-  unfold reorder
+theorem reorder_sf (s : Solver) : SFr s.reorderP s := by
+  unfold reorderP
   dsimp only
   have h1 : SFr (if (INC! s reordered).stable then (INC! s reordered).reorderStable
-      else (INC! s reordered).reorderFocused) s := by
+      else (INC! s reordered).reorderFocusedP) s := by
     split
     · exact (reorderStable_sf _).trans (by sf_rfl)
     · exact (reorderFocused_sf _).trans (by sf_rfl)
   generalize (if (INC! s reordered).stable then (INC! s reordered).reorderStable
-      else (INC! s reordered).reorderFocused) = u at h1 ⊢
+      else (INC! s reordered).reorderFocusedP) = u at h1 ⊢
   split
   · exact h1
   · exact (show SFr _ (u.conflictsPlus _).2 by sf_rfl).trans ((conflictsPlus_sf _ _).trans h1)
@@ -584,8 +594,8 @@ theorem searchProp_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (h : SearchI
       · exact h.incons e'
       · exact root_conflict_unsat sp.inv g1 e'
 
-theorem analyze_cons (s : Solver) (c : CRef) (h : (s.analyze c).1 = 0) : s.inconsistent = false := by
-  unfold analyze at h
+theorem analyze_cons (s : Solver) (c : CRef) (h : (s.analyzeP c).1 = 0) : s.inconsistent = false := by
+  unfold analyzeP at h
   cases hs : s.inconsistent
   · rfl
   · rw [ite_eq_left hs] at h; simp at h
@@ -598,9 +608,9 @@ theorem searchProp_incons {Φ : (Nat → Bool) → Prop} {s : Solver} (h : Searc
 theorem searchAnalyze_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} (hA : AStepPre Φ s c)
     (hinc : s.inconsistent = true → ¬ ∃ β, Φ β) (himp : ImportOK s)
     (hmk : MarksClean s) (hll : LLOK s) (hact : ActInv s) (hx : XInv s) :
-    ((s.analyze c).1 = 20 → ¬ ∃ β, Φ β) ∧ ((s.analyze c).1 = 0 ∨ (s.analyze c).1 = 20) ∧
-    ((s.analyze c).1 = 0 → Flagged (s.analyze c).2 ∨
-      (SearchInv Φ (s.analyze c).2 ∧ IMono s (s.analyze c).2 ∧ (s.analyze c).2.inconsistent = false)) := by
+    ((s.analyzeP c).1 = 20 → ¬ ∃ β, Φ β) ∧ ((s.analyzeP c).1 = 0 ∨ (s.analyzeP c).1 = 20) ∧
+    ((s.analyzeP c).1 = 0 → Flagged (s.analyzeP c).2 ∨
+      (SearchInv Φ (s.analyzeP c).2 ∧ IMono s (s.analyzeP c).2 ∧ (s.analyzeP c).2.inconsistent = false)) := by
   obtain ⟨a1, a2, a3⟩ := analyze_spec hA hinc
   refine ⟨a1, a2, fun h0 => ?_⟩
   rcases a3 h0 with h' | h' | co
@@ -914,7 +924,7 @@ structure ProcsOK (Φ : (Nat → Bool) → Prop) {I : Solver → Prop} (P : Proc
   probe : ∀ s (h : I s) (hr : s.probingP = true), ProbeAt Φ s (P.probe s h hr)
   eliminate : ∀ s (h : I s) (hr : s.eliminating = true), ProbeAt Φ s (P.eliminate s h hr)
 
-theorem reorder_ok (Φ : (Nat → Bool) → Prop) : ProcOK Φ Solver.reorder reordering :=
+theorem reorder_ok (Φ : (Nat → Bool) → Prop) : ProcOK Φ Solver.reorderP reordering :=
   fun s h hc _ _ _ => Or.inr ⟨(reorder_sf s).searchInv h, (reorder_sf s).imono,
     by rw [Flg.inconsistent (reorder_sf s).flg]; exact hc⟩
 
@@ -1081,14 +1091,14 @@ theorem StepOut.trans_left {Φ : (Nat → Bool) → Prop} {s t : Solver} {r : Op
 /-- A search step with a propagation conflict: the analysis. -/
 theorem stepSome_spec {Φ : (Nat → Bool) → Prop} {s t : Solver} {c : CRef} (h : SearchInv Φ s)
     (hp : s.searchPropagate = (t, some c)) :
-    StepOut Φ s (if ((t.analyze c).fst != 0) = true then (some (t.analyze c).fst, (t.analyze c).snd)
-      else (none, (t.analyze c).snd)) := by
+    StepOut Φ s (if ((t.analyzeP c).fst != 0) = true then (some (t.analyzeP c).fst, (t.analyzeP c).snd)
+      else (none, (t.analyzeP c).snd)) := by
   obtain ⟨m, _, hc⟩ := searchProp_spec h
   rw [hp] at m hc
   obtain ⟨a, hinc, himp, hmk, hll, hact, hx⟩ := hc c rfl
   obtain ⟨a1, a2, a3⟩ := searchAnalyze_spec a hinc himp hmk hll hact hx
   unfold StepOut
-  by_cases hz : (t.analyze c).1 = 0
+  by_cases hz : (t.analyzeP c).1 = 0
   · rw [ite_eq_right (by simp [hz])]
     refine ⟨fun e => by simp at e, fun e => by simp at e, fun _ => ?_⟩
     rcases a3 hz with h' | ⟨h1, h2, h3⟩
@@ -1096,7 +1106,7 @@ theorem stepSome_spec {Φ : (Nat → Bool) → Prop} {s t : Solver} {c : CRef} (
     · exact Or.inr ⟨Φ, h1, (m.trans h2).cont h1.inv.core, h3⟩
   · rw [ite_eq_left (by simpa using hz)]
     refine ⟨fun e => a1 (by simpa using e), fun e => ?_, fun e => by simp at e⟩
-    have : (t.analyze c).1 = 10 := by simpa using e
+    have : (t.analyzeP c).1 = 10 := by simpa using e
     rcases a2 with r | r <;> rw [r] at this <;> simp at this
 
 /-- A search step without a propagation conflict. -/

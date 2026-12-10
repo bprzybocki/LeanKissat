@@ -37,8 +37,8 @@ theorem conflictsPlus_past (s : Solver) (d : UInt64) (hd : 1 ≤ d.toNat)
 
 /-! ### `reorder` -/
 
-theorem reorderFocused_mk (s : Solver) : MKey s.reorderFocused = MKey s := by
-  unfold reorderFocused; rfl
+theorem reorderFocused_mk (s : Solver) : MKey s.reorderFocusedP = MKey s := by
+  unfold reorderFocusedP; rfl
 
 theorem reorderStable_mk (s : Solver) : MKey s.reorderStable = MKey s := by
   unfold reorderStable; rfl
@@ -52,8 +52,8 @@ theorem limit_update {v : Solver} {m : UInt64} (hm : 1 ≤ m.toNat) {d : UInt64}
     (v.conflictsPlus d).2 = v ∧ v.nConflicts < (v.conflictsPlus d).1 :=
   conflictsPlus_past v d (by simp only [UInt64.le_iff_toNat_le] at hd; omega) hno
 
-theorem reorder_prog (s : Solver) (h : LoopInv s) (hr : s.reordering = true) (hf : ¬ Flagged s.reorder)
-    (_hc : s.reorder.inconsistent = false) : Prog s s.reorder := by
+theorem reorder_prog (s : Solver) (h : LoopInv s) (hr : s.reordering = true) (hf : ¬ Flagged s.reorderP)
+    (_hc : s.reorderP.inconsistent = false) : Prog s s.reorderP := by
   obtain ⟨⟨Φ, hS⟩, hi, o, ho⟩ := h
   have hle : s.limits.reorderConflicts ≤ s.nConflicts := by
     unfold reordering at hr
@@ -64,20 +64,20 @@ theorem reorder_prog (s : Solver) (h : LoopInv s) (hr : s.reordering = true) (hf
     split at hr
     · simp at hr
     simpa using hr
-  unfold reorder at hf ⊢
+  unfold reorderP at hf ⊢
   dsimp only at hf ⊢
   have hm : MKey (if (INC! s reordered).stable = true then (INC! s reordered).reorderStable
-      else (INC! s reordered).reorderFocused) = MKey s := by
+      else (INC! s reordered).reorderFocusedP) = MKey s := by
     split
     · exact reorderStable_mk _
     · exact reorderFocused_mk _
   have hinc : (if (INC! s reordered).stable = true then (INC! s reordered).reorderStable
-      else (INC! s reordered).reorderFocused).inconsistent = s.inconsistent := by
+      else (INC! s reordered).reorderFocusedP).inconsistent = s.inconsistent := by
     split
     · unfold reorderStable; rfl
-    · unfold reorderFocused; rfl
+    · unfold reorderFocusedP; rfl
   generalize (if (INC! s reordered).stable = true then (INC! s reordered).reorderStable
-      else (INC! s reordered).reorderFocused) = s2 at hm hinc hf ⊢
+      else (INC! s reordered).reorderFocusedP) = s2 at hm hinc hf ⊢
   rw [ite_eq_right (by rw [hinc, hi]; simp)] at hf ⊢
   obtain ⟨e1, e2, e3, e4, e5, e6, e7, e8, e9, e10, e11, e12, e13⟩ := MKey.fields hm
   have hm1 : 1 ≤ (UInt64.ofNat s2.options.reorderint).toNat := by

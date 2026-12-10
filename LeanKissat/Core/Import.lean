@@ -1,4 +1,6 @@
 import LeanKissat.Core.Macros
+import LeanKissat.Proofs.QueueList
+import LeanKissat.Util.BitTac
 
 /-
 Variable management: `resize.c`, `phases.c` (resize part), `import.c`, `flags.c`,
@@ -163,25 +165,193 @@ def markRemovedLiterals (s : Solver) (lits : Array Lit) : Solver :=
 def markAddedLiterals (s : Solver) (lits : Array Lit) : Solver :=
   lits.foldl markAddedLiteral s
 
+/-! ### Activation
+
+`kissat_enqueue` links the activated variable at the end of the decision queue. C relies on the
+queue being a list of the active variables (`Queue.QL`): otherwise the walk of the stamp
+reassignment (`kissat_reassign_queue_stamps`) need not end. Activation takes this fact
+(`ActPre`, erased at runtime) and keeps it (`activateLiteral_pre`). -/
+
+/-- The decision queue links exactly the active variables, which are below `vars`. -/
+abbrev QueueOK (s : Solver) : Prop :=
+  Queue.QL (fun v => (s.flags.get! v &&& VarFlags.active) != 0) s.vars.toNat s.queue ∧
+  ∀ v, ((s.flags.get! v &&& VarFlags.active) != 0) = true → v < s.vars.toNat
+
+/-- The precondition of `activate_literal` (flags.c). -/
+abbrev ActPre (s : Solver) : Prop := QueueOK s ∧ s.vars.toNat < 2 ^ 31 ∧ s.vars.toNat ≤ s.flags.size
+
+theorem ActPre.enqueuePre {s : Solver} (h : ActPre s) {idx : UInt32} (hi : idx.toNat < s.vars.toNat)
+    (ha : ¬ s.isActive idx = true) : Queue.EnqueuePre (s.queue.detach idx) idx :=
+  h.1.1.enqueuePre (by have := h.2.1; omega) hi (by simpa [isActive, varFlags] using ha)
+
 /-- The flag, counter, queue and heap updates of `activate_literal` (flags.c). -/
-def activateCore (s : Solver) (idx : UInt32) : Solver :=
+def activateCore (s : Solver) (idx : UInt32) (h : Queue.EnqueuePre (s.queue.detach idx) idx) : Solver :=
+  let s0 := s
   let s := s.setVarFlag idx VarFlags.active true
   let s := { s with active := s.active + 1 }
   let s := INC! s variables_activated
-  let s := { s with queue := s.queue.enqueue idx (s.value (LIT idx) != 0) }
+  -- `kissat_enqueue`: the steps before change neither the queue nor the values
+  let s := { s with queue := s0.queue.enqueue idx (s0.value (LIT idx) != 0) h }
   let score : Float := 1.0 - 1.0 / s.stats.variables_activated.toFloat
   let s := { s with scores := s.scores.update idx score }
   let s := { s with scores := if s.stable && s.value (LIT idx) == 0 then s.scores.push idx else s.scores }
   { s with asg := { s.asg with unassigned := s.asg.unassigned + 1 } }
 
 /-- Port of `activate_literal` (flags.c). -/
-def activateLiteral (s : Solver) (lit : Lit) : Solver :=
+def activateLiteral (s : Solver) (lit : Lit) (h : ActPre s) (hl : (IDX lit).toNat < s.vars.toNat) :
+    Solver :=
   let idx := IDX lit
-  if s.isActive idx then s else
-  ((s.activateCore idx).markRemovedLiteral (STRIP lit)).markAddedLiteral (STRIP lit)
+  if ha : s.isActive idx then s else
+  ((s.activateCore idx (h.enqueuePre hl ha)).markRemovedLiteral (STRIP lit)).markAddedLiteral (STRIP lit)
 
-def activateLiterals (s : Solver) (lits : Array Lit) : Solver :=
-  lits.foldl activateLiteral s
+/-! #### Activation keeps `ActPre` -/
+
+theorem IDX_STRIP (lit : Lit) : IDX (STRIP lit) = IDX lit := by
+  unfold IDX STRIP; bv_k
+
+theorem IDX_LIT_ofNat (i : Nat) (h : i < 2 ^ 31) : (IDX (LIT (UInt32.ofNat i))).toNat = i := by
+  unfold IDX LIT
+  rw [UInt32.toNat_shiftRight, UInt32.toNat_shiftLeft]
+  simp only [UInt32.toNat_ofNat, Nat.shiftRight_eq_div_pow, Nat.shiftLeft_eq]
+  have h1 : i % 2 ^ 32 = i := Nat.mod_eq_of_lt (by omega)
+  simp [h1]; omega
+
+theorem or_active (w b : UInt32) (h : (w &&& VarFlags.active != 0) = true) :
+    ((w ||| b) &&& VarFlags.active != 0) = true := by
+  simp only [bne_iff_ne, ne_eq] at *; intro e; apply h; revert e; unfold VarFlags.active; bv_k
+
+theorem markFlagBit_get (p : U32Vec × Counters) (i : Nat) (bit : UInt32) (c : Nat) (j : Nat) :
+    ((markFlagBit p i bit c).1.get! j = p.1.get! j ∨ j = i) ∧
+    ((p.1.get! i &&& VarFlags.active != 0) = true → ((markFlagBit p i bit c).1.get! i &&& VarFlags.active != 0) = true) := by
+  unfold markFlagBit
+  split
+  · constructor
+    · by_cases hj : j = i
+      · exact Or.inr hj
+      · left; exact U32Vec.get!_set!_ne _ _ _ _ (Ne.symm hj)
+    · intro h; dsimp only; rw [U32Vec.get!_set!]; split
+      · exact or_active _ _ h
+      · exact h
+  · exact ⟨Or.inl rfl, id⟩
+
+theorem markFlagBit_size (p : U32Vec × Counters) (i : Nat) (bit : UInt32) (c : Nat) :
+    (markFlagBit p i bit c).1.size = p.1.size := by
+  unfold markFlagBit; split
+  · exact U32Vec.size_set! _ _ _
+  · rfl
+
+theorem markAddedFlags_get (flags : U32Vec) (stats : Counters) (lit : Lit) (j : Nat) :
+    ((markAddedFlags flags stats lit).1.get! j = flags.get! j ∨ j = (IDX lit).toNat) ∧
+    ((flags.get! (IDX lit).toNat &&& VarFlags.active != 0) = true →
+      ((markAddedFlags flags stats lit).1.get! (IDX lit).toNat &&& VarFlags.active != 0) = true) := by
+  unfold markAddedFlags
+  dsimp only
+  obtain ⟨a1, a2⟩ := markFlagBit_get (flags, stats) (IDX lit).toNat VarFlags.subsume Counters.idx_variables_subsume j
+  generalize markFlagBit (flags, stats) (IDX lit).toNat VarFlags.subsume Counters.idx_variables_subsume = p at a1 a2
+  obtain ⟨b1, b2⟩ := markFlagBit_get p (IDX lit).toNat
+    ((1 : UInt32) <<< (if NEGATED lit then (1 : UInt32) else 0) <<< VarFlags.factorShift) Counters.idx_literals_factor j
+  refine ⟨?_, fun h => b2 (a2 h)⟩
+  rcases b1 with e | e
+  · rw [e]; exact a1
+  · exact Or.inr e
+
+theorem markAddedFlags_size (flags : U32Vec) (stats : Counters) (lit : Lit) :
+    (markAddedFlags flags stats lit).1.size = flags.size := by
+  unfold markAddedFlags; dsimp only; rw [markFlagBit_size, markFlagBit_size]
+
+/-- The facts of a flag update used for `ActPre`. -/
+def ActFrame (t s : Solver) (idx : UInt32) : Prop :=
+  t.flags.size = s.flags.size ∧ (∀ j, j ≠ idx.toNat → t.flags.get! j = s.flags.get! j) ∧
+    (s.isActive idx = true → t.isActive idx = true) ∧ t.queue = s.queue ∧ t.vars = s.vars
+
+theorem markRemovedLiteral_step (s : Solver) (lit : Lit) : ActFrame (s.markRemovedLiteral lit) s (IDX lit) := by
+  unfold markRemovedLiteral
+  dsimp only
+  split
+  · exact ⟨rfl, fun _ _ => rfl, id, rfl, rfl⟩
+  split
+  · refine ⟨U32Vec.size_set! _ _ _, fun j hj => ?_, fun h => ?_, rfl, rfl⟩
+    · simp only [setVarFlag]; rw [U32Vec.get!_set!_ne _ _ _ _ (Ne.symm hj)]
+    · simp only [isActive, varFlags, setVarFlag] at h ⊢
+      rw [U32Vec.get!_set!]; split
+      · simp only [ite_true]; exact or_active _ _ h
+      · exact h
+  · exact ⟨rfl, fun _ _ => rfl, id, rfl, rfl⟩
+
+theorem markAddedLiteral_step (s : Solver) (lit : Lit) : ActFrame (s.markAddedLiteral lit) s (IDX lit) := by
+  have hf : (s.markAddedLiteral lit).flags = (markAddedFlags s.flags s.stats lit).1 := rfl
+  refine ⟨by rw [hf]; exact markAddedFlags_size _ _ _, fun j hj => ?_, fun h => ?_, rfl, rfl⟩
+  · rw [hf]; rcases (markAddedFlags_get s.flags s.stats lit j).1 with e | e
+    · exact e
+    · exact absurd e hj
+  · unfold isActive varFlags at *; rw [hf]; exact (markAddedFlags_get s.flags s.stats lit 0).2 h
+
+theorem activateCore_step (s : Solver) (idx : UInt32) (h : Queue.EnqueuePre (s.queue.detach idx) idx)
+    (hfs : idx.toNat < s.flags.size) :
+    (s.activateCore idx h).flags.size = s.flags.size ∧ (s.activateCore idx h).isActive idx = true ∧
+    (∀ j, j ≠ idx.toNat → (s.activateCore idx h).flags.get! j = s.flags.get! j) ∧
+    (s.activateCore idx h).queue = s.queue.enqueue idx (s.value (LIT idx) != 0) h ∧
+    (s.activateCore idx h).vars = s.vars := by
+  have hf : (s.activateCore idx h).flags = (s.setVarFlag idx VarFlags.active true).flags := rfl
+  refine ⟨by rw [hf]; exact U32Vec.size_set! _ _ _, ?_, fun j hj => ?_, rfl, rfl⟩
+  · unfold isActive varFlags; rw [hf]; simp only [setVarFlag, varFlags, ite_true]
+    rw [U32Vec.get!_set!]; split
+    · simp only [bne_iff_ne, ne_eq]; unfold VarFlags.active; generalize s.flags.get! idx.toNat = w; bv_k
+    · rename_i hn; exfalso; apply hn; exact ⟨rfl, hfs⟩
+  · rw [hf]; simp only [setVarFlag]; exact U32Vec.get!_set!_ne _ _ _ _ (Ne.symm hj)
+
+theorem ActFrame.trans {u t s : Solver} {idx : UInt32} (h1 : ActFrame u t idx) (h2 : ActFrame t s idx) :
+    ActFrame u s idx :=
+  ⟨h1.1.trans h2.1, fun j hj => (h1.2.1 j hj).trans (h2.2.1 j hj), fun h => h1.2.2.1 (h2.2.2.1 h),
+    h1.2.2.2.1.trans h2.2.2.2.1, h1.2.2.2.2.trans h2.2.2.2.2⟩
+
+/-- Activation keeps `ActPre` and the number of variables. -/
+theorem activateLiteral_pre (s : Solver) (lit : Lit) (h : ActPre s) (hl : (IDX lit).toNat < s.vars.toNat) :
+    ActPre (s.activateLiteral lit h hl) ∧ (s.activateLiteral lit h hl).vars = s.vars := by
+  unfold activateLiteral
+  dsimp only
+  split
+  · exact ⟨h, rfl⟩
+  rename_i ha
+  have hfs : (IDX lit).toNat < s.flags.size := by have := h.2.2; omega
+  obtain ⟨c1, c2, c3, c4, c5⟩ := activateCore_step s (IDX lit) (h.enqueuePre hl ha) hfs
+  have hr := markRemovedLiteral_step (s.activateCore (IDX lit) (h.enqueuePre hl ha)) (STRIP lit)
+  have hm := markAddedLiteral_step ((s.activateCore (IDX lit) (h.enqueuePre hl ha)).markRemovedLiteral (STRIP lit))
+    (STRIP lit)
+  rw [IDX_STRIP] at hr hm
+  generalize s.activateCore (IDX lit) (h.enqueuePre hl ha) = t at c1 c2 c3 c4 c5 hr hm ⊢
+  generalize t.markRemovedLiteral (STRIP lit) = u at hr hm ⊢
+  generalize u.markAddedLiteral (STRIP lit) = w at hm ⊢
+  obtain ⟨w1, w2, w3, w4, w5⟩ := hm.trans hr
+  have hwi : ((w.flags.get! (IDX lit).toNat &&& VarFlags.active) != 0) = true := w3 c2
+  have hsi : ((s.flags.get! (IDX lit).toNat &&& VarFlags.active) != 0) = false := by
+    simpa [isActive, varFlags] using ha
+  have hA : ∀ j, j ≠ (IDX lit).toNat →
+      ((w.flags.get! j &&& VarFlags.active) != 0) = ((s.flags.get! j &&& VarFlags.active) != 0) :=
+    fun j hj => by rw [w2 j hj, c3 j hj]
+  have hv : w.vars = s.vars := w5.trans c5
+  refine ⟨⟨⟨?_, fun v hv' => ?_⟩, by rw [hv]; exact h.2.1, by rw [w1, c1, hv]; exact h.2.2⟩, hv⟩
+  · rw [w4, c4, hv]
+    exact h.1.1.enqueue (by have := h.2.1; omega) hl hsi hwi hA _ _
+  · rw [hv]
+    by_cases e : v = (IDX lit).toNat
+    · rw [e]; exact hl
+    · rw [hA v e] at hv'; exact h.1.2 v hv'
+
+/-- Loop of `activate_literals` (flags.c) from position `i`. -/
+def activateLits (s : Solver) (lits : Array Lit) (i : Nat) (h : ActPre s)
+    (hl : ∀ x ∈ lits, (IDX x).toNat < s.vars.toNat) : Solver :=
+  if hi : i < lits.size then
+    activateLits (s.activateLiteral lits[i] h (hl _ (Array.getElem_mem hi))) lits (i + 1)
+      (activateLiteral_pre s lits[i] h (hl _ (Array.getElem_mem hi))).1
+      (fun x hx => by rw [(activateLiteral_pre s lits[i] h (hl _ (Array.getElem_mem hi))).2]; exact hl x hx)
+  else s
+termination_by lits.size - i
+
+/-- Port of `activate_literals` (flags.c). -/
+def activateLiterals (s : Solver) (lits : Array Lit) (h : ActPre s)
+    (hl : ∀ x ∈ lits, (IDX x).toNat < s.vars.toNat) : Solver :=
+  s.activateLits lits 0 h hl
 
 /-- Port of `deactivate_variable` (flags.c). -/
 def deactivateVariable (s : Solver) (idx : UInt32) : Solver :=
@@ -216,30 +386,50 @@ def markEliminatedVariable (s : Solver) (idx : UInt32) : Solver :=
     eliminated := s.eliminated.push 0
     asg := { s.asg with unassigned := s.asg.unassigned - 1 } }
 
+/-- The precondition of `kissat_fresh_literal`: activation of the imported literal. -/
+abbrev FreshPre (s : Solver) : Prop :=
+  s.importLit.size < EXTERNAL_MAX_VAR →
+    ActPre (s.importLiteralAux s.importLit.size true).2 ∧
+    (IDX (s.importLiteralAux s.importLit.size true).1).toNat < (s.importLiteralAux s.importLit.size true).2.vars.toNat
+
 /-- Port of `kissat_fresh_literal` (import.c). `INVALID_LIT` if no external
   variable is left. -/
-def freshLiteral (s : Solver) : Lit × Solver :=
+def freshLiteral (s : Solver) (h : FreshPre s) : Lit × Solver :=
   let imported := s.importLit.size
-  if imported ≥ EXTERNAL_MAX_VAR then (INVALID_LIT, s) else
-  let (res, s) := s.importLiteralAux imported true
+  if hi : imported ≥ EXTERNAL_MAX_VAR then (INVALID_LIT, s) else
+  let r := s.importLiteralAux imported true
   -- `INC (fresh)` is a STATISTIC (ignored in the default build)
-  (res, s.activateLiteral res)
+  (r.1, r.2.activateLiteral r.1 (h (by omega)).1 (h (by omega)).2)
 
 /-- The import loop of `kissat_reserve` (internal.c). -/
 def reserveImport (s : Solver) (idx n : Nat) : Solver :=
   if idx ≤ n then reserveImport (s.importLiteral idx).2 (idx + 1) n else s
 termination_by n + 1 - idx
 
-def reserveActivate (s : Solver) (idx n : Nat) : Solver :=
-  if idx < n then reserveActivate (s.activateLiteral (LIT (UInt32.ofNat idx))) (idx + 1) n else s
+/-- The activation loop of `kissat_reserve` (internal.c). -/
+def reserveActivate (s : Solver) (idx n : Nat) (h : ActPre s) (hn : n ≤ s.vars.toNat) : Solver :=
+  if hi : idx < n then
+    reserveActivate (s.activateLiteral (LIT (UInt32.ofNat idx)) h
+        (by rw [IDX_LIT_ofNat idx (by have := h.2.1; omega)]; omega)) (idx + 1) n
+      (activateLiteral_pre s _ h (by rw [IDX_LIT_ofNat idx (by have := h.2.1; omega)]; omega)).1
+      (by rw [(activateLiteral_pre s _ h (by rw [IDX_LIT_ofNat idx (by have := h.2.1; omega)]; omega)).2]; exact hn)
+  else s
 termination_by n - idx
 
+/-- The precondition of `kissat_reserve`: the activation loop starts from `ActPre`. -/
+abbrev ReservePre (s : Solver) (maxVar : Nat) : Prop :=
+  ¬ maxVar > EXTERNAL_MAX_VAR → (s.increaseSize (UInt32.ofNat maxVar)).options.tumble = 0 →
+    ActPre ((s.increaseSize (UInt32.ofNat maxVar)).reserveImport 1 maxVar) ∧
+    maxVar ≤ ((s.increaseSize (UInt32.ofNat maxVar)).reserveImport 1 maxVar).vars.toNat
+
 /-- Port of `kissat_reserve` (internal.c); `max_var` is not negative (`Nat`). -/
-def reserve (s : Solver) (maxVar : Nat) : Solver :=
+def reserve (s : Solver) (maxVar : Nat) (h : ReservePre s maxVar) : Solver :=
   -- `kissat_require (max_var <= EXTERNAL_MAX_VAR)` aborts in C (`kissat_fatal`)
-  if maxVar > EXTERNAL_MAX_VAR then { s with outOfResources := true } else
-  let s := s.increaseSize (UInt32.ofNat maxVar)
-  if s.options.tumble == 0 then (s.reserveImport 1 maxVar).reserveActivate 0 maxVar else s
+  if hm : maxVar > EXTERNAL_MAX_VAR then { s with outOfResources := true } else
+  if ht : (s.increaseSize (UInt32.ofNat maxVar)).options.tumble == 0 then
+    ((s.increaseSize (UInt32.ofNat maxVar)).reserveImport 1 maxVar).reserveActivate 0 maxVar
+      (h hm (by simpa using ht)).1 (h hm (by simpa using ht)).2
+  else s.increaseSize (UInt32.ofNat maxVar)
 
 end Solver
 end LeanKissat

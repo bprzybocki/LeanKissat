@@ -427,8 +427,8 @@ theorem luckyFlip_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} (h
       (backtrackConflict_luckyI a hv0 vE) w3
 
 theorem luckyFailedRoot_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (h : SearchInv Φ s) (h0 : s.level = 0) :
-    LStepOut Φ s s.luckyFailedRoot := by
-  unfold luckyFailedRoot
+    LStepOut Φ s s.luckyFailedRootP := by
+  unfold luckyFailedRootP
   obtain ⟨m, hn, hc⟩ := probingProp_spec h
   have mI : (s.probingPropagate none true).2 = none → IrrMonoI s (s.probingPropagate none true).1 :=
     fun e => probingProp_irrMonoI h (Or.inr e)
@@ -453,12 +453,12 @@ theorem luckyFailedRoot_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (h : Se
 theorem luckyFailed_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} (hA : AStepPre Φ s c)
     (hinc : s.inconsistent = true → ¬ ∃ β, Φ β) (himp : ImportOK s)
     (hmk : MarksClean s) (hll : LLOK s) (hact : ActInv s) (hx : XInv s) (hl1 : s.level = 1) :
-    LStepOut Φ s (s.luckyFailed c) := by
-  unfold luckyFailed
+    LStepOut Φ s (s.luckyFailedP c) := by
+  unfold luckyFailedP
   obtain ⟨a1, a2, a3⟩ := searchAnalyze_spec hA hinc himp hmk hll hact hx
   have a0 := analyze_spec hA hinc
   have aL := analyze_level1 hA hl1
-  generalize s.analyze c = A at a0 a1 a2 a3 aL
+  generalize s.analyzeP c = A at a0 a1 a2 a3 aL
   obtain ⟨r, w⟩ := A
   dsimp only at a0 a1 a2 a3 aL ⊢
   by_cases hr : r = 20
@@ -499,8 +499,8 @@ theorem luckyConflict_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef
     (hmk : MarksClean s) (hll : LLOK s) (hact : ActInv s) (hx : XInv s) (first : Lit)
     (hfa : actF s.flags (IDX first).toNat = true) (hE : LvlExact s) (hft : s.IsTrue first)
     (hfl : s.lvl first = s.level.toNat) (hpos : 0 < s.level.toNat) :
-    LStepOut Φ s (s.luckyConflict first c) := by
-  unfold luckyConflict
+    LStepOut Φ s (s.luckyConflictP first c) := by
+  unfold luckyConflictP
   split
   · exact luckyFlip_spec hA hinc himp hmk hll hact hx ‹_› first hfa hE hft hfl
   · rename_i hn
@@ -517,8 +517,8 @@ theorem LStepOut.trans_left {Φ : (Nat → Bool) → Prop} {s t : Solver} {r : O
     · exact Or.inr ⟨x, m.trans y, z⟩⟩
 
 theorem luckyStep_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (h : SearchInv Φ s) (hI : LuckyI s)
-    (eidx : Nat) (fp : Bool) : LStepOut Φ s (s.luckyStep eidx fp) := by
-  unfold luckyStep
+    (eidx : Nat) (fp : Bool) : LStepOut Φ s (s.luckyStepP eidx fp) := by
+  unfold luckyStepP
   dsimp only
   split
   · exact LStepOut.none h (IrrMonoI.refl _) hI
@@ -582,9 +582,9 @@ theorem LSatOut.trans_left {Φ : (Nat → Bool) → Prop} {s t : Solver} {r : UI
 
 theorem luckySatLoop_spec {Φ : (Nat → Bool) → Prop} (fw fp : Bool) (n : Nat) :
     ∀ (s : Solver) (k : Nat), (Flagged s ∨ (SearchInv Φ s ∧ LuckyI s)) →
-      LSatOut Φ s (luckySatLoop fw fp n s k) := by
+      LSatOut Φ s (luckySatLoopP fw fp n s k) := by
   intro s k
-  fun_induction luckySatLoop fw fp n s k with
+  fun_induction luckySatLoopP fw fp n s k with
   | case1 s k hf =>
     intro _
     refine ⟨fun e => by simp at e, fun e => by simp at e, fun _ => Or.inl ?_, Or.inl rfl⟩
@@ -825,7 +825,7 @@ theorem luckyAssignPhase_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (h : S
   · exact ⟨⟨h, IrrMonoI.refl _, hI⟩, Or.inl rfl, fun _ => rfl⟩
 
 theorem luckySatisfiable_spec {Φ : (Nat → Bool) → Prop} {s : Solver}
-    (h : Flagged s ∨ (SearchInv Φ s ∧ LuckyI s)) (fw fp : Bool) : LSatOut Φ s (s.luckySatisfiable fw fp) :=
+    (h : Flagged s ∨ (SearchInv Φ s ∧ LuckyI s)) (fw fp : Bool) : LSatOut Φ s (s.luckySatisfiableP fw fp) :=
   luckySatLoop_spec fw fp _ s 0 h
 
 theorem LSatOut.chain {Φ : (Nat → Bool) → Prop} {s : Solver} {r1 : UInt32} {t : Solver}
@@ -846,24 +846,24 @@ theorem LSatOut.chain {Φ : (Nat → Bool) → Prop} {s : Solver} {r1 : UInt32} 
       · rfl
     rw [this]; exact h
 
-theorem luckySatisfiable_flagged (t : Solver) (h : Flagged t) (fw fp : Bool) : t.luckySatisfiable fw fp = (0, t) := by
-  unfold luckySatisfiable; rw [luckySatLoop, ite_eq_left (by rcases h with e | e | e <;> simp [e])]
+theorem luckySatisfiable_flagged (t : Solver) (h : Flagged t) (fw fp : Bool) : t.luckySatisfiableP fw fp = (0, t) := by
+  unfold luckySatisfiableP; rw [luckySatLoopP, ite_eq_left (by rcases h with e | e | e <;> simp [e])]
 
 theorem lsat_step {Φ : (Nat → Bool) → Prop} (fw fp : Bool) (f : Solver → UInt32 × Solver)
     (hf : ∀ t, SearchInv Φ t → LuckyI t → LSatOut Φ t (f t)) (hff : ∀ t, Flagged t → f t = (0, t)) :
     (∀ u, SearchInv Φ u → LuckyI u →
-      LSatOut Φ u (match u.luckySatisfiable fw fp with | (0, s) => f s | r => r)) ∧
-    (∀ u, Flagged u → (match u.luckySatisfiable fw fp with | (0, s) => f s | r => r) = (0, u)) := by
+      LSatOut Φ u (match u.luckySatisfiableP fw fp with | (0, s) => f s | r => r)) ∧
+    (∀ u, Flagged u → (match u.luckySatisfiableP fw fp with | (0, s) => f s | r => r) = (0, u)) := by
   refine ⟨fun u hu hu' => ?_, fun u hu => ?_⟩
   · have h1 := luckySatisfiable_spec (Φ := Φ) (Or.inr ⟨hu, hu'⟩) fw fp
-    generalize u.luckySatisfiable fw fp = R at h1
+    generalize u.luckySatisfiableP fw fp = R at h1
     obtain ⟨r1, t⟩ := R
     exact h1.chain f hf hff
   · rw [luckySatisfiable_flagged u hu]; exact hff u hu
 
 theorem luckySatPhases_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (h : SearchInv Φ s) (hI : LuckyI s) :
-    LSatOut Φ s s.luckySatPhases := by
-  have l3 := lsat_step (Φ := Φ) false false (fun y => y.luckySatisfiable false true)
+    LSatOut Φ s s.luckySatPhasesP := by
+  have l3 := lsat_step (Φ := Φ) false false (fun y => y.luckySatisfiableP false true)
     (fun y hy hy' => luckySatisfiable_spec (Or.inr ⟨hy, hy'⟩) false true)
     (fun y hy => luckySatisfiable_flagged y hy _ _)
   have l2 := lsat_step (Φ := Φ) true true _ l3.1 l3.2
@@ -888,8 +888,8 @@ theorem Flagged.setProbing {t : Solver} (h : Flagged t) (b : Bool) : Flagged { t
 /-- `kissat_lucky` on a propagated root state without live redundant large clauses (`first_reducible`
   invalid: before the search only units are learned). -/
 theorem lucky_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (h : SearchInv Φ s) (hp : s.propagate = s.trailL.length)
-    (h0 : s.level = 0) (hfr : s.firstReducible = INVALID_REF) : LuckyOut Φ s s.lucky := by
-  unfold lucky
+    (h0 : s.level = 0) (hfr : s.firstReducible = INVALID_REF) : LuckyOut Φ s s.luckyP := by
+  unfold luckyP
   by_cases hi : s.inconsistent = true
   · rw [ite_eq_left hi]
     exact ⟨fun e => by simp at e, fun e => by simp at e, fun _ => Or.inr ⟨h, IMono.refl _, id, rfl, rfl, h0, hp, rfl⟩⟩
@@ -912,7 +912,7 @@ theorem lucky_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (h : SearchInv Φ
   dsimp only at a1 a2 ⊢
   have hu : SearchInv Φ u ∧ IrrMonoI s u ∧ LuckyI u :=
     ⟨a1.1, (IrrMonoI.of_eq' m0 rfl rfl rfl rfl).trans a1.2.1, a1.2.2⟩
-  have hL : LSatOut Φ u (if res == 0 then u.luckySatPhases else (res, u)) := by
+  have hL : LSatOut Φ u (if res == 0 then u.luckySatPhasesP else (res, u)) := by
     split
     · exact luckySatPhases_spec hu.1 hu.2.2
     · rename_i hz
@@ -920,7 +920,7 @@ theorem lucky_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (h : SearchInv Φ
       subst this
       exact ⟨fun _ => ⟨hu.1, IrrMonoI.refl _, hu.2.2⟩, fun e => by simp at e, fun e => by simp at e,
         Or.inr (Or.inl rfl)⟩
-  generalize (if res == 0 then u.luckySatPhases else (res, u)) = R at hL
+  generalize (if res == 0 then u.luckySatPhasesP else (res, u)) = R at hL
   obtain ⟨r, v⟩ := R
   obtain ⟨l1, l2, l3, l4⟩ := hL
   dsimp only at l1 l2 l3 l4 ⊢
@@ -946,6 +946,113 @@ theorem lucky_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (h : SearchInv Φ
     · exact Or.inr ⟨v1.setProbing false, (hu.2.1.trans v2).1.trans ⟨IrrMono.of_eq rfl rfl rfl, ⟨rfl, rfl, rfl⟩⟩,
         fun e => (hu.2.1.trans v2).2.1 e, (hu.2.1.trans v2).2.2.1, (hu.2.1.trans v2).2.2.2.1, v4, v3.1,
         (hu.2.1.trans v2).2.2.2.2⟩
+
+end Solver
+end LeanKissat
+
+namespace LeanKissat
+namespace Solver
+
+/-! ### The preconditions of the lucky analyses (`LuckyPre`)
+
+Every analysis of lucky starts from a conflict found by propagation, so it gets `AStepPre` and the
+activity invariant from `probingProp_spec`, hence `AnaPre` (`anaPre_of`). -/
+
+theorem luckyRootPre_of {Φ : (Nat → Bool) → Prop} {s : Solver} (h : SearchInv Φ s) : LuckyRootPre s := by
+  intro t d hp
+  obtain ⟨-, -, hc⟩ := probingProp_spec h
+  obtain ⟨a, -, -, -, -, aac, -⟩ := hc d (by rw [hp])
+  rw [hp] at a aac
+  exact anaPre_of a aac
+
+theorem luckyFailedPre_of {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} (hA : AStepPre Φ s c)
+    (hinc : s.inconsistent = true → ¬ ∃ β, Φ β) (himp : ImportOK s)
+    (hmk : MarksClean s) (hll : LLOK s) (hact : ActInv s) (hx : XInv s) : LuckyFailedPre s c := by
+  refine ⟨anaPre_of hA hact, fun h hr hf => ?_⟩
+  rw [analyze_eqP] at hr hf ⊢
+  obtain ⟨-, a2, a3⟩ := searchAnalyze_spec hA hinc himp hmk hll hact hx
+  generalize s.analyzeP c = A at a2 a3 hr hf ⊢
+  obtain ⟨r, w⟩ := A
+  dsimp only at a2 a3 hr hf ⊢
+  have h0 : r = 0 := by rcases a2 with e | e; exact e; exact absurd e hr
+  rcases a3 h0 with hfl | ⟨w1, -, -⟩
+  · exfalso; rcases hfl with e | e | e <;> simp [e] at hf
+  · exact luckyRootPre_of w1
+
+theorem luckyStepPre_of {Φ : (Nat → Bool) → Prop} {s : Solver} (h : SearchInv Φ s) (hI : LuckyI s)
+    (eidx : Nat) (fp : Bool) : LuckyStepPre s eidx fp := by
+  intro _ _ hna hval t c hp
+  have hval' : s.value (s.importLit.get! eidx) = 0 := by simpa using hval
+  have hidx : IDX (if fp then s.importLit.get! eidx else NOT (s.importLit.get! eidx)) = IDX (s.importLit.get! eidx) := by
+    split
+    · rfl
+    · exact IDX_NOT _
+  have hia : actF s.flags (IDX (s.importLit.get! eidx)).toNat = true := by simpa [isActive, varFlags, actF] using hna
+  have hvx : s.ValidLit (if fp then s.importLit.get! eidx else NOT (s.importLit.get! eidx)) := by
+    unfold ValidLit; rw [hidx]; exact h.act.core.bound _ hia
+  obtain ⟨u1, -, -, u4, -, -, -, -, -, -⟩ := luckyAssume_spec h hI hvx
+    (unassigned_of_value h.inv.core hval' fp) (by unfold nvF; rw [hidx, hia]; rfl)
+  generalize s.internalAssume (if fp then s.importLit.get! eidx else NOT (s.importLit.get! eidx)) = u at u1 u4 hp
+  have hlev := probingPropagate_level u1
+  obtain ⟨-, -, hc⟩ := probingProp_spec u1
+  obtain ⟨a, ai, aim, amk, all, aac, ax⟩ := hc c (by rw [hp])
+  rw [hp] at a ai aim amk all aac ax hlev
+  intro hn
+  have hpos : 0 < t.level.toNat := by
+    dsimp only at hlev; rw [hlev]; have := UInt32.lt_iff_toNat_lt.mp (level_succ_pos h.inv); rw [← u4] at this
+    simpa using this
+  have h1 : t.level = 1 := by
+    apply UInt32.toNat_inj.mp
+    have := (not_congr UInt32.lt_iff_toNat_lt).mp hn; simp at this; simp; omega
+  exact luckyFailedPre_of a ai aim amk all aac ax
+
+theorem satPre_of {Φ : (Nat → Bool) → Prop} (fw fp : Bool) (n : Nat) {s : Solver} {k : Nat} {t : Solver} {j : Nat}
+    (hr : SatReach fw fp n s k t j) : (Flagged s ∨ (SearchInv Φ s ∧ LuckyI s)) →
+    (t.overflowed || t.outOfResources || t.notPorted) = false → j < n →
+    LuckyStepPre t (if fw then j else n - 1 - j) fp := by
+  induction hr with
+  | here s k =>
+    intro hs hf _
+    rcases hs with hfl | ⟨h1, h2⟩
+    · exfalso; rcases hfl with e | e | e <;> simp [e] at hf
+    · exact luckyStepPre_of h1 h2 _ _
+  | @step s0 k0 _ _ _ hf0 _ h e _ ih =>
+    intro hs
+    rcases hs with hfl | ⟨h1, h2⟩
+    · exfalso; rcases hfl with e' | e' | e' <;> simp [e'] at hf0
+    · have := luckyStep_spec h1 h2 (if fw then k0 else n - 1 - k0) fp
+      rw [← luckyStep_eqP _ _ _ h, e] at this
+      obtain ⟨x, -, y⟩ := this.1 rfl
+      exact ih (Or.inr ⟨x, y⟩)
+
+theorem satisfiablePre_of {Φ : (Nat → Bool) → Prop} (fw fp : Bool) {s : Solver}
+    (hs : Flagged s ∨ (SearchInv Φ s ∧ LuckyI s)) : SatisfiablePre fw fp s :=
+  fun _ _ hr => satPre_of fw fp _ hr hs
+
+theorem thenPre_of {Φ : (Nat → Bool) → Prop} (fw fp : Bool) {Q : Solver → Prop}
+    (hQ : ∀ t, (Flagged t ∨ (SearchInv Φ t ∧ LuckyI t)) → Q t) {s : Solver}
+    (hs : Flagged s ∨ (SearchInv Φ s ∧ LuckyI s)) : ThenPre fw fp Q s := by
+  refine ⟨satisfiablePre_of fw fp hs, fun h e => hQ _ ?_⟩
+  rw [luckySatisfiable_eqP] at e ⊢
+  rcases hs with hf | hs
+  · rw [luckySatisfiable_flagged _ hf]; exact Or.inl hf
+  · rcases (luckySatisfiable_spec (Φ := Φ) (Or.inr hs) fw fp).2.2.1 e with f | ⟨x, -, y, -⟩
+    · exact Or.inl f
+    · exact Or.inr ⟨x, y⟩
+
+theorem phasesPre_of {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : Flagged s ∨ (SearchInv Φ s ∧ LuckyI s)) :
+    PhasesPre s :=
+  thenPre_of true false (fun _ h1 => thenPre_of true true (fun _ h2 => thenPre_of false false
+    (fun _ h3 => satisfiablePre_of false true h3) h2) h1) hs
+
+/-- The precondition of `kissat_lucky` from the search invariants. -/
+theorem luckyPre_of {Φ : (Nat → Bool) → Prop} {s : Solver} (h : SearchInv Φ s) (hp : s.propagate = s.trailL.length)
+    (h0 : s.level = 0) (hfr : s.firstReducible = INVALID_REF) : LuckyPre s := by
+  intro hi _ _ _
+  have h0' := h.setProbing true
+  have hI0 : LuckyI ({ s with probing := true } : Solver) := ⟨hp, lvlExact_level0 h0'.inv.levelOK h0⟩
+  obtain ⟨a1, -, -⟩ := luckyAssignPhase_spec h0' hI0 h0 hi hfr
+  exact phasesPre_of (Φ := Φ) (Or.inr ⟨a1.1, a1.2.2⟩)
 
 end Solver
 end LeanKissat

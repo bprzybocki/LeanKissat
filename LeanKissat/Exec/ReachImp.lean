@@ -197,10 +197,10 @@ theorem LitPhase.markStepG {Φ : (Nat → Bool) → Prop} {base s : Solver} {P :
 theorem activate_foldG {Φ : (Nat → Bool) → Prop} :
     ∀ (L : List Lit) (s : Solver), ImpBase Φ s → AS s →
       (∀ x ∈ L, s.ValidLit x ∧ asgF s.asg (IDX x).toNat = false) →
-      ImpBase Φ (L.foldl activateLiteral s) ∧ AS (L.foldl activateLiteral s) ∧
-      AFr (L.foldl activateLiteral s) s ∧ (∀ x ∈ L, actF (L.foldl activateLiteral s).flags (IDX x).toNat = true) ∧
-      (∀ v, actF s.flags v = true → actF (L.foldl activateLiteral s).flags v = true) ∧
-      (L.foldl activateLiteral s).asg = { s.asg with unassigned := (L.foldl activateLiteral s).asg.unassigned } := by
+      ImpBase Φ (L.foldl activateLiteralP s) ∧ AS (L.foldl activateLiteralP s) ∧
+      AFr (L.foldl activateLiteralP s) s ∧ (∀ x ∈ L, actF (L.foldl activateLiteralP s).flags (IDX x).toNat = true) ∧
+      (∀ v, actF s.flags v = true → actF (L.foldl activateLiteralP s).flags v = true) ∧
+      (L.foldl activateLiteralP s).asg = { s.asg with unassigned := (L.foldl activateLiteralP s).asg.unassigned } := by
   intro L
   induction L with
   | nil => intro s hb hs _; exact ⟨hb, hs, AFr.refl _, fun x hx => by simp at hx, fun _ h => h, rfl⟩
@@ -214,10 +214,10 @@ theorem activate_foldG {Φ : (Nat → Bool) → Prop} :
       · rfl
       · exact absurd ((hb.search.act.units.2.2.2.2.2 _ hxv).mp e) (hs.noElim _)
     obtain ⟨b1, b2, b3, b4⟩ := activateLiteral_actInv hb.search.act hxv hfs hxu hs.small hne
-    have hb1 : ImpBase Φ (s.activateLiteral x) := hb.of_afr b4 (activateLiteral_asg s x) b1
-    have hs1 : AS (s.activateLiteral x) := hs.of_afr b4 (activateLiteral_sz s x)
-    have hA : asgF (s.activateLiteral x).asg = asgF s.asg := by funext v; unfold asgF; rw [b4.values]
-    obtain ⟨c1, c2, c3, c4, c5, c6⟩ := ih (s.activateLiteral x) hb1 hs1 (fun y hy => by
+    have hb1 : ImpBase Φ (s.activateLiteralP x) := hb.of_afr b4 (activateLiteral_asg s x) b1
+    have hs1 : AS (s.activateLiteralP x) := hs.of_afr b4 (activateLiteral_sz s x)
+    have hA : asgF (s.activateLiteralP x).asg = asgF s.asg := by funext v; unfold asgF; rw [b4.values]
+    obtain ⟨c1, c2, c3, c4, c5, c6⟩ := ih (s.activateLiteralP x) hb1 hs1 (fun y hy => by
       obtain ⟨h1, h2⟩ := hL y (List.mem_cons_of_mem _ hy)
       exact ⟨by unfold ValidLit at *; rw [b4.vars]; exact h1, by rw [hA]; exact h2⟩)
     simp only [List.foldl_cons]
@@ -231,13 +231,13 @@ theorem activate_foldG {Φ : (Nat → Bool) → Prop} :
 theorem addClauseBody_specG {Φ : (Nat → Bool) → Prop} {base s : Solver} {c : CNF.Clause Nat}
     (hb : ImpBase Φ base) (hst : AS base) (h : LitPhase base s c.literals.reverse)
     (himp : s.clauseSatisfied = false → s.clauseTrivial = false → Implied Φ s.clause.view) :
-    BodyOut Φ base s s.addClauseBody c := by
+    BodyOut Φ base s s.addClauseBodyP c := by
   have hS := h.same
   obtain ⟨_, eo, eoor, enp, ei⟩ := h.flags
   have hnf : ¬ Flagged s := by intro hf; apply hb.flags; unfold Flagged at *; rw [← eo, ← eoor, ← enp]; exact hf
   have hi : s.inconsistent = false := by rw [ei, hb.incons]
   by_cases hsat : s.clauseSatisfied = true
-  · unfold addClauseBody
+  · unfold addClauseBodyP
     rw [ite_eq_right (by simp [hi]), ite_eq_right (by intro hf; apply hnf; unfold Flagged; simpa [or_assoc] using hf),
       ite_eq_left hsat]
     obtain ⟨l, hl, hr⟩ := h.sat hsat
@@ -245,7 +245,7 @@ theorem addClauseBody_specG {Φ : (Nat → Bool) → Prop} {base s : Solver} {c 
       SzMono.refl _⟩)⟩
     rw [cnfLit_congr h.eqs.2.2.1]; unfold RootTrue IsTrue lvl at *; rw [hS.asg]; exact hr
   by_cases htr : s.clauseTrivial = true
-  · unfold addClauseBody
+  · unfold addClauseBodyP
     rw [ite_eq_right (by simp [hi]), ite_eq_right (by intro hf; apply hnf; unfold Flagged; simpa [or_assoc] using hf),
       ite_eq_right hsat, ite_eq_left htr]
     obtain ⟨v, h1, h2⟩ := h.triv htr
@@ -270,11 +270,11 @@ theorem addClauseBody_specG {Φ : (Nat → Bool) → Prop} {base s : Solver} {c 
   obtain ⟨k1, k2, k3, k4, k5, k6⟩ := activate_foldG s.clause.toArray.toList base hb hst hL
   -- activation commutes with the clause buffer
   obtain ⟨M, C, a, b, cc, hsE⟩ : ∃ M C a b cc, s = cfrU base M C a b cc := ⟨_, _, _, _, _, h.cfr⟩
-  unfold activateLiterals
+  unfold activateLiteralsP
   rw [← Array.foldl_toList]
   generalize s.clause.toArray.toList = LL at hL hLv k1 k2 k3 k4 k5 k6
-  generalize hB1 : LL.foldl activateLiteral base = base1 at k1 k2 k3 k4 k5 k6
-  have e1 : LL.foldl activateLiteral s = cfrU base1 M C a b cc := by rw [hsE, activateLiterals_cfr, hB1]
+  generalize hB1 : LL.foldl activateLiteralP base = base1 at k1 k2 k3 k4 k5 k6
+  have e1 : LL.foldl activateLiteralP s = cfrU base1 M C a b cc := by rw [hsE, activateLiterals_cfr, hB1]
   rw [e1]
   have h1 : LitPhase base1 (cfrU base1 M C a b cc) c.literals.reverse :=
     h.rebase (MapExt.of_eq k3.importLit k3.importBits) k3.values k3.aLevel (by rw [k3.marks])
@@ -307,10 +307,10 @@ theorem addClauseBody_specG {Φ : (Nat → Bool) → Prop} {base s : Solver} {c 
 theorem addClauseEnd_specG {Φ : (Nat → Bool) → Prop} {base s : Solver} {c : CNF.Clause Nat}
     (hb : ImpBase Φ base) (hst : AS base) (h : LitPhase base s c.literals.reverse)
     (himp : s.clauseSatisfied = false → s.clauseTrivial = false → Implied Φ s.clause.view) :
-    EndOut Φ base s s.addClauseEnd c := by
+    EndOut Φ base s s.addClauseEndP c := by
   obtain ⟨o1, o2, o3, o4, o5⟩ := addClauseBody_specG hb hst h himp
-  unfold addClauseEnd
-  generalize s.addClauseBody = u at o1 o2 o3 o4 o5
+  unfold addClauseEndP
+  generalize s.addClauseBodyP = u at o1 o2 o3 o4 o5
   obtain ⟨M, e1, e2, e3⟩ := clearClauseMarks_zero u 0 (fun j hj => by
     rw [o2] at hj
     obtain ⟨x, hx, hjx⟩ := h.m2 j hj

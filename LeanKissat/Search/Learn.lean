@@ -329,20 +329,33 @@ def bumpAnalyzedVariableScores (s : Solver) : Solver :=
   let (scores, scinc) := bumpIncPair s.options.decay scores scinc
   { s with scores := scores, scinc := scinc }
 
+/-- The moves of `move_analyzed_variables_to_front_of_queue` (bump.c) from position `i` of the
+  sorted analyzed variables. Moving needs the queue invariant (`Queue.QL`), which each move keeps. -/
+def mtfLoop (s : Solver) (hb : ∀ v, ((s.flags.get! v &&& VarFlags.active) != 0) = true → v < s.vars.toNat)
+    (sorted : Array (UInt32 × UInt32)) (i : Nat) (q : Queue)
+    (hq : Queue.QL (fun v => (s.flags.get! v &&& VarFlags.active) != 0) s.vars.toNat q) : Queue :=
+  if hi : i < sorted.size then
+    let x := sorted[i]
+    if ha : s.isActive x.1 then
+      s.mtfLoop hb sorted (i + 1) (q.moveToFront x.1 (s.value (LIT x.1) != 0) (hq.moveToFrontPre (hb _ ha) ha _))
+        (hq.moveToFront (hb _ ha) ha _ _)
+    else s.mtfLoop hb sorted (i + 1) q hq
+  else q
+termination_by sorted.size - i
+
 /-- Port of `move_analyzed_variables_to_front_of_queue` (bump.c). Stamps are
   unique, so any correct sort yields C's order. -/
-def moveAnalyzedToFront (s : Solver) : Solver :=
+def moveAnalyzedToFront (s : Solver) (h : QueueOK s) : Solver :=
   let ranks := (Array.range s.analyzed.size).map (fun i =>
     let idx := s.analyzed.get! i
     (idx, s.queue.linkStamp idx))
   let sorted := ranks.qsort (fun a b => a.2 < b.2)
-  let q := sorted.foldl (fun q (x : UInt32 × UInt32) =>
-    if s.isActive x.1 then q.moveToFront x.1 (s.value (LIT x.1) != 0) else q) s.queue
+  let q := s.mtfLoop h.2 sorted 0 s.queue h.1
   { s with queue := q }
 
 /-- Port of `kissat_bump_analyzed` (bump.c). -/
-def bumpAnalyzed (s : Solver) : Solver :=
-  if !s.stable then s.moveAnalyzedToFront else s.bumpAnalyzedVariableScores
+def bumpAnalyzed (s : Solver) (h : (!s.stable) = true → QueueOK s) : Solver :=
+  if hs : !s.stable then s.moveAnalyzedToFront (h hs) else s.bumpAnalyzedVariableScores
   -- ADD (literals_bumped, ...): METRIC
 
 /-- Port of `kissat_update_scores` (bump.c). -/

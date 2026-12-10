@@ -20,22 +20,52 @@ structure VC (Φ : (Nat → Bool) → Prop) (s0 t : Solver) : Prop where
   clauseEmpty : t.clause.size = 0
   marks : MarksClean t
 
+theorem BR.rootTrue {t u : Solver} {L : UInt32} (h : BR t u L) {x : Lit} (hx : u.RootTrue x) : t.RootTrue x :=
+  ⟨h.trueTo x hx.1, by unfold lvl at *; rw [← h.aLevel]; exact hx.2⟩
+
+/-- The frame of an outcome `w` of the candidate from `u`: the candidate stays a clause, the other
+  live clauses stay live, and a live candidate has no literal true at the root. -/
+def OFrame (cand : Ref) (u w : Solver) : Prop :=
+  cand ∈ w.refsL ∧ (∀ r, u.LiveRef r → r ≠ cand → w.LiveRef r) ∧
+  (w.LiveRef cand → ∀ x ∈ w.clauseL cand, ¬ w.RootTrue x)
+
+/-- The frame of a candidate marked as garbage. -/
+theorem OFrame.garbage {cand : Ref} {u w : Solver} (hc : cand ∈ w.refsL)
+    (h1 : ∀ r, u.LiveRef r → r ≠ cand → w.LiveRef r) (h2 : ¬ w.LiveRef cand) : OFrame cand u w :=
+  ⟨hc, h1, fun h => absurd h h2⟩
+
+/-- The frame of a candidate that stays live. -/
+theorem OFrame.of_live {cand : Ref} {u w : Solver} (hc : cand ∈ w.refsL)
+    (h1 : ∀ r, u.LiveRef r → r ≠ cand → w.LiveRef r) (hsub : ∀ x ∈ w.clauseL cand, x ∈ u.clauseL cand)
+    (hrt : ∀ x, w.RootTrue x → u.RootTrue x) (hnrt : ∀ x ∈ u.clauseL cand, ¬ u.RootTrue x) :
+    OFrame cand u w :=
+  ⟨hc, h1, fun _ x hx hr => hnrt x (hsub x hx) (hrt x hr)⟩
+
+/-- The frame of a state with the arena of the frame and the root assignments of `w`. -/
+theorem OFrame.congr {cand : Ref} {u w w' : Solver} (h : OFrame cand u w) (ha : w'.arena = w.arena)
+    (hrt : ∀ x, w'.RootTrue x → w.RootTrue x) : OFrame cand u w' := by
+  refine ⟨by unfold refsL at *; rw [ha]; exact h.1, fun r hr hne => (liveRef_congr ha r).mpr (h.2.1 r hr hne),
+    fun hl x hx hr => h.2.2 ((liveRef_congr ha cand).mp hl) x ?_ (hrt x hr)⟩
+  unfold clauseL at *; rw [← ha]; exact hx
+
 /-- The outcome of a candidate before the final resets: stopped, refuted at the root, or the
   vivification invariant with the analyzed literals recorded and a conflict possibly pending on the
   level after the assumptions. -/
-def OOut (Φ : (Nat → Bool) → Prop) (s0 : Solver) (levelAfter : UInt32) (u : Solver)
+def OOut (Φ : (Nat → Bool) → Prop) (s0 : Solver) (cand : Ref) (levelAfter : UInt32) (u : Solver)
     (R : Solver × Bool × Option CRef) : Prop :=
   (R.2.2.isSome → levelAfter ≠ 0) ∧
   (R.1.notPorted = true ∨
   (R.1.inconsistent = true ∧ (¬ ∃ β, Φ β) ∧ R.1.level = 0) ∨
   (VB Φ s0 R.1 ∧ ANA R.1 ∧ (∀ v b, AnaBit b → b ≠ ABits.analyzed → R.1.abit v b = false) ∧ MarksClean R.1 ∧
     R.1.notPorted = false ∧ R.1.refsL = u.refsL ∧
-    (R.1.propagate = R.1.trailL.length ∨ (R.2.2.isSome = true ∧ R.1.level = levelAfter))))
+    (R.1.propagate = R.1.trailL.length ∨ (R.2.2.isSome = true ∧ R.1.level = levelAfter)) ∧
+    OFrame cand u R.1))
 
-/-- The result of a candidate: stopped, refuted at the root, or a round state. -/
-def CRes (Φ : (Nat → Bool) → Prop) (s0 u f : Solver) : Prop :=
+/-- The result of a candidate: stopped, refuted at the root, or a round state in which the other
+  live clauses stay live. -/
+def CRes (Φ : (Nat → Bool) → Prop) (s0 : Solver) (cand : Ref) (u f : Solver) : Prop :=
   f.notPorted = true ∨ (f.inconsistent = true ∧ (¬ ∃ β, Φ β) ∧ f.level = 0) ∨
-  (VC Φ s0 f ∧ f.notPorted = false ∧ f.refsL = u.refsL)
+  (VC Φ s0 f ∧ f.notPorted = false ∧ f.refsL = u.refsL ∧ ∀ r, u.LiveRef r → r ≠ cand → f.LiveRef r)
 
 theorem u32_min_le (a b : UInt32) : (min a b).toNat ≤ a.toNat := by
   rcases Nat.le_total a.toNat b.toNat with h | h
@@ -57,23 +87,68 @@ theorem level'_le {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInv Φ s) {
   · exact hs.levelOK.trueLe l h
   · have := hs.levelOK.trueLe _ (not_true_of_false hc h); rw [hc.lvlVar] at this; exact this
 
-/-- `reestablish_watch_invariant_for_candidate` keeps the state, stops, or backtracks. -/
-theorem reestablish_cases {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInv Φ s) (c : Ref) :
-    s.reestablishWatchInvariant c = s ∨ (s.reestablishWatchInvariant c).notPorted = true ∨
+/-- `reestablish_watch_invariant_for_candidate` keeps the state or backtracks. C asserts that the
+  new level is positive: no watch of a live candidate above the root is false at the root. -/
+theorem reestablish_cases {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInv Φ s) (c : Ref)
+    (hw : s.level ≠ 0 → s.arena.garbage c = false → ∀ w, (w = s.arena.lit c 0 ∨ w = s.arena.lit c 1) →
+      s.IsFalse w → s.lvl w ≠ 0) :
+    s.reestablishWatchInvariant c = s ∨
     ∃ L : UInt32, L.toNat < s.level.toNat ∧ s.reestablishWatchInvariant c = s.backtrackWithoutUpdatingPhases L := by
+  have tri : ∀ l, vNeg (s.value l) = false → (s.value l == 0) = true ∨ vPos (s.value l) = true := by
+    intro l
+    unfold value
+    rcases hs.core.domain l.toNat with e | e | e <;> rw [e] <;> decide
+  have nz : ∀ l, vNeg (s.value l) = true → (s.value l != 0) = true := by
+    intro l hn
+    cases e' : s.value l == 0
+    · simp [bne, e']
+    · rw [beq_iff_eq.mp e'] at hn; exact absurd hn (by decide)
   unfold reestablishWatchInvariant
   split
   · exact Or.inl rfl
+  rename_i hl0
   split
   · exact Or.inl rfl
+  rename_i hg0
+  have hw' := hw (by simpa using hl0) (by simpa using hg0)
   dsimp only
-  generalize hf : s.arena.lit c 0 = first
-  generalize hs2 : s.arena.lit c 1 = second
+  generalize hf : s.arena.lit c 0 = first at hw'
+  generalize hs2 : s.arena.lit c 1 = second at hw'
   split
   · exact Or.inl rfl
+  rename_i hnn
   -- the new level is the level of an assigned watch
   have hfl : s.value first ≠ 0 → (s.level' first).toNat ≤ s.level.toNat := level'_le hs
   have hsl : s.value second ≠ 0 → (s.level' second).toNat ≤ s.level.toNat := level'_le hs
+  -- a false watch is not on the root level
+  have hf0 : vNeg (s.value first) = true → (if s.value first != 0 then s.level' first else 0) ≠ 0 := by
+    intro hn e
+    rw [if_pos (nz first hn)] at e
+    have h0 : s.lvl first = 0 := by show (s.level' first).toNat = 0; rw [e]; rfl
+    exact hw' first (Or.inl rfl) ((vNeg_value hs.core first).mp hn) h0
+  have hs0 : vNeg (s.value second) = true → (if s.value second != 0 then s.level' second else 0) ≠ 0 := by
+    intro hn e
+    rw [if_pos (nz second hn)] at e
+    have h0 : s.lvl second = 0 := by show (s.level' second).toNat = 0; rw [e]; rfl
+    exact hw' second (Or.inr rfl) ((vNeg_value hs.core second).mp hn) h0
+  -- if neither watch is false, the first branch was taken; otherwise both are false at the end
+  have hboth : (vNeg (s.value first) && s.value second == 0) = false →
+      (vNeg (s.value first) && vPos (s.value second)) = false →
+      (vNeg (s.value second) && s.value first == 0) = false →
+      (vNeg (s.value second) && vPos (s.value first)) = false →
+      vNeg (s.value first) = true ∧ vNeg (s.value second) = true := by
+    intro c1 c2 c3 c4
+    cases hfn : vNeg (s.value first) <;> cases hsn : vNeg (s.value second)
+    · exfalso; apply hnn; simp [hfn, hsn]
+    · exfalso
+      rcases tri first hfn with h | h
+      · rw [hsn, h] at c3; exact absurd c3 (by decide)
+      · rw [hsn, h] at c4; exact absurd c4 (by decide)
+    · exfalso
+      rcases tri second hsn with h | h
+      · rw [hfn, h] at c1; exact absurd c1 (by decide)
+      · rw [hfn, h] at c2; exact absurd c2 (by decide)
+    · exact ⟨rfl, rfl⟩
   generalize hN : (if vNeg (s.value first) && s.value second == 0 then some (if s.value first != 0 then s.level' first else 0)
       else if vNeg (s.value first) && vPos (s.value second) then
         (if (if s.value first != 0 then s.level' first else 0) ≥ (if s.value second != 0 then s.level' second else 0) then none
@@ -91,28 +166,48 @@ theorem reestablish_cases {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInv
     split
     · exact hsl (by simpa using (by assumption : (s.value second != 0) = true))
     · simp
-  generalize (if s.value first != 0 then s.level' first else 0) = fl at hN k1
-  generalize (if s.value second != 0 then s.level' second else 0) = sl at hN k2
-  have hle : ∀ n, nl = some n → n.toNat ≤ s.level.toNat := by
+  generalize (if s.value first != 0 then s.level' first else 0) = fl at hN k1 hf0
+  generalize (if s.value second != 0 then s.level' second else 0) = sl at hN k2 hs0
+  have hle : ∀ n, nl = some n → n.toNat ≤ s.level.toNat ∧ n ≠ 0 := by
     intro n hn
     rw [← hN] at hn
-    repeat' split at hn
-    all_goals (try simp only [Option.some.injEq] at hn)
-    all_goals (try simp at hn)
-    all_goals (try (subst hn; assumption))
-    all_goals (subst hn; exact Nat.le_trans (u32_min_le _ _) k1)
+    by_cases c1 : (vNeg (s.value first) && s.value second == 0) = true
+    · rw [if_pos c1] at hn; simp only [Option.some.injEq] at hn; subst hn
+      simp only [Bool.and_eq_true] at c1; exact ⟨k1, hf0 c1.1⟩
+    rw [if_neg c1] at hn
+    by_cases c2 : (vNeg (s.value first) && vPos (s.value second)) = true
+    · rw [if_pos c2] at hn
+      simp only [Bool.and_eq_true] at c2
+      split at hn
+      · simp at hn
+      · simp only [Option.some.injEq] at hn; subst hn; exact ⟨k1, hf0 c2.1⟩
+    rw [if_neg c2] at hn
+    by_cases c3 : (vNeg (s.value second) && s.value first == 0) = true
+    · rw [if_pos c3] at hn; simp only [Option.some.injEq] at hn; subst hn
+      simp only [Bool.and_eq_true] at c3; exact ⟨k2, hs0 c3.1⟩
+    rw [if_neg c3] at hn
+    by_cases c4 : (vNeg (s.value second) && vPos (s.value first)) = true
+    · rw [if_pos c4] at hn
+      simp only [Bool.and_eq_true] at c4
+      split at hn
+      · simp at hn
+      · simp only [Option.some.injEq] at hn; subst hn; exact ⟨k2, hs0 c4.1⟩
+    rw [if_neg c4] at hn
+    simp only [Option.some.injEq] at hn; subst hn
+    obtain ⟨b1, b2⟩ := hboth (by simpa using c1) (by simpa using c2) (by simpa using c3) (by simpa using c4)
+    refine ⟨Nat.le_trans (u32_min_le _ _) k1, ?_⟩
+    have a1 := hf0 b1
+    have a2 := hs0 b2
+    simp only [min]; split <;> assumption
   cases nl with
   | none => exact Or.inl rfl
   | some n =>
     dsimp only
-    split
-    · exact Or.inr (Or.inl rfl)
-    · rename_i hn0
-      have h1 := hle n rfl
-      have h2 : n.toNat ≠ 0 := fun e => hn0 (by simpa using (UInt32.toNat_inj.mp (by simpa using e)))
-      refine Or.inr (Or.inr ⟨n - 1, ?_, rfl⟩)
-      rw [UInt32.toNat_sub_of_le _ _ (by rw [UInt32.le_iff_toNat_le]; simp; omega)]
-      simp; omega
+    obtain ⟨h1, hn0⟩ := hle n rfl
+    have h2 : n.toNat ≠ 0 := fun e => hn0 (UInt32.toNat_inj.mp (by simpa using e))
+    refine Or.inr ⟨n - 1, ?_, rfl⟩
+    rw [UInt32.toNat_sub_of_le _ _ (by rw [UInt32.le_iff_toNat_le]; simp; omega)]
+    simp; omega
 
 theorem backtrack_np_refs (t : Solver) (L : UInt32) :
     (t.backtrackWithoutUpdatingPhases L).notPorted = t.notPorted ∧
@@ -159,8 +254,8 @@ theorem reset_np' (s : Solver) :
 
 /-- The end of `vivify_clause`. -/
 theorem vivifyTail_spec {Φ : (Nat → Bool) → Prop} {s0 u : Solver} {levelAfter : UInt32} {cand : Ref}
-    {R : Solver × Bool × Option CRef} (h : OOut Φ s0 levelAfter u R) :
-    CRes Φ s0 u (let x := R.1.resetVivifyAnalyzed
+    {R : Solver × Bool × Option CRef} (h : OOut Φ s0 cand levelAfter u R) :
+    CRes Φ s0 cand u (let x := R.1.resetVivifyAnalyzed
       let y := if R.2.2.isSome && x.level == levelAfter then x.backtrackWithoutUpdatingPhases (x.level - 1) else x
       let z := y.reestablishWatchInvariant cand
       if R.2.1 then INC! z vivified else z) := by
@@ -168,16 +263,16 @@ theorem vivifyTail_spec {Φ : (Nat → Bool) → Prop} {s0 u : Solver} {levelAft
   obtain ⟨hla, h⟩ := h
   dsimp only at hla h ⊢
   -- the final statistics keep everything
-  have hfin : ∀ z : Solver, CRes Φ s0 u z → CRes Φ s0 u (if res = true then INC! z vivified else z) := by
+  have hfin : ∀ z : Solver, CRes Φ s0 cand u z → CRes Φ s0 cand u (if res = true then INC! z vivified else z) := by
     intro z hz
     split
-    · rcases hz with hz | ⟨a, b, c⟩ | ⟨a, b, c⟩
+    · rcases hz with hz | ⟨a, b, c⟩ | ⟨a, b, c, d⟩
       · exact Or.inl hz
       · exact Or.inr (Or.inl ⟨a, b, c⟩)
-      · exact Or.inr (Or.inr ⟨a.stats _, b, c⟩)
+      · exact Or.inr (Or.inr ⟨a.stats _, b, c, d⟩)
     · exact hz
   apply hfin
-  rcases h with hnp | ⟨hi, hu, hl0⟩ | ⟨hV, hA, hoth, hmk, hnp, hrefs, hprop⟩
+  rcases h with hnp | ⟨hi, hu, hl0⟩ | ⟨hV, hA, hoth, hmk, hnp, hrefs, hprop, hF⟩
   · -- stopped
     obtain ⟨r1, -, -⟩ := reset_np' w
     generalize w.resetVivifyAnalyzed = x at r1
@@ -217,11 +312,14 @@ theorem vivifyTail_spec {Φ : (Nat → Bool) → Prop} {s0 u : Solver} {levelAft
     have hpx : w.resetVivifyAnalyzed.propagate = w.resetVivifyAnalyzed.trailL.length ∨
         (conf.isSome = true ∧ w.resetVivifyAnalyzed.level = levelAfter) := by
       rw [x1.propagate, x1.trailL, x1.level]; exact hprop
-    generalize w.resetVivifyAnalyzed = x at hVx hclx hcx hmx hnx hrx hpx
+    have hFx : OFrame cand u w.resetVivifyAnalyzed :=
+      hF.congr (by rw [ea]) (fun y hy => by unfold RootTrue IsTrue lvl at *; rw [← x1.values, ← x1.aLevel]; exact hy)
+    generalize w.resetVivifyAnalyzed = x at hVx hclx hcx hmx hnx hrx hpx hFx
     -- the conflict backtracking
     have hY : VC Φ s0 (if conf.isSome && x.level == levelAfter then x.backtrackWithoutUpdatingPhases (x.level - 1) else x) ∧
         (if conf.isSome && x.level == levelAfter then x.backtrackWithoutUpdatingPhases (x.level - 1) else x).notPorted = false ∧
-        (if conf.isSome && x.level == levelAfter then x.backtrackWithoutUpdatingPhases (x.level - 1) else x).refsL = u.refsL := by
+        (if conf.isSome && x.level == levelAfter then x.backtrackWithoutUpdatingPhases (x.level - 1) else x).refsL = u.refsL ∧
+        OFrame cand u (if conf.isSome && x.level == levelAfter then x.backtrackWithoutUpdatingPhases (x.level - 1) else x) := by
       split
       · rename_i hc
         simp only [Bool.and_eq_true, beq_iff_eq] at hc
@@ -231,24 +329,48 @@ theorem vivifyTail_spec {Φ : (Nat → Bool) → Prop} {s0 u : Solver} {levelAft
         obtain ⟨hV', hB⟩ := hVx.backtrack_lt hlt
         obtain ⟨n1, n2, _⟩ := backtrack_np_refs x (x.level - 1)
         refine ⟨⟨hV', hB.prop, fun v b hb => by unfold abit abits; rw [hB.bits]; exact hclx v b hb,
-          by rw [n2]; exact hcx, hmx.congr hB.marks (backtrack_vars _ _)⟩, by rw [n1]; exact hnx, ?_⟩
+          by rw [n2]; exact hcx, hmx.congr hB.marks (backtrack_vars _ _)⟩, by rw [n1]; exact hnx, ?_,
+          hFx.congr hB.arena (fun y hy => hB.rootTrue hy)⟩
         unfold refsL; rw [hB.arena]; exact hrx
       · rename_i hc
         have hp : x.propagate = x.trailL.length := by
           rcases hpx with e | e
           · exact e
           · exact absurd (by simp [e.1, e.2]) hc
-        exact ⟨⟨hVx, hp, hclx, hcx, hmx⟩, hnx, hrx⟩
+        exact ⟨⟨hVx, hp, hclx, hcx, hmx⟩, hnx, hrx, hFx⟩
     generalize (if conf.isSome && x.level == levelAfter then x.backtrackWithoutUpdatingPhases (x.level - 1) else x) = y at hY
-    obtain ⟨hVC, hny, hry⟩ := hY
-    rcases reestablish_cases hVC.vb.inv cand with e | e | ⟨L, hL, e⟩
-    · rw [e]; exact Or.inr (Or.inr ⟨hVC, hny, hry⟩)
-    · exact Or.inl e
+    obtain ⟨hVC, hny, hry, hFy⟩ := hY
+    -- no watch of the live candidate is false at the root (the root part of the watch invariant)
+    have hw : y.level ≠ 0 → y.arena.garbage cand = false → ∀ v, (v = y.arena.lit cand 0 ∨ v = y.arena.lit cand 1) →
+        y.IsFalse v → y.lvl v ≠ 0 := by
+      intro _ hg v hv hf h0
+      have hly : y.LiveRef cand := ⟨hFy.1, hg⟩
+      obtain ⟨h3, -, -⟩ := hVC.vb.inv.ws.live cand hly
+      have hlen : 3 ≤ (y.clauseL cand).length := by unfold clauseL; simp; omega
+      obtain ⟨w0, w1, x', rest, hc⟩ : ∃ w0 w1 x' rest, y.clauseL cand = w0 :: w1 :: x' :: rest := by
+        generalize y.clauseL cand = L at hlen
+        match L, hlen with
+        | [], h => simp at h
+        | [_], h => simp at h
+        | [_, _], h => simp at h
+        | w0 :: w1 :: x' :: rest, _ => exact ⟨w0, w1, x', rest, rfl⟩
+      have g : ∀ k, k < (y.arena.size cand).toNat → (y.clauseL cand)[k]? = some (y.arena.lit cand k) := by
+        intro k hk; unfold clauseL; simp [hk]
+      have e0 := g 0 (by omega); rw [hc] at e0; simp only [List.getElem?_cons_zero, Option.some.injEq] at e0
+      have e1 := g 1 (by omega); rw [hc] at e1; simp only [List.getElem?_cons_succ, List.getElem?_cons_zero,
+        Option.some.injEq] at e1
+      rw [← e0, ← e1] at hv
+      obtain ⟨t, ht, htt, htl⟩ := (hVC.vb.r0 _ (Or.inl ⟨cand, hly, rfl⟩)).rootWatch hc hv
+        ⟨hf, Or.inr ⟨not_mem_trail_of_lvl0 hVC.vb.inv hVC.vb.unfl h0, h0, rfl⟩⟩ h0
+      exact hFy.2.2 hly t ht ⟨htt, by omega⟩
+    rcases reestablish_cases hVC.vb.inv cand hw with e | ⟨L, hL, e⟩
+    · rw [e]; exact Or.inr (Or.inr ⟨hVC, hny, hry, hFy.2.1⟩)
     · rw [e]
       obtain ⟨hV', hB⟩ := hVC.vb.backtrack_lt hL
       obtain ⟨n1, n2, _⟩ := backtrack_np_refs y L
       refine Or.inr (Or.inr ⟨⟨hV', hB.prop, fun v b hb => by unfold abit abits; rw [hB.bits]; exact hVC.clean v b hb,
-        by rw [n2]; exact hVC.clauseEmpty, hVC.marks.congr hB.marks (backtrack_vars _ _)⟩, by rw [n1]; exact hny, ?_⟩)
+        by rw [n2]; exact hVC.clauseEmpty, hVC.marks.congr hB.marks (backtrack_vars _ _)⟩, by rw [n1]; exact hny, ?_,
+        fun r hr hne => (liveRef_congr hB.arena r).mpr (hFy.2.1 r hr hne)⟩)
       unfold refsL; rw [hB.arena]; exact hry
 
 end Solver

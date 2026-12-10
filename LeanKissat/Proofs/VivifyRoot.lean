@@ -85,7 +85,8 @@ theorem probingPropRootX {Φ : (Nat → Bool) → Prop} {s : Solver} (hS : Searc
     (s.probingPropagate none true).1.clause = s.clause ∧ BitsShrink (s.probingPropagate none true).1.asg s.asg ∧
     (s.probingPropagate none true).1.notPorted = s.notPorted ∧
     (s.probingPropagate none true).1.analyzed = s.analyzed ∧
-    (s.probingPropagate none true).1.refsL = s.refsL := by
+    (s.probingPropagate none true).1.refsL = s.refsL ∧
+    (∀ r, (s.probingPropagate none true).1.LiveRef r ↔ s.LiveRef r) := by
   obtain ⟨e1, e2, _, _⟩ := probingPropagate_sf s
   have sp := searchPropagate_spec hS.inv hS.invS
   have hib := searchPropagate_importBits hS.inv hS.invS
@@ -114,7 +115,7 @@ theorem probingPropRootX {Φ : (Nat → Bool) → Prop} {s : Solver} (hS : Searc
   obtain ⟨u, c⟩ := P
   dsimp only at e1 hsf hlev hana hnpP hunf ⊢
   refine ⟨hm.trans hsf.imono, hlev, fun hn => ?_, fun hn => ?_, by rw [hsf.clause, q1],
-    by rw [hsf.same.asg]; exact q4, ?_, ?_, ?_⟩
+    by rw [hsf.same.asg]; exact q4, ?_, ?_, ?_, fun r => (liveRef_congr hsf.same.arena r).trans (sp.db.live r)⟩
   · rw [e1] at hn
     obtain ⟨n1, n2⟩ := sp.none hn
     have hX : SearchInvX Φ t := ⟨sp.inv, n2, fun e => hS.incons (by rw [← q5 hn]; exact e),

@@ -22,7 +22,7 @@ theorem idx_nodup_of_false {s : Solver} (hc : s.Core) {L : List Lit} (hnd : L.No
 /-- A candidate satisfied at the root is removed. -/
 theorem garbage_sat {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (hC : VC Φ s0 t) (hnp : t.notPorted = false)
     {cand : Ref} (hlive : t.LiveRef cand) {l : Lit} (hl : l ∈ t.clauseL cand) (hrt : t.RootTrue l) :
-    CRes Φ s0 t (t.markClauseAsGarbage cand) := by
+    CRes Φ s0 cand t (t.markClauseAsGarbage cand) := by
   have hs := hC.vb.inv
   have hc := hs.core
   have G := garbage_facts hs.layout hlive.1
@@ -55,7 +55,7 @@ theorem garbage_sat {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (hC : VC Φ s
   refine Or.inr (Or.inr ⟨⟨hV, by rw [hK.propagate]; unfold trailL; rw [hK.asg]; exact hC.prop,
     fun v b hb => by unfold abit abits; rw [hK.asg]; exact hC.clean v b hb, by rw [hana.1]; exact hC.clauseEmpty,
     hC.marks.congr hK.marks (by have := flg_of_anaSide hK.ana; exact Flg.vars this)⟩,
-    by rw [hana.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1]; exact hnp, hK.refs⟩)
+    by rw [hana.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1]; exact hnp, hK.refs, fun x hx hne => (G.live x).mpr ⟨hx, hne⟩⟩)
 
 /-- The facts kept from the state before the assumptions to the state `t2`. -/
 structure PreOut (Φ : (Nat → Bool) → Prop) (s0 t : Solver) (cand : Ref) (t2 : Solver) : Prop where
@@ -67,6 +67,7 @@ structure PreOut (Φ : (Nat → Bool) → Prop) (s0 t : Solver) (cand : Ref) (t2
   refs : t2.refsL = t.refsL
   rootT : ∀ l, t2.RootTrue l → t.RootTrue l
   rootF : ∀ l, t.IsFalse l → t.lvl l = 0 → t2.IsFalse l ∧ t2.lvl l = 0
+  arena : t2.arena = t.arena
 
 theorem lits_valid {Φ : (Nat → Bool) → Prop} {t : Solver} (hs : SInv Φ t) {cand : Ref} (hlive : t.LiveRef cand) :
     ∀ l ∈ t.clauseL cand, l ≠ INVALID_LIT := by
@@ -100,7 +101,7 @@ theorem pre_spec {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (hC : VC Φ s0 t
     refine ⟨hC1, fun l hl hl0 hb hr => ?_, by unfold LiveRef refsL; rw [e1.2.1]; exact hlive,
       by unfold clauseL; rw [e1.2.1], by rw [e1.2.2.1]; exact hnp, by unfold refsL; rw [e1.2.1],
       fun l h => by unfold RootTrue IsTrue lvl at *; rw [← e1.1]; exact h,
-      fun l h1 h2 => by unfold IsFalse lvl at *; rw [e1.1]; exact ⟨h1, h2⟩⟩
+      fun l h1 h2 => by unfold IsFalse lvl at *; rw [e1.1]; exact ⟨h1, h2⟩, e1.2.1⟩
     rcases hRA l hl hl0 with ⟨_, e⟩ | ⟨e, _⟩ | ⟨_, _, hmem, hall, _⟩
     · exact ref_ne_decision hC1.vb.inv (by unfold refsL; rw [e1.2.1]; exact hlive.1) (hr ▸ e)
     · rw [hb] at e; simp at e
@@ -131,7 +132,8 @@ theorem pre_spec {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (hC : VC Φ s0 t
     refine ⟨⟨hV2, hB.prop, fun v b hb => by unfold abit abits; rw [hB.bits]; exact hC1.clean v b hb,
       by rw [n2]; exact hC1.clauseEmpty, hC1.marks.congr hB.marks hv2⟩, fun l hl hl0 hb hr => ?_,
       by unfold LiveRef refsL; rw [hB.arena, e1.2.1]; exact hlive, by unfold clauseL; rw [hB.arena, e1.2.1],
-      by rw [n1, e1.2.2.1]; exact hnp, by unfold refsL; rw [hB.arena, e1.2.1], fun l h => ?_, fun l h1 h2 => ?_⟩
+      by rw [n1, e1.2.2.1]; exact hnp, by unfold refsL; rw [hB.arena, e1.2.1], fun l h => ?_, fun l h1 h2 => ?_,
+      by rw [hB.arena, e1.2.1]⟩
     · -- the only true literal of the candidate is unassigned now
       have hl1 := hB.trueTo l hl
       rw [eL2] at hl0; rw [eB2] at hb; rw [eR2] at hr
@@ -424,7 +426,8 @@ theorem ded_oin {Φ : (Nat → Bool) → Prop} {s0 S t2 : Solver} {cand : Ref} {
       (A.s.vivifyDeduce cand A.conflict implied).2.2
       ((A.s.vivifyDeduce cand A.conflict implied).1.vivifyUnmarkSorted sorted) ∧
     ((A.s.vivifyDeduce cand A.conflict implied).1.vivifyUnmarkSorted sorted).level = A.s.level ∧
-    ((A.s.vivifyDeduce cand A.conflict implied).1.vivifyUnmarkSorted sorted).refsL = S.refsL := by
+    ((A.s.vivifyDeduce cand A.conflict implied).1.vivifyUnmarkSorted sorted).refsL = S.refsL ∧
+    (∀ x, ((A.s.vivifyDeduce cand A.conflict implied).1.vivifyUnmarkSorted sorted).LiveRef x ↔ S.LiveRef x) := by
   intro implied hnp
   obtain ⟨V, hVle, hVT, P1, P2, P3, P4, P5⟩ := ded_pre hA hlive hcov hnroot hsub
   obtain ⟨hV, hR, hNR, -⟩ := hA
@@ -466,7 +469,8 @@ theorem ded_oin {Φ : (Nat → Bool) → Prop} {s0 S t2 : Solver} {cand : Ref} {
         CovRel (Y.vivifyUnmarkSorted sorted) ((Y.vivifyUnmarkSorted sorted).markClauseAsGarbage cand)) →
       (sub = none → implied ≠ INVALID_LIT → implied ∈ Y.clause.view) →
       OIn Φ s0 cand sorted implied A.conflict sub red (Y.vivifyUnmarkSorted sorted) ∧
-        (Y.vivifyUnmarkSorted sorted).level = A.s.level ∧ (Y.vivifyUnmarkSorted sorted).refsL = S.refsL := by
+        (Y.vivifyUnmarkSorted sorted).level = A.s.level ∧ (Y.vivifyUnmarkSorted sorted).refsL = S.refsL ∧
+        (∀ x, (Y.vivifyUnmarkSorted sorted).LiveRef x ↔ S.LiveRef x) := by
     intro Y hAF hana hoth hlvY hshY hnpY q1 q2 q3 q4 q5 q6 q7
     obtain ⟨b1, b2, b3, b4, b5, b6, eT, eF, eL, eB, eR, eLive, eCl, eBW, eLv, eP, eTr, eFd, eRf, _, _, _, _, _,
       eC, eA, _, _, eN⟩ := oin_base hV hR hNR hlive hSm hSv hm2 hAF hana hoth hlvY hshY
@@ -496,7 +500,7 @@ theorem ded_oin {Φ : (Nat → Bool) → Prop} {s0 S t2 : Solver} {cand : Ref} {
         cases hc' : A.conflict with
         | none => rw [(P5 hc' hi).2.1]; exact hj2
         | some c => rw [(P4 c hc').2.2.1]; exact Nat.le_trans hj2 (Nat.min_le_right _ _)⟩,
-      eLv, by rw [eRf, hR.db.refs]⟩
+      eLv, by rw [eRf, hR.db.refs], fun x => (eLive x).trans (hR.db.live x)⟩
   -- the database facts of the state after the assumptions
   have hInDBc : ∀ c, A.conflict = some c → A.s.InDB (A.s.crefLits c).toList := by
     intro c hc'
@@ -643,7 +647,7 @@ theorem two_le_length_of_ne {L : List Lit} {a b : Lit} (ha : a ∈ L) (hb : b �
 
 theorem vivifyClause_spec {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (hC : VC Φ s0 t) (hnp : t.notPorted = false)
     {cand : Ref} (hlive : t.LiveRef cand) (counts : Array UInt32) :
-    CRes Φ s0 t (t.vivifyClause counts cand).1 := by
+    CRes Φ s0 cand t (t.vivifyClause counts cand).1 := by
   have hs := hC.vb.inv
   have hc := hs.core
   have hlits : (t.arena.lits cand).toList = t.clauseL cand := by rw [lits_toList, ← clauseL_eq_litsL]
@@ -688,7 +692,7 @@ theorem vivifyClause_spec {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (hC : V
     have := two_le_length_of_ne (hin w0 (Or.inl rfl)) (hin w1 (Or.inr rfl)) h01
     rw [Array.length_toList] at this; omega
   by_cases h2 : (sorted0.size == 2) = true
-  · rw [ite_eq_left h2]; exact Or.inr (Or.inr ⟨hC, hnp, rfl⟩)
+  · rw [ite_eq_left h2]; exact Or.inr (Or.inr ⟨hC, hnp, rfl, fun _ h _ => h⟩)
   rw [ite_eq_right h2]
   have hssz0 : 3 ≤ sorted0.size := by simp at h2; omega
   have P := pre_spec hC hnp hlive (fun l hl => hnrt l (by rw [hlits]; exact hl))
@@ -759,16 +763,17 @@ theorem vivifyClause_spec {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (hC : V
   by_cases hnpr : r.notPorted = true
   · rw [ite_eq_left hnpr]; exact Or.inl hnpr
   rw [ite_eq_right hnpr]
-  obtain ⟨hI, hlv, hrf⟩ := hOI (by simpa using hnpr)
+  obtain ⟨hI, hlv, hrf, hlf⟩ := hOI (by simpa using hnpr)
   have hO := vivifyOutcome_spec hI
   rw [hlv] at hO
   have hT := vivifyTail_spec (cand := cand) hO
   have hrefs : (r.vivifyUnmarkSorted sorted).refsL = t.refsL := by
     rw [hrf]; unfold refsL; rw [e3.2.1]; exact P.refs
-  rcases hT with h | h | ⟨h1, h2, h3⟩
+  rcases hT with h | h | ⟨h1, h2, h3, h4⟩
   · exact Or.inl h
   · exact Or.inr (Or.inl h)
-  · exact Or.inr (Or.inr ⟨h1, h2, h3.trans hrefs⟩)
+  · exact Or.inr (Or.inr ⟨h1, h2, h3.trans hrefs, fun x hx hne =>
+      h4 x ((hlf x).mpr ((liveRef_congr e3.2.1 x).mpr ((liveRef_congr P.arena x).mpr hx))) hne⟩)
 
 end Solver
 end LeanKissat

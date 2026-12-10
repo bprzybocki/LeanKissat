@@ -402,9 +402,7 @@ theorem reestablishWatchInvariant_sk (s : Solver) (c : Ref) :
   · rfl
   split
   · rfl
-  · split
-    · exact SKey.notPorted_eq _ _
-    · exact backtrackWithoutUpdatingPhases_sk _ _
+  · exact backtrackWithoutUpdatingPhases_sk _ _
 
 theorem vivifyReasonBacktrack_sk (s : Solver) (c : Ref) (lits : Array Lit) :
     SKey (s.vivifyReasonBacktrack c lits) = SKey s := by

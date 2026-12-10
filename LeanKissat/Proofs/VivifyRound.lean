@@ -61,7 +61,7 @@ theorem vivifyRoundLoop_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} (limit
     have hres := vivifyClause_spec hC hnp hlive counts
     rw [hvc] at hres
     simp only [Bool.or_eq_true, not_or, Bool.not_eq_true] at hni
-    rcases hres with h | ⟨h1, _, _⟩ | ⟨h1, h2, h3⟩
+    rcases hres with h | ⟨h1, _, _⟩ | ⟨h1, h2, h3, -⟩
     · rw [hni.1] at h; exact absurd h (by simp)
     · rw [hni.2] at h1; exact absurd h1 (by simp)
     · have hm : sch.back! ∈ s'.refsL := by rw [h3]; exact hlive.1

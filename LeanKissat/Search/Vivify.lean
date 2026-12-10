@@ -529,8 +529,8 @@ def reestablishWatchInvariant (s : Solver) (c : Ref) : Solver :=
       match newLevel? with
       | none => s
       | some newLevel =>
-        -- C asserts that the new level is positive (checked)
-        if newLevel == 0 then { s with notPorted := true } else
+        -- C asserts that the new level is positive: no watch of the live candidate is false at the
+        -- root (the root part of the watch invariant, as the candidate is not satisfied at the root)
         s.backtrackWithoutUpdatingPhases (newLevel - 1)
 
 /-- The root-level literals of a candidate in `vivify_clause`: `none` if it is satisfied at the

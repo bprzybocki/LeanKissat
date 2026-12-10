@@ -410,9 +410,14 @@ theorem subOK_tau {t u : Solver} {cand : Ref} (G : GFacts t u cand) {sub : CRef}
       by rw [G.red r hl.1]; exact hirr, rfl⟩)
     exact ⟨y, by show y ∈ t.clauseL r; rw [← G.clauseL r hl.1]; exact hy, hv⟩
 
+theorem liveRef_congr {s t : Solver} (h : t.arena = s.arena) (r : Ref) : t.LiveRef r ↔ s.LiveRef r := by
+  unfold LiveRef refsL; rw [h]
+
 theorem vivifySubsumed_spec {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (h : VB Φ s0 t) {cand : Ref}
     (hc : t.LiveRef cand) (hnr : NRc cand t) {sub : CRef} (hsub : SubOK t cand sub) :
-    VB Φ s0 (t.vivifySubsumed cand sub) ∧ KeepA t (t.vivifySubsumed cand sub) := by
+    VB Φ s0 (t.vivifySubsumed cand sub) ∧ KeepA t (t.vivifySubsumed cand sub) ∧
+    (∀ r, t.LiveRef r → r ≠ cand → (t.vivifySubsumed cand sub).LiveRef r) ∧
+    ¬ (t.vivifySubsumed cand sub).LiveRef cand := by
   have hs := h.inv
   have G := garbage_facts hs.layout hc.1
   unfold vivifySubsumed
@@ -421,16 +426,19 @@ theorem vivifySubsumed_spec {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (h : 
     have hV1 := h.garbage hc hnr (Or.inl hred)
     have hK1 := G.keep
     generalize t.markClauseAsGarbage cand = u at hV1 hK1 G
+    have gL : ∀ r, t.LiveRef r → r ≠ cand → u.LiveRef r := fun r hr hne => (G.live r).mpr ⟨hr, hne⟩
+    have gN : ¬ u.LiveRef cand := fun h => ((G.live cand).mp h).2 rfl
     cases sub with
-    | binConflict => exact ⟨hV1, hK1⟩
+    | binConflict => exact ⟨hV1, hK1, gL, gN⟩
     | large r =>
       dsimp only
       split
       · have hr1 : r ∈ u.arena.chain 0 u.arena.sizeWards := by
           show r ∈ u.refsL; rw [G.refs]; exact hsub.1.1
         have hA := promoteClause_af u r (u.arena.glue cand) G.layout hr1
-        exact ⟨hV1.of_af hA (anaSide_levels (promoteClause_ana _ _ _)) (anaSide_shrinkable (promoteClause_ana _ _ _)), hK1.trans (KeepA.of_af hA (promoteClause_asg _ _ _) (promoteClause_ana _ _ _))⟩
-      · exact ⟨hV1, hK1⟩
+        exact ⟨hV1.of_af hA (anaSide_levels (promoteClause_ana _ _ _)) (anaSide_shrinkable (promoteClause_ana _ _ _)), hK1.trans (KeepA.of_af hA (promoteClause_asg _ _ _) (promoteClause_ana _ _ _)),
+          fun r' hr hne => (hA.liveRef r').mpr (gL r' hr hne), fun h => gN ((hA.liveRef cand).mp h)⟩
+      · exact ⟨hV1, hK1, gL, gN⟩
   rw [ite_eq_right hred]
   have hred' : t.arena.redundant cand = false := by simpa using hred
   by_cases hsr : t.crefRedundant sub = false
@@ -449,7 +457,8 @@ theorem vivifySubsumed_spec {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (h : 
       · cases sub with
         | binConflict => exact hsub.2
         | large r => exact hsub.2.2
-    exact ⟨h.garbage hc hnr (Or.inr hcov), G.keep⟩
+    exact ⟨h.garbage hc hnr (Or.inr hcov), G.keep, fun r hr hne => (G.live r).mpr ⟨hr, hne⟩,
+      fun h => ((G.live cand).mp h).2 rfl⟩
   rw [ite_eq_right (by simpa using hsr)]
   cases sub with
   | binConflict => simp [crefRedundant] at hsr
@@ -460,7 +469,11 @@ theorem vivifySubsumed_spec {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (h : 
   show VB Φ s0 (promIrr { t.markClauseAsGarbage cand with
       arena := (t.markClauseAsGarbage cand).arena.setRedundant r false } r) ∧
     KeepA t (promIrr { t.markClauseAsGarbage cand with
-      arena := (t.markClauseAsGarbage cand).arena.setRedundant r false } r)
+      arena := (t.markClauseAsGarbage cand).arena.setRedundant r false } r) ∧
+    (∀ x, t.LiveRef x → x ≠ cand → (promIrr { t.markClauseAsGarbage cand with
+      arena := (t.markClauseAsGarbage cand).arena.setRedundant r false } r).LiveRef x) ∧
+    ¬ (promIrr { t.markClauseAsGarbage cand with
+      arena := (t.markClauseAsGarbage cand).arena.setRedundant r false } r).LiveRef cand
   generalize t.markClauseAsGarbage cand = u1 at G ⊢
   have hr1 : r ∈ u1.arena.chain 0 u1.arena.sizeWards := by show r ∈ u1.refsL; rw [G.refs]; exact hrl.1
   -- the arena with the subsuming clause irredundant
@@ -579,7 +592,8 @@ theorem vivifySubsumed_spec {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (h : 
       rw [LKey.fr hk1, wrefs]; exact h.x.fr.bnd
   refine ⟨h.arena_sub wa ww wd wv wl wft wp wfd wfu wlv wsh wf (by rw [wA]; exact H.layout) wrefs wcl
     (fun x hx => ((G.live x).mp ((wlive x).mp hx)).1) (fun l hl hl0 hb hnd => ?_) hact wll hcont hxw,
-    ⟨wa, wan, wm, wl, wp, wft, wrefs⟩⟩
+    ⟨wa, wan, wm, wl, wp, wft, wrefs⟩, fun x hx hne => (wlive x).mpr ((G.live x).mpr ⟨hx, hne⟩),
+    fun h => ((G.live cand).mp ((wlive cand).mp h)).2 rfl⟩
   obtain ⟨_, hlive, _⟩ : t.binOf l = false ∧ t.LiveRef (t.reasonOf l) ∧ _ := by
     rcases hs.reasons l hl hl0 with ⟨_, e⟩ | ⟨e, _⟩ | ⟨e, hlv, rest⟩
     · exact absurd e hnd

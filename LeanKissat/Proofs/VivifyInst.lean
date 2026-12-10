@@ -284,10 +284,10 @@ theorem OKeep.keepA {t u : Solver} (hK : KeepA t u) : OKeep t u := by
 theorem OIn.out {Φ : (Nat → Bool) → Prop} {s0 : Solver} {cand : Ref} {sorted : Array Lit} {implied : Lit}
     {conflict : Option CRef} {subsuming : Option CRef} {red : Bool} {u : Solver}
     (hI : OIn Φ s0 cand sorted implied conflict subsuming red u) {w : Solver} (hV : VB Φ s0 w) (hK : OKeep u w)
-    (hp : w.propagate = w.trailL.length) (res : Bool) (c : Option CRef) (hc : c.isSome = true → u.level ≠ 0) :
-    OOut Φ s0 u.level u (w, res, c) :=
+    (hp : w.propagate = w.trailL.length) (res : Bool) (c : Option CRef) (hc : c.isSome = true → u.level ≠ 0)
+    (hF : OFrame cand u w) : OOut Φ s0 cand u.level u (w, res, c) :=
   ⟨hc, Or.inr (Or.inr ⟨hV, hI.ana.shrink hK.bits hK.analyzed, oth_shrink hI.oth hK.bits,
-    hI.marks.congr hK.marks hK.vars, by rw [hK.np]; exact hI.np, hK.refs, Or.inl hp⟩)⟩
+    hI.marks.congr hK.marks hK.vars, by rw [hK.np]; exact hI.np, hK.refs, Or.inl hp, hF⟩)⟩
 
 
 /-! ### Backtracking one level, assuming the last literal and propagating -/
@@ -302,7 +302,8 @@ theorem inst_pre {Φ : (Nat → Bool) → Prop} {s0 : Solver} {cand : Ref} {sort
     (∀ j, j < u.level.toNat → p.frameDecision.get! j = u.frameDecision.get! j) ∧
     p.frameDecision.get! u.level.toNat = lit ∧
     (∀ y, u.IsFalse y → u.lvl y = 0 → p.IsFalse y ∧ p.lvl y = 0) ∧
-    (c = none → p.propagate = p.trailL.length) ∧ (∀ x, c = some x → ConflictOK p p x) := by
+    (c = none → p.propagate = p.trailL.length) ∧ (∀ x, c = some x → ConflictOK p p x) ∧
+    (∀ y, p.RootTrue y → u.RootTrue y) := by
   have hV := hI.vb
   have hs := hV.inv
   have hL : (u.level - 1).toNat = u.level.toNat - 1 := by
@@ -352,7 +353,8 @@ theorem inst_pre {Φ : (Nat → Bool) → Prop} {s0 : Solver} {cand : Ref} {sort
   rw [hp] at hVp hP hnp hKp hDp hrF hpl hfd hfdn
   refine ⟨hVp, hKb.trans ((OKeep.assume hA).trans hKp), hnp,
     (DBS.of_eq hB.arena hB.watches).trans ((DBS.of_eq hA.arena hA.watches).trans hDp), hpl, hfd, hfdn,
-    fun y h1 h2 => ?_, hP.done, fun x hx => (hP.conf x hx).1⟩
+    fun y h1 h2 => ?_, hP.done, fun x hx => (hP.conf x hx).1,
+    fun y hy => hB.rootTrue (hA.rootTrue (hP.rootTrue hla hy))⟩
   have ht := not_true_of_false hs.core h1
   have hk := hB.keep (NOT y) ht (by rw [hs.core.lvlVar, h2]; exact Nat.zero_le _)
   have eL : b.lvl = u.lvl := by funext z; simp [lvl, hB.aLevel]
@@ -521,8 +523,8 @@ theorem instLarge_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {cand : Ref}
     (hfd : ∀ j, j < u.level.toNat → p.frameDecision.get! j = u.frameDecision.get! j)
     (hfdn : p.frameDecision.get! u.level.toNat = lit)
     (hrF : ∀ y, u.IsFalse y → u.lvl y = 0 → p.IsFalse y ∧ p.lvl y = 0)
-    {x : CRef} (hconf : ConflictOK p p x) (h4 : 3 < u.level.toNat) :
-    OOut Φ s0 u.level u (p.largeStrengthenAfterInstantiation cand lit, true, some x) := by
+    {x : CRef} (hconf : ConflictOK p p x) (h4 : 3 < u.level.toNat) (hrT : ∀ y, p.RootTrue y → u.RootTrue y) :
+    OOut Φ s0 cand u.level u (p.largeStrengthenAfterInstantiation cand lit, true, some x) := by
   have hs := hVp.inv
   have hc := hs.core
   have hlv0 : u.level ≠ 0 := fun e => by rw [e] at h4; simp at h4
@@ -569,7 +571,7 @@ theorem instLarge_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {cand : Ref}
   have hbrefs : (p.backtrackWithoutUpdatingPhases (p.level - 2)).refsL = p.refsL := by unfold refsL; rw [hB.arena]
   have hlive : (p.backtrackWithoutUpdatingPhases (p.level - 2)).LiveRef cand := by
     unfold LiveRef refsL; rw [hB.arena]; exact hliveP
-  obtain ⟨R1, R2, -, -⟩ := VB.rewatch hVb hlive hnb (S := (ilP p cand lit).stats)
+  obtain ⟨R1, R2, R3, R4⟩ := VB.rewatch hVb hlive hnb (S := (ilP p cand lit).stats)
     (N := ifl p cand lit 0 (p.arena.size cand).toNat) L8 (by rw [L9, hB.arena])
     (fun y hy hne => by rw [hB.arena]; rw [hbrefs] at hy; exact L10 y hy hne) (by rw [L11, hB.arena])
     (by rw [L12, hB.arena]) L13 (by rw [← L0]; omega) L14 hnd
@@ -578,8 +580,12 @@ theorem instLarge_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {cand : Ref}
       ⟨false_of_not_true hc (hB.trueTo _ (not_true_of_false hVb.inv.core hf.1)), by rw [← eLb]; exact hf.2⟩)
     hNimp (fun l => by rw [hbent]; exact L3 l) (fun l => L4 l) (by rw [L5, hB.watches]) (by rw [L6, hbf])
     (by rw [L7, hbf])
-  refine hI.out R1 (hKp.trans (hKb.trans (OKeep.keepA R2))) ?_ true (some x) (fun _ => hlv0)
-  rw [R2.propagate]; unfold trailL; rw [R2.asg]; exact hB.prop
+  refine hI.out R1 (hKp.trans (hKb.trans (OKeep.keepA R2))) ?_ true (some x) (fun _ => hlv0) ?_
+  · rw [R2.propagate]; unfold trailL; rw [R2.asg]; exact hB.prop
+  · refine OFrame.of_live ((R4 cand).mpr hlive).1 (fun r hr _ => (R4 r).mpr ?_) (fun y hy => ?_)
+      (fun y hy => hrT y (hB.rootTrue ((rootTrue_congr R2.asg y).mp hy))) hI.nrt
+    · have := (hD.live r).mpr hr; unfold LiveRef refsL at this ⊢; rw [hB.arena]; exact this
+    · exact (hD.perm cand hI.live).mem_iff.mp ((hmemK y).mp (R3.mem_iff.mp hy)).1
 
 
 theorem push2_spec (c : U32Vec) (a b : UInt32) :
@@ -603,7 +609,7 @@ theorem instBinary_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {cand : Ref
     (hfdn : p.frameDecision.get! u.level.toNat = lit)
     (hrF : ∀ y, u.IsFalse y → u.lvl y = 0 → p.IsFalse y ∧ p.lvl y = 0)
     {x : CRef} (hconf : ConflictOK p p x) (h3 : u.level.toNat = 3) :
-    OOut Φ s0 u.level u (p.binaryStrengthenAfterInstantiation cand lit, true, some x) := by
+    OOut Φ s0 cand u.level u (p.binaryStrengthenAfterInstantiation cand lit, true, some x) := by
   have hs := hVp.inv
   have hc := hs.core
   have hlv0 : u.level ≠ 0 := fun e => by rw [e] at h3; simp at h3
@@ -707,14 +713,16 @@ theorem instBinary_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {cand : Ref
     simp only [anaSide, Prod.mk.injEq] at hana
     exact ⟨by rw [eNw.2.1]; exact BitsShrink.refl _, hana.2.1, eNw.2.2.2.1,
       hana.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1, by unfold refsL; rw [eNw.1], hana.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1⟩
-  exact hI.out hVB (hKp.trans (hKN.trans (hKG.trans (OKeep.backtrack hB)))) hB.prop true (some x) (fun _ => hlv0)
+  refine hI.out hVB (hKp.trans (hKN.trans (hKG.trans (OKeep.backtrack hB)))) hB.prop true (some x) (fun _ => hlv0)
+    ((OFrame.of_gfacts' G hliveN.1 (fun r hr _ => ?_)).congr hB.arena (fun y hy => hB.rootTrue hy))
+  have := (hD.live r).mpr hr; unfold LiveRef refsL at this ⊢; rw [eNw.1]; exact this
 
 
 /-- Instantiation. -/
 theorem vivifyInstantiate_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {cand : Ref} {sorted : Array Lit}
     {conflict : Option CRef} {red : Bool} {u : Solver}
     (hI : OIn Φ s0 cand sorted INVALID_LIT conflict none red u) :
-    OOut Φ s0 u.level u (u.vivifyInstantiate cand sorted) := by
+    OOut Φ s0 cand u.level u (u.vivifyInstantiate cand sorted) := by
   have hV := hI.vb
   have hs := hV.inv
   unfold vivifyInstantiate
@@ -744,7 +752,7 @@ theorem vivifyInstantiate_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {can
   generalize hR : ((u.backtrackWithoutUpdatingPhases (u.level - 1)).internalAssume lit).probingPropagate
     (some cand) true = R
   obtain ⟨p, c⟩ := R
-  obtain ⟨hVp, hKp, hnp, hD, hpl, hfd, hfdn, hrF, hdone, hconf⟩ := inst_pre hI hlv hlit hun hR
+  obtain ⟨hVp, hKp, hnp, hD, hpl, hfd, hfdn, hrF, hdone, hconf, hrT⟩ := inst_pre hI hlv hlit hun hR
   dsimp only
   cases c with
   | none =>
@@ -752,6 +760,7 @@ theorem vivifyInstantiate_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {can
       rw [UInt32.toNat_sub_of_le _ _ (by rw [UInt32.le_iff_toNat_le, hpl]; simp; omega)]; simp; rw [hpl]; omega
     obtain ⟨hVb, hB⟩ := hVp.backtrack_lt hLt
     exact hI.out hVb (hKp.trans (OKeep.backtrack hB)) hB.prop false none (fun h => absurd h (by simp))
+      ((hI.frameDBS hD hrT).congr hB.arena (fun y hy => hB.rootTrue hy))
   | some x =>
     unfold vivifyStrengthenAfterInstantiation
     by_cases h3 : (p.level == 3) = true
@@ -760,7 +769,7 @@ theorem vivifyInstantiate_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {can
         (by have := congrArg UInt32.toNat (beq_iff_eq.mp h3); rw [hpl] at this; simpa using this)
     · rw [ite_eq_right h3]
       have : u.level.toNat ≠ 3 := fun e => h3 (by rw [hpl]; simp; exact UInt32.toNat_inj.mp (by simpa using e))
-      exact instLarge_spec hI hsz hlit hll hVp hKp hnp hD hpl hfd hfdn hrF (hconf x rfl) (by omega)
+      exact instLarge_spec hI hsz hlit hll hVp hKp hnp hD hpl hfd hfdn hrF (hconf x rfl) (by omega) hrT
 
 end Solver
 end LeanKissat

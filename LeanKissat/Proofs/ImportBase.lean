@@ -417,8 +417,8 @@ theorem extLit_ne (l : Literal Nat) : extLit l ≠ 0 := by unfold extLit; split 
 
 theorem add_eq (s : Solver) (elit : Int) (hs : s.nSearches = 0) (h : elit ≠ 0)
     (hv : elit.natAbs ≤ EXTERNAL_MAX_VAR) :
-    s.add elit = (s.importLiteral elit).2.addMark (s.importLiteral elit).1 := by
-  unfold add
+    s.addP elit = (s.importLiteral elit).2.addMark (s.importLiteral elit).1 := by
+  unfold addP
   rw [ite_eq_right (by simp [hs]), ite_eq_right (by simpa using h), ite_eq_right (by omega)]; rfl
 
 /-- Marking an imported literal of the clause. -/
@@ -594,7 +594,7 @@ theorem LitPhase.markStep {Φ : (Nat → Bool) → Prop} {N : Nat} {base s : Sol
 theorem LitPhase.step {Φ : (Nat → Bool) → Prop} {N : Nat} {base s : Solver} {P : List (Literal Nat)}
     (hb : ImpBase Φ base) (hs : ImpStruct N base) (h : LitPhase base s P) (l : Literal Nat) (hl : l.1 + 1 ≤ N)
     (hs0 : s.nSearches = 0) :
-    ∃ base1, LitPhase base1 (s.add (extLit l)) (l :: P) ∧ (∀ Ψ : (Nat → Bool) → Prop, ImpBase Ψ base → ImpBase Ψ base1) ∧
+    ∃ base1, LitPhase base1 (s.addP (extLit l)) (l :: P) ∧ (∀ Ψ : (Nat → Bool) → Prop, ImpBase Ψ base → ImpBase Ψ base1) ∧
       ImpStruct N base1 ∧ MapExt base base1 ∧ base1.asg = base.asg ∧ base1.arena = base.arena ∧
       base1.watches = base.watches := by
   obtain ⟨base1, e1, e2, hi, hB, hS, hM, ea, ear, ew, em⟩ := import_step hs h l hl
@@ -606,7 +606,7 @@ theorem LitPhase.step {Φ : (Nat → Bool) → Prop} {N : Nat} {base s : Solver}
 theorem LitPhase.fold {Φ : (Nat → Bool) → Prop} {N : Nat} :
     ∀ (L : List (Literal Nat)) (base s : Solver) (P : List (Literal Nat)), ImpBase Φ base → ImpStruct N base →
       LitPhase base s P → (∀ l ∈ L, l.1 + 1 ≤ N) → s.nSearches = 0 →
-      ∃ base', LitPhase base' (L.foldl (fun s l => s.add (extLit l)) s) (L.reverse ++ P) ∧
+      ∃ base', LitPhase base' (L.foldl (fun s l => s.addP (extLit l)) s) (L.reverse ++ P) ∧
         (∀ Ψ : (Nat → Bool) → Prop, ImpBase Ψ base → ImpBase Ψ base') ∧ ImpStruct N base' ∧ MapExt base base' ∧
         base'.asg = base.asg ∧ base'.arena = base.arena ∧ base'.watches = base.watches := by
   intro L

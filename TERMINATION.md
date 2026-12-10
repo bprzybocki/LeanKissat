@@ -140,6 +140,18 @@ precondition and recurse on a measure, without fuel:
   write to the previous link does not touch the rest of the chain (`cqStep_pre`). The
   precondition comes from `kissat_reduce` (`ReducePre`: after flushing, the queue links the
   active variables, `DecF.ql`), through queue frames of the collection steps (`ReduceHooks`).
+* `reassignLoop` (`kissat_reassign_queue_stamps`, 2026-12-09, audit B20): `ChainPre next first`;
+  the measure is the number of steps to `DISCONNECT`. It runs from `enqueue` (at the stamp
+  overflow), so `enqueue`, `moveToFront` and their callers take erased preconditions
+  (`EnqueuePre`, `MoveToFrontPre`, from `Queue.QL` by `QL.enqueuePre`/`QL.moveToFrontPre`):
+  activation during import (`ActPre`, hence preconditions of `add`/`reserve`, proved from
+  `AppReach` in `Exec/ReachInv`), the bump of the conflict analyses (`QueueOK`; `AnaPre`, proved
+  from `AStepPre` and `ActInv` by `anaPre_of`), the analyses of lucky (`LuckyPre`, proved in
+  `Proofs/Lucky` by reach predicates over its phases) and `reorder` (`ReorderAt`, a
+  `mkProcedures` hook). The bump also runs after an arena-exhaustion flag (`overflowed` /
+  `outOfResources`), so the learning specs carry the queue part of the invariant in those
+  disjuncts too (`QPres`, framed by `QKey`). The proofs use the non-dependent forms
+  (`Proofs/SearchP.lean`, `…_eqP`).
 
 The decision procedures take these preconditions as `DecPre`. `Procedures (I)` has a `decPre`
 hook and passes the trigger proofs to the procedures; `mkProcedures` also takes `ReducePre` and

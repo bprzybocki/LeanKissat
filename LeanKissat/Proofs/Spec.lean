@@ -1,4 +1,5 @@
 import LeanKissat.Search.Api
+import LeanKissat.Proofs.SearchP
 import Std.Sat.CNF
 
 /-!
@@ -16,9 +17,10 @@ open Std.Sat
 /-- External (DIMACS) literal of a CNF literal: variable `v` ↦ `v + 1`. -/
 def extLit (l : Literal Nat) : Int := if l.2 then (l.1 + 1 : Int) else -((l.1 + 1 : Nat) : Int)
 
-/-- Add one clause (`kissat_add` for each literal, then `kissat_add (solver, 0)`). -/
-def addClause (s : Solver) (c : CNF.Clause Nat) : Solver :=
-  (c.literals.foldl (fun s l => s.add (extLit l)) s).add 0
+/-- Add one clause (`kissat_add` for each literal, then `kissat_add (solver, 0)`), with the
+  non-dependent form `addP` of `kissat_add` (`Solver.add_eqP`). -/
+noncomputable def addClause (s : Solver) (c : CNF.Clause Nat) : Solver :=
+  (c.literals.foldl (fun s l => s.addP (extLit l)) s).addP 0
 
 /-- The number of variables of `F` (the largest DIMACS variable). -/
 def _root_.Std.Sat.CNF.maxVar (F : CNF Nat) : Nat :=

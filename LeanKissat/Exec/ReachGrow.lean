@@ -336,8 +336,8 @@ theorem searchPropagate_hk (s : Solver) : HK s.searchPropagate.1 = HK s := by
   · exact e.trans h
   · exact e.trans h
 
-theorem activateCore_hk (s : Solver) (idx : UInt32) : HK (s.activateCore idx) = HK s := by
-  obtain ⟨sc, eH⟩ : ∃ sc, (s.activateCore idx).scores =
+theorem activateCore_hk (s : Solver) (idx : UInt32) : HK (s.activateCoreP idx) = HK s := by
+  obtain ⟨sc, eH⟩ : ∃ sc, (s.activateCoreP idx).scores =
       (if (s.stable && s.asg.values.get! (LIT idx).toNat == 0) = true then (s.scores.update idx sc).push idx
         else s.scores.update idx sc) := ⟨_, rfl⟩
   unfold HK; rw [eH]
@@ -350,19 +350,19 @@ theorem markRemovedLiteral_hk (s : Solver) (lit : Lit) : HK (s.markRemovedLitera
   · rfl
   · split <;> rfl
 
-theorem activateLiteral_hk (s : Solver) (lit : Lit) : HK (s.activateLiteral lit) = HK s := by
-  unfold activateLiteral; dsimp only; split
+theorem activateLiteral_hk (s : Solver) (lit : Lit) : HK (s.activateLiteralP lit) = HK s := by
+  unfold activateLiteralP; dsimp only; split
   · rfl
-  · show HK (((s.activateCore (IDX lit)).markRemovedLiteral (STRIP lit)).markAddedLiteral (STRIP lit)) = HK s
-    rw [← activateCore_hk s (IDX lit), ← markRemovedLiteral_hk (s.activateCore (IDX lit)) (STRIP lit)]; rfl
+  · show HK (((s.activateCoreP (IDX lit)).markRemovedLiteral (STRIP lit)).markAddedLiteral (STRIP lit)) = HK s
+    rw [← activateCore_hk s (IDX lit), ← markRemovedLiteral_hk (s.activateCoreP (IDX lit)) (STRIP lit)]; rfl
 
-theorem activateLiteralsL_hk (L : List Lit) : ∀ s : Solver, HK (L.foldl activateLiteral s) = HK s := by
+theorem activateLiteralsL_hk (L : List Lit) : ∀ s : Solver, HK (L.foldl activateLiteralP s) = HK s := by
   induction L with
   | nil => intro s; rfl
   | cons x L ih => intro s; rw [List.foldl_cons, ih]; exact activateLiteral_hk s x
 
-theorem activateLiterals_hk (lits : Array Lit) (s : Solver) : HK (s.activateLiterals lits) = HK s := by
-  unfold activateLiterals
+theorem activateLiterals_hk (lits : Array Lit) (s : Solver) : HK (s.activateLiteralsP lits) = HK s := by
+  unfold activateLiteralsP
   rw [← Array.foldl_toList]
   exact activateLiteralsL_hk _ _
 
@@ -471,8 +471,8 @@ theorem clearClauseMarks_hk (s : Solver) (i : Nat) : HK (s.clearClauseMarks i) =
   | case1 s i hi lit ih => exact ih
   | case2 => rfl
 
-theorem addClauseBody_hk (s : Solver) : HK s.addClauseBody = HK s := by
-  unfold addClauseBody
+theorem addClauseBody_hk (s : Solver) : HK s.addClauseBodyP = HK s := by
+  unfold addClauseBodyP
   split
   · rfl
   split
@@ -483,7 +483,7 @@ theorem addClauseBody_hk (s : Solver) : HK s.addClauseBody = HK s := by
   · rfl
   dsimp only
   have h1 := activateLiterals_hk s.clause.toArray s
-  generalize s.activateLiterals s.clause.toArray = t at h1 ⊢
+  generalize s.activateLiteralsP s.clause.toArray = t at h1 ⊢
   split
   · exact h1
   split
@@ -500,8 +500,8 @@ theorem addClauseBody_hk (s : Solver) : HK s.addClauseBody = HK s := by
     obtain ⟨res, u⟩ := R
     exact (addTail_hk _ _ _).trans (h3.trans h1)
 
-theorem addClauseEnd_hk (s : Solver) : HK s.addClauseEnd = HK s := by
-  unfold addClauseEnd
+theorem addClauseEnd_hk (s : Solver) : HK s.addClauseEndP = HK s := by
+  unfold addClauseEndP
   dsimp only
   exact (clearClauseMarks_hk _ _).trans (addClauseBody_hk s)
 

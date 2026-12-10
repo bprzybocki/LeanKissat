@@ -158,13 +158,13 @@ theorem reserveImport_units (s : Solver) (i n : Nat) : (s.reserveImport i n).uni
   | case1 s i h ih => rw [ih]; exact importLiteral_units _ _
   | case2 => rfl
 
-theorem reserveActivate_units (s : Solver) (i n : Nat) : (s.reserveActivate i n).units = s.units := by
-  fun_induction reserveActivate s i n with
+theorem reserveActivate_units (s : Solver) (i n : Nat) : (s.reserveActivateP i n).units = s.units := by
+  fun_induction reserveActivateP s i n with
   | case1 s i h ih => rw [ih]; exact activateLiteral_units _ _
   | case2 => rfl
 
-theorem reserve_units (s : Solver) (n : Nat) : (s.reserve n).units = s.units := by
-  unfold reserve
+theorem reserve_units (s : Solver) (n : Nat) : (s.reserveP n).units = s.units := by
+  unfold reserveP
   split
   · rfl
   dsimp only
@@ -270,28 +270,30 @@ theorem reserved_good {F : CNF Nat} {opts : Options} {k N : Nat} {s : Solver} (h
     fun _ _ => reserved_impBase hr hu0 ho⟩
 
 theorem procedures_hyps {I : Solver → Prop} (hk : RephaseHooks) (hrk : ReduceHooks) (hr : ∀ s, I s → ReducePre s)
-    (hd : ∀ s, I s → s.asg.unassigned ≠ 0 → DecPre s) :
-    (∀ s, ((mkProcedures hk hrk hr hd).preprocess s).1 = 0 ∧ Flagged ((mkProcedures hk hrk hr hd).preprocess s).2) :=
+    (hd : ∀ s, I s → s.asg.unassigned ≠ 0 → DecPre s) (ho : ∀ s, I s → ReorderAt s) :
+    (∀ s, ((mkProcedures hk hrk hr hd ho).preprocess s).1 = 0 ∧
+      Flagged ((mkProcedures hk hrk hr hd ho).preprocess s).2) :=
   fun _s => ⟨rfl, Or.inr (Or.inr rfl)⟩
 
 theorem procsOK {Φ : (Nat → Bool) → Prop} {I : Solver → Prop} (hk : RephaseHooks) (hrk : ReduceHooks)
-    (hr : ∀ s, I s → ReducePre s) (hd : ∀ s, I s → s.asg.unassigned ≠ 0 → DecPre s)
+    (hr : ∀ s, I s → ReducePre s) (hd : ∀ s, I s → s.asg.unassigned ≠ 0 → DecPre s) (ho : ∀ s, I s → ReorderAt s)
     (hred : ReduceOK Φ Solver.reduceP)
     (hreph : ∀ (s : Solver) (hs : s.stable = true), ProcAt Φ s (s.rephase hk hs) rephasing)
     (hprobe : ProbeOK Φ Solver.probe) (helim : ProbeOK Φ Solver.eliminate) :
-    ProcsOK Φ (mkProcedures hk hrk hr hd) :=
+    ProcsOK Φ (mkProcedures hk hrk hr hd ho) :=
   ⟨fun s h _ => by show ReduceAt Φ s (s.reduce hrk (hr s h)); rw [reduce_eqP]; exact hred s,
-    fun s _ _ => reorder_ok _ s, fun s _ hr => hreph s (rephasing_stable hr),
+    fun s h _ => by show ProcAt Φ s (s.reorder (ho s h)) reordering; rw [reorder_eqP]; exact reorder_ok _ s,
+    fun s _ hr => hreph s (rephasing_stable hr),
     fun s _ _ => hprobe s, fun s _ _ => helim s⟩
 
 /-- The state handed to `kissat_search` after importing `F`. -/
 theorem import_spec {opts : Options} {F : CNF Nat} (hv : CNF.ValidVars F) :
-    ImpAll F F.maxVar F.clauses.toList (F.clauses.foldl addClause ((Solver.init opts.clamp).reserve F.maxVar)) := by
+    ImpAll F F.maxVar F.clauses.toList (F.clauses.foldl addClause ((Solver.init opts.clamp).reserveP F.maxVar)) := by
   have hn := (maxVar_spec F).2 hv
   have hF : ∀ c ∈ F.clauses.toList, ∀ l ∈ c.literals, l.1 < 2 ^ 30 := by
     intro c hc l hl; have := (maxVar_spec F).1 c hc l hl; omega
-  have hu0 : ((Solver.init opts.clamp).reserve F.maxVar).units.size = 0 := by rw [reserve_units]; rfl
-  have hg : ImpGood F F.maxVar ((Solver.init opts.clamp).reserve F.maxVar) := by
+  have hu0 : ((Solver.init opts.clamp).reserveP F.maxVar).units.size = 0 := by rw [reserve_units]; rfl
+  have hg : ImpGood F F.maxVar ((Solver.init opts.clamp).reserveP F.maxVar) := by
     by_cases ht : opts.clamp.tumble = 0
     · obtain ⟨hr, hcap⟩ := init_reserve_spec opts.clamp F.maxVar hn ht
       exact reserved_good hr hcap (Nat.le_refl _) (fun _ => rfl) hu0 ⟨opts, rfl⟩
@@ -306,7 +308,7 @@ theorem addClause_pre (s : Solver) (c : CNF.Clause Nat) (hs : s.nSearches = 0) :
   refine ⟨?_, by rw [PKey.searches (addClause_pk s c), hs]⟩
   unfold addClause
   rw [add_zero _ (by rw [PKey.searches (foldAdd_pk _ _), hs])]
-  unfold addClauseEnd
+  unfold addClauseEndP
   simp [U32Vec.clear, U32Vec.size_shrink]
 
 theorem foldAddClause_pre (L : List (CNF.Clause Nat)) : ∀ (s : Solver), s.clause.size = 0 → s.nSearches = 0 →
@@ -320,8 +322,8 @@ theorem foldAddClause_pre (L : List (CNF.Clause Nat)) : ∀ (s : Solver), s.clau
 
 /-- The state handed to `kissat_solve` has no incomplete clause and no previous search. -/
 theorem solveCNF_pre {opts : Options} {F : CNF Nat} (hv : CNF.ValidVars F) :
-    (F.clauses.foldl addClause ((Solver.init opts.clamp).reserve F.maxVar)).clause.size = 0 ∧
-    (F.clauses.foldl addClause ((Solver.init opts.clamp).reserve F.maxVar)).nSearches = 0 := by
+    (F.clauses.foldl addClause ((Solver.init opts.clamp).reserveP F.maxVar)).clause.size = 0 ∧
+    (F.clauses.foldl addClause ((Solver.init opts.clamp).reserveP F.maxVar)).nSearches = 0 := by
   rw [← Array.foldl_toList]
   have hn := (maxVar_spec F).2 hv
   apply foldAddClause_pre

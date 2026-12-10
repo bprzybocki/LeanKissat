@@ -84,13 +84,13 @@ theorem markAddedLiterals_pk (lits : Array Lit) (s : Solver) : PKey (s.markAdded
   | nil => rfl
   | cons x L ih => rw [List.foldl_cons, ih]; exact markAddedLiteral_pk s x
 
-theorem activateLiteral_pk (s : Solver) (lit : Lit) : PKey (s.activateLiteral lit) = PKey s := by
-  unfold activateLiteral; dsimp only; split
+theorem activateLiteral_pk (s : Solver) (lit : Lit) : PKey (s.activateLiteralP lit) = PKey s := by
+  unfold activateLiteralP; dsimp only; split
   · rfl
   · rw [markAddedLiteral_pk, markRemovedLiteral_pk]; rfl
 
-theorem activateLiterals_pk (lits : Array Lit) (s : Solver) : PKey (s.activateLiterals lits) = PKey s := by
-  unfold activateLiterals
+theorem activateLiterals_pk (lits : Array Lit) (s : Solver) : PKey (s.activateLiteralsP lits) = PKey s := by
+  unfold activateLiteralsP
   rw [← Array.foldl_toList]
   generalize lits.toList = L
   induction L generalizing s with
@@ -194,8 +194,8 @@ theorem clearClauseMarks_pk (s : Solver) (i : Nat) : PKey (s.clearClauseMarks i)
   | case1 s i hi lit ih => exact ih
   | case2 => rfl
 
-theorem addClauseBody_pk (s : Solver) : PKey s.addClauseBody = PKey s := by
-  unfold addClauseBody
+theorem addClauseBody_pk (s : Solver) : PKey s.addClauseBodyP = PKey s := by
+  unfold addClauseBodyP
   split
   · rfl
   split
@@ -206,7 +206,7 @@ theorem addClauseBody_pk (s : Solver) : PKey s.addClauseBody = PKey s := by
   · rfl
   dsimp only
   have h1 := activateLiterals_pk s.clause.toArray s
-  generalize s.activateLiterals s.clause.toArray = t at h1 ⊢
+  generalize s.activateLiteralsP s.clause.toArray = t at h1 ⊢
   split
   · exact h1
   split
@@ -223,14 +223,14 @@ theorem addClauseBody_pk (s : Solver) : PKey s.addClauseBody = PKey s := by
     obtain ⟨res, u⟩ := R
     exact (addTail_pk _ _ _).trans (h3.trans h1)
 
-theorem addClauseEnd_pk (s : Solver) : PKey s.addClauseEnd = PKey s := by
-  unfold addClauseEnd
+theorem addClauseEnd_pk (s : Solver) : PKey s.addClauseEndP = PKey s := by
+  unfold addClauseEndP
   dsimp only
   exact (clearClauseMarks_pk _ _).trans (addClauseBody_pk s)
 
 /-- `kissat_add` changes none of the `PKey` fields. -/
-theorem add_pk (s : Solver) (e : Int) : PKey (s.add e) = PKey s := by
-  unfold add
+theorem add_pk (s : Solver) (e : Int) : PKey (s.addP e) = PKey s := by
+  unfold addP
   split
   · rfl
   split
@@ -250,13 +250,13 @@ theorem reserveImport_pk (s : Solver) (idx n : Nat) : PKey (s.reserveImport idx 
   | case1 s idx n ih => exact ih.trans (importLiteral_pk _ _)
   | case2 => rfl
 
-theorem reserveActivate_pk (s : Solver) (idx n : Nat) : PKey (s.reserveActivate idx n) = PKey s := by
-  fun_induction reserveActivate s idx n with
+theorem reserveActivate_pk (s : Solver) (idx n : Nat) : PKey (s.reserveActivateP idx n) = PKey s := by
+  fun_induction reserveActivateP s idx n with
   | case1 s idx n ih => exact ih.trans (activateLiteral_pk _ _)
   | case2 => rfl
 
-theorem reserve_pk (s : Solver) (n : Nat) : PKey (s.reserve n) = PKey s := by
-  unfold reserve
+theorem reserve_pk (s : Solver) (n : Nat) : PKey (s.reserveP n) = PKey s := by
+  unfold reserveP
   split
   · rfl
   · dsimp only

@@ -78,62 +78,115 @@ def luckyFlip (s : Solver) (first : Lit) : Option UInt32 × Solver :=
   | (s, none) => (none, s)
   | (s, some _) => (some 0, s.backtrackWithoutUpdatingPhases 0)
 
+/-! ### The analyses of lucky
+
+Lucky runs with `probing` set, so its analyses do not bump (`FinPre`). The code cannot see that
+`probing` stays set, so the analysis calls take `AnaPre` like the search loop: the
+preconditions below collect it along the lucky phases (erased at runtime). -/
+
+/-- The precondition of `luckyFailedRoot`: the analysis of a conflict. -/
+abbrev LuckyRootPre (s : Solver) : Prop :=
+  ∀ t d, s.probingPropagate none true = (t, some d) → AnaPre t d
+
 /-- Propagating the units learned from a failed literal. A conflict is on the root level, so
   analysis finds the state inconsistent (C asserts it; `luckyFailedRoot_spec`). -/
-def luckyFailedRoot (s : Solver) : Option UInt32 × Solver :=
-  match s.probingPropagate none true with
-  | (s, some d) => (some 20, (s.analyze d).2)
-  | (s, none) => (none, s)
+def luckyFailedRoot (s : Solver) (h : LuckyRootPre s) : Option UInt32 × Solver :=
+  match hp : s.probingPropagate none true with
+  | (s', some d) => (some 20, (s'.analyze d (h s' d hp)).2)
+  | (s', none) => (none, s')
+
+/-- The precondition of `luckyFailed`: the analysis of the failed literal, then `LuckyRootPre`. -/
+abbrev LuckyFailedPre (s : Solver) (c : CRef) : Prop :=
+  AnaPre s c ∧ ∀ h : AnaPre s c, (s.analyze c h).1 ≠ 20 →
+    ((s.analyze c h).2.overflowed || (s.analyze c h).2.outOfResources || (s.analyze c h).2.notPorted) = false →
+    LuckyRootPre (s.analyze c h).2
 
 /-- A failed literal on decision level one. -/
-def luckyFailed (s : Solver) (c : CRef) : Option UInt32 × Solver :=
-  match s.analyze c with
-  | (r, s) =>
+def luckyFailed (s : Solver) (c : CRef) (h : LuckyFailedPre s c) : Option UInt32 × Solver :=
+  match hr : s.analyze c h.1 with
+  | (r, s') =>
     -- `r = 20` means `inconsistent` (C continues and finds the conflict again); a flagged
     -- analysis stops with `unknown`.
-    if r == 20 then (some 20, s)
-    else if s.overflowed || s.outOfResources || s.notPorted then (some 0, s)
-    else s.luckyFailedRoot
+    if h20 : r == 20 then (some 20, s')
+    else if hf : s'.overflowed || s'.outOfResources || s'.notPorted then (some 0, s')
+    else s'.luckyFailedRoot (by
+      have := h.2 h.1; rw [hr] at this; exact this (by simpa using h20) (by simpa using hf))
+
+/-- The precondition of `luckyConflict`. -/
+abbrev LuckyConflictPre (s : Solver) (c : CRef) : Prop := ¬ s.level > 1 → LuckyFailedPre s c
 
 /-- The conflict branch of a lucky step. -/
-def luckyConflict (s : Solver) (first : Lit) (c : CRef) : Option UInt32 × Solver :=
-  if s.level > 1 then s.luckyFlip first else s.luckyFailed c
+def luckyConflict (s : Solver) (first : Lit) (c : CRef) (h : LuckyConflictPre s c) :
+    Option UInt32 × Solver :=
+  if hl : s.level > 1 then s.luckyFlip first else s.luckyFailed c (h hl)
+
+/-- The precondition of `luckyStep`: a conflict after assuming the literal (C's tests first). -/
+abbrev LuckyStepPre (s : Solver) (eidx : Nat) (firstPositive : Bool) : Prop :=
+  (s.importBits.get! eidx &&& ImportBits.imported == 0) = false →
+  (s.importBits.get! eidx &&& ImportBits.eliminated != 0) = false →
+  (!s.isActive (IDX (s.importLit.get! eidx))) = false → (s.value (s.importLit.get! eidx) != 0) = false →
+  ∀ t c, (s.internalAssume (if firstPositive then s.importLit.get! eidx else NOT (s.importLit.get! eidx))).probingPropagate
+    none true = (t, some c) → LuckyConflictPre t c
 
 /-- One step of the four `*_satisfiable` functions for import `eidx`.
   `firstPositive` selects whether `lit` or `NOT lit` is assumed first.
   Returns `some res` to stop with result `res`. -/
-def luckyStep (s : Solver) (eidx : Nat) (firstPositive : Bool) : Option UInt32 × Solver :=
+def luckyStep (s : Solver) (eidx : Nat) (firstPositive : Bool) (h : LuckyStepPre s eidx firstPositive) :
+    Option UInt32 × Solver :=
   let bits := s.importBits.get! eidx
-  if bits &&& ImportBits.imported == 0 then (none, s)
-  else if bits &&& ImportBits.eliminated != 0 then (none, s)
+  if h1 : bits &&& ImportBits.imported == 0 then (none, s)
+  else if h2 : bits &&& ImportBits.eliminated != 0 then (none, s)
   else
   let lit := s.importLit.get! eidx
   let idx := IDX lit
-  if !s.isActive idx then (none, s)
-  else if s.value lit != 0 then (none, s)
+  if h3 : !s.isActive idx then (none, s)
+  else if h4 : s.value lit != 0 then (none, s)
   else
   let first := if firstPositive then lit else NOT lit
   -- `kissat_internal_assume`: the trail is propagated (`LuckyI`)
-  let s := s.internalAssume first
-  match s.probingPropagate none true with
-  | (s, none) => (none, s)
-  | (s, some c) => s.luckyConflict first c
+  let s' := s.internalAssume first
+  match hp : s'.probingPropagate none true with
+  | (t, none) => (none, t)
+  | (t, some c) => t.luckyConflict first c
+      (h (by simpa using h1) (by simpa using h2) (by simpa using h3) (by simpa using h4) t c hp)
+
+/-- The states of the loop of `forward_*_satisfiable` / `backward_*_satisfiable` from `s` at
+  position `k`: `SatReach s k t j` when the loop reaches `t` at position `j`. -/
+inductive SatReach (forward firstPositive : Bool) (n : Nat) : Solver → Nat → Solver → Nat → Prop
+  | here (s : Solver) (k : Nat) : SatReach forward firstPositive n s k s k
+  | step {s : Solver} {k : Nat} {s' t : Solver} {j : Nat}
+      (hf : (s.overflowed || s.outOfResources || s.notPorted) = false) (hk : k < n)
+      (h : LuckyStepPre s (if forward then k else n - 1 - k) firstPositive)
+      (e : s.luckyStep (if forward then k else n - 1 - k) firstPositive h = (none, s')) :
+      SatReach forward firstPositive n s' (k + 1) t j → SatReach forward firstPositive n s k t j
+
+/-- The precondition of the loop: `LuckyStepPre` at every step. -/
+abbrev SatPre (forward firstPositive : Bool) (n : Nat) (s : Solver) (k : Nat) : Prop :=
+  ∀ t j, SatReach forward firstPositive n s k t j → (t.overflowed || t.outOfResources || t.notPorted) = false →
+    j < n → LuckyStepPre t (if forward then j else n - 1 - j) firstPositive
 
 /-- The loop of `forward_*_satisfiable` / `backward_*_satisfiable` (lucky.c) from position `k`. -/
-def luckySatLoop (forward firstPositive : Bool) (n : Nat) (s : Solver) (k : Nat) : UInt32 × Solver :=
+def luckySatLoop (forward firstPositive : Bool) (n : Nat) (s : Solver) (k : Nat)
+    (h : SatPre forward firstPositive n s k) : UInt32 × Solver :=
   -- a flagged state (`unknown`, only after a failed checked assertion) ends the lucky phases
-  if s.overflowed || s.outOfResources || s.notPorted then (0, s)
-  else if k < n then
+  if hf : s.overflowed || s.outOfResources || s.notPorted then (0, s)
+  else if hk : k < n then
     let eidx := if forward then k else n - 1 - k
-    match s.luckyStep eidx firstPositive with
-    | (some r, s) => (r, s)
-    | (none, s) => luckySatLoop forward firstPositive n s (k + 1)
+    match he : s.luckyStep eidx firstPositive (h s k (.here s k) (by simpa using hf) hk) with
+    | (some r, s') => (r, s')
+    | (none, s') => luckySatLoop forward firstPositive n s' (k + 1)
+        (fun t j ht => h t j (.step (by simpa using hf) hk _ he ht))
   else (10, s)
 termination_by n - k
 
+/-- The precondition of `luckySatisfiable`. -/
+abbrev SatisfiablePre (forward firstPositive : Bool) (s : Solver) : Prop :=
+  SatPre forward firstPositive s.importLit.size s 0
+
 /-- `forward_*_satisfiable` / `backward_*_satisfiable` (lucky.c). -/
-def luckySatisfiable (s : Solver) (forward firstPositive : Bool) : UInt32 × Solver :=
-  luckySatLoop forward firstPositive s.importLit.size s 0
+def luckySatisfiable (s : Solver) (forward firstPositive : Bool) (h : SatisfiablePre forward firstPositive s) :
+    UInt32 × Solver :=
+  luckySatLoop forward firstPositive s.importLit.size s 0 h
 
 /-- Assign the active unassigned variables `i, i+1, ..., n-1` to `positive` and propagate. -/
 def luckyAssignLoop (positive : Bool) (n : Nat) (s : Solver) (i : Nat) : Solver :=
@@ -163,29 +216,52 @@ def luckyAssignPhase (s : Solver) : UInt32 × Solver :=
   else if s.noAllPositiveClauses then (10, s.luckyAssignAll false)
   else (0, s)
 
+/-- The precondition of the phase `forward`/`firstPositive` followed by `Q` when it returns `0`. -/
+abbrev ThenPre (forward firstPositive : Bool) (Q : Solver → Prop) (s : Solver) : Prop :=
+  SatisfiablePre forward firstPositive s ∧ ∀ h : SatisfiablePre forward firstPositive s,
+    (s.luckySatisfiable forward firstPositive h).1 = 0 → Q (s.luckySatisfiable forward firstPositive h).2
+
+/-- The precondition of `luckySatPhases`. -/
+abbrev PhasesPre (s : Solver) : Prop :=
+  ThenPre true false (ThenPre true true (ThenPre false false (SatisfiablePre false true))) s
+
+theorem ThenPre.next {fw fp : Bool} {Q : Solver → Prop} {s t : Solver} (h : ThenPre fw fp Q s)
+    (e : s.luckySatisfiable fw fp h.1 = (0, t)) : Q t := by
+  have := h.2 h.1 (by rw [e]); rw [e] at this; exact this
+
 /-- The four `forward/backward_false/true_satisfiable` phases. -/
-def luckySatPhases (s : Solver) : UInt32 × Solver :=
-  match s.luckySatisfiable true false with
-  | (0, s) =>
-    match s.luckySatisfiable true true with
-    | (0, s) =>
-      match s.luckySatisfiable false false with
-      | (0, s) => s.luckySatisfiable false true
+def luckySatPhases (s : Solver) (h : PhasesPre s) : UInt32 × Solver :=
+  match e1 : s.luckySatisfiable true false h.1 with
+  | (0, s1) =>
+    have h1 := h.next e1
+    match e2 : s1.luckySatisfiable true true h1.1 with
+    | (0, s2) =>
+      have h2 := h1.next e2
+      match e3 : s2.luckySatisfiable false false h2.1 with
+      | (0, s3) => s3.luckySatisfiable false true (h2.next e3)
       | r => r
     | r => r
   | r => r
 
+/-- The precondition of `kissat_lucky`: the analyses of the phases. -/
+abbrev LuckyPre (s : Solver) : Prop :=
+  s.inconsistent = false → (s.overflowed || s.outOfResources || s.notPorted) = false →
+    s.options.lucky ≠ 0 → ({ s with probing := true }.luckyAssignPhase).1 = 0 →
+    PhasesPre ({ s with probing := true }.luckyAssignPhase).2
+
 /-- Port of `kissat_lucky` (lucky.c). -/
-def lucky (s : Solver) : UInt32 × Solver :=
-  if s.inconsistent then (0, s)
+def lucky (s : Solver) (h : LuckyPre s) : UInt32 × Solver :=
+  if h1 : s.inconsistent then (0, s)
   -- a flagged state (`unknown`) is left alone
-  else if s.overflowed || s.outOfResources || s.notPorted then (0, s)
-  else if s.options.lucky == 0 then (0, s)
+  else if h2 : s.overflowed || s.outOfResources || s.notPorted then (0, s)
+  else if h3 : s.options.lucky == 0 then (0, s)
   else
-  let s := { s with probing := true }
-  match s.luckyAssignPhase with
-  | (res, s) =>
-    match (if res == 0 then s.luckySatPhases else (res, s)) with
+  let s' := { s with probing := true }
+  match ha : s'.luckyAssignPhase with
+  | (res, s'') =>
+    match (if hr : res == 0 then s''.luckySatPhases (by
+        have := h (by simpa using h1) (by simpa using h2) (by simpa using h3); rw [ha] at this
+        exact this (by simpa using hr)) else (res, s'')) with
     | (res, s) =>
       -- ASSERT (checked): a lucky assignment is complete and propagated (C claims `SAT`
       -- without checking); otherwise stop with `unknown`.

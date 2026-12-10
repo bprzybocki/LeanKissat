@@ -88,37 +88,63 @@ def resizeLinks (q : Queue) (newSize : Nat) : Queue :=
 /-- Port of `kissat_reset_search_of_queue` (queue.c). Requires a non-empty queue. -/
 def resetSearch (q : Queue) : Queue := q.updateQueue q.last
 
-/-- Loop of `kissat_reassign_queue_stamps`: stamps `1, 2, ...` along `next` from
-  `idx`.
-  -- FUEL: bounded by vars (`next.size`), needs invariant "the `next` chain from
-  `first` is acyclic and visits distinct variables" to never run out. Running out
-  after `next.size` steps returns the same result as reaching `DISCONNECT`. -/
-def reassignLoop (next stamps : U32Vec) (idx stamp : UInt32) (fuel : Nat) :
+/-- `prev` followed `n` times from `x`. -/
+def prevIter (prev : U32Vec) (n : Nat) (x : UInt32) : UInt32 :=
+  Nat.repeat (fun y => prev.get! y.toNat) n x
+
+/-! ### Chains of links
+
+C walks the `next` links from `queue.first` until `DISCONNECT` (`compact_queue`, the stamp
+reassignment); it relies on the links being acyclic. The Lean loops take `ChainPre` (the chain
+reaches `DISCONNECT`) and recurse on the number of steps to it (`leastW`). -/
+
+theorem prevIter_succ (link : U32Vec) (n : Nat) (x : UInt32) :
+    prevIter link (n + 1) x = link.get! (prevIter link n x).toNat := rfl
+
+theorem prevIter_zero (link : U32Vec) (x : UInt32) : prevIter link 0 x = x := rfl
+
+/-- The `link` chain from `x` reaches `DISCONNECT`. -/
+def ChainPre (link : U32Vec) (x : UInt32) : Prop := ∃ n, prevIter link n x = DISCONNECT
+
+theorem chainPre_next {link : U32Vec} {x : UInt32} (h : ChainPre link x) (hx : x ≠ DISCONNECT) :
+    ChainPre link (link.get! x.toNat) := by
+  obtain ⟨k, hk⟩ := exists_succ_of h hx
+  exact ⟨k, by unfold prevIter at hk ⊢; rw [← repeat_succ_start]; exact hk⟩
+
+theorem leastW_chainPre_next {link : U32Vec} {x : UInt32} (h : ChainPre link x) (hx : x ≠ DISCONNECT) :
+    ∀ h' : ChainPre link (link.get! x.toNat), leastW h' < leastW h :=
+  fun h' => leastW_step (fun y => link.get! y.toNat) (fun y => y = DISCONNECT) x h hx h'
+
+theorem ne_disconnect_of {x : UInt32} (h : ¬ DISCONNECTED x = true) : x ≠ DISCONNECT := by
+  rintro rfl; exact h (by decide)
+
+/-- Loop of `kissat_reassign_queue_stamps`: stamps `1, 2, ...` along `next` from `idx` until a
+  disconnected index. It recurses on the number of steps to `DISCONNECT` (`ChainPre`: C relies on
+  the queue being a list, `Queue.QL`). -/
+def reassignLoop (next stamps : U32Vec) (idx stamp : UInt32) (h : ChainPre next idx) :
     U32Vec × UInt32 :=
-  match fuel with
-  | 0 => (stamps, stamp)
-  | fuel + 1 =>
-    if DISCONNECTED idx then (stamps, stamp)
-    else
-      let stamp := stamp + 1
-      reassignLoop next (stamps.set! idx.toNat stamp) (next.get! idx.toNat) stamp fuel
+  if hd : DISCONNECTED idx then (stamps, stamp)
+  else
+    let stamp := stamp + 1
+    reassignLoop next (stamps.set! idx.toNat stamp) (next.get! idx.toNat) stamp
+      (chainPre_next h (ne_disconnect_of hd))
+termination_by leastW h
+decreasing_by exact leastW_chainPre_next h (ne_disconnect_of hd) _
 
 /-- Port of `kissat_reassign_queue_stamps` (queue.c), without the verbose message
   (see module comment). -/
-def reassignStamps (q : Queue) : Queue :=
-  match q with
-  | { prev, next, stamps, first, last, stamp := _, searchIdx, searchStamp } =>
-    let (stamps, stamp) := reassignLoop next stamps first 0 next.size
-    let searchStamp :=
-      if !DISCONNECTED searchIdx then stamps.get! searchIdx.toNat else searchStamp
-    { prev, next, stamps, first, last, stamp, searchIdx, searchStamp }
+def reassignStamps (q : Queue) (h : ChainPre q.next q.first) : Queue :=
+  let (stamps, stamp) := reassignLoop q.next q.stamps q.first 0 h
+  let searchStamp :=
+    if !DISCONNECTED q.searchIdx then stamps.get! q.searchIdx.toNat else q.searchStamp
+  { q with stamps, stamp, searchStamp }
 
 /-- Whether the next `enqueueLinks` will call `kissat_reassign_queue_stamps`. -/
 @[inline] def willReassign (q : Queue) : Bool := q.stamp == UINT_MAX
 
-/-- Port of `kissat_enqueue_links` (inlinequeue.h). Requires `prev[i]` and `next[i]`
-  disconnected. -/
-def enqueueLinks (q : Queue) (i : UInt32) : Queue :=
+/-- The linking part of `kissat_enqueue_links` (inlinequeue.h): `i` becomes the last variable of
+  the queue. -/
+def appendLink (q : Queue) (i : UInt32) : Queue :=
   match q with
   | { prev, next, stamps, first, last, stamp, searchIdx, searchStamp } =>
     let j := last
@@ -126,12 +152,20 @@ def enqueueLinks (q : Queue) (i : UInt32) : Queue :=
     let last := i
     let (first, next) :=
       if DISCONNECTED j then (i, next) else (first, next.set! j.toNat i)
-    if stamp == UINT_MAX then
-      reassignStamps { prev, next, stamps, first, last, stamp, searchIdx, searchStamp }
-    else
-      let stamp := stamp + 1
-      { prev, next, stamps := stamps.set! i.toNat stamp, first, last, stamp,
-        searchIdx, searchStamp }
+    { prev, next, stamps, first, last, stamp, searchIdx, searchStamp }
+
+/-- The precondition of linking `i` at the end of `q`: the `next` chain from `first` reaches
+  `DISCONNECT` afterwards (C relies on the queue being a list, `Queue.QL.enqueuePre`). -/
+abbrev EnqueuePre (q : Queue) (i : UInt32) : Prop := ChainPre (q.appendLink i).next (q.appendLink i).first
+
+/-- Port of `kissat_enqueue_links` (inlinequeue.h). Requires `prev[i]` and `next[i]`
+  disconnected. -/
+def enqueueLinks (q : Queue) (i : UInt32) (h : EnqueuePre q i) : Queue :=
+  if q.stamp == UINT_MAX then (q.appendLink i).reassignStamps h
+  else
+    let q := q.appendLink i
+    let stamp := q.stamp + 1
+    { q with stamps := q.stamps.set! i.toNat stamp, stamp }
 
 /-- Port of `kissat_dequeue_links` (inlinequeue.h). -/
 def dequeueLinks (q : Queue) (i : UInt32) : Queue :=
@@ -145,13 +179,16 @@ def dequeueLinks (q : Queue) (i : UInt32) : Queue :=
     let (last, prev) := if DISCONNECTED k then (j, prev) else (last, prev.set! k.toNat j)
     { prev, next, stamps, first, last, stamp, searchIdx, searchStamp }
 
+/-- `kissat_enqueue` first disconnects the links of `idx`. -/
+def detach (q : Queue) (idx : UInt32) : Queue :=
+  match q with
+  | { prev, next, stamps, first, last, stamp, searchIdx, searchStamp } =>
+    { prev := prev.set! idx.toNat DISCONNECT, next := next.set! idx.toNat DISCONNECT,
+      stamps, first, last, stamp, searchIdx, searchStamp }
+
 /-- Port of `kissat_enqueue` (inlinequeue.h). `assigned = (VALUE (LIT (idx)) != 0)`. -/
-def enqueue (q : Queue) (idx : UInt32) (assigned : Bool) : Queue :=
-  let q := match q with
-    | { prev, next, stamps, first, last, stamp, searchIdx, searchStamp } =>
-      { prev := prev.set! idx.toNat DISCONNECT, next := next.set! idx.toNat DISCONNECT,
-        stamps, first, last, stamp, searchIdx, searchStamp : Queue }
-  let q := q.enqueueLinks idx
+def enqueue (q : Queue) (idx : UInt32) (assigned : Bool) (h : EnqueuePre (q.detach idx) idx) : Queue :=
+  let q := (q.detach idx).enqueueLinks idx h
   if !assigned then q.updateQueue idx else q
 
 /-- Port of `kissat_dequeue` (inlinequeue.h). -/
@@ -165,22 +202,26 @@ def dequeue (q : Queue) (idx : UInt32) : Queue :=
     else q
   q.dequeueLinks idx
 
+/-- The search cursor update of `kissat_move_to_front` before the variable moves: an assigned
+  cursor variable hands the cursor to a neighbour. -/
+def mtfCursor (q : Queue) (idx : UInt32) (assigned : Bool) : Queue :=
+  if assigned && q.searchIdx == idx then
+    let p := q.prev.get! idx.toNat
+    if !DISCONNECTED p then q.updateQueue p
+    else q.updateQueue (q.next.get! idx.toNat)
+  else q
+
+/-- The precondition of `kissat_move_to_front` (`Queue.QL.moveToFrontPre`). -/
+abbrev MoveToFrontPre (q : Queue) (idx : UInt32) (assigned : Bool) : Prop :=
+  EnqueuePre ((q.mtfCursor idx assigned).dequeueLinks idx) idx
+
 /-- Port of `kissat_move_to_front` (inlinequeue.h). `assigned = (VALUE (LIT (idx)) != 0)`. -/
-def moveToFront (q : Queue) (idx : UInt32) (assigned : Bool) : Queue :=
+def moveToFront (q : Queue) (idx : UInt32) (assigned : Bool) (h : MoveToFrontPre q idx assigned) :
+    Queue :=
   if idx == q.last then q
   else
-    let q :=
-      if assigned && q.searchIdx == idx then
-        let p := q.prev.get! idx.toNat
-        if !DISCONNECTED p then q.updateQueue p
-        else q.updateQueue (q.next.get! idx.toNat)
-      else q
-    let q := (q.dequeueLinks idx).enqueueLinks idx
+    let q := ((q.mtfCursor idx assigned).dequeueLinks idx).enqueueLinks idx h
     if !assigned then q.updateQueue idx else q
-
-/-- `prev` followed `n` times from `x`. -/
-def prevIter (prev : U32Vec) (n : Nat) (x : UInt32) : UInt32 :=
-  Nat.repeat (fun y => prev.get! y.toNat) n x
 
 /-- Some variable on the `prev` chain from `res` is unassigned (`values` literal-indexed): the
   precondition of the walk of `last_enqueued_unassigned_variable` (C asserts
@@ -222,19 +263,7 @@ def lastEnqueuedUnassigned (q : Queue) (values : ByteArray)
 @[inline] def addUnassignedBack (q : Queue) (idx : UInt32) : Queue :=
   if q.stamps.get! idx.toNat > q.searchStamp then q.updateQueue idx else q
 
-/-! ### Chains of links
-
-C walks the `next` links from `queue.first` until `DISCONNECT` (`compact_queue`, the stamp
-reassignment); it relies on the links being acyclic. The Lean loops take `ChainPre` (the chain
-reaches `DISCONNECT`) and recurse on the number of steps to it (`leastW`). -/
-
-theorem prevIter_succ (link : U32Vec) (n : Nat) (x : UInt32) :
-    prevIter link (n + 1) x = link.get! (prevIter link n x).toNat := rfl
-
-theorem prevIter_zero (link : U32Vec) (x : UInt32) : prevIter link 0 x = x := rfl
-
-/-- The `link` chain from `x` reaches `DISCONNECT`. -/
-def ChainPre (link : U32Vec) (x : UInt32) : Prop := ∃ n, prevIter link n x = DISCONNECT
+/-! ### Chains of links (continued) -/
 
 theorem chain_pos {link : U32Vec} {x : UInt32} (h : ChainPre link x) (hx : x ≠ DISCONNECT) : 0 < leastW h := by
   rcases Nat.eq_zero_or_pos (leastW h) with e | e
@@ -290,14 +319,6 @@ theorem leastW_chainPre_set (v : UInt32) {link : U32Vec} {x j : UInt32} (h : Cha
     exact (leastW_spec h).1)
   omega
 
-theorem chainPre_next {link : U32Vec} {x : UInt32} (h : ChainPre link x) (hx : x ≠ DISCONNECT) :
-    ChainPre link (link.get! x.toNat) := by
-  obtain ⟨k, hk⟩ := exists_succ_of h hx
-  exact ⟨k, by unfold prevIter at hk ⊢; rw [← repeat_succ_start]; exact hk⟩
-
-theorem leastW_chainPre_next {link : U32Vec} {x : UInt32} (h : ChainPre link x) (hx : x ≠ DISCONNECT) :
-    ∀ h' : ChainPre link (link.get! x.toNat), leastW h' < leastW h :=
-  fun h' => leastW_step (fun y => link.get! y.toNat) (fun y => y = DISCONNECT) x h hx h'
 
 /-- The write `*p = v` of `compact_queue`, where `p` is `&queue.first` (`pOld = none`) or
   `&links[pOld].next`. -/
@@ -356,14 +377,11 @@ theorem cqStep_pre {q : Queue} {pOld : Option UInt32} {idx : UInt32} (midx prev 
 
 /-! ### Basic lemmas -/
 
-theorem size_reassignLoop (next stamps : U32Vec) (idx stamp : UInt32) (fuel : Nat) :
-    (reassignLoop next stamps idx stamp fuel).1.size = stamps.size := by
-  induction fuel generalizing stamps idx stamp with
-  | zero => rfl
-  | succ n ih =>
-    simp only [reassignLoop]; split
-    · rfl
-    · rw [ih]; rfl
+theorem size_reassignLoop (next stamps : U32Vec) (idx stamp : UInt32) (h : ChainPre next idx) :
+    (reassignLoop next stamps idx stamp h).1.size = stamps.size := by
+  fun_induction reassignLoop next stamps idx stamp h with
+  | case1 => rfl
+  | case2 => rename_i ih; rw [ih]; rfl
 
 theorem updateQueue_searchIdx (q : Queue) (idx : UInt32) :
     (q.updateQueue idx).searchIdx = idx := rfl

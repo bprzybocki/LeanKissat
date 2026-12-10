@@ -171,8 +171,8 @@ theorem startSearch_fm (s : Solver) : FlagM s.startSearch s := by
 
 theorem classify_fm (u : Solver) : FlagM u.classify u := by unfold classify; dsimp only; split <;> fm_rfl
 
-theorem lucky_flagged (u : Solver) (h : Flagged u) : u.lucky = (0, u) := by
-  unfold lucky
+theorem lucky_flagged (u : Solver) (h : Flagged u) : u.luckyP = (0, u) := by
+  unfold luckyP
   split
   · rfl
   · rw [ite_eq_left (by rcases h with e | e | e <;> simp [e])]

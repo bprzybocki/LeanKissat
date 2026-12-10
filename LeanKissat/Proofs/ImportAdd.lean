@@ -132,7 +132,7 @@ theorem LitPhase.noTaut {base s : Solver} {P : List (Literal Nat)} (h : LitPhase
 theorem LitPhase.xinv {base s : Solver} {P : List (Literal Nat)} (h : LitPhase base s P) (hx : XInv base) :
     XInv s := hx.congr (s := base) (by rw [h.cfr]) (by rw [h.cfr]) (by rw [h.cfr])
 
-/-- The outcome of `addClauseBody`. -/
+/-- The outcome of `addClauseBodyP`. -/
 def BodyOut (Φ : (Nat → Bool) → Prop) (base s u : Solver) (c : CNF.Clause Nat) : Prop :=
   u.clause = s.clause ∧ u.marks = s.marks ∧ u.importLit = s.importLit ∧ u.importBits = s.importBits ∧
   ((u.inconsistent = true ∧ ¬ ∃ β, Φ β) ∨ (Flagged u ∧ u.inconsistent = false) ∨ (BodyGood Φ base u c ∧ SzMono u s))
@@ -375,7 +375,7 @@ theorem addTail_unassigned (t : Solver) (isize : Nat) (res : Ref) (h0 : t.value 
   simp only [h0, h1]
   rfl
 
-/-- The part of `addClauseBody` after activating the clause literals. -/
+/-- The part of `addClauseBodyP` after activating the clause literals. -/
 def bodyTail (s : Solver) : Solver :=
   if s.clause.size == 0 then { s with inconsistent := true }
   else if s.clause.size == 1 then
@@ -385,8 +385,8 @@ def bodyTail (s : Solver) : Solver :=
 
 theorem addClauseBody_eq (s : Solver) (h1 : s.inconsistent = false) (h2 : ¬ Flagged s)
     (h3 : s.clauseSatisfied = false) (h4 : s.clauseTrivial = false) :
-    s.addClauseBody = bodyTail (s.activateLiterals s.clause.toArray) := by
-  unfold addClauseBody
+    s.addClauseBodyP = bodyTail (s.activateLiteralsP s.clause.toArray) := by
+  unfold addClauseBodyP
   rw [ite_eq_right (by simp [h1]), ite_eq_right (by intro hf; apply h2; unfold Flagged; simpa [or_assoc] using hf),
     ite_eq_right (by simp [h3]), ite_eq_right (by simp [h4])]
   rfl
@@ -600,13 +600,13 @@ theorem body_main {Φ : (Nat → Bool) → Prop} {base s : Solver} {c : CNF.Clau
 theorem addClauseBody_spec {Φ : (Nat → Bool) → Prop} {N : Nat} {base s : Solver} {c : CNF.Clause Nat}
     (hb : ImpBase Φ base) (hst : ImpStruct N base) (h : LitPhase base s c.literals.reverse)
     (himp : s.clauseSatisfied = false → s.clauseTrivial = false → Implied Φ s.clause.view) :
-    BodyOut Φ base s s.addClauseBody c := by
+    BodyOut Φ base s s.addClauseBodyP c := by
   have hS := h.same
   obtain ⟨_, eo, eoor, enp, ei⟩ := h.flags
   have hnf : ¬ Flagged s := by intro hf; apply hb.flags; unfold Flagged at *; rw [← eo, ← eoor, ← enp]; exact hf
   have hi : s.inconsistent = false := by rw [ei, hb.incons]
   by_cases hsat : s.clauseSatisfied = true
-  · unfold addClauseBody
+  · unfold addClauseBodyP
     rw [ite_eq_right (by simp [hi]), ite_eq_right (by intro hf; apply hnf; unfold Flagged; simpa [or_assoc] using hf),
       ite_eq_left hsat]
     obtain ⟨l, hl, hr⟩ := h.sat hsat
@@ -614,7 +614,7 @@ theorem addClauseBody_spec {Φ : (Nat → Bool) → Prop} {N : Nat} {base s : So
       SzMono.refl _⟩)⟩
     rw [cnfLit_congr h.eqs.2.2.1]; unfold RootTrue IsTrue lvl at *; rw [hS.asg]; exact hr
   by_cases htr : s.clauseTrivial = true
-  · unfold addClauseBody
+  · unfold addClauseBodyP
     rw [ite_eq_right (by simp [hi]), ite_eq_right (by intro hf; apply hnf; unfold Flagged; simpa [or_assoc] using hf),
       ite_eq_right hsat, ite_eq_left htr]
     obtain ⟨v, h1, h2⟩ := h.triv htr
@@ -639,11 +639,11 @@ theorem addClauseBody_spec {Φ : (Nat → Bool) → Prop} {N : Nat} {base s : So
   obtain ⟨k1, k2, k3, k4, k5, k6⟩ := activate_fold s.clause.toArray.toList base hb hst hL
   -- activation commutes with the clause buffer
   obtain ⟨M, C, a, b, cc, hsE⟩ : ∃ M C a b cc, s = cfrU base M C a b cc := ⟨_, _, _, _, _, h.cfr⟩
-  unfold activateLiterals
+  unfold activateLiteralsP
   rw [← Array.foldl_toList]
   generalize s.clause.toArray.toList = LL at hL hLv k1 k2 k3 k4 k5 k6
-  generalize hB1 : LL.foldl activateLiteral base = base1 at k1 k2 k3 k4 k5 k6
-  have e1 : LL.foldl activateLiteral s = cfrU base1 M C a b cc := by rw [hsE, activateLiterals_cfr, hB1]
+  generalize hB1 : LL.foldl activateLiteralP base = base1 at k1 k2 k3 k4 k5 k6
+  have e1 : LL.foldl activateLiteralP s = cfrU base1 M C a b cc := by rw [hsE, activateLiterals_cfr, hB1]
   rw [e1]
   have h1 : LitPhase base1 (cfrU base1 M C a b cc) c.literals.reverse :=
     h.rebase (MapExt.of_eq k3.importLit k3.importBits) k3.values k3.aLevel (by rw [k3.marks])
@@ -681,10 +681,10 @@ def EndOut (Φ : (Nat → Bool) → Prop) (base s t : Solver) (c : CNF.Clause Na
 theorem addClauseEnd_spec {Φ : (Nat → Bool) → Prop} {N : Nat} {base s : Solver} {c : CNF.Clause Nat}
     (hb : ImpBase Φ base) (hst : ImpStruct N base) (h : LitPhase base s c.literals.reverse)
     (himp : s.clauseSatisfied = false → s.clauseTrivial = false → Implied Φ s.clause.view) :
-    EndOut Φ base s s.addClauseEnd c := by
+    EndOut Φ base s s.addClauseEndP c := by
   obtain ⟨o1, o2, o3, o4, o5⟩ := addClauseBody_spec hb hst h himp
-  unfold addClauseEnd
-  generalize s.addClauseBody = u at o1 o2 o3 o4 o5
+  unfold addClauseEndP
+  generalize s.addClauseBodyP = u at o1 o2 o3 o4 o5
   obtain ⟨M, e1, e2, e3⟩ := clearClauseMarks_zero u 0 (fun j hj => by
     rw [o2] at hj
     obtain ⟨x, hx, hjx⟩ := h.m2 j hj
@@ -760,7 +760,7 @@ def ImpStep (F : CNF Nat) (N : Nat) (s t : Solver) (c : CNF.Clause Nat) : Prop :
   (ImpGood F N t ∧ IrrMono s t ∧ MapExt s t ∧ CovC t c ∧ ∀ l ∈ c.literals, t.Imported (l.1 + 1))
 
 theorem foldAdd_pk (L : List (Literal Nat)) (s : Solver) :
-    PKey (L.foldl (fun s l => s.add (extLit l)) s) = PKey s := by
+    PKey (L.foldl (fun s l => s.addP (extLit l)) s) = PKey s := by
   induction L generalizing s with
   | nil => rfl
   | cons l L ih => rw [List.foldl_cons, ih]; exact add_pk s _
@@ -768,8 +768,8 @@ theorem foldAdd_pk (L : List (Literal Nat)) (s : Solver) :
 theorem addClause_pk (s : Solver) (c : CNF.Clause Nat) : PKey (addClause s c) = PKey s := by
   unfold addClause; rw [add_pk, foldAdd_pk]
 
-theorem add_zero (s : Solver) (hs : s.nSearches = 0) : s.add 0 = s.addClauseEnd := by
-  unfold add; rw [ite_eq_right (by simp [hs]), ite_eq_left (by rfl)]
+theorem add_zero (s : Solver) (hs : s.nSearches = 0) : s.addP 0 = s.addClauseEndP := by
+  unfold addP; rw [ite_eq_right (by simp [hs]), ite_eq_left (by rfl)]
 
 theorem addClause_spec {F : CNF Nat} {N : Nat} {s : Solver} {c : CNF.Clause Nat} (hg : ImpGood F N s)
     (hcF : c ∈ F.clauses.toList) (hcN : ∀ l ∈ c.literals, l.1 + 1 ≤ N)
@@ -778,17 +778,17 @@ theorem addClause_spec {F : CNF Nat} {N : Nat} {s : Solver} {c : CNF.Clause Nat}
   have hb0 := hg.base
   obtain ⟨bL, hP, hB, hSL, hM, ea, ear, ew⟩ := LitPhase.fold c.literals s s [] hb0 hg.1 (LitPhase.init hb0) hcN hs0
   simp only [List.append_nil] at hP
-  have hsL : (c.literals.foldl (fun s l => s.add (extLit l)) s).nSearches = 0 := by
+  have hsL : (c.literals.foldl (fun s l => s.addP (extLit l)) s).nSearches = 0 := by
     rw [(PKey.searches (foldAdd_pk _ _)), hs0]
-  have e : addClause s c = (c.literals.foldl (fun s l => s.add (extLit l)) s).addClauseEnd := by
+  have e : addClause s c = (c.literals.foldl (fun s l => s.addP (extLit l)) s).addClauseEndP := by
     unfold addClause; exact add_zero _ hsL
   rw [e]
-  generalize c.literals.foldl (fun s l => s.add (extLit l)) s = sL at hP ⊢
-  have hE : ∀ ι, Agree ι bL → EndOut (PhiF ι F) bL sL sL.addClauseEnd c := by
+  generalize c.literals.foldl (fun s l => s.addP (extLit l)) s = sL at hP ⊢
+  have hE : ∀ ι, Agree ι bL → EndOut (PhiF ι F) bL sL sL.addClauseEndP c := by
     intro ι hag
     have hb : ImpBase (PhiF ι F) bL := hB _ (hg.2 ι (Agree.of_ext hM hag))
     exact addClauseEnd_spec hb hSL hP (fun h1 h2 => LitPhase.implied hb hP hag hcF ⟨h1, h2⟩)
-  generalize sL.addClauseEnd = t at hE
+  generalize sL.addClauseEndP = t at hE
   obtain ⟨-, -, eil, eib, -, -⟩ := hP.eqs
   obtain ⟨til, tib, o⟩ := hE _ (agree_extMap hSL.imp)
   have hMt : MapExt bL t := MapExt.of_eq (til.trans eil) (tib.trans eib)
@@ -900,15 +900,15 @@ theorem KFm.bad {s t : Solver} (h : KFm t s) (hb : s.inconsistent = true ∨ Fla
   · exact Or.inl (h.1.trans hb)
   · exact Or.inr (h.2 hb)
 
-theorem add_bad (s : Solver) (e : Int) (hb : s.inconsistent = true ∨ Flagged s) : KFm (s.add e) s := by
-  unfold add
+theorem add_bad (s : Solver) (e : Int) (hb : s.inconsistent = true ∨ Flagged s) : KFm (s.addP e) s := by
+  unfold addP
   split
   · exact ⟨rfl, fun _ => by unfold Flagged; simp⟩
   split
   · apply KF.w
-    unfold addClauseEnd
-    have hbody : s.addClauseBody = s := by
-      unfold addClauseBody
+    unfold addClauseEndP
+    have hbody : s.addClauseBodyP = s := by
+      unfold addClauseBodyP
       rcases hb with h | h
       · rw [ite_eq_left h]
       · by_cases hi : s.inconsistent = true
@@ -933,7 +933,7 @@ theorem addClause_bad (s : Solver) (c : CNF.Clause Nat) (hb : s.inconsistent = t
     KFm (addClause s c) s := by
   unfold addClause
   have : ∀ (L : List (Literal Nat)) (u : Solver), (u.inconsistent = true ∨ Flagged u) → KFm u s →
-      KFm ((L.foldl (fun s l => s.add (extLit l)) u).add 0) s := by
+      KFm ((L.foldl (fun s l => s.addP (extLit l)) u).addP 0) s := by
     intro L
     induction L with
     | nil => intro u hu hk; exact (add_bad u 0 hu).trans hk

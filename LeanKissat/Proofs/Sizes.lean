@@ -169,14 +169,14 @@ theorem assign_sz (s : Solver) (probing : Bool) (k : UInt32) (bb : Bool) (x : Li
   refine SzMono.trans (b := s1) ?_ h1
   exact SzMono.of_eq rfl a1 a2 a3 a4 rfl rfl rfl rfl rfl rfl
 
-theorem activateCore_sz (s : Solver) (idx : UInt32) : SzMono (s.activateCore idx) s := by
-  have eQ : (s.activateCore idx).queue = s.queue.enqueue idx (s.asg.values.get! (LIT idx).toNat != 0) := rfl
-  obtain ⟨sc, eH⟩ : ∃ sc, (s.activateCore idx).scores =
+theorem activateCore_sz (s : Solver) (idx : UInt32) : SzMono (s.activateCoreP idx) s := by
+  have eQ : (s.activateCoreP idx).queue = s.queue.enqueueP idx (s.asg.values.get! (LIT idx).toNat != 0) := rfl
+  obtain ⟨sc, eH⟩ : ∃ sc, (s.activateCoreP idx).scores =
       (if (s.stable && s.asg.values.get! (LIT idx).toNat == 0) = true then (s.scores.update idx sc).push idx
         else s.scores.update idx sc) := ⟨_, rfl⟩
-  have eF : (s.activateCore idx).flags = (s.setVarFlag idx VarFlags.active true).flags := rfl
-  obtain ⟨e1, e2⟩ := Queue.enqueue_sizes s.queue idx (s.asg.values.get! (LIT idx).toNat != 0)
-  have hP : (s.activateCore idx).scores.pos.size = s.scores.pos.size := by
+  have eF : (s.activateCoreP idx).flags = (s.setVarFlag idx VarFlags.active true).flags := rfl
+  obtain ⟨e1, e2⟩ := Queue.enqueueP_sizes s.queue idx (s.asg.values.get! (LIT idx).toNat != 0)
+  have hP : (s.activateCoreP idx).scores.pos.size = s.scores.pos.size := by
     rw [eH]; split
     · rw [Heap.push_pos_size, Heap.update_pos_size]
     · rw [Heap.update_pos_size]
@@ -199,8 +199,8 @@ theorem markAddedLiteral_sz (s : Solver) (lit : Lit) : SzMono (s.markAddedLitera
   show (markAddedFlags s.flags s.stats lit).1.size = _
   unfold markAddedFlags; dsimp only; rw [hb, hb]
 
-theorem activateLiteral_sz (s : Solver) (lit : Lit) : SzMono (s.activateLiteral lit) s := by
-  unfold activateLiteral
+theorem activateLiteral_sz (s : Solver) (lit : Lit) : SzMono (s.activateLiteralP lit) s := by
+  unfold activateLiteralP
   dsimp only
   split
   · exact SzMono.refl _

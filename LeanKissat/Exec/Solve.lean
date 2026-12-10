@@ -27,19 +27,23 @@ open Std.Sat
 namespace Solver
 
 theorem procedures_ok : ∀ Φ, ProcsOK Φ procedures :=
-  fun Φ => procsOK rephaseHooks reduceHooks reducePreLoop decPreLoop (reduce_ok Φ)
+  fun Φ => procsOK rephaseHooks reduceHooks reducePreLoop decPreLoop reorderPreLoop (reduce_ok Φ)
     (rephase_ok rephaseHooks (walk_ok Φ warmKeep) (walk_np warmKeep)) (probe_ok Φ) (eliminate_ok Φ)
 
 theorem procedures_prog : ProcsProg procedures :=
   ⟨fun s h hr => by
       show (s.reduce reduceHooks (reducePreLoop s h)).1 = 0 → ¬ Flagged (s.reduce reduceHooks (reducePreLoop s h)).2 →
         (s.reduce reduceHooks (reducePreLoop s h)).2.inconsistent = false → Prog s (s.reduce reduceHooks (reducePreLoop s h)).2
-      rw [reduce_eqP]; exact reduce_prog s h hr, reorder_prog, fun s h hr => rephase_prog rephaseHooks s h (rephasing_stable hr) hr, probe_prog,
+      rw [reduce_eqP]; exact reduce_prog s h hr,
+    fun s h hr => by
+      show ¬ Flagged (s.reorder (reorderPreLoop s h)) → (s.reorder (reorderPreLoop s h)).inconsistent = false →
+        Prog s (s.reorder (reorderPreLoop s h))
+      rw [reorder_eqP]; exact reorder_prog s h hr, fun s h hr => rephase_prog rephaseHooks s h (rephasing_stable hr) hr, probe_prog,
     eliminate_prog⟩
 
 /-- The default preprocessing hook stops with `notPorted`. -/
 theorem procedures_pre : ∀ s, (procedures.preprocess s).1 = 0 ∧ Flagged (procedures.preprocess s).2 :=
-  procedures_hyps rephaseHooks reduceHooks reducePreLoop decPreLoop
+  procedures_hyps rephaseHooks reduceHooks reducePreLoop decPreLoop reorderPreLoop
 
 theorem reach_options {s : Solver} (h : AppReach s) : ∃ o : Options, s.options = o.clamp := by
   induction h with
@@ -91,8 +95,9 @@ open Frontend in
 instance : SolverInterface ISolver where
   Solved := Solver
   init o := ⟨Solver.init o.clamp, .init o⟩
-  initReserve o n := ⟨(Solver.init o.clamp).reserve n, .initReserve o n⟩
-  add s lit := ⟨s.1.add lit.toInt, .add lit.toInt s.2⟩
+  initReserve o n := ⟨(Solver.init o.clamp).reserve n (Solver.init_reservePre o.clamp n),
+    by rw [Solver.reserve_eqP]; exact .initReserve o n⟩
+  add s lit := ⟨s.1.add lit.toInt (Solver.addPre_reach s.2 lit.toInt), by rw [Solver.add_eqP]; exact .add lit.toInt s.2⟩
   solve s lim := do
     let s : ISolver := match lim.conflicts with
       | some n => ⟨s.1.setConflictLimit n, .conflictLimit n s.2⟩ | none => s
@@ -123,14 +128,14 @@ theorem reach_foldAddClause (L : List (CNF.Clause Nat)) : ∀ {s : Solver}, AppR
   | cons c L ih => intro s h; exact ih (reach_addClause h c)
 
 theorem reach_cnf (opts : Options) (F : CNF Nat) :
-    AppReach (F.clauses.foldl addClause ((Solver.init opts.clamp).reserve F.maxVar)) := by
+    AppReach (F.clauses.foldl addClause ((Solver.init opts.clamp).reserveP F.maxVar)) := by
   rw [← Array.foldl_toList]
   exact reach_foldAddClause _ (.initReserve opts _)
 
 /-- Initialize, reserve the variables (`kissat_reserve` after the `p cnf` header), add all
   clauses of `F`, and solve. -/
-def solveCNF (opts : Options) (F : CNF Nat) : UInt32 × Solver :=
-  Solver.solve (F.clauses.foldl addClause ((Solver.init opts.clamp).reserve F.maxVar)) (reach_cnf opts F)
+noncomputable def solveCNF (opts : Options) (F : CNF Nat) : UInt32 × Solver :=
+  Solver.solve (F.clauses.foldl addClause ((Solver.init opts.clamp).reserveP F.maxVar)) (reach_cnf opts F)
 
 open Solver in
 theorem solve_eq {s : Solver} (h : AppReach s) (hc : s.clause.size = 0) (hs : s.nSearches = 0) :

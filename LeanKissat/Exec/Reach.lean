@@ -15,8 +15,8 @@ namespace LeanKissat
 /-- The solver states reachable through the API calls of the application. -/
 inductive AppReach : Solver → Prop
   | init (o : Options) : AppReach (Solver.init o.clamp)
-  | initReserve (o : Options) (n : Nat) : AppReach ((Solver.init o.clamp).reserve n)
-  | add {s : Solver} (lit : Int) : AppReach s → AppReach (s.add lit)
+  | initReserve (o : Options) (n : Nat) : AppReach ((Solver.init o.clamp).reserveP n)
+  | add {s : Solver} (lit : Int) : AppReach s → AppReach (s.addP lit)
   | conflictLimit {s : Solver} (n : Nat) : AppReach s → AppReach (s.setConflictLimit n)
   | decisionLimit {s : Solver} (n : Nat) : AppReach s → AppReach (s.setDecisionLimit n)
 

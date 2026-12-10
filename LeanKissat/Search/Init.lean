@@ -83,15 +83,26 @@ def addTail (s : Solver) (isize : Nat) (res : Ref) : Solver :=
   else if u == 0 && vTrue v then s.addAssign isize a b res
   else s
 
+/-- The literals of the clause buffer are variables below `vars`. -/
+abbrev ClauseVars (s : Solver) : Prop := ∀ x ∈ s.clause.toArray, (IDX x).toNat < s.vars.toNat
+
+/-- The precondition of the clause-end part of `kissat_add`: activating the clause literals
+  (`kissat_activate_literals`) needs the queue invariant (`ActPre`). -/
+abbrev BodyPre (s : Solver) : Prop :=
+  s.inconsistent = false → (s.overflowed || s.outOfResources || s.notPorted) = false →
+    s.clauseSatisfied = false → s.clauseTrivial = false → ActPre s ∧ ClauseVars s
+
 /-- The clause-end part of `kissat_add` before resetting the clause (internal.c). -/
-def addClauseBody (s : Solver) : Solver :=
-  if s.inconsistent then s
+def addClauseBody (s : Solver) (h : BodyPre s) : Solver :=
+  if h1 : s.inconsistent then s
   -- a flagged state (`unknown`, out of memory) does not add further clauses
-  else if s.overflowed || s.outOfResources || s.notPorted then s
-  else if s.clauseSatisfied then s
-  else if s.clauseTrivial then s
+  else if h2 : s.overflowed || s.outOfResources || s.notPorted then s
+  else if h3 : s.clauseSatisfied then s
+  else if h4 : s.clauseTrivial then s
   else
     let s := s.activateLiterals s.clause.toArray
+      (h (by simpa using h1) (by simpa using h2) (by simpa using h3) (by simpa using h4)).1
+      (h (by simpa using h1) (by simpa using h2) (by simpa using h3) (by simpa using h4)).2
     let isize := s.clause.size
     if isize == 0 then { s with inconsistent := true }
     else if isize == 1 then
@@ -103,17 +114,17 @@ def addClauseBody (s : Solver) : Solver :=
       | (res, s) => s.addTail isize res
 
 /-- The clause-end part of `kissat_add` (internal.c). -/
-def addClauseEnd (s : Solver) : Solver :=
-  let s := s.addClauseBody.clearClauseMarks 0
+def addClauseEnd (s : Solver) (h : BodyPre s) : Solver :=
+  let s := (s.addClauseBody h).clearClauseMarks 0
   { s with clause := s.clause.clear, clauseSatisfied := false, clauseTrivial := false, clauseShrink := false }
 
 /-- Port of `kissat_add` (internal.c). `elit = 0` terminates the clause. C's API checks
   `kissat_require (!GET (searches))` and `kissat_require_valid_external_internal (elit)` abort
   also in release builds (`kissat_fatal`); here they set `outOfResources` (unknown), as for the
   other fatal errors. -/
-def add (s : Solver) (elit : Int) : Solver :=
-  if s.nSearches != 0 then { s with outOfResources := true } else
-  if elit == 0 then s.addClauseEnd else
+def add (s : Solver) (elit : Int) (h : elit = 0 → s.nSearches = 0 → BodyPre s) : Solver :=
+  if hs : s.nSearches != 0 then { s with outOfResources := true } else
+  if he : elit == 0 then s.addClauseEnd (h (by simpa using he) (by simpa using hs)) else
   if elit.natAbs > EXTERNAL_MAX_VAR then { s with outOfResources := true } else
   let (ilit, s) := s.importLiteral elit
   let mark := s.mark ilit

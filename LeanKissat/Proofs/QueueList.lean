@@ -138,10 +138,20 @@ theorem Linked.removeHead {link : U32Vec} {x i : UInt32} {B : List UInt32} (h : 
   have hzi : i.toNat ≠ z.toNat := fun e => (List.nodup_cons.mp hnd).1 (by rw [UInt32.toNat_inj.mp e]; exact hz)
   rw [U32Vec.get!_set!_ne _ _ _ _ hzi]
 
-theorem enqueueLinks_first (q : Queue) (i : UInt32) :
-    (q.enqueueLinks i).first = if DISCONNECTED q.last then i else q.first := by
-  obtain ⟨prev, next, stamps, first, last, stamp, searchIdx, searchStamp⟩ := q
-  unfold enqueueLinks; dsimp only; (repeat' split) <;> rfl
+theorem appendLink_first (q : Queue) (i : UInt32) :
+    (q.appendLink i).first = if DISCONNECTED q.last then i else q.first := (appendLink_fields q i).2.2.2.2.1
+
+theorem enqueueLinks_first (q : Queue) (i : UInt32) (h : EnqueuePre q i) :
+    (q.enqueueLinks i h).first = if DISCONNECTED q.last then i else q.first :=
+  (enqueueLinks_links q i h).2.2.1.trans (appendLink_first q i)
+
+theorem appendLink_sizes (q : Queue) (i : UInt32) :
+    (q.appendLink i).prev.size = q.prev.size ∧ (q.appendLink i).next.size = q.next.size := by
+  obtain ⟨-, -, e3, e4, -⟩ := appendLink_fields q i
+  rw [e3, e4]
+  constructor
+  · simp
+  · split <;> simp
 
 theorem dequeueLinks_first (q : Queue) (i : UInt32) :
     (q.dequeueLinks i).first = if DISCONNECTED (q.prev.get! i.toNat) then q.next.get! i.toNat else q.first := by
@@ -175,13 +185,20 @@ theorem QLL.next_lt {A : Nat → Bool} {n : Nat} {q : Queue} {L : List UInt32} (
 theorem rev_head (L : List UInt32) (hL : L ≠ []) : L.reverse.head?.getD DISCONNECT = L.getLast hL := by
   rw [List.head?_reverse, List.getLast?_eq_some_getLast hL]; rfl
 
-/-- `kissat_enqueue_links` appends a variable that is not on the list. -/
-theorem QLL.enqueueLinks {A A' : Nat → Bool} {n : Nat} {q : Queue} {L : List UInt32} (h : QLL A n q L)
+theorem QLL.congr_q {A : Nat → Bool} {n : Nat} {q q' : Queue} {L : List UInt32} (h : QLL A n q L)
+    (hp : q'.prev = q.prev) (hn : q'.next = q.next) (hf : q'.first = q.first) (hl : q'.last = q.last) :
+    QLL A n q' L := by
+  obtain ⟨a1, a2, a3, a4, a5, a6, a7⟩ := h
+  exact ⟨by rw [hn, hf]; exact a1, by rw [hp, hl]; exact a2, a3, a4, by rw [hp]; exact a5, by rw [hn]; exact a6,
+    by rw [hp, hn]; exact a7⟩
+
+/-- The linking of `kissat_enqueue_links` appends a variable that is not on the list. -/
+theorem QLL.appendLink {A A' : Nat → Bool} {n : Nat} {q : Queue} {L : List UInt32} (h : QLL A n q L)
     {i : UInt32} (hi31 : i.toNat < 2 ^ 31) (hi : i.toNat < n) (hAi : A i.toNat = false)
     (hA' : A' i.toNat = true) (hA'' : ∀ j, j ≠ i.toNat → A' j = A j) :
-    QLL A' n (q.enqueueLinks i) (L ++ [i]) := by
-  obtain ⟨_, e2, e3, e4⟩ := enqueueLinks_fields q i
-  have e1 := enqueueLinks_first q i
+    QLL A' n (q.appendLink i) (L ++ [i]) := by
+  obtain ⟨_, e2, e3, e4, -⟩ := appendLink_fields q i
+  have e1 := appendLink_first q i
   have hiL : i ∉ L := fun h' => by rw [(h.mem i).mp h' |>.2] at hAi; simp at hAi
   have hpi : q.prev.get! i.toNat = DISCONNECT := h.outP _ (by have := h.size.1; omega) (by rw [hAi]; simp)
   have hni : q.next.get! i.toNat = DISCONNECT := h.outN _ (by have := h.size.2; omega) (by rw [hAi]; simp)
@@ -217,7 +234,7 @@ theorem QLL.enqueueLinks {A A' : Nat → Bool} {n : Nat} {q : Queue} {L : List U
     have hji : j ≠ i.toNat := fun e => hnj ⟨by rw [e]; exact hi, by rw [e]; exact hA'⟩
     rw [U32Vec.get!_set!_ne _ _ _ _ (Ne.symm hji)]
     exact h.outP j hj (by rw [← hA'' j hji]; exact hnj)
-  · have hj' : j < q.next.size := by rw [← (enqueueLinks_sizes q i).2]; exact hj
+  · have hj' : j < q.next.size := by rw [← (appendLink_sizes q i).2]; exact hj
     rw [e4]
     have hji : j ≠ i.toNat := fun e => hnj ⟨by rw [e]; exact hi, by rw [e]; exact hA'⟩
     have hnA : ¬ (j < n ∧ A j = true) := by rw [← hA'' j hji]; exact hnj
@@ -232,8 +249,22 @@ theorem QLL.enqueueLinks {A A' : Nat → Bool} {n : Nat} {q : Queue} {L : List U
           exact hnA ((h.mem _).mp hl |> fun h' => by rw [e] at h'; exact h')
       rw [U32Vec.get!_set!_ne _ _ _ _ hne]
       exact h.outN j hj' hnA
-  · obtain ⟨s1, s2⟩ := enqueueLinks_sizes q i
+  · obtain ⟨s1, s2⟩ := appendLink_sizes q i
     exact ⟨by rw [s1]; exact h.size.1, by rw [s2]; exact h.size.2⟩
+
+/-- `kissat_enqueue_links` appends a variable that is not on the list. -/
+theorem QLL.enqueueLinks {A A' : Nat → Bool} {n : Nat} {q : Queue} {L : List UInt32} (h : QLL A n q L)
+    {i : UInt32} (hi31 : i.toNat < 2 ^ 31) (hi : i.toNat < n) (hAi : A i.toNat = false)
+    (hA' : A' i.toNat = true) (hA'' : ∀ j, j ≠ i.toNat → A' j = A j) (hc : EnqueuePre q i) :
+    QLL A' n (q.enqueueLinks i hc) (L ++ [i]) := by
+  obtain ⟨l1, l2, l3, l4, -⟩ := enqueueLinks_links q i hc
+  exact (h.appendLink hi31 hi hAi hA' hA'').congr_q l1 l2 l3 l4
+
+/-- Linking a variable that is not on the list keeps the `next` chain from `first` finite. -/
+theorem QLL.enqueuePre {A : Nat → Bool} {n : Nat} {q : Queue} {L : List UInt32} (h : QLL A n q L)
+    {i : UInt32} (hi31 : i.toNat < 2 ^ 31) (hi : i.toNat < n) (hAi : A i.toNat = false) : EnqueuePre q i :=
+  (h.appendLink (A' := fun j => if j = i.toNat then true else A j) hi31 hi hAi (by simp)
+    (fun j hj => by simp [hj])).fwd.chain
 
 theorem nodup_rev {α : Type} {l : List α} (h : l.Nodup) : l.reverse.Nodup :=
   List.pairwise_reverse.mpr (h.imp (fun h' e => h' e.symm))
@@ -387,13 +418,6 @@ theorem QLL.dequeueLinks {A A' : Nat → Bool} {n : Nat} {q : Queue} {L : List U
   · obtain ⟨s1, s2⟩ := dequeueLinks_sizes q i
     exact ⟨by rw [s1]; exact h.size.1, by rw [s2]; exact h.size.2⟩
 
-theorem QLL.congr_q {A : Nat → Bool} {n : Nat} {q q' : Queue} {L : List UInt32} (h : QLL A n q L)
-    (hp : q'.prev = q.prev) (hn : q'.next = q.next) (hf : q'.first = q.first) (hl : q'.last = q.last) :
-    QLL A n q' L := by
-  obtain ⟨a1, a2, a3, a4, a5, a6, a7⟩ := h
-  exact ⟨by rw [hn, hf]; exact a1, by rw [hp, hl]; exact a2, a3, a4, by rw [hp]; exact a5, by rw [hn]; exact a6,
-    by rw [hp, hn]; exact a7⟩
-
 theorem QLL.congr_A {A A' : Nat → Bool} {n : Nat} {q : Queue} {L : List UInt32} (h : QLL A n q L)
     (hA : ∀ i < n, A' i = A i) : QLL A' n q L := by
   have e : ∀ i, (i < n ∧ A' i = true) ↔ (i < n ∧ A i = true) := fun i =>
@@ -433,9 +457,9 @@ theorem QL.addUnassignedBack {A : Nat → Bool} {n : Nat} {q : Queue} (h : QL A 
   · exact QL.updateQueue hL (Or.inr ((hL.mem i).mpr ⟨hi, hA⟩))
   · exact ⟨L, hL, hs⟩
 
-theorem QL.reassignStamps {A : Nat → Bool} {n : Nat} {q : Queue} (h : QL A n q) : QL A n q.reassignStamps := by
+theorem QL.reassignStamps {A : Nat → Bool} {n : Nat} {q : Queue} (h : QL A n q) (hc : ChainPre q.next q.first) :
+    QL A n (q.reassignStamps hc) := by
   obtain ⟨L, hL, hs⟩ := h
-  obtain ⟨prev, next, stamps, first, last, stamp, searchIdx, searchStamp⟩ := q
   exact ⟨L, hL.congr_q rfl rfl rfl rfl, hs⟩
 
 theorem walkPrev_mem {A : Nat → Bool} {n : Nat} {q : Queue} {L : List UInt32} (h : QLL A n q L)
@@ -485,31 +509,37 @@ theorem set!_get!_same (a : U32Vec) (i : Nat) : ∀ j, (a.set! i (a.get! i)).get
   · rename_i h; rw [h.1]
   · rfl
 
-theorem enqueueLinks_search (q : Queue) (i : UInt32) : (q.enqueueLinks i).searchIdx = q.searchIdx :=
-  (enqueueLinks_fields q i).1
+theorem enqueueLinks_search (q : Queue) (i : UInt32) (h : EnqueuePre q i) :
+    (q.enqueueLinks i h).searchIdx = q.searchIdx :=
+  (enqueueLinks_fields q i h).1
 theorem dequeueLinks_search (q : Queue) (i : UInt32) : (q.dequeueLinks i).searchIdx = q.searchIdx :=
   (dequeueLinks_fields q i).1
+
+/-- Disconnecting a variable that is not on the list (`kissat_enqueue`) keeps the list. -/
+theorem QLL.detach {A : Nat → Bool} {n : Nat} {q : Queue} {L : List UInt32} (hL : QLL A n q L) {i : UInt32}
+    (hi : i.toNat < n) (hAi : A i.toNat = false) : QLL A n (q.detach i) L := by
+  have hpi : q.prev.get! i.toNat = DISCONNECT := hL.outP _ (by have := hL.size.1; omega) (by rw [hAi]; simp)
+  have hni : q.next.get! i.toNat = DISCONNECT := hL.outN _ (by have := hL.size.2; omega) (by rw [hAi]; simp)
+  obtain ⟨d1, d2, d3, d4, -⟩ := detach_fields q i
+  exact hL.congr_get (fun j => by rw [d1, ← hpi]; exact set!_get!_same _ _ j)
+    (fun j => by rw [d2, ← hni]; exact set!_get!_same _ _ j) (by rw [d1]; simp) (by rw [d2]; simp) d3 d4
+
+/-- The precondition of `kissat_enqueue` of a variable that is not on the list. -/
+theorem QL.enqueuePre {A : Nat → Bool} {n : Nat} {q : Queue} (h : QL A n q) {i : UInt32}
+    (hi31 : i.toNat < 2 ^ 31) (hi : i.toNat < n) (hAi : A i.toNat = false) : EnqueuePre (q.detach i) i := by
+  obtain ⟨L, hL, -⟩ := h
+  exact (hL.detach hi hAi).enqueuePre hi31 hi hAi
 
 /-- `kissat_enqueue` of a variable that is not on the list. -/
 theorem QL.enqueue {A A' : Nat → Bool} {n : Nat} {q : Queue} (h : QL A n q) {i : UInt32}
     (hi31 : i.toNat < 2 ^ 31) (hi : i.toNat < n) (hAi : A i.toNat = false) (hA' : A' i.toNat = true) (hA'' : ∀ j, j ≠ i.toNat → A' j = A j)
-    (b : Bool) : QL A' n (q.enqueue i b) := by
+    (b : Bool) (hc : EnqueuePre (q.detach i) i) : QL A' n (q.enqueue i b hc) := by
   obtain ⟨L, hL, hs⟩ := h
-  have hiL : i ∉ L := fun h' => by rw [(hL.mem i).mp h' |>.2] at hAi; simp at hAi
-  have hpi : q.prev.get! i.toNat = DISCONNECT := hL.outP _ (by have := hL.size.1; omega) (by rw [hAi]; simp)
-  have hni : q.next.get! i.toNat = DISCONNECT := hL.outN _ (by have := hL.size.2; omega) (by rw [hAi]; simp)
-  obtain ⟨prev, next, stamps, first, last, stamp, searchIdx, searchStamp⟩ := q
-  simp only at hpi hni
   unfold Queue.enqueue
   dsimp only
-  have hL0 : QLL A n ⟨prev.set! i.toNat DISCONNECT, next.set! i.toNat DISCONNECT, stamps, first, last, stamp,
-      searchIdx, searchStamp⟩ L :=
-    hL.congr_get (fun j => by show (prev.set! i.toNat DISCONNECT).get! j = _; rw [← hpi]; exact set!_get!_same _ _ j)
-      (fun j => by show (next.set! i.toNat DISCONNECT).get! j = _; rw [← hni]; exact set!_get!_same _ _ j)
-      (by simp) (by simp) rfl rfl
-  have h1 := hL0.enqueueLinks hi31 hi hAi hA' hA''
-  have hs1 := enqueueLinks_search ⟨prev.set! i.toNat DISCONNECT, next.set! i.toNat DISCONNECT, stamps, first, last,
-    stamp, searchIdx, searchStamp⟩ i
+  have h1 := (hL.detach hi hAi).enqueueLinks hi31 hi hAi hA' hA'' hc
+  have hs1 := enqueueLinks_search (q.detach i) i hc
+  rw [(detach_fields q i).2.2.2.2.1] at hs1
   split
   · exact QL.updateQueue h1 (Or.inr (by simp))
   · refine ⟨_, h1, ?_⟩
@@ -582,24 +612,15 @@ theorem QL.dequeue {A A' : Nat → Bool} {n : Nat} {q : Queue} (h : QL A n q) {i
   refine ⟨L.erase i, hL1.dequeueLinks hiL hA' hA'', ?_⟩
   rw [dequeueLinks_search, hE]; exact g5
 
-/-- `kissat_move_to_front` of a variable on the list. -/
-theorem QL.moveToFront {A : Nat → Bool} {n : Nat} {q : Queue} (h : QL A n q) {i : UInt32}
-    (hi : i.toNat < n) (hAi : A i.toNat = true) (b : Bool) : QL A n (q.moveToFront i b) := by
-  obtain ⟨L, hL, hs⟩ := h
-  have hiL : i ∈ L := (hL.mem i).mpr ⟨hi, hAi⟩
-  have hi31 : i.toNat < 2 ^ 31 := hL.fwd.small hiL
-  unfold Queue.moveToFront
-  split
-  · exact ⟨L, hL, hs⟩
-  dsimp only
-  generalize hq1 : (if (b && q.searchIdx == i) = true then
-      (if (!DISCONNECTED (q.prev.get! i.toNat)) = true then q.updateQueue (q.prev.get! i.toNat)
-        else q.updateQueue (q.next.get! i.toNat)) else q) = q1
-  have hq1 : q1.prev = q.prev ∧ q1.next = q.next ∧ q1.first = q.first ∧ q1.last = q.last ∧
-      (q1.searchIdx = DISCONNECT ∨ q1.searchIdx ∈ L) := by
-    rw [← hq1]
+/-- The cursor update of `kissat_move_to_front` keeps the list. -/
+theorem QLL.mtfCursor {A : Nat → Bool} {n : Nat} {q : Queue} {L : List UInt32} (hL : QLL A n q L)
+    (hs : q.searchIdx = DISCONNECT ∨ q.searchIdx ∈ L) {i : UInt32} (hiL : i ∈ L) (b : Bool) :
+    (q.mtfCursor i b).prev = q.prev ∧ (q.mtfCursor i b).next = q.next ∧ (q.mtfCursor i b).first = q.first ∧
+      (q.mtfCursor i b).last = q.last ∧
+      ((q.mtfCursor i b).searchIdx = DISCONNECT ∨ (q.mtfCursor i b).searchIdx ∈ L) := by
+    unfold Queue.mtfCursor
     split
-    · split
+    · dsimp only; split
       · refine ⟨rfl, rfl, rfl, rfl, ?_⟩
         rw [updateQueue_searchIdx]
         rcases hL.bwd.link_mem (List.mem_reverse.mpr hiL) with h' | h'
@@ -607,11 +628,35 @@ theorem QL.moveToFront {A : Nat → Bool} {n : Nat} {q : Queue} (h : QL A n q) {
         · exact Or.inr (List.mem_reverse.mp h')
       · exact ⟨rfl, rfl, rfl, rfl, by rw [updateQueue_searchIdx]; exact hL.fwd.link_mem hiL⟩
     · exact ⟨rfl, rfl, rfl, rfl, hs⟩
-  obtain ⟨g1, g2, g3, g4, g5⟩ := hq1
-  have hL1 : QLL A n q1 L := hL.congr_q g1 g2 g3 g4
+
+/-- The precondition of `kissat_move_to_front` of a variable on the list. -/
+theorem QL.moveToFrontPre {A : Nat → Bool} {n : Nat} {q : Queue} (h : QL A n q) {i : UInt32}
+    (hi : i.toNat < n) (hAi : A i.toNat = true) (b : Bool) : MoveToFrontPre q i b := by
+  obtain ⟨L, hL, hs⟩ := h
+  have hiL : i ∈ L := (hL.mem i).mpr ⟨hi, hAi⟩
+  have hi31 : i.toNat < 2 ^ 31 := hL.fwd.small hiL
+  obtain ⟨g1, g2, g3, g4, -⟩ := hL.mtfCursor hs hiL b
+  have hL1 : QLL A n (q.mtfCursor i b) L := hL.congr_q g1 g2 g3 g4
   let A' : Nat → Bool := fun j => if j = i.toNat then false else A j
   have h2 := hL1.dequeueLinks (A' := A') hiL (by simp [A']) (fun j hj => by simp [A', hj])
-  have h3 := h2.enqueueLinks (A' := A) hi31 hi (by simp [A']) hAi (fun j hj => by simp [A', hj])
+  exact h2.enqueuePre hi31 hi (by simp [A'])
+
+/-- `kissat_move_to_front` of a variable on the list. -/
+theorem QL.moveToFront {A : Nat → Bool} {n : Nat} {q : Queue} (h : QL A n q) {i : UInt32}
+    (hi : i.toNat < n) (hAi : A i.toNat = true) (b : Bool) (hc : MoveToFrontPre q i b) :
+    QL A n (q.moveToFront i b hc) := by
+  obtain ⟨L, hL, hs⟩ := h
+  have hiL : i ∈ L := (hL.mem i).mpr ⟨hi, hAi⟩
+  have hi31 : i.toNat < 2 ^ 31 := hL.fwd.small hiL
+  unfold Queue.moveToFront
+  split
+  · exact ⟨L, hL, hs⟩
+  dsimp only
+  obtain ⟨g1, g2, g3, g4, g5⟩ := hL.mtfCursor hs hiL b
+  have hL1 : QLL A n (q.mtfCursor i b) L := hL.congr_q g1 g2 g3 g4
+  let A' : Nat → Bool := fun j => if j = i.toNat then false else A j
+  have h2 := hL1.dequeueLinks (A' := A') hiL (by simp [A']) (fun j hj => by simp [A', hj])
+  have h3 := h2.enqueueLinks (A' := A) hi31 hi (by simp [A']) hAi (fun j hj => by simp [A', hj]) hc
   have hmem : ∀ x, x ∈ L.erase i ++ [i] ↔ x ∈ L := fun x => by
     rw [List.mem_append, List.mem_singleton]
     constructor
@@ -622,7 +667,7 @@ theorem QL.moveToFront {A : Nat → Bool} {n : Nat} {q : Queue} (h : QL A n q) {
       by_cases e : x = i
       · exact Or.inr e
       · exact Or.inl ((List.mem_erase_of_ne e).mpr h')
-  have hs3 : ((q1.dequeueLinks i).enqueueLinks i).searchIdx = q1.searchIdx := by
+  have hs3 : (((q.mtfCursor i b).dequeueLinks i).enqueueLinks i hc).searchIdx = (q.mtfCursor i b).searchIdx := by
     rw [enqueueLinks_search, dequeueLinks_search]
   split
   · exact QL.updateQueue h3 (Or.inr ((hmem i).mpr hiL))

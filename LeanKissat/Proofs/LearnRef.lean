@@ -204,6 +204,48 @@ theorem SInv.valid_false {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInv 
   have := hs.rsizes.valid ht
   unfold ValidLit at *; rwa [IDX_NOT] at this
 
+/-- The inputs of the queue invariant `QueueOK`: the active variables, the number of variables
+  and the queue. -/
+def QKey (s : Solver) := (actF s.flags, s.vars, s.queue)
+
+theorem QueueOK.of_key {s t : Solver} (hk : QKey t = QKey s) (h : QueueOK s) : QueueOK t := by
+  simp only [QKey, Prod.mk.injEq] at hk
+  obtain ⟨hA, hv, hq⟩ := hk
+  have hA' : (fun v => (t.flags.get! v &&& VarFlags.active) != 0) =
+      (fun v => (s.flags.get! v &&& VarFlags.active) != 0) := hA
+  refine ⟨?_, fun v hv' => ?_⟩
+  · rw [hA', hv, hq]; exact h.1
+  · have e : ((t.flags.get! v &&& VarFlags.active) != 0) = ((s.flags.get! v &&& VarFlags.active) != 0) :=
+      congrFun hA v
+    rw [hv]; exact h.2 v (by rw [← e]; exact hv')
+
+theorem ActInv.queueOK {s : Solver} (h : ActInv s) : QueueOK s := ⟨h.dec.ql, h.core.bound⟩
+
+/-- A flagged learning result keeps the queue invariant when the start had the activity
+  invariant: the bump at the end of the analysis round still runs on it. -/
+def QPres (s t : Solver) : Prop :=
+  (∀ y ∈ s.clause.view, actF s.flags (IDX y).toNat = true) → ActInv s → QueueOK t
+
+/-- A failed allocation changes neither the flags nor the queue. -/
+theorem newLargeClause_invalid_qkey {s : Solver} (_hl : s.arena.Layout) (glue : UInt32) (lits : U32Vec)
+    (h : (s.newLargeClause false true glue lits).1 = INVALID_REF) :
+    QKey (s.newLargeClause false true glue lits).2 = QKey s := by
+  generalize hal : s.arena.allocate true glue lits = R at h
+  obtain ⟨o, b⟩ := R
+  cases o with
+  | none => unfold newLargeClause; simp only [hal]; rfl
+  | some res =>
+    exfalso
+    unfold newLargeClause at h; simp only [hal] at h
+    obtain ⟨_, hr, hle⟩ := Arena.allocate_some hal
+    have hN : s.arena.sizeWards < 2 ^ 31 := by
+      have := wardsOfClause_pos lits.size
+      have hm : MAX_ARENA = 2 ^ 31 := by decide
+      rw [hm] at hle; unfold Arena.sizeWards; omega
+    have : res.toNat < 2 ^ 31 := by
+      rw [hr, UInt32.toNat_ofNat_of_lt' (by have : UInt32.size = 4294967296 := rfl; omega)]; exact hN
+    rw [h] at this; simp [INVALID_REF] at this
+
 theorem newLargeClause_invalid {s : Solver} (_hl : s.arena.Layout) (glue : UInt32) (lits : U32Vec)
     (h : (s.newLargeClause false true glue lits).1 = INVALID_REF) :
     (s.newLargeClause false true glue lits).2.outOfResources = true := by
@@ -642,7 +684,8 @@ open Arena
 
 theorem learnLargeTail_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (h : ClauseOK Φ s) (hn : 3 ≤ s.clause.size)
     (glue : UInt32) :
-    (s.largeTail (s.clause.get! 0) glue).2.outOfResources = true ∨ LOut Φ s (s.largeTail (s.clause.get! 0) glue).2 := by
+    ((s.largeTail (s.clause.get! 0) glue).2.outOfResources = true ∧
+      QKey (s.largeTail (s.clause.get! 0) glue).2 = QKey s) ∨ LOut Φ s (s.largeTail (s.clause.get! 0) glue).2 := by
   have hnr : s.newRedundantClause glue = s.newLargeClause false true glue s.clause := by
     unfold newRedundantClause newClause
     rw [ite_eq_right (by simp; omega)]
@@ -651,10 +694,11 @@ theorem learnLargeTail_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (h : Cla
   by_cases hinv : (s.newLargeClause false true glue s.clause).1 = INVALID_REF
   · left
     have := newLargeClause_invalid h.inv.layout glue s.clause hinv
-    generalize s.newLargeClause false true glue s.clause = R at hinv this ⊢
+    have hk := newLargeClause_invalid_qkey h.inv.layout glue s.clause hinv
+    generalize s.newLargeClause false true glue s.clause = R at hinv this hk ⊢
     obtain ⟨ref, t⟩ := R
-    simp only at hinv this ⊢
-    rw [ite_eq_left (by simp [hinv])]; exact this
+    simp only at hinv this hk ⊢
+    rw [ite_eq_left (by simp [hinv])]; exact ⟨this, hk⟩
   right
   obtain ⟨n1, n2, n3, n4, n5, n6, n7, n8, n9, n10, n11, n12⟩ := newLargeClause_spec h.inv h.watching glue s.clause hn
     h.nodup h.valid h.implied hinv
@@ -806,8 +850,9 @@ theorem learnRef_act {s s1 s2 s3 s4 t : Solver} (q1 : Quiet s4 s3) (bact : ActIn
 
 theorem learnReference_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {P : Nat} (h : LPre Φ s P) (hsh : LShape s)
     (hn : 3 ≤ s.clause.size) (glue : UInt32) :
-    (s.learnReference (s.clause.get! 0) glue).2.overflowed = true ∨
-    (s.learnReference (s.clause.get! 0) glue).2.outOfResources = true ∨
+    ((s.learnReference (s.clause.get! 0) glue).2.overflowed = true ∧ QPres s (s.learnReference (s.clause.get! 0) glue).2) ∨
+    ((s.learnReference (s.clause.get! 0) glue).2.outOfResources = true ∧
+      QPres s (s.learnReference (s.clause.get! 0) glue).2) ∨
     (LOut Φ s (s.learnReference (s.clause.get! 0) glue).2 ∧
       UF (s.learnReference (s.clause.get! 0) glue).2 (s.learnReference (s.clause.get! 0) glue).1) := by
   unfold learnReference
@@ -907,13 +952,15 @@ theorem learnReference_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {P : Nat
   have tail := learnLargeTail_spec hCOK hn3 glue
   have tailU := learnLargeTail_uf hCOK hn3 glue
   have heq : ∀ (x : Ref × Solver), x = s3.largeTail (s3.clause.get! 0) glue →
-      (x.2.overflowed = true ∨ x.2.outOfResources = true ∨ (LOut Φ s x.2 ∧ UF x.2 x.1)) := by
+      ((x.2.overflowed = true ∧ QPres s x.2) ∨ (x.2.outOfResources = true ∧ QPres s x.2) ∨
+        (LOut Φ s x.2 ∧ UF x.2 x.1)) := by
     intro x hx
     subst hx
     rcases tail with h' | h'
-    · exact Or.inr (Or.inl h')
+    · exact Or.inr (Or.inl ⟨h'.1, fun _ ha => QueueOK.of_key h'.2 (actChain4 (Quiet.refl s3) bact d1 hk1 ha).queueOK⟩)
     rcases tailU with hU | hU
-    · exact Or.inr (Or.inl hU)
+    · exact Or.inr (Or.inl ⟨hU, fun hcl ha =>
+        (learnRef_act (Quiet.refl s3) bact bfl d1 hk1 hf1 hperm3 h'.act hcl ha).queueOK⟩)
     · refine Or.inr (Or.inr ⟨⟨h'.inv, h'.invS, fun i c hc hb => ?_, ?_,
         hm3.trans h'.mono,
         h'.marks.trans ((auxSide_marks ax3).trans (d1.marks.trans hmk1)),
@@ -939,11 +986,11 @@ open Arena
 
 /-- The result of a learning step. -/
 def LRes (Φ : (Nat → Bool) → Prop) (s t : Solver) : Prop :=
-  t.overflowed = true ∨ t.outOfResources = true ∨ LOut Φ s t
+  (t.overflowed = true ∧ QPres s t) ∨ (t.outOfResources = true ∧ QPres s t) ∨ LOut Φ s t
 
 /-- The result of a learning step with the facts on the first literal (`UF`). -/
 def LResU (Φ : (Nat → Bool) → Prop) (s t : Solver) (ref : Ref) : Prop :=
-  t.overflowed = true ∨ t.outOfResources = true ∨ (LOut Φ s t ∧ UF t ref)
+  (t.overflowed = true ∧ QPres s t) ∨ (t.outOfResources = true ∧ QPres s t) ∨ (LOut Φ s t ∧ UF t ref)
 
 theorem learnPrefix_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {P : Nat} (h : LPre Φ s P) (hsh : LShape s)
     (j : UInt32) (hj : j.toNat < s.level.toNat ∧ ∀ k, 1 ≤ k → k < s.clause.size → s.lvl (s.clause.get! k) ≤ j.toNat)
@@ -986,9 +1033,11 @@ theorem learnPrefix_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {P : Nat} (
     refine ⟨b1, b3, by rw [hw]; exact h.watching, by rw [hcl3]; exact h.implied, ?_, c1, c2, c3, c4⟩
     intro y hy; rw [hcl3] at hy; unfold ValidLit; rw [b8, d1.same.vars]; exact h.valid y hy
   obtain ⟨hT1, hT2⟩ := hT s3 hCOK hcl3 hana3 hbits
+  have hQ : ∀ t, QPres s3 t → QPres s t := fun t hq hcl ha => hq (fun y hy => by
+    rw [bfl, d1.act]; rw [hcl3] at hy; exact hcl y hy) (bact (ActInv.of_key d1.actKey ha))
   rcases hT1 with h' | h' | h'
-  · exact Or.inl h'
-  · exact Or.inr (Or.inl h')
+  · exact Or.inl ⟨h'.1, hQ _ h'.2⟩
+  · exact Or.inr (Or.inl ⟨h'.1, hQ _ h'.2⟩)
   · refine Or.inr (Or.inr ⟨⟨h'.inv, h'.invS, fun i c hc hb => by rw [← hbits]; exact h'.bits i c hc hb, ?_,
       hm3.trans h'.mono,
       h'.marks.trans ((auxSide_marks ax3).trans d1.marks),

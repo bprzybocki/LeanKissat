@@ -836,41 +836,127 @@ theorem tPropLoop_spec {x : Solver} {src dst : Lit} {pi : Nat} (hvc : x.ValCons)
     (hsz : 2 * x.vars.toNat ≤ x.asg.values.size)
     (hval : ∀ l o, WEntry.bin o ∈ x.entries l → o ≠ ILLEGAL_LIT → x.ValidLit o)
     (hill : ∀ l, l ≠ src → ∀ o, WEntry.bin o ∈ x.entries l → o ≠ ILLEGAL_LIT)
-    (hpi : ∃ h : pi < (x.watchesOf src).data.toList.length, watchIsBinary (x.watchesOf src).data.toList[pi] = true) :
-    ∀ (fuel i : Nat) (ticks : UInt64) (z : Solver), TT x z src pi →
-      TT x (transitivePropLoop src dst pi i ticks z fuel).1 src pi ∧
-      (∃ U, (transitivePropLoop src dst pi i ticks z fuel).1.trailL = z.trailL ++ U) ∧
-      ((transitivePropLoop src dst pi i ticks z fuel).2.1 = .transitive →
-        ∃ lit ∈ (transitivePropLoop src dst pi i ticks z fuel).1.trailL, AllowedE x src pi (NOT lit) dst) ∧
-      ((transitivePropLoop src dst pi i ticks z fuel).2.1 = .failed →
-        ∃ lit ∈ (transitivePropLoop src dst pi i ticks z fuel).1.trailL, ∃ o, AllowedE x src pi (NOT lit) o ∧
-          (transitivePropLoop src dst pi i ticks z fuel).1.IsFalse o) := by
-  intro fuel
-  induction fuel with
-  | zero => intro i ticks z hz; exact ⟨hz, ⟨[], by simp [transitivePropLoop]⟩, fun h => by simp [transitivePropLoop] at h,
-      fun h => by simp [transitivePropLoop] at h⟩
-  | succ n ih =>
-    intro i ticks z hz
-    unfold transitivePropLoop
+    (hpi : ∃ h : pi < (x.watchesOf src).data.toList.length, watchIsBinary (x.watchesOf src).data.toList[pi] = true)
+    (bound i : Nat) (ticks : UInt64) (z : Solver) (hz : TT x z src pi) :
+      TT x (transitivePropLoop src dst pi bound i ticks z).1 src pi ∧
+      (∃ U, (transitivePropLoop src dst pi bound i ticks z).1.trailL = z.trailL ++ U) ∧
+      ((transitivePropLoop src dst pi bound i ticks z).2.1 = .transitive →
+        ∃ lit ∈ (transitivePropLoop src dst pi bound i ticks z).1.trailL, AllowedE x src pi (NOT lit) dst) ∧
+      ((transitivePropLoop src dst pi bound i ticks z).2.1 = .failed →
+        ∃ lit ∈ (transitivePropLoop src dst pi bound i ticks z).1.trailL, ∃ o, AllowedE x src pi (NOT lit) o ∧
+          (transitivePropLoop src dst pi bound i ticks z).1.IsFalse o) := by
+  rw [transitivePropLoop]
+  split
+  · rename_i hi
+    dsimp only
+    have hl : z.asg.trail.get! i ∈ z.trailL := by unfold trailL; exact U32Vec.get!_mem_view _ _ hi.1
+    have hws : z.watchesOf (NOT (z.asg.trail.get! i)) = x.watchesOf (NOT (z.asg.trail.get! i)) := by
+      unfold watchesOf; rw [hz.watches]
+    obtain ⟨g1, ⟨U, hU⟩, g3, g4⟩ := tWatchLoop_spec (dst := dst) hvc hd hsz hval
+      (hill (NOT (z.asg.trail.get! i))) rfl (fun _ => hpi) _ hws
+      ((z.watchesOf (NOT (z.asg.trail.get! i))).size + 1) 0 z (by omega) hz hl (fun q hq => absurd hq (Nat.not_lt_zero _))
+    generalize transitiveWatchLoop src dst (NOT (z.asg.trail.get! i)) pi
+      (z.watchesOf (NOT (z.asg.trail.get! i))) 0 z = R at g1 hU g3 g4
+    obtain ⟨z', r⟩ := R
+    dsimp only at g1 hU g3 g4 ⊢
+    have hl' : z.asg.trail.get! i ∈ z'.trailL := by rw [hU]; exact List.mem_append_left _ hl
     split
-    · rename_i hi
-      dsimp only
-      have hl : z.asg.trail.get! i ∈ z.trailL := by unfold trailL; exact U32Vec.get!_mem_view _ _ hi
-      have hws : z.watchesOf (NOT (z.asg.trail.get! i)) = x.watchesOf (NOT (z.asg.trail.get! i)) := by
-        unfold watchesOf; rw [hz.watches]
-      obtain ⟨g1, ⟨U, hU⟩, g3, g4⟩ := tWatchLoop_spec (dst := dst) hvc hd hsz hval
-        (hill (NOT (z.asg.trail.get! i))) rfl (fun _ => hpi) _ hws
-        ((z.watchesOf (NOT (z.asg.trail.get! i))).size + 1) 0 z (by omega) hz hl (fun q hq => absurd hq (Nat.not_lt_zero _))
-      generalize transitiveWatchLoop src dst (NOT (z.asg.trail.get! i)) pi
-        (z.watchesOf (NOT (z.asg.trail.get! i))) 0 z = R at g1 hU g3 g4
-      obtain ⟨z', r⟩ := R
-      dsimp only at g1 hU g3 g4 ⊢
-      have hl' : z.asg.trail.get! i ∈ z'.trailL := by rw [hU]; exact List.mem_append_left _ hl
-      split
-      · obtain ⟨k1, ⟨V, hV⟩, k3, k4⟩ := ih (i + 1) _ z' g1
-        exact ⟨k1, ⟨U ++ V, by rw [hV, hU, List.append_assoc]⟩, k3, k4⟩
-      · exact ⟨g1, ⟨U, hU⟩, fun h => ⟨_, hl', g3 h⟩, fun h => by obtain ⟨o, ho, hf⟩ := g4 h; exact ⟨_, hl', o, ho, hf⟩⟩
-    · exact ⟨hz, ⟨[], by simp⟩, fun h => by simp at h, fun h => by simp at h⟩
+    · obtain ⟨k1, ⟨V, hV⟩, k3, k4⟩ := tPropLoop_spec (dst := dst) hvc hd hsz hval hill hpi bound (i + 1) _ z' g1
+      exact ⟨k1, ⟨U ++ V, by rw [hV, hU, List.append_assoc]⟩, k3, k4⟩
+    · exact ⟨g1, ⟨U, hU⟩, fun h => ⟨_, hl', g3 h⟩, fun h => by obtain ⟨o, ho, hf⟩ := g4 h; exact ⟨_, hl', o, ho, hf⟩⟩
+  · exact ⟨hz, ⟨[], by simp⟩, fun h => by simp at h, fun h => by simp at h⟩
+termination_by bound - i
+decreasing_by omega
+
+/-- Without an outcome the loop stops at the end of the trail or at the bound. -/
+theorem transitivePropLoop_exit (src dst : Lit) (pi : Nat) (bound i : Nat) (ticks : UInt64) (z : Solver) :
+    (transitivePropLoop src dst pi bound i ticks z).2.1 = .none →
+    (transitivePropLoop src dst pi bound i ticks z).1.asg.trail.size ≤ (transitivePropLoop src dst pi bound i ticks z).2.2.1 ∨
+    bound ≤ (transitivePropLoop src dst pi bound i ticks z).2.2.1 := by
+  rw [transitivePropLoop]
+  by_cases hlt : i < z.asg.trail.size ∧ i < bound
+  · rw [dif_pos hlt]
+    dsimp only
+    generalize transitiveWatchLoop src dst (NOT (z.asg.trail.get! i)) pi
+      (z.watchesOf (NOT (z.asg.trail.get! i))) 0 z = R
+    obtain ⟨z', r⟩ := R
+    dsimp only
+    split
+    · exact transitivePropLoop_exit src dst pi bound (i + 1) _ z'
+    · rename_i hr; intro e; dsimp only at e; subst e; exact absurd rfl hr
+  · rw [dif_neg hlt]
+    intro _
+    dsimp only
+    omega
+termination_by bound - i
+decreasing_by omega
+
+/-- The trail position reached by the propagation loop of a probe is within its temporary trail. -/
+theorem tPropLoop_le {x : Solver} {src dst : Lit} {pi : Nat} (hvc : x.ValCons) (hd : VDom x)
+    (hsz : 2 * x.vars.toNat ≤ x.asg.values.size)
+    (hval : ∀ l o, WEntry.bin o ∈ x.entries l → o ≠ ILLEGAL_LIT → x.ValidLit o)
+    (hill : ∀ l, l ≠ src → ∀ o, WEntry.bin o ∈ x.entries l → o ≠ ILLEGAL_LIT)
+    (hpi : ∃ h : pi < (x.watchesOf src).data.toList.length, watchIsBinary (x.watchesOf src).data.toList[pi] = true)
+    (bound i : Nat) (ticks : UInt64) (z : Solver) (hz : TT x z src pi) (hi : i ≤ z.trailL.length) :
+    (transitivePropLoop src dst pi bound i ticks z).2.2.1 ≤
+      (transitivePropLoop src dst pi bound i ticks z).1.trailL.length := by
+  rw [transitivePropLoop]
+  split
+  · rename_i hlt
+    dsimp only
+    have hl : z.asg.trail.get! i ∈ z.trailL := by unfold trailL; exact U32Vec.get!_mem_view _ _ hlt.1
+    have hws : z.watchesOf (NOT (z.asg.trail.get! i)) = x.watchesOf (NOT (z.asg.trail.get! i)) := by
+      unfold watchesOf; rw [hz.watches]
+    obtain ⟨g1, ⟨U, hU⟩, -, -⟩ := tWatchLoop_spec (dst := dst) hvc hd hsz hval
+      (hill (NOT (z.asg.trail.get! i))) rfl (fun _ => hpi) _ hws
+      ((z.watchesOf (NOT (z.asg.trail.get! i))).size + 1) 0 z (by omega) hz hl (fun q hq => absurd hq (Nat.not_lt_zero _))
+    generalize transitiveWatchLoop src dst (NOT (z.asg.trail.get! i)) pi
+      (z.watchesOf (NOT (z.asg.trail.get! i))) 0 z = R at g1 hU
+    obtain ⟨z', r⟩ := R
+    dsimp only at g1 hU ⊢
+    have hlen : z.trailL.length = z.asg.trail.size := by unfold trailL; rw [U32Vec.length_view]
+    have hz' : i + 1 ≤ z'.trailL.length := by rw [hU, List.length_append]; omega
+    split
+    · exact tPropLoop_le (dst := dst) hvc hd hsz hval hill hpi bound (i + 1) _ z' g1 hz'
+    · exact hz'
+  · exact hi
+termination_by bound - i
+decreasing_by omega
+
+/-- The temporary trail of a probe has distinct valid variables. -/
+theorem TT.trail_le {x z : Solver} {src : Lit} {pi : Nat} (h : TT x z src pi) : z.trailL.length ≤ x.vars.toNat := by
+  have := nodup_length_le x.vars.toNat ((z.trailL.map IDX).map UInt32.toNat)
+    (List.Pairwise.map UInt32.toNat (fun a b hab e => hab (UInt32.toNat_inj.mp e)) h.nodup)
+    (by
+      intro v hv
+      simp only [List.map_map, List.mem_map, Function.comp] at hv
+      obtain ⟨l, hl, rfl⟩ := hv
+      exact h.valid l hl)
+  simpa using this
+
+/-- Without an outcome the propagation loop of a probe propagates the whole temporary trail: the
+  bound never stops it early. -/
+theorem tPropLoop_exhaust {x : Solver} {src dst : Lit} {pi : Nat} (hvc : x.ValCons) (hd : VDom x)
+    (hsz : 2 * x.vars.toNat ≤ x.asg.values.size)
+    (hval : ∀ l o, WEntry.bin o ∈ x.entries l → o ≠ ILLEGAL_LIT → x.ValidLit o)
+    (hill : ∀ l, l ≠ src → ∀ o, WEntry.bin o ∈ x.entries l → o ≠ ILLEGAL_LIT)
+    (hpi : ∃ h : pi < (x.watchesOf src).data.toList.length, watchIsBinary (x.watchesOf src).data.toList[pi] = true)
+    (i : Nat) (ticks : UInt64) (z : Solver) (hz : TT x z src pi) (hi : i ≤ z.trailL.length) :
+    (transitivePropLoop src dst pi z.vars.toNat i ticks z).2.1 = .none →
+    (transitivePropLoop src dst pi z.vars.toNat i ticks z).2.2.1 =
+      (transitivePropLoop src dst pi z.vars.toNat i ticks z).1.trailL.length := by
+  have hS := tPropLoop_spec (dst := dst) hvc hd hsz hval hill hpi z.vars.toNat i ticks z hz
+  have hE := transitivePropLoop_exit src dst pi z.vars.toNat i ticks z
+  have hM := tPropLoop_le (dst := dst) hvc hd hsz hval hill hpi z.vars.toNat i ticks z hz hi
+  generalize transitivePropLoop src dst pi z.vars.toNat i ticks z = R at hS hE hM ⊢
+  obtain ⟨z', r, j, t⟩ := R
+  obtain ⟨h1, -, -, -⟩ := hS
+  dsimp only at hE hM h1 ⊢
+  intro hr
+  have hl := h1.trail_le
+  have hlen : z'.trailL.length = z'.asg.trail.size := by unfold trailL; rw [U32Vec.length_view]
+  rw [hz.vars] at hE
+  rcases hE hr with h | h <;> omega
 
 theorem TT.zero {x z : Solver} {src : Lit} {pi : Nat} (h : TT x z src pi) (hk : 0 < z.trailL.length) :
     z.trailL[0] = NOT src := by
@@ -1456,12 +1542,12 @@ theorem tProbe_spec {Φ : (Nat → Bool) → Prop} {S x : Solver} {src : Lit} {p
   have h0 : TT x (transitiveProbeStart src x) src pi :=
     TT.init hx.trail hvc hsz ((hx.validLit src).mpr hvs) ⟨fun e => hus.1 ((hx.isTrue src).mp e),
       fun e => hus.2 ((hx.isFalse src).mp e)⟩
-  have hz := tPropLoop_spec (dst := dst) hvc hd hsz hval hill hpi ((transitiveProbeStart src x).vars.toNat + 1)
+  have hz := tPropLoop_spec (dst := dst) hvc hd hsz hval hill hpi (transitiveProbeStart src x).vars.toNat
     (transitiveProbeStart src x).propagate 0 _ h0
   unfold transitiveProbe
   dsimp only
-  generalize transitivePropLoop src dst pi (transitiveProbeStart src x).propagate 0 (transitiveProbeStart src x)
-    ((transitiveProbeStart src x).vars.toNat + 1) = R at hz ⊢
+  generalize transitivePropLoop src dst pi (transitiveProbeStart src x).vars.toNat (transitiveProbeStart src x).propagate 0
+    (transitiveProbeStart src x) = R at hz ⊢
   obtain ⟨e1, z', a1, a2, a3, a4, a5⟩ := probeEnd_frame x.propagate R
   rw [a5, e1, hx.prop]
   obtain ⟨hT, _, htr, hfa⟩ := hz

@@ -71,31 +71,28 @@ theorem backbonePropagateLiteral_sk (s : Solver) (se : Bool) (lit : Lit) :
   | none => exact h
   | some p => obtain ⟨a, b⟩ := p; exact h
 
-theorem backbonePropagateLoop_sk (se : Bool) : ∀ (fuel i : Nat) (s : Solver),
-    SKey (backbonePropagateLoop se i s fuel).1 = SKey s := by
-  intro fuel
-  induction fuel with
-  | zero => intro i s; rfl
-  | succ n ih =>
-    intro i s
-    unfold backbonePropagateLoop
+theorem backbonePropagateLoop_sk (se : Bool) (bound : Nat) (i : Nat) (s : Solver) :
+    SKey (backbonePropagateLoop se bound i s).1 = SKey s := by
+  rw [backbonePropagateLoop]
+  split
+  · have h := backbonePropagateLiteral_sk s se (s.asg.trail.get! i)
+    generalize s.backbonePropagateLiteral se (s.asg.trail.get! i) = R at h ⊢
+    obtain ⟨u, c⟩ := R
+    dsimp only at h ⊢
     split
-    · have h := backbonePropagateLiteral_sk s se (s.asg.trail.get! i)
-      generalize s.backbonePropagateLiteral se (s.asg.trail.get! i) = R at h ⊢
-      obtain ⟨u, c⟩ := R
-      dsimp only at h ⊢
-      split
-      · exact h
-      · exact (ih _ _).trans h
-    · rfl
+    · exact h
+    · exact (backbonePropagateLoop_sk se bound _ _).trans h
+  · rfl
+termination_by bound - i
+decreasing_by omega
 
 theorem backbonePropagate_sk (s : Solver) : SKey s.backbonePropagate.1 = SKey s := by
   unfold backbonePropagate
-  have h := backbonePropagateLoop_sk s.largeClausesWatchedAfterBinaryClauses (s.vars.toNat + 1) s.propagate
+  have h := backbonePropagateLoop_sk s.largeClausesWatchedAfterBinaryClauses s.vars.toNat s.propagate
     { s with ticks := 0 }
   dsimp only
-  generalize backbonePropagateLoop s.largeClausesWatchedAfterBinaryClauses s.propagate { s with ticks := 0 }
-    (s.vars.toNat + 1) = R at h ⊢
+  generalize backbonePropagateLoop s.largeClausesWatchedAfterBinaryClauses s.vars.toNat s.propagate
+    { s with ticks := 0 } = R at h ⊢
   obtain ⟨u, c, i⟩ := R
   exact h
 
@@ -243,30 +240,27 @@ theorem transitiveWatchLoop_sk (src dst notLit : Lit) (pi : Nat) (ws : WVec) : �
     | rfl
     | (rename_i ih; exact ih)
 
-theorem transitivePropLoop_sk (src dst : Lit) (pi : Nat) : ∀ (fuel i : Nat) (ticks : UInt64) (s : Solver),
-    SKey (transitivePropLoop src dst pi i ticks s fuel).1 = SKey s := by
-  intro fuel
-  induction fuel with
-  | zero => intro i ticks s; rfl
-  | succ n ih =>
-    intro i ticks s
-    unfold transitivePropLoop
+theorem transitivePropLoop_sk (src dst : Lit) (pi : Nat) (bound : Nat) (i : Nat) (ticks : UInt64) (s : Solver) :
+    SKey (transitivePropLoop src dst pi bound i ticks s).1 = SKey s := by
+  rw [transitivePropLoop]
+  split
+  · dsimp only
+    have h := transitiveWatchLoop_sk src dst (NOT (s.asg.trail.get! i)) pi (s.watchesOf (NOT (s.asg.trail.get! i))) 0 s
+    generalize transitiveWatchLoop _ _ _ _ _ _ _ = R at h ⊢
+    obtain ⟨u, r⟩ := R
+    dsimp only at h ⊢
     split
-    · dsimp only
-      have h := transitiveWatchLoop_sk src dst (NOT (s.asg.trail.get! i)) pi (s.watchesOf (NOT (s.asg.trail.get! i))) 0 s
-      generalize transitiveWatchLoop _ _ _ _ _ _ _ = R at h ⊢
-      obtain ⟨u, r⟩ := R
-      dsimp only at h ⊢
-      split
-      · exact (ih _ _ _).trans h
-      · exact h
-    · rfl
+    · exact (transitivePropLoop_sk src dst pi bound _ _ _).trans h
+    · exact h
+  · rfl
+termination_by bound - i
+decreasing_by omega
 
 theorem transitiveProbe_sk (src dst : Lit) (pi : Nat) (s : Solver) :
     SKey (transitiveProbe src dst pi s).1 = SKey s := by
   unfold transitiveProbe transitiveProbeEnd
   dsimp only
-  have h := transitivePropLoop_sk src dst pi ((transitiveProbeStart src s).vars.toNat + 1)
+  have h := transitivePropLoop_sk src dst pi (transitiveProbeStart src s).vars.toNat
     (transitiveProbeStart src s).propagate 0 (transitiveProbeStart src s)
   generalize transitivePropLoop _ _ _ _ _ _ _ = R at h ⊢
   obtain ⟨u, r, i, t⟩ := R

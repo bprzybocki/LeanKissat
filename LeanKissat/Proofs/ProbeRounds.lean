@@ -64,32 +64,29 @@ theorem bbPropLoop_level (se : Bool) (ws : WVec) (lit : Lit) : ∀ (p : Nat) (x 
   intro p x
   fun_induction backbonePropLoop se ws lit p x <;> simp_all [backboneAssign]
 
-theorem bbPropagateLoop_level (se : Bool) : ∀ (fuel i : Nat) (x : Solver),
-    (backbonePropagateLoop se i x fuel).1.level = x.level := by
-  intro fuel
-  induction fuel with
-  | zero => intro i x; rfl
-  | succ n ih =>
-    intro i x
-    unfold backbonePropagateLoop
-    split
-    · have e : (x.backbonePropagateLiteral se (x.asg.trail.get! i)).1.level = x.level := by
-        unfold backbonePropagateLiteral
-        have := bbPropLoop_level se (x.watchesOf (NOT (x.asg.trail.get! i))) (x.asg.trail.get! i) 0 x
-        generalize backbonePropLoop _ _ _ _ _ = R at this ⊢
-        obtain ⟨y, c, t⟩ := R
-        cases c <;> exact this
-      generalize x.backbonePropagateLiteral se (x.asg.trail.get! i) = R at e ⊢
-      obtain ⟨y, c⟩ := R
-      cases c
-      · simp only [Bool.false_eq_true, ite_false]; rw [ih]; exact e
-      · exact e
-    · rfl
+theorem bbPropagateLoop_level (se : Bool) (bound : Nat) (i : Nat) (x : Solver) :
+    (backbonePropagateLoop se bound i x).1.level = x.level := by
+  rw [backbonePropagateLoop]
+  split
+  · have e : (x.backbonePropagateLiteral se (x.asg.trail.get! i)).1.level = x.level := by
+      unfold backbonePropagateLiteral
+      have := bbPropLoop_level se (x.watchesOf (NOT (x.asg.trail.get! i))) (x.asg.trail.get! i) 0 x
+      generalize backbonePropLoop _ _ _ _ _ = R at this ⊢
+      obtain ⟨y, c, t⟩ := R
+      cases c <;> exact this
+    generalize x.backbonePropagateLiteral se (x.asg.trail.get! i) = R at e ⊢
+    obtain ⟨y, c⟩ := R
+    cases c
+    · simp only [Bool.false_eq_true, ite_false]; rw [bbPropagateLoop_level]; exact e
+    · exact e
+  · rfl
+termination_by bound - i
+decreasing_by omega
 
 theorem bbPropagate_level (x : Solver) : x.backbonePropagate.1.level = x.level := by
   unfold backbonePropagate
   dsimp only
-  have := bbPropagateLoop_level x.largeClausesWatchedAfterBinaryClauses (x.vars.toNat + 1) x.propagate { x with ticks := 0 }
+  have := bbPropagateLoop_level x.largeClausesWatchedAfterBinaryClauses x.vars.toNat x.propagate { x with ticks := 0 }
   generalize backbonePropagateLoop _ _ _ _ = R at this ⊢
   obtain ⟨y, c, i⟩ := R
   exact this

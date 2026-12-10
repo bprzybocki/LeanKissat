@@ -163,23 +163,23 @@ def backbonePropagateLiteral (s : Solver) (stopEarly : Bool) (lit : Lit) : Solve
   | some (a, b) => ({ s with conflictLit0 := a, conflictLit1 := b }, true)
   | none => ({ s with ticks := s.ticks + 1 + cacheLines (UInt64.ofNat touched) }, false)
 
-/-- The loop of `backbone_propagate` (backbone.c).
-  -- FUEL: every propagated literal was assigned by `backbone_assign` to an unassigned variable,
-  so at most `vars` literals are propagated (`fuel = vars + 1`). -/
-def backbonePropagateLoop (stopEarly : Bool) (i : Nat) (s : Solver) : Nat → Solver × Bool × Nat
-  | 0 => (s, false, i)
-  | fuel + 1 =>
-    if i < s.asg.trail.size then
-      let (s, c) := s.backbonePropagateLiteral stopEarly (s.asg.trail.get! i)
-      if c then (s, true, i + 1) else backbonePropagateLoop stopEarly (i + 1) s fuel
-    else (s, false, i)
+/-- The loop of `backbone_propagate` (backbone.c) from trail position `i`.
+  `bound` is the trail capacity (`vars`), as for `searchPropagateLoop`: every trail literal has a
+  distinct valid variable (`BBI.trail_le`), so the guard `i < bound` never stops the loop early
+  (`bbPropagate_exhaust`). -/
+def backbonePropagateLoop (stopEarly : Bool) (bound : Nat) (i : Nat) (s : Solver) : Solver × Bool × Nat :=
+  if _h : i < s.asg.trail.size ∧ i < bound then
+    let (s, c) := s.backbonePropagateLiteral stopEarly (s.asg.trail.get! i)
+    if c then (s, true, i + 1) else backbonePropagateLoop stopEarly bound (i + 1) s
+  else (s, false, i)
+termination_by bound - i
 
 /-- Port of `backbone_propagate` (backbone.c). -/
 def backbonePropagate (s : Solver) : Solver × Bool :=
   let stopEarly := s.largeClausesWatchedAfterBinaryClauses
   let s := { s with ticks := 0 }
   let saved := s.propagate
-  let (s, c, i) := backbonePropagateLoop stopEarly saved s (s.vars.toNat + 1)
+  let (s, c, i) := backbonePropagateLoop stopEarly s.vars.toNat saved s
   let s := { s with propagate := i }
   -- backbone_propagations, probing_propagations: METRIC
   let s := ADD! s propagations (UInt64.ofNat (i - saved))
@@ -413,22 +413,21 @@ def transitiveWatchLoop (src dst notLit : Lit) (pi : Nat) (ws : WVec) (j : Nat) 
 termination_by ws.size - j
 
 /-- The propagation loop of `transitive_reduce` (transitive.c) from trail position `i`; returns the
-  outcome, the next trail position and the inner ticks.
-  -- FUEL: every propagated literal was assigned to an unassigned variable, so at most `vars`
-  literals are propagated (`fuel = vars + 1`). -/
-def transitivePropLoop (src dst : Lit) (pi : Nat) (i : Nat) (ticks : UInt64) (s : Solver) :
-    Nat → Solver × TStop × Nat × UInt64
-  | 0 => (s, .none, i, ticks)
-  | fuel + 1 =>
-    if i < s.asg.trail.size then
-      let lit := s.asg.trail.get! i
-      let notLit := NOT lit
-      let ws := s.watchesOf notLit
-      let ticks := ticks + 1 + cacheLines (UInt64.ofNat ws.size)
-      let (s, r) := transitiveWatchLoop src dst notLit pi ws 0 s
-      if r == .none then transitivePropLoop src dst pi (i + 1) ticks s fuel
-      else (s, r, i + 1, ticks)
-    else (s, .none, i, ticks)
+  outcome, the next trail position and the inner ticks. `bound` is the trail capacity (`vars`), as
+  for `searchPropagateLoop`: every trail literal has a distinct valid variable (`TT.trail_le`), so
+  the guard `i < bound` never stops the loop early (`tPropLoop_exhaust`). -/
+def transitivePropLoop (src dst : Lit) (pi : Nat) (bound : Nat) (i : Nat) (ticks : UInt64) (s : Solver) :
+    Solver × TStop × Nat × UInt64 :=
+  if _h : i < s.asg.trail.size ∧ i < bound then
+    let lit := s.asg.trail.get! i
+    let notLit := NOT lit
+    let ws := s.watchesOf notLit
+    let ticks := ticks + 1 + cacheLines (UInt64.ofNat ws.size)
+    let (s, r) := transitiveWatchLoop src dst notLit pi ws 0 s
+    if r == .none then transitivePropLoop src dst pi bound (i + 1) ticks s
+    else (s, r, i + 1, ticks)
+  else (s, .none, i, ticks)
+termination_by bound - i
 
 /-- The result of `transitive_reduce`. -/
 structure TReduce where
@@ -457,7 +456,7 @@ def transitiveProbeEnd (saved : Nat) (R : Solver × TStop × Nat × UInt64) : So
 def transitiveProbe (src dst : Lit) (pi : Nat) (s : Solver) : Solver × TStop :=
   let saved := s.propagate
   let s := transitiveProbeStart src s
-  transitiveProbeEnd saved (transitivePropLoop src dst pi s.propagate 0 s (s.vars.toNat + 1))
+  transitiveProbeEnd saved (transitivePropLoop src dst pi s.vars.toNat s.propagate 0 s)
 
 /-- The removal of the reduced binary clause `src ∨ dst` of `transitive_reduce`: its watch in the
   list of `dst` is removed, the one at position `pi` of `src` is marked `ILLEGAL_LIT`. -/

@@ -67,9 +67,14 @@ for all options, assuming `CNF.ValidVars F`.
   of the generator, `Util/RandomPeriod`), `walkPrevAssigned` (`WalkPre`: the `prev` chain reaches
   a literal of value 0; measure = least such step). Their callers take the preconditions as
   arguments (`DecPre`, `Procedures (I)` with a `decPre` hook, `RephaseHooks`/`WarmKeep`), proved
-  for the search loop in `Exec/Hooks.lean`. A few loops still have fuel (`minimizeBinary`,
-  `reassignLoop`, `vivifyDeduceLoop`, `drWork`, `warmupLoop`, `elimLoop`, the probing
-  propagation loops); they are being moved to invariant arguments.
+  for the search loop in `Exec/Hooks.lean`. The propagation loops (search, probing, backbone,
+  transitive reduction, propagation beyond conflicts, dense propagation) stop at C's
+  `i < trail.size` or at the trail capacity `vars`; the second guard never fires, since the
+  trail has distinct valid variables (`trail_le`), and their specifications prove the loop
+  exhausts the trail (`bbPropagate_exhaust`, `tPropLoop_exhaust`, `pbc_spec`,
+  `densePropagate_spec`). A few loops still have fuel (`minimizeBinary`, `reassignLoop`,
+  `vivifyDeduceLoop`, `drWork`, `warmupLoop`, `elimLoop`); they are being moved to invariant
+  arguments.
 * Search loop (`Exec/Loop.lean`, 2026-12-05): no cap and no step bound. The measure is
   `(2^64 − CONFLICTS, budget, unassigned)`, and the invariants are an erased argument
   (`¬ Flagged s → LoopInv s`). Documented change: the loop stops with `unknown` when

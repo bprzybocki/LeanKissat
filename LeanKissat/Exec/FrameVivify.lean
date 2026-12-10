@@ -321,12 +321,10 @@ theorem binaryStrengthenAfterInstantiation_sk (s : Solver) (c : Ref) (remove : L
     SKey (s.binaryStrengthenAfterInstantiation c remove) = SKey s := by
   unfold binaryStrengthenAfterInstantiation
   dsimp only
+  rw [backtrackWithoutUpdatingPhases_sk, markClauseAsGarbage_sk]
   split
-  · exact SKey.notPorted_eq _ _
-  · rw [backtrackWithoutUpdatingPhases_sk, markClauseAsGarbage_sk]
-    split
-    · exact (newClause_sk _ _ _ _ _).trans (SKey.clause_eq _ _)
-    · exact (newClause_sk _ _ _ _ _).trans (SKey.clause_eq _ _)
+  · exact (newClause_sk _ _ _ _ _).trans (SKey.clause_eq _ _)
+  · exact (newClause_sk _ _ _ _ _).trans (SKey.clause_eq _ _)
 
 theorem instFilter_sk (c : Ref) (remove : Lit) (irr : Bool) : ∀ (s : Solver) (i n k : Nat),
     SKey (s.instFilter c remove irr i n k).1 = SKey s := by
@@ -346,12 +344,9 @@ theorem largeStrengthenAfterInstantiation_sk (s : Solver) (c : Ref) (remove : Li
     SKey (s.largeStrengthenAfterInstantiation c remove) = SKey s := by
   have h : SKey (ilR s c remove).1 = SKey s := by
     unfold ilR; exact (instFilter_sk _ _ _ _ _ _ _).trans (vivifyUnwatchClause_sk _ _)
-  rw [largeStrengthen_eq]
-  split
-  · exact (SKey.notPorted_eq _ _).trans h
-  · rw [vivifyWatchClause_sk, backtrackWithoutUpdatingPhases_sk]
-    unfold ilP
-    exact (vlTail_sk _ _ _ _ _).trans h
+  rw [largeStrengthen_eq, vivifyWatchClause_sk, backtrackWithoutUpdatingPhases_sk]
+  unfold ilP
+  exact (vlTail_sk _ _ _ _ _).trans h
 
 theorem vivifyStrengthenAfterInstantiation_sk (s : Solver) (c : Ref) (remove : Lit) :
     SKey (s.vivifyStrengthenAfterInstantiation c remove) = SKey s := by
@@ -366,10 +361,6 @@ theorem vivifyInstantiate_sk (s : Solver) (cand : Ref) (sorted : Array Lit) :
   split
   · exact SKey.notPorted_eq _ _
   dsimp only
-  split
-  · exact SKey.notPorted_eq _ _
-  split
-  · exact (SKey.notPorted_eq _ _).trans (backtrackWithoutUpdatingPhases_sk _ _)
   have h := PKey.sk (probingPropagate_pk (((s.backtrackWithoutUpdatingPhases (s.level - 1)).internalAssume
     sorted.back!)) (some cand) true)
   generalize ((s.backtrackWithoutUpdatingPhases (s.level - 1)).internalAssume sorted.back!).probingPropagate

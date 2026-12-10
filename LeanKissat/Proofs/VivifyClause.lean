@@ -275,8 +275,9 @@ theorem ded_pre {Φ : (Nat → Bool) → Prop} {s0 S : Solver} {cand : Ref} {sor
     (∀ c, A.conflict = some c → ConflictOK A.s A.s c ∧ c ≠ .large cand ∧ V = A.s.level.toNat ∧
       A.s.level ≠ 0 ∧ implied = INVALID_LIT) ∧
     (A.conflict = none → implied = INVALID_LIT → (∀ l ∈ sorted.toList, A.s.IsFalse l ∧ A.s.lvl l ≤ V) ∧
-      V = min sorted.size A.s.level.toNat ∧ A.s.propagate = A.s.trailL.length) := by
-  obtain ⟨hV, hR, _, V, hVle, hVT, hcase⟩ := hA
+      V = min sorted.size A.s.level.toNat ∧ A.s.propagate = A.s.trailL.length) ∧
+    (implied = INVALID_LIT → A.implied = INVALID_LIT) := by
+  obtain ⟨hV, hR, _, _, V, hVle, hVT, hcase⟩ := hA
   have hs := hV.inv
   have hc := hs.core
   have hliveA : A.s.LiveRef cand := (hR.db.live cand).mpr hlive
@@ -320,7 +321,7 @@ theorem ded_pre {Φ : (Nat → Bool) → Prop} {s0 S : Solver} {cand : Ref} {sor
         refine ⟨hc3.2 y hy, ?_⟩
         have := hs.levelOK.trueLe _ (not_true_of_false hc (hc3.2 y hy)); rw [hc.lvlVar] at this; omega
     refine ⟨fun h => absurd rfl h, fun _ => by rw [hc1]; exact hfal, fun _ => ?_, fun c' hc' => ?_,
-      fun h => by rw [hc1] at h; simp at h⟩
+      fun h => by rw [hc1] at h; simp at h, fun _ => hc2⟩
     · rw [hc1]
       show ((A.s.crefLits c).toList.map IDX).Nodup
       refine idx_nodup_of_false hc ?_ (fun y hy => (hfal y hy).1)
@@ -340,7 +341,7 @@ theorem ded_pre {Φ : (Nat → Bool) → Prop} {s0 S : Solver} {cand : Ref} {sor
     rw [hI]
     refine ⟨fun _ => ⟨b1, b2, hnrt _ b1 b2, by rw [hc4]; exact hs.levelOK.trueLe _ b2, hc1, hc5⟩,
       fun h => absurd h hne, fun h => absurd h hne, fun c hc' => by rw [hc1] at hc'; simp at hc',
-      fun _ h => absurd h hne⟩
+      fun _ h => absurd h hne, fun h => absurd h hne⟩
   · -- all sorted literals false
     have hI : (if A.implied != INVALID_LIT then A.s.vivifyBetterImplied sorted else INVALID_LIT) = INVALID_LIT := by
       rw [ite_eq_right (by simp [hc2])]
@@ -348,7 +349,7 @@ theorem ded_pre {Φ : (Nat → Bool) → Prop} {s0 S : Solver} {cand : Ref} {sor
     have hfal : ∀ y ∈ (A.s.crefLits (.large cand)).toList, A.s.IsFalse y ∧ A.s.lvl y ≤ V := by
       intro y hy; rw [crefLits_toList_large] at hy; exact hcandF y hy hc3
     refine ⟨fun h => absurd rfl h, fun _ => hfal, fun _ => idx_nodup_of_false hc hcandN (fun y hy => (hfal y hy).1),
-      fun c hc' => by simp at hc', fun _ _ => ⟨hc3, by rw [hc4]; simp, hc5⟩⟩
+      fun c hc' => by simp at hc', fun _ _ => ⟨hc3, by rw [hc4]; simp, hc5⟩, fun _ => hc2⟩
 
 /-- The state after the deduction and unmarking, relative to the state `A` after the assumptions:
   the analysis frame up to the conflict literals and the marks. -/
@@ -429,8 +430,8 @@ theorem ded_oin {Φ : (Nat → Bool) → Prop} {s0 S t2 : Solver} {cand : Ref} {
     ((A.s.vivifyDeduce cand A.conflict implied).1.vivifyUnmarkSorted sorted).refsL = S.refsL ∧
     (∀ x, ((A.s.vivifyDeduce cand A.conflict implied).1.vivifyUnmarkSorted sorted).LiveRef x ↔ S.LiveRef x) := by
   intro implied hnp
-  obtain ⟨V, hVle, hVT, P1, P2, P3, P4, P5⟩ := ded_pre hA hlive hcov hnroot hsub
-  obtain ⟨hV, hR, hNR, -⟩ := hA
+  obtain ⟨V, hVle, hVT, P1, P2, P3, P4, P5, P6⟩ := ded_pre hA hlive hcov hnroot hsub
+  obtain ⟨hV, hR, hNR, hPOS, -⟩ := hA
   have hs := hV.inv
   have hc := hs.core
   have D := vivifyDeduce_spec hV V cand A.conflict implied (fun v => hR.clean v _ anaBit_analyzed)
@@ -499,7 +500,10 @@ theorem ded_oin {Φ : (Nat → Bool) → Prop} {s0 S t2 : Solver} {cand : Ref} {
         apply hVT j hj1
         cases hc' : A.conflict with
         | none => rw [(P5 hc' hi).2.1]; exact hj2
-        | some c => rw [(P4 c hc').2.2.1]; exact Nat.le_trans hj2 (Nat.min_le_right _ _)⟩,
+        | some c => rw [(P4 c hc').2.2.1]; exact Nat.le_trans hj2 (Nat.min_le_right _ _),
+      fun hi hn l hl => by
+        have := hPOS (P6 hi) (by rw [Array.length_toList, ← hn, eLv]) l hl
+        rw [Array.length_toList] at this; rw [eL]; exact this⟩,
       eLv, by rw [eRf, hR.db.refs], fun x => (eLive x).trans (hR.db.live x)⟩
   -- the database facts of the state after the assumptions
   have hInDBc : ∀ c, A.conflict = some c → A.s.InDB (A.s.crefLits c).toList := by
@@ -748,7 +752,8 @@ theorem vivifyClause_spec {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (hC : V
   have hclean3 : ∀ v b, AnaBit b → t3.abit v b = false := by
     intro v b hb; unfold abit abits; rw [e3.1]; exact hC2.clean v b hb
   have hAI : AI Φ s0 t3 sorted.toList 0 t3 :=
-    ⟨hV3, by rw [← ht3]; exact hC2.prop, VR.refl t3 hclean3, fun j hj1 hj2 => by omega, fun l hl => by simp at hl⟩
+    ⟨hV3, by rw [← ht3]; exact hC2.prop, VR.refl t3 hclean3, fun j hj1 hj2 => by omega, fun l hl => by simp at hl,
+      fun _ _ hk => absurd hk (Nat.not_lt_zero _)⟩
   have hnr3 : NRc cand t3 := by
     intro l hl h0 hb; have := P.nr l
     unfold IsTrue lvl binOf isBinaryReason abit abits reasonOf reasonIdx at *; rw [e3.1] at *; exact this hl h0 hb

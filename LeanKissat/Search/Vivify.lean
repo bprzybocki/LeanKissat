@@ -447,8 +447,8 @@ def vivifyLearn (s : Solver) (c : Ref) (implied : Lit) : Solver :=
 /-- `binary_strengthen_after_instantiation` (vivify.c). -/
 def binaryStrengthenAfterInstantiation (s : Solver) (c : Ref) (remove : Lit) : Solver :=
   let others := (s.arena.lits c).filter (fun l => l != remove && s.level' l != 0)
-  -- C asserts that exactly two literals remain (checked)
-  if others.size != 2 then { s with notPorted := true } else
+  -- C asserts that exactly two literals remain: at level 3 they are the negations of the first
+  -- two decisions, the other literals being the removed one or false at the root (`instBinary_spec`)
   let s := { s with clause := (s.clause.clear.push others[0]!).push others[1]! }
   let s := if s.arena.redundant c then (s.newRedundantClause 1).2 else s.newIrredundantClause.2
   let s := s.markClauseAsGarbage c
@@ -477,8 +477,8 @@ def largeStrengthenAfterInstantiation (s : Solver) (c : Ref) (remove : Lit) : So
   let r := s.instFilter c remove irredundant 0 oldSize 0
   let newSize := r.2
   let s := r.1
-  -- C asserts that the strengthened clause stays large (checked)
-  if newSize ≤ 2 then { s with notPorted := true } else
+  -- C asserts that the strengthened clause stays large: it keeps the negations of the decisions
+  -- below the last of at least four levels (`instLarge_spec`)
   let s := if !s.arena.shrunken c then
     { s with arena := (s.arena.setShrunken c true).setLit c (oldSize - 1) INVALID_LIT } else s
   let s := { s with arena := s.arena.setSize c (UInt32.ofNat newSize) }
@@ -647,12 +647,16 @@ def vivifySubsumed (s : Solver) (cand : Ref) (sub : CRef) : Solver :=
 /-- The instantiation of `vivify_clause`: the last literal is assumed true instead; a conflict
   strengthens the candidate by removing it. Returns whether it succeeded and the conflict. -/
 def vivifyInstantiate (s : Solver) (cand : Ref) (sorted : Array Lit) : Solver × Bool × Option CRef :=
-  -- C asserts that all sorted literals are decisions on their levels (checked)
-  if !(s.level > 2 && s.level.toNat == sorted.size) then ({ s with notPorted := true }, false, none) else
+  -- C asserts that the level is above 2 (a vivified clause has at least three sorted literals)
+  -- and that it is the number of sorted literals (checked: the levels are at most as many as the
+  -- sorted literals unless every sorted literal reuses a decision of an earlier candidate that
+  -- went deeper, which needs the completeness of propagation to exclude)
+  if s.level.toNat != sorted.size then ({ s with notPorted := true }, false, none) else
   let lit := sorted.back!
-  if !(vNeg (s.value lit) && s.level' lit == s.level) then ({ s with notPorted := true }, false, none) else
+  -- C asserts that `lit` is false on the current level: the sorted literals are the negated
+  -- decisions, and the others are on lower levels (`inst_last`); after backtracking one level it
+  -- is unassigned
   let s := s.backtrackWithoutUpdatingPhases (s.level - 1)
-  if s.value lit != 0 then ({ s with notPorted := true }, false, none) else
   let s := s.internalAssume lit
   let (s, conflict) := s.probingPropagate (some cand) true
   match conflict with

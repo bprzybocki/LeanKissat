@@ -44,6 +44,8 @@ structure OIn (Φ : (Nat → Bool) → Prop) (s0 : Solver) (cand : Ref) (sorted 
     ∀ l ∈ sorted.toList, u.IsFalse l ∧ u.lvl l ≤ min sorted.size u.level.toNat
   ivt : implied = INVALID_LIT → ∀ j, 1 ≤ j → j ≤ min sorted.size u.level.toNat →
     NOT (u.frameDecision.get! j) ∈ sorted.toList
+  ilast : implied = INVALID_LIT → u.level.toNat = sorted.size →
+    ∀ l ∈ sorted.toList.dropLast, u.lvl l < sorted.size
 
 /-- No literal of the candidate is true at the root. -/
 theorem OIn.nrt {Φ : (Nat → Bool) → Prop} {s0 : Solver} {cand : Ref} {sorted : Array Lit} {implied : Lit}

@@ -139,6 +139,21 @@ theorem instFilter_spec (s0 : Solver) (ref : Ref) (remove : Lit) (irr : Bool) (n
 /-- The negations of the decisions of the levels `1..n`. -/
 def negDec (t : Solver) (n : Nat) : List Lit := (List.range n).map (fun j => NOT (t.frameDecision.get! (j + 1)))
 
+/-- The negated decisions of distinct levels are distinct. -/
+theorem negDec_nodup {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (h : VB Φ s0 t) {n : Nat}
+    (hn : n ≤ t.level.toNat) : (negDec t n).Nodup := by
+  apply List.pairwise_map.mpr
+  refine List.nodup_range.imp_of_mem (fun {a b} ha hb hab e => hab ?_)
+  have ha' := List.mem_range.mp ha
+  have hb' := List.mem_range.mp hb
+  have e' : t.frameDecision.get! (a + 1) = t.frameDecision.get! (b + 1) := by
+    have := congrArg NOT e; simpa [NOT_NOT] using this
+  have l1 := (h.fd (a + 1) (by omega) (by omega)).2
+  have l2 := (h.fd (b + 1) (by omega) (by omega)).2
+  rw [e'] at l1; omega
+
+theorem negDec_length (t : Solver) (n : Nat) : (negDec t n).length = n := by simp [negDec]
+
 /-- Every false literal is derivable from the negated decisions. -/
 theorem derFalse_negDec {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (h : VB Φ s0 t) :
     ∀ y, t.IsFalse y → t.DerFalse (negDec t t.level.toNat) y := by
@@ -243,6 +258,50 @@ theorem sorted_negDec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {cand : Ref} 
       (fun x hx => by rcases List.mem_cons.mp hx with rfl | hx; exact hy; exact hM x hx)
     simp [negDec] at hle; omega
 
+/-- With as many levels as sorted literals, the last sorted literal is false on the last level:
+  the sorted literals are the negated decisions of distinct levels, and the others are on lower
+  levels. -/
+theorem inst_last {Φ : (Nat → Bool) → Prop} {s0 : Solver} {cand : Ref} {sorted : Array Lit}
+    {conflict : Option CRef} {red : Bool} {u : Solver} (hI : OIn Φ s0 cand sorted INVALID_LIT conflict none red u)
+    (hn : u.level.toNat = sorted.size) :
+    u.IsFalse sorted.back! ∧ u.lvl sorted.back! = u.level.toNat := by
+  have hV := hI.vb
+  have hc := hV.inv.core
+  have hdec := sorted_negDec hI hn
+  have hsz := hI.ssz
+  -- every sorted literal is false on the level of its decision
+  have hfl : ∀ y ∈ sorted.toList, u.IsFalse y ∧ 1 ≤ u.lvl y ∧ u.lvl y ≤ u.level.toNat ∧
+      y = NOT (u.frameDecision.get! (u.lvl y)) := by
+    intro y hy
+    obtain ⟨j, hj1, hj2, rfl⟩ := hdec y hy
+    obtain ⟨t1, t2⟩ := hV.fd j hj1 hj2
+    have e : u.lvl (NOT (u.frameDecision.get! j)) = j := by rw [hc.lvlVar]; exact t2
+    exact ⟨false_of_not_true hc (by rw [NOT_NOT]; exact t1), by omega, by omega, by rw [e]⟩
+  have hne : sorted.toList ≠ [] := by intro e; rw [← Array.length_toList, e] at hsz; simp at hsz
+  have hback : sorted.back! = sorted.toList.getLast hne := by
+    rw [List.getLast_eq_getElem]
+    simp only [Array.back!, Array.length_toList, Array.getElem_toList]
+    exact getElem!_pos sorted (sorted.size - 1) (by omega)
+  have hmem : sorted.back! ∈ sorted.toList := by rw [hback]; exact List.getLast_mem hne
+  obtain ⟨f1, f2, f3, _⟩ := hfl _ hmem
+  refine ⟨f1, ?_⟩
+  apply Nat.le_antisymm f3
+  apply Nat.not_lt.mp
+  intro hlt
+  -- otherwise every sorted literal is a negated decision below the last level
+  have hsub : ∀ y ∈ sorted.toList, y ∈ negDec u (u.level.toNat - 1) := by
+    intro y hy
+    obtain ⟨g1, g2, g3, g4⟩ := hfl y hy
+    have hlow : u.lvl y < u.level.toNat := by
+      have hy' := hy
+      rw [← List.dropLast_concat_getLast hne] at hy'
+      rcases List.mem_append.mp hy' with h | h
+      · rw [hn]; exact hI.ilast rfl hn y h
+      · simp only [List.mem_singleton] at h; rw [h, ← hback]; exact hlt
+    exact List.mem_map.mpr ⟨u.lvl y - 1, List.mem_range.mpr (by omega), by
+      rw [show u.lvl y - 1 + 1 = u.lvl y by omega]; exact g4.symm⟩
+  have := hI.snd.length_le_of_subset hsub
+  rw [negDec_length] at this; simp at this; omega
 
 /-! ### The fields kept relative to the state before the outcome -/
 
@@ -375,8 +434,7 @@ def ilP (s : Solver) (c : Ref) (remove : Lit) : Solver :=
 
 theorem largeStrengthen_eq (s : Solver) (c : Ref) (remove : Lit) :
     s.largeStrengthenAfterInstantiation c remove =
-      if (ilR s c remove).2 ≤ 2 then { (ilR s c remove).1 with notPorted := true }
-      else ((ilP s c remove).backtrackWithoutUpdatingPhases ((ilP s c remove).level - 2)).vivifyWatchClause c := rfl
+      ((ilP s c remove).backtrackWithoutUpdatingPhases ((ilP s c remove).level - 2)).vivifyWatchClause c := rfl
 
 theorem ifl_eq (p : Solver) (ref : Ref) (remove : Lit) :
     ifl p ref remove 0 (p.arena.size ref).toNat =
@@ -534,9 +592,6 @@ theorem instLarge_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {cand : Ref}
   have hrem : lit ∈ p.clauseL cand := (hD.perm cand hI.live).mem_iff.mpr (hI.sub lit hlit)
   obtain ⟨L0, _, L2, L3, L4, L5, L6, L7, L8, L9, L10, L11, L12, L13, L14⟩ := ilP_spec hs hliveP hrem
   rw [largeStrengthen_eq]
-  by_cases h2 : (ilR p cand lit).2 ≤ 2
-  · rw [ite_eq_left h2]; exact ⟨fun _ => hlv0, Or.inl rfl⟩
-  rw [ite_eq_right h2]
   have hPl : (ilP p cand lit).level = p.level := by rw [L2]
   rw [hPl, L2, backtrack_comm]
   have hLv : (p.level - 2).toNat = p.level.toNat - 2 := by
@@ -556,6 +611,14 @@ theorem instLarge_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {cand : Ref}
     intro j hj1 hj2
     obtain ⟨k1, k2, _, k4⟩ := Q1 j hj1 (by omega)
     exact (hmemK _).mpr ⟨k1, k2, fun h => by rw [k4] at h; omega⟩
+  -- the strengthened clause stays large
+  have h2 : ¬ (ilR p cand lit).2 ≤ 2 := by
+    rw [L0]
+    have := (negDec_nodup hVp (n := p.level.toNat - 1) (by omega)).length_le_of_subset (fun y hy => by
+      obtain ⟨j, hj, rfl⟩ := List.mem_map.mp hy
+      have := List.mem_range.mp hj
+      exact hK1 (j + 1) (by omega) (by omega))
+    rw [negDec_length] at this; omega
   have hNimp : Implied Φ (ifl p cand lit 0 (p.arena.size cand).toNat) := by
     refine inst_implied hVp hconf hliveP (lit := lit) (by rw [hpn]; exact hfdn) hK1 (fun y hy hyl => ?_)
     rcases Q2 y hy hyl with ⟨j, hj1, hj2, rfl⟩ | h
@@ -619,16 +682,33 @@ theorem instBinary_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {cand : Ref
   unfold binaryStrengthenAfterInstantiation
   dsimp only
   generalize hO : (p.arena.lits cand).filter (fun l => l != lit && p.level' l != 0) = O
-  by_cases hO2 : (O.size != 2) = true
-  · rw [ite_eq_left hO2]; exact ⟨fun _ => hlv0, Or.inl rfl⟩
-  rw [ite_eq_right hO2]
-  have hO2' : O.size = 2 := by simpa using hO2
   have hOl : O.toList = (p.clauseL cand).filter (fun l => l != lit && p.level' l != 0) := by
     rw [← hO, Array.toList_filter, lits_toList]; rfl
   have hmem : ∀ y, y ∈ O.toList ↔ y ∈ p.clauseL cand ∧ y ≠ lit ∧ p.lvl y ≠ 0 := by
     intro y; rw [hOl, List.mem_filter]
     have := level'_zero p y
     simp only [Bool.and_eq_true, bne_iff_ne, ne_eq]; rw [this]
+  have hnd : O.toList.Nodup := by rw [hOl]; exact (hs.ws.live cand hliveP).2.1.filter _
+  -- exactly the negations of the first two decisions remain
+  have hO2' : O.size = 2 := by
+    have hN := negDec_nodup hVp (n := 2) (by omega)
+    have hsub1 : ∀ y ∈ negDec p 2, y ∈ O.toList := by
+      intro y hy
+      obtain ⟨j, hj, rfl⟩ := List.mem_map.mp hy
+      have := List.mem_range.mp hj
+      obtain ⟨k1, k2, _, k4⟩ := Q1 (j + 1) (by omega) (by omega)
+      exact (hmem _).mpr ⟨k1, k2, by rw [k4]; omega⟩
+    have hsub2 : ∀ y ∈ O.toList, y ∈ negDec p 2 := by
+      intro y hy
+      obtain ⟨hy1, hy2, hy3⟩ := (hmem y).mp hy
+      rcases Q2 y hy1 hy2 with ⟨j, hj1, hj2, rfl⟩ | ⟨_, h0⟩
+      · exact List.mem_map.mpr ⟨j - 1, List.mem_range.mpr (by omega), by
+          rw [show j - 1 + 1 = j by omega]⟩
+      · exact absurd h0 hy3
+    have a1 := hN.length_le_of_subset hsub1
+    have a2 := hnd.length_le_of_subset hsub2
+    rw [negDec_length] at a1 a2
+    simp at a1 a2; omega
   have hOs : O.toList.length = 2 := by simp [hO2']
   obtain ⟨a, b, hab⟩ : ∃ a b, O.toList = [a, b] := by
     match O.toList, hOs with
@@ -640,7 +720,6 @@ theorem instBinary_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {cand : Ref
   rw [e0, e1]
   have ha : a ∈ O.toList := by rw [hab]; simp
   have hb : b ∈ O.toList := by rw [hab]; simp
-  have hnd : O.toList.Nodup := by rw [hOl]; exact (hs.ws.live cand hliveP).2.1.filter _
   have hne : a ≠ b := by rw [hab] at hnd; simpa using hnd
   -- the strengthened clause is implied
   have himp : Implied Φ [a, b] := by
@@ -726,29 +805,29 @@ theorem vivifyInstantiate_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {can
   have hV := hI.vb
   have hs := hV.inv
   unfold vivifyInstantiate
-  by_cases h1 : (!(u.level > 2 && u.level.toNat == sorted.size)) = true
+  by_cases h1 : (u.level.toNat != sorted.size) = true
   · rw [ite_eq_left h1]; exact ⟨fun h => absurd h (by simp), Or.inl rfl⟩
   rw [ite_eq_right h1]
-  have h1' : u.level > 2 ∧ u.level.toNat = sorted.size := by simpa using h1
-  have hlv : 2 < u.level.toNat := by have := UInt32.lt_iff_toNat_lt.mp h1'.1; simpa using this
-  have hsz := h1'.2
+  have hsz : u.level.toNat = sorted.size := by simpa using h1
+  have hlv : 2 < u.level.toNat := by have := hI.ssz; omega
   have hlit : sorted.back! ∈ sorted.toList := by
     have : sorted.back! = sorted[sorted.size - 1] := by
       simp only [Array.back!]; exact getElem!_pos sorted (sorted.size - 1) (by omega)
     rw [this]; exact Array.mem_toList_iff.mpr (Array.getElem_mem _)
+  obtain ⟨hfl, hll⟩ := inst_last hI hsz
   dsimp only
-  generalize sorted.back! = lit at hlit
-  by_cases h2 : (!(vNeg (u.value lit) && u.level' lit == u.level)) = true
-  · rw [ite_eq_left h2]; exact ⟨fun h => absurd h (by simp), Or.inl rfl⟩
-  rw [ite_eq_right h2]
-  have h2' : u.level' lit = u.level := by simp at h2; exact h2.2
-  have hll : u.lvl lit = u.level.toNat := by
-    have e : u.lvl lit = (u.level' lit).toNat := rfl
-    rw [e, h2']
-  by_cases h3 : ((u.backtrackWithoutUpdatingPhases (u.level - 1)).value lit != 0) = true
-  · rw [ite_eq_left h3]; exact ⟨fun h => absurd h (by simp), Or.inl rfl⟩
-  rw [ite_eq_right h3]
-  have hun : (u.backtrackWithoutUpdatingPhases (u.level - 1)).value lit = 0 := by simpa using h3
+  generalize sorted.back! = lit at hlit hfl hll
+  -- after backtracking one level, the last literal is unassigned
+  have hun : (u.backtrackWithoutUpdatingPhases (u.level - 1)).value lit = 0 := by
+    have hlt : (u.level - 1).toNat < u.level.toNat := by
+      rw [UInt32.toNat_sub_of_le _ _ (by rw [UInt32.le_iff_toNat_le]; simp; omega)]; simp; omega
+    obtain ⟨hVb, hB⟩ := hV.backtrack_lt hlt
+    have hcb := hVb.inv.core
+    refine (value_zero hcb lit).mpr ⟨fun ht => true_not_false hs.core (hB.trueTo _ ht) hfl, fun hf => ?_⟩
+    have hle := hVb.inv.levelOK.trueLe _ (not_true_of_false hcb hf)
+    have eL : (u.backtrackWithoutUpdatingPhases (u.level - 1)).lvl = u.lvl := by funext z; simp [lvl, hB.aLevel]
+    rw [hcb.lvlVar, eL, hll, hB.level] at hle
+    omega
   generalize hR : ((u.backtrackWithoutUpdatingPhases (u.level - 1)).internalAssume lit).probingPropagate
     (some cand) true = R
   obtain ⟨p, c⟩ := R

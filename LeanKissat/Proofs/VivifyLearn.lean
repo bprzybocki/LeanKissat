@@ -79,10 +79,16 @@ theorem vivifyLearnUnit_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {cand 
   have hcb : b.clause.get! 0 = u.clause.get! 0 := by rw [hba.1]
   rw [hcb]
   generalize hx : u.clause.get! 0 = x at hus hucl huv hunv huimp hcb
-  by_cases hval : (b.value x != 0) = true
-  · rw [ite_eq_left hval]; exact Or.inl rfl
-  rw [ite_eq_right hval]
-  have hun := (value_zero hVb.inv.core x).mp (by simpa using hval)
+  -- the unit is a sorted literal, not assigned at the root; after backtracking to the root only
+  -- root assignments remain
+  have hun : ¬ b.IsTrue x ∧ ¬ b.IsFalse x := by
+    have hnr := hI.nroot x hus
+    have hlv : ∀ l, b.lvl l = u.lvl l := fun l => by unfold lvl; rw [hB.aLevel]
+    have h0 : ∀ l, b.IsTrue l → b.lvl l = 0 := fun l ht => by
+      have := hVb.inv.levelOK.trueLe l ht; rw [hB.level] at this; simpa using this
+    refine ⟨fun ht => hnr.2 ⟨hB.trueTo x ht, by rw [← hlv]; exact h0 x ht⟩, fun hf => hnr.1 ⟨?_, ?_⟩⟩
+    · exact false_of_not_true hs.core (hB.trueTo _ (not_true_of_false hVb.inv.core hf))
+    · rw [← hlv, ← hVb.inv.core.lvlVar]; exact h0 _ (not_true_of_false hVb.inv.core hf)
   have hX := hVb.toX hB.level hB.prop (hI.marks.congr hB.marks hba.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1)
   have hvars : b.vars = u.vars := hba.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
   have hxv : b.ValidLit x := by unfold ValidLit at *; rw [hvars]; exact huv

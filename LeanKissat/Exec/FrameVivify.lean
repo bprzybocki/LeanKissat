@@ -178,8 +178,6 @@ theorem vivifyDeduceLoop_sk (cand : Ref) : ∀ (fuel : Nat) (red : Bool) (i : Na
         split
         · exact ih _ _ _
         · exact (ih _ _ _).trans (vivifyAnalyze_sk _ _)
-      split
-      · rfl
       have h := vivifyDeduceReason_sk (NOT (s.analyzed.get! i))
         (s.arena.lits (s.reasonIdx (IDX (NOT (s.analyzed.get! i))))) 0 true s
       generalize vivifyDeduceReason _ _ 0 true s = R at h ⊢
@@ -240,11 +238,9 @@ theorem resetVivifyAnalyzed_sk (s : Solver) : SKey s.resetVivifyAnalyzed = SKey 
 theorem vivifyLearnUnit_sk (s : Solver) (c : Ref) : SKey (s.vivifyLearnUnit c) = SKey s := by
   unfold vivifyLearnUnit
   dsimp only
-  split
-  · exact (SKey.notPorted_eq _ _).trans (backtrackWithoutUpdatingPhases_sk _ _)
-  · exact (PKey.sk (probingPropagate_pk _ _ _)).trans ((markClauseAsGarbage_sk _ _).trans
-      ((SKey.iterating_eq _ _).trans ((PKey.sk (assign_pk _ _ _ _ _ _)).trans
-        (backtrackWithoutUpdatingPhases_sk _ _))))
+  exact (PKey.sk (probingPropagate_pk _ _ _)).trans ((markClauseAsGarbage_sk _ _).trans
+    ((SKey.iterating_eq _ _).trans ((PKey.sk (assign_pk _ _ _ _ _ _)).trans
+      (backtrackWithoutUpdatingPhases_sk _ _))))
 
 theorem vivifyLearnBinary_sk (s : Solver) (c : Ref) : SKey (s.vivifyLearnBinary c) = SKey s := by
   unfold vivifyLearnBinary

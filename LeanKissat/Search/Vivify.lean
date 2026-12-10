@@ -291,8 +291,8 @@ def vivifyDeduceLoop (cand : Ref) (redundant : Bool) (i : Nat) (s : Solver) :
         else if s.isAnalyzed (IDX other) then vivifyDeduceLoop cand redundant (i + 1) s fuel
         else vivifyDeduceLoop cand redundant (i + 1) (s.vivifyAnalyze other) fuel
       else
-        -- C asserts that the candidate is not a reason (checked)
-        if reason == cand then ({ s with notPorted := true }, none, redundant) else
+        -- C asserts that the candidate is not a reason: no assignment above the root has the
+        -- candidate as reason (`NRc`)
         let red := s.arena.redundant reason
         let redundant := redundant || red
         let (s, subsumes) := vivifyDeduceReason lit (s.arena.lits reason) 0 true s
@@ -364,8 +364,8 @@ def vivifyShrinkable (s : Solver) (sorted : Array Lit) (conflict : Bool) : Bool 
 def vivifyLearnUnit (s : Solver) (c : Ref) : Solver :=
   let s := s.backtrackWithoutUpdatingPhases 0
   let unit := s.clause.get! 0
-  -- `kissat_learned_unit` asserts that the unit is unassigned (checked)
-  if s.value unit != 0 then { s with notPorted := true } else
+  -- `kissat_learned_unit` asserts that the unit is unassigned: it is a candidate literal not
+  -- assigned at the root, and only root assignments remain (`vivifyLearnUnit_spec`)
   let s := s.learnedUnit unit
   let s := { s with iterating := true }
   let s := s.markClauseAsGarbage c

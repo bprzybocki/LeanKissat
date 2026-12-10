@@ -431,7 +431,7 @@ theorem ded_oin {Φ : (Nat → Bool) → Prop} {s0 S t2 : Solver} {cand : Ref} {
   have hs := hV.inv
   have hc := hs.core
   have D := vivifyDeduce_spec hV V cand A.conflict implied (fun v => hR.clean v _ anaBit_analyzed)
-    (fun h => let p := P1 h; ⟨p.2.1, p.2.2.1, p.2.2.2.1⟩) P2 (fun c hc => ⟨(P4 c hc).1, (P4 c hc).2.1⟩) P3
+    (fun h => let p := P1 h; ⟨p.2.1, p.2.2.1, p.2.2.2.1⟩) P2 (fun c hc => ⟨(P4 c hc).1, (P4 c hc).2.1⟩) P3 hNR
   have hLV := vivifyDeduce_levels A.s cand A.conflict implied
   have hSHV := vivifyDeduce_shrinkable A.s cand A.conflict implied
   generalize A.s.vivifyDeduce cand A.conflict implied = R at D hnp hLV hSHV ⊢

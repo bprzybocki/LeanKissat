@@ -136,24 +136,6 @@ theorem instFilter_spec (s0 : Solver) (ref : Ref) (remove : Lit) (irr : Bool) (n
 
 /-! ### The semantics of a conflict after instantiation -/
 
-/-- The negations of the decisions of the levels `1..n`. -/
-def negDec (t : Solver) (n : Nat) : List Lit := (List.range n).map (fun j => NOT (t.frameDecision.get! (j + 1)))
-
-/-- The negated decisions of distinct levels are distinct. -/
-theorem negDec_nodup {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (h : VB Φ s0 t) {n : Nat}
-    (hn : n ≤ t.level.toNat) : (negDec t n).Nodup := by
-  apply List.pairwise_map.mpr
-  refine List.nodup_range.imp_of_mem (fun {a b} ha hb hab e => hab ?_)
-  have ha' := List.mem_range.mp ha
-  have hb' := List.mem_range.mp hb
-  have e' : t.frameDecision.get! (a + 1) = t.frameDecision.get! (b + 1) := by
-    have := congrArg NOT e; simpa [NOT_NOT] using this
-  have l1 := (h.fd (a + 1) (by omega) (by omega)).2
-  have l2 := (h.fd (b + 1) (by omega) (by omega)).2
-  rw [e'] at l1; omega
-
-theorem negDec_length (t : Solver) (n : Nat) : (negDec t n).length = n := by simp [negDec]
-
 /-- Every false literal is derivable from the negated decisions. -/
 theorem derFalse_negDec {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (h : VB Φ s0 t) :
     ∀ y, t.IsFalse y → t.DerFalse (negDec t t.level.toNat) y := by

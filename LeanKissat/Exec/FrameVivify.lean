@@ -299,13 +299,10 @@ theorem vlPre_sk (s : Solver) (c : Ref) : SKey (vlPre s c) = SKey s := by
 
 theorem vivifyLearnLarge_sk (s : Solver) (c : Ref) (implied : Lit) :
     SKey (s.vivifyLearnLarge c implied) = SKey s := by
-  rw [learnLarge_eq]
+  rw [learnLarge_eq, vivifyWatchClause_sk]
   split
-  · exact (SKey.notPorted_eq _ _).trans (vlPre_sk _ _)
-  · rw [vivifyWatchClause_sk]
-    split
-    · exact (backtrackWithoutUpdatingPhases_sk _ _).trans (vlPre_sk _ _)
-    · exact vlPre_sk _ _
+  · exact (backtrackWithoutUpdatingPhases_sk _ _).trans (vlPre_sk _ _)
+  · exact vlPre_sk _ _
 
 theorem vivifyLearn_sk (s : Solver) (c : Ref) (implied : Lit) : SKey (s.vivifyLearn c implied) = SKey s := by
   unfold vivifyLearn

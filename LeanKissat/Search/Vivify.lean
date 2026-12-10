@@ -431,8 +431,8 @@ def vivifyLearnLarge (s : Solver) (c : Ref) (implied : Lit) : Solver :=
     s.promoteClause c (UInt32.ofNat newSize - 1) else s
   let s := { s with arena := s.arena.setSearched c 2 }
   -- `kissat_backtrack_without_updating_phases` asserts that the new level is at most the current
-  -- level (checked)
-  if implied == INVALID_LIT && UInt32.ofNat newSize - 2 > s.level then { s with notPorted := true } else
+  -- level: without an implied literal, the deduced clause is a nonempty set of negated decisions
+  -- of distinct levels (`OIn.cdec`, `vivifyLearnLarge_spec`)
   let s := if implied == INVALID_LIT then s.backtrackWithoutUpdatingPhases (UInt32.ofNat newSize - 2) else s
   s.vivifyWatchClause c
 

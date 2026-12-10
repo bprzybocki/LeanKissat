@@ -46,9 +46,7 @@ def vlPre (s : Solver) (c : Ref) : Solver :=
 
 theorem learnLarge_eq (s : Solver) (c : Ref) (implied : Lit) :
     s.vivifyLearnLarge c implied =
-      if implied == INVALID_LIT && UInt32.ofNat (vlMR s c).clause.size - 2 > (vlPre s c).level then
-        { vlPre s c with notPorted := true }
-      else (if implied == INVALID_LIT then
+      (if implied == INVALID_LIT then
         (vlPre s c).backtrackWithoutUpdatingPhases (UInt32.ofNat (vlMR s c).clause.size - 2)
         else vlPre s c).vivifyWatchClause c := rfl
 

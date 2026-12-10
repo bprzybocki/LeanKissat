@@ -315,20 +315,30 @@ theorem vivifyLearnLarge_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {cand
   obtain ⟨P0, P1, -, -, -, -, -, -, -, -, -, -, -, -⟩ := vlPre_spec hs hI.live hlt rfl
   have hPl : (vlPre u cand).level = u.level := by rw [P0]
   have hsm := hs.level_small
-  rw [learnLarge_eq, P1, hPl]
+  rw [learnLarge_eq, P1]
   by_cases hinv : implied = INVALID_LIT
   · subst hinv
-    by_cases hgt : UInt32.ofNat u.clause.size - 2 > u.level
-    · rw [ite_eq_left (by simp [hgt])]
-      exact ⟨fun h => (hI.confL h).1, Or.inl rfl⟩
-    rw [ite_eq_right (by simp [hgt]), ite_eq_left (by simp)]
+    rw [ite_eq_left (by simp)]
     have hu32 : u.clause.size < 2 ^ 32 := by have := UInt32.toNat_lt (u.arena.size cand); omega
-    have h3 : 3 ≤ u.clause.size := by
-      apply Classical.byContradiction; intro hn
-      have h0 : u.clause.size = 0 := by omega
-      apply hgt; rw [h0]; show u.level < _; rw [UInt32.lt_iff_toNat_lt]; simp
-      have : UInt32.size = 4294967296 := rfl
-      omega
+    -- the deduced clause is a nonempty set of negated decisions of distinct levels
+    obtain ⟨hne0, hdec⟩ := hI.cdec rfl rfl
+    have h3 : 3 ≤ u.clause.size := by omega
+    have hle : u.clause.size ≤ u.level.toNat := by
+      have hsub : ∀ y ∈ u.clause.view, y ∈ negDec u u.level.toNat := by
+        intro y hy
+        obtain ⟨a1, a2, a3, a4⟩ := hdec y hy
+        have hfd := hV.dec_fd (not_true_of_false hs.core a1) (by rw [hs.core.lvlVar]; exact a2) a4
+        rw [hs.core.lvlVar] at hfd
+        exact List.mem_map.mpr ⟨u.lvl y - 1, List.mem_range.mpr (by omega), by
+          rw [show u.lvl y - 1 + 1 = u.lvl y by omega, hfd, NOT_NOT]⟩
+      have := (hI.cnd rfl).length_le_of_subset hsub
+      rw [negDec_length, U32Vec.length_view] at this; exact this
+    have hgt : ¬ (UInt32.ofNat u.clause.size - 2 > u.level) := by
+      have e : (UInt32.ofNat u.clause.size).toNat = u.clause.size := UInt32.toNat_ofNat_of_lt hu32
+      intro h
+      have := UInt32.lt_iff_toNat_lt.mp h
+      rw [UInt32.toNat_sub_of_le _ _ (by rw [UInt32.le_iff_toNat_le, e]; simp; omega), e] at this
+      simp at this; omega
     generalize hL : UInt32.ofNat u.clause.size - 2 = L at hgt
     have hLv : L.toNat = u.clause.size - 2 := by
       have e : (UInt32.ofNat u.clause.size).toNat = u.clause.size := UInt32.toNat_ofNat_of_lt hu32
@@ -365,7 +375,7 @@ theorem vivifyLearnLarge_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {cand
       · rw [hanaK.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1, hba.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1]; exact hI.np
       · rw [hK.refs]; unfold refsL; rw [hB.arena]
       · rw [hK.propagate]; unfold trailL; rw [hK.asg]; exact hB.prop
-  · rw [ite_eq_right (by simp [hinv]), ite_eq_right (by simp [hinv])]
+  · rw [ite_eq_right (by simp [hinv])]
     have h3 : 3 ≤ u.clause.size := by
       have hm := hI.cimpl rfl hinv
       have : 0 < u.clause.view.length := List.length_pos_of_mem hm

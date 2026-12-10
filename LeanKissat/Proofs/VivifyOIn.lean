@@ -14,6 +14,38 @@ namespace LeanKissat
 namespace Solver
 open Arena
 
+/-- The negations of the decisions of the levels `1..n`. -/
+def negDec (t : Solver) (n : Nat) : List Lit := (List.range n).map (fun j => NOT (t.frameDecision.get! (j + 1)))
+
+/-- The negated decisions of distinct levels are distinct. -/
+theorem negDec_nodup {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (h : VB Φ s0 t) {n : Nat}
+    (hn : n ≤ t.level.toNat) : (negDec t n).Nodup := by
+  apply List.pairwise_map.mpr
+  refine List.nodup_range.imp_of_mem (fun {a b} ha hb hab e => hab ?_)
+  have ha' := List.mem_range.mp ha
+  have hb' := List.mem_range.mp hb
+  have e' : t.frameDecision.get! (a + 1) = t.frameDecision.get! (b + 1) := by
+    have := congrArg NOT e; simpa [NOT_NOT] using this
+  have l1 := (h.fd (a + 1) (by omega) (by omega)).2
+  have l2 := (h.fd (b + 1) (by omega) (by omega)).2
+  rw [e'] at l1; omega
+
+theorem negDec_length (t : Solver) (n : Nat) : (negDec t n).length = n := by simp [negDec]
+
+/-- A true decision-reason literal above the root is the decision of its level. -/
+theorem VB.dec_fd {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (h : VB Φ s0 t) {l : Lit} (ht : t.IsTrue l)
+    (hl : 0 < t.lvl l) (hr : t.reasonOf l = DECISION_REASON) : t.frameDecision.get! (t.lvl l) = l := by
+  have hs := h.inv
+  rcases hs.reasons l ht hl with ⟨hb, _⟩ | ⟨_, hante, _, _⟩ | ⟨hb, _⟩
+  · exact h.dr l ht hl hb hr
+  · exfalso
+    have hv := validLit_of_false hs.rsizes hante.1
+    rw [hr] at hv; unfold ValidLit at hv
+    have := hs.ws.varsBound
+    have e : (IDX DECISION_REASON).toNat = 2147483647 := by decide
+    omega
+  · exact h.dr l ht hl hb hr
+
 /-- The state before `vivify_outcome`. -/
 structure OIn (Φ : (Nat → Bool) → Prop) (s0 : Solver) (cand : Ref) (sorted : Array Lit) (implied : Lit)
     (conflict : Option CRef) (subsuming : Option CRef) (red : Bool) (u : Solver) : Prop where
@@ -46,6 +78,8 @@ structure OIn (Φ : (Nat → Bool) → Prop) (s0 : Solver) (cand : Ref) (sorted 
     NOT (u.frameDecision.get! j) ∈ sorted.toList
   ilast : implied = INVALID_LIT → u.level.toNat = sorted.size →
     ∀ l ∈ sorted.toList.dropLast, u.lvl l < sorted.size
+  cdec : subsuming = none → implied = INVALID_LIT → 0 < u.clause.size ∧ ∀ y ∈ u.clause.view,
+    u.IsFalse y ∧ 0 < u.lvl y ∧ u.lvl y ≤ u.level.toNat ∧ u.reasonOf (NOT y) = DECISION_REASON
 
 /-- No literal of the candidate is true at the root. -/
 theorem OIn.nrt {Φ : (Nat → Bool) → Prop} {s0 : Solver} {cand : Ref} {sorted : Array Lit} {implied : Lit}

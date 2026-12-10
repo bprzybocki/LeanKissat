@@ -176,8 +176,8 @@ def simplifyVivificationCandidate (s : Solver) (c : Ref) : Bool × Solver :=
     if kept.size == oldSize then (false, s)
     else if kept.size == 2 then
       (true, (s.newBinaryClause kept[0]! kept[1]!).markClauseAsGarbage c)
-    -- C asserts that at least three literals remain (checked)
-    else if kept.size < 2 then (true, { s with notPorted := true })
+    -- C asserts that at least three literals remain: a live clause at the root is satisfied or has
+    -- two non-false literals (`NW.nonFalse`, from the root part of the watch invariant)
     else
       let newSize := kept.size
       let a := (List.range newSize).foldl (fun a i => a.setLit c i kept[i]!) s.arena
@@ -680,8 +680,8 @@ def vivifyClause (s : Solver) (counts : Array UInt32) (cand : Ref) : Solver × B
   match s.vivifyRootLits lits with
   | none => (s.markClauseAsGarbage cand, false)
   | some sorted =>
-    -- C asserts that at least two literals are not false at the root (checked)
-    if sorted.size ≤ 1 then ({ s with notPorted := true }, false) else
+    -- C asserts that at least two literals are not false at the root: the watches are not (the
+    -- root part of the watch invariant, `VB.r0`, as the clause is not satisfied at the root)
     if sorted.size == 2 then (s, false) else
     -- vivify_checks: COUNTER
     let s := INC! s vivify_checks
@@ -738,8 +738,6 @@ def vivifyRound (s : Solver) (v : Vivifier) (limit : UInt64) : Solver × Vivifie
       else (s, v)
     else (s, v)
   let s := s.watchLargeClauses
-  -- a failed C assertion during scheduling stops the solver
-  if s.notPorted then (s, v) else
   let (s, schedule, tried, vivified) := vivifyRoundLoop limit v.counts v.schedule 0 0 s
   let s := if s.level != 0 && !s.notPorted then s.backtrackWithoutUpdatingPhases 0 else s
   (s, { v with schedule := schedule, tried := tried, vivified := vivified })

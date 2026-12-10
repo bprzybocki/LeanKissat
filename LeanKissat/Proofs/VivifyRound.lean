@@ -101,7 +101,6 @@ theorem RRes.final {Φ : (Nat → Bool) → Prop} {S s : Solver} (h : RRes Φ S 
 theorem vivifyRound_eq (s : Solver) (v : Vivifier) (limit : UInt64) :
     s.vivifyRound v limit =
       if v.tier != 0 && s.stats.clauses_redundant == 0 then (s, v) else
-      if (roundSetup s v).1.notPorted then roundSetup s v else
       let r := vivifyRoundLoop limit (roundSetup s v).2.counts (roundSetup s v).2.schedule 0 0 (roundSetup s v).1
       (if r.1.level != 0 && !r.1.notPorted then r.1.backtrackWithoutUpdatingPhases 0 else r.1,
         { (roundSetup s v).2 with schedule := r.2.1, tried := r.2.2.1, vivified := r.2.2.2 }) := by
@@ -114,11 +113,7 @@ theorem vivifyRound_spec {Φ : (Nat → Bool) → Prop} {S t : Solver} (hP : PGo
   rw [vivifyRound_eq]
   split
   · exact Or.inr hP
-  split
-  · rename_i h; exact Or.inl h
-  rename_i h
-  rcases roundSetup_spec hP hc hnp v with h' | ⟨hC, hn, hsch⟩
-  · exact absurd h' h
+  obtain ⟨hC, hn, hsch⟩ := roundSetup_spec hP hc hnp v
   exact RRes.final (vivifyRoundLoop_spec limit _ _ _ 0 0 _ hC hn rfl hsch)
 
 

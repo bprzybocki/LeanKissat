@@ -122,8 +122,6 @@ theorem simplifyVivificationCandidate_sk (s : Solver) (c : Ref) :
   · rfl
   split
   · exact (markClauseAsGarbage_sk _ _).trans (newBinaryClauseAux_sk _ _ _ _ _)
-  split
-  · rfl
   · exact scArena_sk _ _ _ _
 
 theorem sortVivificationCandidates_sk (s : Solver) (v : Vivifier) :
@@ -487,8 +485,6 @@ theorem vivifyClause_sk (s : Solver) (counts : Array UInt32) (cand : Ref) :
   split
   · exact markClauseAsGarbage_sk _ _
   split
-  · exact SKey.notPorted_eq _ _
-  split
   · rfl
   generalize hA : vivifyAssumeLoop cand _ 0 0 _ = A
   have h1 : SKey A.s = SKey s := by
@@ -569,8 +565,6 @@ theorem vivifyRound_sk (s : Solver) (v : Vivifier) (limit : UInt64) :
   rw [vivifyRound_eq]
   split
   · rfl
-  split
-  · exact roundSetup_sk _ _
   dsimp only
   split
   · rw [backtrackWithoutUpdatingPhases_sk, vivifyRoundLoop_sk, roundSetup_sk]

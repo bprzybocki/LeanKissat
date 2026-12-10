@@ -634,6 +634,13 @@ theorem ded_oin {Φ : (Nat → Bool) → Prop} {s0 S t2 : Solver} {cand : Ref} {
 
 /-! ### `vivify_clause` -/
 
+theorem two_le_length_of_ne {L : List Lit} {a b : Lit} (ha : a ∈ L) (hb : b ∈ L) (hab : a ≠ b) :
+    2 ≤ L.length := by
+  match L, ha, hb with
+  | [], ha, _ => simp at ha
+  | [_], ha, hb => simp at ha hb; exact absurd (ha.trans hb.symm) hab
+  | _ :: _ :: _, _, _ => simp
+
 theorem vivifyClause_spec {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (hC : VC Φ s0 t) (hnp : t.notPorted = false)
     {cand : Ref} (hlive : t.LiveRef cand) (counts : Array UInt32) :
     CRes Φ s0 t (t.vivifyClause counts cand).1 := by
@@ -649,9 +656,37 @@ theorem vivifyClause_spec {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (hC : V
   | some sorted0 =>
   obtain ⟨hf, hnrt⟩ := rootLits_some hc hrl
   dsimp only
-  by_cases h1 : sorted0.size ≤ 1
-  · rw [ite_eq_left h1]; exact Or.inl rfl
-  rw [ite_eq_right h1]
+  -- C asserts that at least two literals are not false at the root: else a watch is false at the
+  -- root, and the root part of the watch invariant gives a true root literal
+  have h1 : ¬ sorted0.size ≤ 1 := by
+    obtain ⟨h3, hnd, -⟩ := hs.ws.live cand hlive
+    have h3' : 3 ≤ (t.clauseL cand).length := by unfold clauseL; simp; omega
+    obtain ⟨w0, w1, x, rest, hcl⟩ : ∃ w0 w1 x rest, t.clauseL cand = w0 :: w1 :: x :: rest := by
+      generalize t.clauseL cand = L at h3'
+      match L, h3' with
+      | [], h => simp at h
+      | [_], h => simp at h
+      | [_, _], h => simp at h
+      | w0 :: w1 :: x :: rest, _ => exact ⟨w0, w1, x, rest, rfl⟩
+    have hrow := hC.vb.r0 _ (Or.inl ⟨cand, hlive, rfl⟩)
+    have hin : ∀ w, (w = w0 ∨ w = w1) → w ∈ sorted0.toList := by
+      intro w hw
+      have hm : w ∈ (t.arena.lits cand).toList := by
+        rw [hlits, hcl]; rcases hw with rfl | rfl <;> simp
+      rw [hf, List.mem_filter]
+      refine ⟨hm, ?_⟩
+      cases hn : vNeg (t.fixedValue w)
+      · rfl
+      · exfalso
+        obtain ⟨a1, a2⟩ := (fixedNeg hc w).mp hn
+        have hpf : t.PropFalseAt 0 w 0 :=
+          ⟨a1, Or.inr ⟨not_mem_trail_of_lvl0 hs hC.vb.unfl a2, a2, rfl⟩⟩
+        obtain ⟨y, hy, hyt, hyl⟩ := hrow.rootWatch hcl hw hpf a2
+        exact hnrt y (by rw [hlits]; exact hy) ⟨hyt, by omega⟩
+    have h01 : w0 ≠ w1 := by
+      rw [hcl] at hnd; intro e; rw [e] at hnd; simp at hnd
+    have := two_le_length_of_ne (hin w0 (Or.inl rfl)) (hin w1 (Or.inr rfl)) h01
+    rw [Array.length_toList] at this; omega
   by_cases h2 : (sorted0.size == 2) = true
   · rw [ite_eq_left h2]; exact Or.inr (Or.inr ⟨hC, hnp, rfl⟩)
   rw [ite_eq_right h2]

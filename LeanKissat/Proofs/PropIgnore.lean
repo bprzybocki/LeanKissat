@@ -1271,7 +1271,7 @@ theorem probingPropI_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (cand : Re
   have hp2 : s2.propagate = s.propagate := T.frame.propagate
   have hS : SInv Φ ({ s2 with propagate := i } : Solver) := T.inv.setProp (by rw [hp2]; exact T.ij) T.jle
   have hfl : Flg s2 = Flg s := (frame_flg T.frame).trans rfl
-  refine ⟨Same.sinv (s := { s2 with propagate := i }) ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ hS, hl2, T.frame.frameTrail, T.frame.frameDecision,
+  refine ⟨Same.sinv (s := { s2 with propagate := i }) ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ hS, hl2, T.frame.frameTrail, T.frame.frameDecision,
     T.frame.analyzed, T.frame.clause, T.frame.marks, T.frame.lastLearned, hfl, T.frame.notPorted, T.bits,
     T.db.congr' rfl rfl rfl rfl rfl rfl,
     T.r0, T.unfl, T.ij, T.done, T.act, T.bok, T.top, T.newR, T.newL,

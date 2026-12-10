@@ -68,7 +68,9 @@ theorem RF.searchInv {Φ : (Nat → Bool) → Prop} {t s : Solver} (h : RF t s) 
     by have e : (stripRF t).levels = (stripRF s).levels := congrArg Solver.levels h.strip
        exact (show t.levels = s.levels from e) ▸ hs.levelsEmpty,
     by have e : (stripRF t).shrinkable = (stripRF s).shrinkable := congrArg Solver.shrinkable h.strip
-       exact (show t.shrinkable = s.shrinkable from e) ▸ hs.shrinkEmpty⟩
+       exact (show t.shrinkable = s.shrinkable from e) ▸ hs.shrinkEmpty,
+    by have e : (stripRF t).analyzed = (stripRF s).analyzed := congrArg Solver.analyzed h.strip
+       exact (show t.analyzed = s.analyzed from e) ▸ hs.anaEmpty⟩
   · unfold InvS; rw [hA.invSAt, f8]; exact hs.invS c ((hA.inDB c).mp hc)
   · unfold abit abits; rw [f1]; exact hs.clean i b hb
 

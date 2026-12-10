@@ -19,6 +19,7 @@ structure VC (Φ : (Nat → Bool) → Prop) (s0 t : Solver) : Prop where
   clean : ∀ v b, AnaBit b → t.abit v b = false
   clauseEmpty : t.clause.size = 0
   marks : MarksClean t
+  anaEmpty : t.analyzed.size = 0
 
 theorem BR.rootTrue {t u : Solver} {L : UInt32} (h : BR t u L) {x : Lit} (hx : u.RootTrue x) : t.RootTrue x :=
   ⟨h.trueTo x hx.1, by unfold lvl at *; rw [← h.aLevel]; exact hx.2⟩
@@ -229,7 +230,7 @@ theorem reestablish_np (s : Solver) (c : Ref) :
 
 theorem VC.stats {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (h : VC Φ s0 t) (x : Counters) :
     VC Φ s0 { t with stats := x } :=
-  ⟨h.vb.of_sfr (by sf_rfl), h.prop, h.clean, h.clauseEmpty, h.marks⟩
+  ⟨h.vb.of_sfr (by sf_rfl), h.prop, h.clean, h.clauseEmpty, h.marks, h.anaEmpty⟩
 
 /-- Backtracking a round state below the current level. -/
 theorem VB.backtrack_lt {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (h : VB Φ s0 t) {L : UInt32}
@@ -306,6 +307,7 @@ theorem vivifyTail_spec {Φ : (Nat → Bool) → Prop} {s0 u : Solver} {levelAft
       · subst e; exact x3 v
       · rw [x4 v b hb e]; exact hoth v b hb e
     have hcx : w.resetVivifyAnalyzed.clause.size = 0 := by rw [ea]; simp [U32Vec.clear, U32Vec.size_shrink]
+    have hax : w.resetVivifyAnalyzed.analyzed.size = 0 := by rw [ea]; simp [U32Vec.clear, U32Vec.size_shrink]
     have hmx : MarksClean w.resetVivifyAnalyzed := by rw [ea]; exact hmk
     have hnx : w.resetVivifyAnalyzed.notPorted = false := by rw [ea]; exact hnp
     have hrx : w.resetVivifyAnalyzed.refsL = u.refsL := by rw [x1.refsL]; exact hrefs
@@ -314,7 +316,7 @@ theorem vivifyTail_spec {Φ : (Nat → Bool) → Prop} {s0 u : Solver} {levelAft
       rw [x1.propagate, x1.trailL, x1.level]; exact hprop
     have hFx : OFrame cand u w.resetVivifyAnalyzed :=
       hF.congr (by rw [ea]) (fun y hy => by unfold RootTrue IsTrue lvl at *; rw [← x1.values, ← x1.aLevel]; exact hy)
-    generalize w.resetVivifyAnalyzed = x at hVx hclx hcx hmx hnx hrx hpx hFx
+    generalize w.resetVivifyAnalyzed = x at hVx hclx hcx hax hmx hnx hrx hpx hFx
     -- the conflict backtracking
     have hY : VC Φ s0 (if conf.isSome && x.level == levelAfter then x.backtrackWithoutUpdatingPhases (x.level - 1) else x) ∧
         (if conf.isSome && x.level == levelAfter then x.backtrackWithoutUpdatingPhases (x.level - 1) else x).notPorted = false ∧
@@ -329,7 +331,8 @@ theorem vivifyTail_spec {Φ : (Nat → Bool) → Prop} {s0 u : Solver} {levelAft
         obtain ⟨hV', hB⟩ := hVx.backtrack_lt hlt
         obtain ⟨n1, n2, _⟩ := backtrack_np_refs x (x.level - 1)
         refine ⟨⟨hV', hB.prop, fun v b hb => by unfold abit abits; rw [hB.bits]; exact hclx v b hb,
-          by rw [n2]; exact hcx, hmx.congr hB.marks (backtrack_vars _ _)⟩, by rw [n1]; exact hnx, ?_,
+          by rw [n2]; exact hcx, hmx.congr hB.marks (backtrack_vars _ _),
+          by rw [anaSide_analyzed (backtrack_anaSide _ _)]; exact hax⟩, by rw [n1]; exact hnx, ?_,
           hFx.congr hB.arena (fun y hy => hB.rootTrue hy)⟩
         unfold refsL; rw [hB.arena]; exact hrx
       · rename_i hc
@@ -337,7 +340,7 @@ theorem vivifyTail_spec {Φ : (Nat → Bool) → Prop} {s0 u : Solver} {levelAft
           rcases hpx with e | e
           · exact e
           · exact absurd (by simp [e.1, e.2]) hc
-        exact ⟨⟨hVx, hp, hclx, hcx, hmx⟩, hnx, hrx, hFx⟩
+        exact ⟨⟨hVx, hp, hclx, hcx, hmx, hax⟩, hnx, hrx, hFx⟩
     generalize (if conf.isSome && x.level == levelAfter then x.backtrackWithoutUpdatingPhases (x.level - 1) else x) = y at hY
     obtain ⟨hVC, hny, hry, hFy⟩ := hY
     -- no watch of the live candidate is false at the root (the root part of the watch invariant)
@@ -369,7 +372,8 @@ theorem vivifyTail_spec {Φ : (Nat → Bool) → Prop} {s0 u : Solver} {levelAft
       obtain ⟨hV', hB⟩ := hVC.vb.backtrack_lt hL
       obtain ⟨n1, n2, _⟩ := backtrack_np_refs y L
       refine Or.inr (Or.inr ⟨⟨hV', hB.prop, fun v b hb => by unfold abit abits; rw [hB.bits]; exact hVC.clean v b hb,
-        by rw [n2]; exact hVC.clauseEmpty, hVC.marks.congr hB.marks (backtrack_vars _ _)⟩, by rw [n1]; exact hny, ?_,
+        by rw [n2]; exact hVC.clauseEmpty, hVC.marks.congr hB.marks (backtrack_vars _ _),
+        by rw [anaSide_analyzed (backtrack_anaSide _ _)]; exact hVC.anaEmpty⟩, by rw [n1]; exact hny, ?_,
         fun r hr hne => (liveRef_congr hB.arena r).mpr (hFy.2.1 r hr hne)⟩)
       unfold refsL; rw [hB.arena]; exact hry
 

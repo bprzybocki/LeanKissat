@@ -65,6 +65,8 @@ structure BBI (Φ : (Nat → Bool) → Prop) (S x : Solver) : Prop where
   /-- the levels and reasons of the variables assigned in `S` are kept -/
   lkeep : ∀ v, asgF S.asg v = true → x.asg.aLevel.get! v = S.asg.aLevel.get! v
   rkeep : ∀ v, asgF S.asg v = true → x.asg.aReason.get! v = S.asg.aReason.get! v
+  /-- the analyzed stack is empty outside `backbone_analyze` -/
+  aempty : x.analyzed.size = 0
 
 section
 variable {Φ : (Nat → Bool) → Prop} {S x : Solver}
@@ -156,12 +158,12 @@ theorem BBI.isFalse (h : BBI Φ S x) (_hc : S.Core) (l : Lit) : x.IsFalse l ↔ 
       exact ⟨fun e => Or.inr e, fun e => e.elim (fun e => absurd e hn) id⟩
 
 /-- The root state is the temporary state with an empty trail. -/
-theorem BBI.init (hT : S.trailL = []) (hp : S.propagate = 0) (hcl : ∀ i b, AnaBit b → S.abit i b = false) :
-    BBI Φ S S := by
+theorem BBI.init (hT : S.trailL = []) (hp : S.propagate = 0) (hcl : ∀ i b, AnaBit b → S.abit i b = false)
+    (ha : S.analyzed.size = 0) : BBI Φ S S := by
   refine ⟨rfl, fun j => ?_, rfl, rfl, rfl, rfl, fun _ => rfl, hcl, rfl, rfl, by rw [hT]; exact List.nodup_nil,
     fun y hy => by rw [hT] at hy; simp at hy, fun y hy => by rw [hT] at hy; simp at hy,
     fun y hy => by rw [hT] at hy; simp at hy, fun i y hy => by rw [hT] at hy; simp at hy, by rw [hp]; exact Nat.zero_le _,
-    fun _ _ => rfl, fun _ _ => rfl⟩
+    fun _ _ => rfl, fun _ _ => rfl, ha⟩
   unfold ovl; rw [hT]; simp
 
 theorem backboneAssign_trailL (x : Solver) (y : Lit) (r : UInt32) :
@@ -192,7 +194,7 @@ theorem BBI.assign (h : BBI Φ S x) (hc : S.Core) (hrs : S.ReasonSizes) {y : Lit
   have eT := backboneAssign_trailL x y r
   refine ⟨(backboneAssign_strip x y r).trans h.strip, fun j => ?_, ?_, ?_, ?_, h.bsize, h.bbin, h.bclean, h.act,
     h.fx, ?_,
-    fun z hz => ?_, fun z hz => ?_, fun z hz => ?_, fun i z hz => ?_, ?_, fun v hv => ?_, fun v hv => ?_⟩
+    fun z hz => ?_, fun z hz => ?_, fun z hz => ?_, fun i z hz => ?_, ?_, fun v hv => ?_, fun v hv => ?_, h.aempty⟩
   · rw [eT]
     show ((x.asg.values.set! y.toNat VAL_TRUE).set! (NOT y).toNat VAL_FALSE).get! j = _
     unfold ovl
@@ -430,14 +432,15 @@ theorem bbPropLoop_spec (hS : SearchInv Φ S) {lit : Lit} (stopEarly : Bool) :
 
 /-- Changing only scratch fields keeps the invariant. -/
 theorem BBI.of_strip (h : BBI Φ S x) {x' : Solver} (hs : stripBB x' = stripBB x) (ha : x'.asg = x.asg)
-    (hf : x'.flags = x.flags) (hp : x'.propagate = x.propagate) : BBI Φ S x' := by
+    (hf : x'.flags = x.flags) (hp : x'.propagate = x.propagate)
+    (han : x'.analyzed.size = x.analyzed.size := by first | rfl | assumption) : BBI Φ S x' := by
   have eT : x'.trailL = x.trailL := by unfold trailL; rw [ha]
   refine ⟨hs.trans h.strip, fun j => by rw [ha, eT]; exact h.vals j, by rw [ha]; exact h.vsize,
     by rw [ha]; exact h.lsize, by rw [ha]; exact h.rsize, by rw [ha]; exact h.bsize, fun i => by unfold abit abits; rw [ha]; exact h.bbin i,
     fun i b hb => by unfold abit abits; rw [ha]; exact h.bclean i b hb, by rw [hf]; exact h.act,
     by rw [hf]; exact h.fx, by rw [eT]; exact h.nodup, by rw [eT]; exact h.valid, by rw [eT]; exact h.unas,
     by rw [eT]; exact h.nv, fun i y hy => ?_, by rw [hp, eT]; exact h.prop, by rw [ha]; exact h.lkeep,
-    by rw [ha]; exact h.rkeep⟩
+    by rw [ha]; exact h.rkeep, by rw [han]; exact h.aempty⟩
   rw [eT] at hy ⊢; rw [ha]; exact h.rsn i y hy
 
 /-- The conflict found by the backbone propagation: the binary clause `[c0, c1]` of `S` with both
@@ -517,7 +520,7 @@ theorem bbPropagate_spec (hS : SearchInv Φ S) {x : Solver} (hx : BBI Φ S x) :
   dsimp only at g1 hU g3 g4 ⊢
   have hy : BBI Φ S { y with propagate := i } :=
     ⟨g1.strip, g1.vals, g1.vsize, g1.lsize, g1.rsize, g1.bsize, g1.bbin, g1.bclean, g1.act, g1.fx, g1.nodup, g1.valid,
-      g1.unas, g1.nv, g1.rsn, g3, g1.lkeep, g1.rkeep⟩
+      g1.unas, g1.nv, g1.rsn, g3, g1.lkeep, g1.rkeep, g1.aempty⟩
   exact ⟨hy.of_strip rfl rfl rfl rfl, ⟨U, hU⟩, fun e => g4 e⟩
 
 /-! ### The analysis of a backbone conflict -/
@@ -656,7 +659,7 @@ theorem bbAnalyzeLoop_spec (hS : SearchInv Φ S) {x0 : Solver} (hx0 : BBI Φ S x
           conv => lhs; rw [hI.asg]
           rfl
         refine ⟨⟨eS.trans (hI.strip.trans hx0.strip), fun j => ?_, ?_, ?_, ?_, ?_, fun i => ?_, fun i c hc => ?_,
-          ?_, ?_, ?_, ?_, ?_, ?_, fun i y hy => ?_, ?_, ?_, ?_⟩, by rw [eA], by rw [a1.propagate, hI.propagate], ?_, hrT'⟩
+          ?_, ?_, ?_, ?_, ?_, ?_, fun i y hy => ?_, ?_, ?_, ?_, resetOnlyAnalyzed_size x⟩, by rw [eA], by rw [a1.propagate, hI.propagate], ?_, hrT'⟩
         all_goals first
           | (have eT : x.resetOnlyAnalyzedLiterals.trailL = x0.trailL := by unfold trailL; rw [eA]
              first
@@ -882,7 +885,7 @@ theorem BBI.backtrack (hS : SearchInv Φ S) (h : BBI Φ S x) {saved : Nat} (hs :
   obtain ⟨u1, u2⟩ := unassignFrom_spec x.asg.trail x.asg.values saved
   refine ⟨rfl |>.trans h.strip, fun j => ?_, ?_, h.lsize, h.rsize, h.bsize, h.bbin, h.bclean, h.act, h.fx, ?_,
     fun y hy => ?_, fun y hy => ?_, fun y hy => ?_, fun i y hy => ?_,
-    by rw [eT]; show saved ≤ _; simp; omega, h.lkeep, h.rkeep⟩
+    by rw [eT]; show saved ≤ _; simp; omega, h.lkeep, h.rkeep, h.aempty⟩
   · rw [eT]
     show (unassignFrom x.asg.values x.asg.trail saved).get! j = _
     rw [u2 j]

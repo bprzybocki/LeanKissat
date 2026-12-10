@@ -80,6 +80,9 @@ theorem clearByList (s : Solver) (v : U32Vec) (b : UInt8) (hb : AnaBit b)
     obtain ⟨j, hj, hji⟩ := U32Vec.mem_view_pos _ _ (hv i h1)
     exact h2 j (Nat.zero_le _) hj hji
 
+theorem resetOnlyAnalyzed_size (s : Solver) : s.resetOnlyAnalyzedLiterals.analyzed.size = 0 := by
+  simp [resetOnlyAnalyzedLiterals, U32Vec.clear, U32Vec.size_shrink]
+
 theorem resetOnlyAnalyzed_spec (s : Solver) (hl : Listed s) :
     AF s.resetOnlyAnalyzedLiterals s ∧ (∀ i, s.resetOnlyAnalyzedLiterals.isAnalyzed i = false) ∧
     (∀ i c, c ≠ ABits.analyzed → AnaBit c → s.resetOnlyAnalyzedLiterals.abit i c = s.abit i c) ∧
@@ -265,8 +268,8 @@ theorem bumpAnalyzed_frame (s : Solver) :
     AF s.bumpAnalyzedP { s with queue := s.bumpAnalyzedP.queue, scores := s.bumpAnalyzedP.scores } ∧ anaSide s.bumpAnalyzedP = anaSide s ∧ (∀ i b, s.bumpAnalyzedP.abit i b = s.abit i b) ∧
     Same s.bumpAnalyzedP s := by
   rcases bumpAnalyzed_cases s with ⟨q, e⟩ | ⟨h, f, e⟩
-  · rw [e]; exact ⟨af_rfl, rfl, fun _ _ => rfl, ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩⟩
-  · rw [e]; exact ⟨af_rfl, rfl, fun _ _ => rfl, ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩⟩
+  · rw [e]; exact ⟨af_rfl, rfl, fun _ _ => rfl, ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩⟩
+  · rw [e]; exact ⟨af_rfl, rfl, fun _ _ => rfl, ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩⟩
 
 theorem finishAnalysis_spec (s : Solver) (hl : Listed s) :
     AF s.finishAnalysisP { s with queue := s.finishAnalysisP.queue, scores := s.finishAnalysisP.scores } ∧ (∀ i, s.finishAnalysisP.isAnalyzed i = false) ∧
@@ -748,6 +751,7 @@ structure AStepPre (Φ : (Nat → Bool) → Prop) (s : Solver) (c : CRef) : Prop
   ll : LLOK s
   levelsEmpty : s.levels.size = 0
   shrinkEmpty : s.shrinkable.size = 0
+  anaEmpty : s.analyzed.size = 0
 
 /-- The search invariants after a successful analysis. -/
 structure CleanOut (Φ : (Nat → Bool) → Prop) (s0 t : Solver) : Prop where
@@ -765,6 +769,7 @@ structure CleanOut (Φ : (Nat → Bool) → Prop) (s0 t : Solver) : Prop where
   stable : t.stable = s0.stable
   levelsEmpty : t.levels.size = 0
   shrinkEmpty : t.shrinkable.size = 0
+  anaEmpty : t.analyzed.size = 0
 
 theorem finish_flags (s : Solver) :
     s.finishAnalysisP.overflowed = s.overflowed ∧ s.finishAnalysisP.outOfResources = s.outOfResources := by
@@ -788,11 +793,18 @@ theorem finish_flags (s : Solver) :
 theorem listed_of_clean {s : Solver} (h : ∀ i b, AnaBit b → s.abit i b = false) : Listed s := by
   intro b hb i hi; rw [h i b hb] at hi; exact absurd hi (by simp)
 
+/-- `kissat_reset_only_analyzed_literals` empties the analyzed stack. -/
+theorem finishAnalysisP_anaEmpty (s : Solver) : s.finishAnalysisP.analyzed.size = 0 := by
+  unfold finishAnalysisP
+  split
+  · simp [resetOnlyAnalyzedLiterals, U32Vec.clear, U32Vec.size_shrink]
+  · rename_i h; simpa using h
+
 /-- The finishing step turns an analysis result into a clean state. -/
 theorem finish_clean {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (h : AOut Φ s0 t) : CleanOut Φ s0 t.finishAnalysisP := by
   obtain ⟨f1, f2, f3, f4, f5, f6⟩ := finishAnalysis_spec t h.listed
   generalize hm : ({ t with queue := t.finishAnalysisP.queue, scores := t.finishAnalysisP.scores } : Solver) = m at f1
-  have hS : Same m t := by rw [← hm]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  have hS : Same m t := by rw [← hm]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   have hflg : Flg m = Flg t := by rw [← hm]; rfl
   have hmk : m.marks = t.marks := by rw [← hm]
   have hll : m.lastLearned = t.lastLearned := by rw [← hm]
@@ -806,7 +818,7 @@ theorem finish_clean {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (h : AOut Φ
     fun r hr => by rw [f1.refsL, hrf]; exact h.refs r hr, fun ha => ActInv.of_key f1.actKey (hact (h.act ha)),
     fun hx => XInv.of_af f1 ((h.x hx).congr (s := t) hS.arena hS.watches (by rw [← hm])),
     f1.stable.trans ((show m.stable = t.stable by rw [← hm]).trans h.stable),
-    by rw [show t.finishAnalysisP.levels = t.levels from congrArg (fun x => x.2.2.2.2.1) f5]; exact h.levelsEmpty, by rw [show t.finishAnalysisP.shrinkable = t.shrinkable from congrArg (fun x => x.2.2.1) f5]; exact h.shrinkEmpty⟩
+    by rw [show t.finishAnalysisP.levels = t.levels from congrArg (fun x => x.2.2.2.2.1) f5]; exact h.levelsEmpty, by rw [show t.finishAnalysisP.shrinkable = t.shrinkable from congrArg (fun x => x.2.2.1) f5]; exact h.shrinkEmpty, finishAnalysisP_anaEmpty t⟩
   · unfold InvS; rw [f1.invSAt, f6, hS.invSAt]
     exact h.invS c ((hS.inDB c).mp ((f1.inDB c).mp hc))
   · by_cases e : b = ABits.analyzed
@@ -902,7 +914,7 @@ theorem CRel.trans {a b c : Solver} (h1 : CRel a b) (h2 : CRel b c) : CRel a c :
 theorem CRel.cleanOut {Φ : (Nat → Bool) → Prop} {s t u : Solver} (h1 : CRel s t) (h2 : CleanOut Φ t u) : CleanOut Φ s u :=
   ⟨h2.inv, h2.invS, h2.clean, h2.clauseEmpty, h2.incons.trans h1.incons, h1.mono.trans h2.mono,
    h2.marks.trans h1.marks, fun h => h2.ll (h1.ll h), fun r hr => h2.refs r (h1.refs r hr), fun h => h2.act (h1.act h),
-   fun h => h2.x (h1.x h), h2.stable.trans h1.stable, h2.levelsEmpty, h2.shrinkEmpty⟩
+   fun h => h2.x (h1.x h), h2.stable.trans h1.stable, h2.levelsEmpty, h2.shrinkEmpty, h2.anaEmpty⟩
 
 theorem AF.crel {t s : Solver} (h : AF t s) : CRel s t :=
   ⟨h.flg, h.irrMono, h.marks, fun hl => hl.congr h.ll h.refsL, fun r hr => by rw [h.refsL]; exact hr,
@@ -963,7 +975,7 @@ theorem otfs_finish {Φ : (Nat → Bool) → Prop} {s3 t : Solver} {c : CRef} {L
     rw [show t7.finishAnalysisP.shrinkable = t7.shrinkable from congrArg (fun x => x.2.2.1) f5, anaSide_shrinkable a7ana, r7]
     exact hse
   generalize hm : ({ t7 with queue := t7.finishAnalysisP.queue, scores := t7.finishAnalysisP.scores } : Solver) = m at f1
-  have hS : Same m t7 := by rw [← hm]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  have hS : Same m t7 := by rw [← hm]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   have hmc : m.conflictLit0 = t7.conflictLit0 ∧ m.conflictLit1 = t7.conflictLit1 := by rw [← hm]; exact ⟨rfl, rfl⟩
   -- the invariants for `t7`, `m` and the result
   have hinv7 := A7.sinvA N.inv
@@ -997,7 +1009,7 @@ theorem otfs_finish {Φ : (Nat → Bool) → Prop} {s3 t : Solver} {c : CRef} {L
   refine ⟨⟨⟨hinvu, f1.staleOK (hS.staleOK hst7), f1.staleC hcfm hstpm, f1.conflictOK hcfm,
     ⟨_, hfr2, fun d hd => ?_⟩, by rw [f1.level, hS.level, A7.level]; exact hlt,
     by rw [f1.watching, show m.watching = t7.watching by rw [← hm], A7.watching]; exact hw⟩,
-    fun i b hb => ?_, ?_, hmk.congr hcr.marks (Flg.vars hcr.incons), hcr.ll hll, hlv7, hsh7⟩, hcr⟩
+    fun i b hb => ?_, ?_, hmk.congr hcr.marks (Flg.vars hcr.incons), hcr.ll hll, hlv7, hsh7, finishAnalysisP_anaEmpty t7⟩, hcr⟩
   · rw [← hfr1, show t7.finishAnalysisP.framesL = t.framesL by unfold framesL; rw [f1.frameTrail, hS.frameTrail, A7.frameTrail],
       f1.invSAt, hS.invSAt, A7.invSAt]
     exact N.invP d ((A7.inDB d).mp ((hS.inDB d).mp ((f1.inDB d).mp hd)))
@@ -1164,7 +1176,7 @@ namespace Solver
 open Arena
 
 theorem modifyAverages_quiet (s : Solver) (f : Averages → Averages) : Quiet (s.modifyAverages f) s :=
-  ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, ⟨rfl, rfl, rfl, rfl⟩⟩
+  ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, ⟨rfl, rfl, rfl, rfl⟩⟩
 
 theorem Quiet.astepPre {Φ : (Nat → Bool) → Prop} {s t : Solver} {c : CRef} (h : AStepPre Φ s c) (hq : Quiet t s)
     (hc01 : t.conflictLit0 = s.conflictLit0 ∧ t.conflictLit1 = s.conflictLit1) : AStepPre Φ t c := by
@@ -1190,7 +1202,7 @@ theorem Quiet.astepPre {Φ : (Nat → Bool) → Prop} {s t : Solver} {c : CRef} 
   refine ⟨⟨hS.sinvA hcp.inv, hS.staleOK hcp.stale, hcp.stp.same hS.same' hc01, hconf, ⟨P, ?_, fun d hd => ?_⟩, by rw [hS.level]; exact hcp.levelLt, by rw [hw]; exact hcp.watching⟩,
     fun i b hb => by rw [hq.abit]; exact h.clean i b hb, by rw [hq.clause]; exact h.clauseEmpty,
     h.marks.congr hq.marks hS.vars, h.ll.congr hq.ll (by unfold refsL; rw [hS.arena]),
-    by rw [hS.levels]; exact h.levelsEmpty, by rw [hS.shrinkable]; exact h.shrinkEmpty⟩
+    by rw [hS.levels]; exact h.levelsEmpty, by rw [hS.shrinkable]; exact h.shrinkEmpty, by rw [hS.analyzed]; exact h.anaEmpty⟩
   · rw [show t.framesL = s.framesL by unfold framesL; rw [hS.frameTrail]]; exact hPle
   · rw [invSAt_congr hS.asg hS.frameTrail]; exact hPinv d ((hS.inDB d).mp hd)
 

@@ -88,6 +88,9 @@ structure Same (t s : Solver) : Prop where
   frameUsed : t.frameUsed = s.frameUsed
   levels : t.levels = s.levels
   shrinkable : t.shrinkable = s.shrinkable
+  /-- only the size of the analyzed stack matters (it is empty between analyses); the backbone
+    analysis clears it without restoring the old buffer -/
+  analyzed : t.analyzed.size = s.analyzed.size
 
 section Congr
 variable {t s : Solver}
@@ -645,7 +648,7 @@ theorem spTail_none {Φ : (Nat → Bool) → Prop} (saved : Nat) (s : Solver) (h
     ∀ c, t.InDB c → t.InvS c := by
   intro t
   generalize hs4 : s.updateSearchPropagationStatistics saved = s4
-  have h4 : SameX s4 s := by rw [← hs4]; exact ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl⟩
+  have h4 : SameX s4 s := by rw [← hs4]; exact ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl⟩
   have ht : t = s4.updateConflictsAndTrail none true true := by
     simp only [t, spTail, hs4, Option.isSome_none, Bool.false_and, Bool.false_eq_true, ite_false]
   have hs4i := h4.same.sinv hs
@@ -682,7 +685,7 @@ theorem SameX.trans {a b c : Solver} (h1 : SameX a b) (h2 : SameX b c) : SameX a
     h1.same.vars.trans h2.same.vars, h1.same.level.trans h2.same.level,
     h1.same.frameTrail.trans h2.same.frameTrail, h1.same.propagate.trans h2.same.propagate,
     h1.same.options.trans h2.same.options, h1.same.frameDecision.trans h2.same.frameDecision, h1.same.frameUsed.trans h2.same.frameUsed,
-    h1.same.levels.trans h2.same.levels, h1.same.shrinkable.trans h2.same.shrinkable⟩, h1.importLit.trans h2.importLit, h1.c0.trans h2.c0,
+    h1.same.levels.trans h2.same.levels, h1.same.shrinkable.trans h2.same.shrinkable, h1.same.analyzed.trans h2.same.analyzed⟩, h1.importLit.trans h2.importLit, h1.c0.trans h2.c0,
     h1.c1.trans h2.c1⟩
 
 theorem uct_some (u : Solver) (c : CRef) :
@@ -693,17 +696,17 @@ theorem uct_some (u : Solver) (c : CRef) :
   simp only [ite_true]
   split
   · rename_i h
-    refine ⟨⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl⟩, fun _ => rfl⟩
+    refine ⟨⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl⟩, fun _ => rfl⟩
   · rename_i h
-    refine ⟨⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl⟩, fun h' => ?_⟩
+    refine ⟨⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl⟩, fun h' => ?_⟩
     exfalso; apply h; simpa using h'
 
 theorem randec_same (u : Solver) (b : Bool) :
     SameX (if b then { u with randec := u.randec - 1 } else u) u ∧
     (if b then { u with randec := u.randec - 1 } else u).inconsistent = u.inconsistent := by
   split
-  · exact ⟨⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl⟩, rfl⟩
-  · exact ⟨⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl⟩, rfl⟩
+  · exact ⟨⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl⟩, rfl⟩
+  · exact ⟨⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl⟩, rfl⟩
 
 theorem spTail_some {Φ : (Nat → Bool) → Prop} (saved : Nat) (s : Solver) (c : CRef) (hs : SInv Φ s)
     (hc : ConflictOK s s c) (h1 : 1 ≤ s.propagate) (h2 : s.propagate ≤ s.trailL.length)
@@ -715,7 +718,7 @@ theorem spTail_some {Φ : (Nat → Bool) → Prop} (saved : Nat) (s : Solver) (c
     (t.level = 0 → t.inconsistent = true) ∧ t.propagate = s.propagate := by
   intro t
   generalize hs4 : s.updateSearchPropagationStatistics saved = s4
-  have h4 : SameX s4 s := by rw [← hs4]; exact ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl⟩
+  have h4 : SameX s4 s := by rw [← hs4]; exact ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl⟩
   generalize hs5 : s4.updateConflictsAndTrail (some c) true true = s5
   obtain ⟨h5, hinc5⟩ := uct_some s4 c
   rw [hs5] at h5 hinc5
@@ -745,7 +748,7 @@ theorem searchPropagate_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : S
     SPOut Φ s s.searchPropagate.1 s.searchPropagate.2 := by
   rw [searchPropagate_eq]
   have hs1 : SInv Φ { s with ticks := 0 } :=
-    Same.sinv (t := { s with ticks := 0 }) (s := s) ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ hs
+    Same.sinv (t := { s with ticks := 0 }) (s := s) ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ hs
   have L := searchPropagateLoop_spec (Φ := Φ) s.vars.toNat { s with ticks := 0 } s.propagate hs1 rfl
     (Nat.le_refl _) hs.levelOK.propLe hinv
   have hdbT : DBRel s ({ s with ticks := 0 } : Solver) :=
@@ -874,7 +877,7 @@ theorem searchPropagate_lvlExact {Φ : (Nat → Bool) → Prop} {s : Solver} (hs
     (hinv : ∀ c, s.InDB c → s.InvS c) (hE : LvlExact s) : LvlExact s.searchPropagate.1 := by
   rw [searchPropagate_eq]
   have hs1 : SInv Φ { s with ticks := 0 } :=
-    Same.sinv (t := { s with ticks := 0 }) (s := s) ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ hs
+    Same.sinv (t := { s with ticks := 0 }) (s := s) ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ hs
   have hL0 : LvlGe ({ s with ticks := 0 } : Solver) s.propagate s.level.toNat := by
     intro p l hp hl
     have := hE p l hl
@@ -1057,7 +1060,7 @@ theorem searchPropagate_levels {Φ : (Nat → Bool) → Prop} {s : Solver} (hs :
     (hinv : ∀ c, s.InDB c → s.InvS c) : s.searchPropagate.1.levels = s.levels := by
   rw [searchPropagate_eq]
   have L := searchPropagateLoop_spec (Φ := Φ) s.vars.toNat { s with ticks := 0 } s.propagate
-    (Same.sinv (t := { s with ticks := 0 }) (s := s) ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ hs) rfl
+    (Same.sinv (t := { s with ticks := 0 }) (s := s) ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ hs) rfl
     (Nat.le_refl _) hs.levelOK.propLe hinv
   generalize searchPropagateLoop s.vars.toNat { s with ticks := 0 } s.propagate = r at L ⊢
   obtain ⟨s2, conflict, i⟩ := r
@@ -1071,7 +1074,7 @@ theorem searchPropagate_shrinkable {Φ : (Nat → Bool) → Prop} {s : Solver} (
     (hinv : ∀ c, s.InDB c → s.InvS c) : s.searchPropagate.1.shrinkable = s.shrinkable := by
   rw [searchPropagate_eq]
   have L := searchPropagateLoop_spec (Φ := Φ) s.vars.toNat { s with ticks := 0 } s.propagate
-    (Same.sinv (t := { s with ticks := 0 }) (s := s) ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ hs) rfl
+    (Same.sinv (t := { s with ticks := 0 }) (s := s) ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ hs) rfl
     (Nat.le_refl _) hs.levelOK.propLe hinv
   generalize searchPropagateLoop s.vars.toNat { s with ticks := 0 } s.propagate = r at L ⊢
   obtain ⟨s2, conflict, i⟩ := r
@@ -1081,6 +1084,20 @@ theorem searchPropagate_shrinkable {Φ : (Nat → Bool) → Prop} {s : Solver} (
     unfold spTail updateConflictsAndTrail; cases conflict <;> dsimp only <;> repeat' split
     all_goals rfl
   rw [e]; exact hfr.shrinkable
+theorem searchPropagate_analyzed {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInv Φ s)
+    (hinv : ∀ c, s.InDB c → s.InvS c) : s.searchPropagate.1.analyzed = s.analyzed := by
+  rw [searchPropagate_eq]
+  have L := searchPropagateLoop_spec (Φ := Φ) s.vars.toNat { s with ticks := 0 } s.propagate
+    (Same.sinv (t := { s with ticks := 0 }) (s := s) ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ hs) rfl
+    (Nat.le_refl _) hs.levelOK.propLe hinv
+  generalize searchPropagateLoop s.vars.toNat { s with ticks := 0 } s.propagate = r at L ⊢
+  obtain ⟨s2, conflict, i⟩ := r
+  obtain ⟨-, hfr, -⟩ := L
+  rw [searchPropFinish_eq]
+  have e : (spTail s.propagate conflict { s2 with propagate := i }).1.analyzed = s2.analyzed := by
+    unfold spTail updateConflictsAndTrail; cases conflict <;> dsimp only <;> repeat' split
+    all_goals rfl
+  rw [e]; exact hfr.analyzed
 
 theorem searchPropagate_side {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInv Φ s)
     (hinv : ∀ c, s.InDB c → s.InvS c) :
@@ -1090,7 +1107,7 @@ theorem searchPropagate_side {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : S
     (s.searchPropagate.1.inconsistent = true → s.inconsistent = true ∨ s.searchPropagate.1.level = 0) := by
   rw [searchPropagate_eq]
   have L := searchPropagateLoop_spec (Φ := Φ) s.vars.toNat { s with ticks := 0 } s.propagate
-    (Same.sinv (t := { s with ticks := 0 }) (s := s) ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ hs) rfl
+    (Same.sinv (t := { s with ticks := 0 }) (s := s) ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ hs) rfl
     (Nat.le_refl _) hs.levelOK.propLe hinv
   generalize searchPropagateLoop s.vars.toNat { s with ticks := 0 } s.propagate = r at L ⊢
   obtain ⟨s2, conflict, i⟩ := r
@@ -1122,7 +1139,7 @@ theorem searchPropagate_importBits {Φ : (Nat → Bool) → Prop} {s : Solver} (
     (hinv : ∀ c, s.InDB c → s.InvS c) : s.searchPropagate.1.importBits = s.importBits := by
   rw [searchPropagate_eq]
   have L := searchPropagateLoop_spec (Φ := Φ) s.vars.toNat { s with ticks := 0 } s.propagate
-    (Same.sinv (t := { s with ticks := 0 }) (s := s) ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ hs) rfl
+    (Same.sinv (t := { s with ticks := 0 }) (s := s) ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ hs) rfl
     (Nat.le_refl _) hs.levelOK.propLe hinv
   generalize searchPropagateLoop s.vars.toNat { s with ticks := 0 } s.propagate = r at L ⊢
   obtain ⟨s2, conflict, i⟩ := r
@@ -1139,7 +1156,7 @@ theorem searchPropagate_exportMap {Φ : (Nat → Bool) → Prop} {s : Solver} (h
     (hinv : ∀ c, s.InDB c → s.InvS c) : s.searchPropagate.1.exportMap = s.exportMap := by
   rw [searchPropagate_eq]
   have L := searchPropagateLoop_spec (Φ := Φ) s.vars.toNat { s with ticks := 0 } s.propagate
-    (Same.sinv (t := { s with ticks := 0 }) (s := s) ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ hs) rfl
+    (Same.sinv (t := { s with ticks := 0 }) (s := s) ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ hs) rfl
     (Nat.le_refl _) hs.levelOK.propLe hinv
   generalize searchPropagateLoop s.vars.toNat { s with ticks := 0 } s.propagate = r at L ⊢
   obtain ⟨s2, conflict, i⟩ := r
@@ -1163,7 +1180,7 @@ theorem searchPropagate_ext4 {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : S
     s.searchPropagate.1.eliminated = s.eliminated ∧ s.searchPropagate.1.etrail = s.etrail := by
   rw [searchPropagate_eq]
   have L := searchPropagateLoop_spec (Φ := Φ) s.vars.toNat { s with ticks := 0 } s.propagate
-    (Same.sinv (t := { s with ticks := 0 }) (s := s) ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ hs) rfl
+    (Same.sinv (t := { s with ticks := 0 }) (s := s) ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ hs) rfl
     (Nat.le_refl _) hs.levelOK.propLe hinv
   generalize searchPropagateLoop s.vars.toNat { s with ticks := 0 } s.propagate = r at L ⊢
   obtain ⟨s2, conflict, i⟩ := r
@@ -1178,7 +1195,7 @@ theorem searchPropagate_extend {Φ : (Nat → Bool) → Prop} {s : Solver} (hs :
     (hinv : ∀ c, s.InDB c → s.InvS c) : s.searchPropagate.1.extend = s.extend := by
   rw [searchPropagate_eq]
   have L := searchPropagateLoop_spec (Φ := Φ) s.vars.toNat { s with ticks := 0 } s.propagate
-    (Same.sinv (t := { s with ticks := 0 }) (s := s) ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ hs) rfl
+    (Same.sinv (t := { s with ticks := 0 }) (s := s) ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ hs) rfl
     (Nat.le_refl _) hs.levelOK.propLe hinv
   generalize searchPropagateLoop s.vars.toNat { s with ticks := 0 } s.propagate = r at L ⊢
   obtain ⟨s2, conflict, i⟩ := r
@@ -1198,7 +1215,7 @@ theorem searchPropagate_act {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SI
     s.searchPropagate.1.asg.values.size = s.asg.values.size := by
   rw [searchPropagate_eq]
   have L := searchPropagateLoop_spec (Φ := Φ) s.vars.toNat { s with ticks := 0 } s.propagate
-    (Same.sinv (t := { s with ticks := 0 }) (s := s) ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ hs) rfl
+    (Same.sinv (t := { s with ticks := 0 }) (s := s) ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ hs) rfl
     (Nat.le_refl _) hs.levelOK.propLe hinv
   generalize searchPropagateLoop s.vars.toNat { s with ticks := 0 } s.propagate = r at L ⊢
   obtain ⟨s2, conflict, i⟩ := r
@@ -1229,7 +1246,7 @@ theorem searchPropagate_nf {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SIn
     s.searchPropagate.1.lastLearned = s.lastLearned ∧ s.searchPropagate.1.refsL = s.refsL := by
   rw [searchPropagate_eq]
   have L := searchPropagateLoop_spec (Φ := Φ) s.vars.toNat { s with ticks := 0 } s.propagate
-    (Same.sinv (t := { s with ticks := 0 }) (s := s) ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ hs) rfl
+    (Same.sinv (t := { s with ticks := 0 }) (s := s) ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ hs) rfl
     (Nat.le_refl _) hs.levelOK.propLe hinv
   generalize searchPropagateLoop s.vars.toNat { s with ticks := 0 } s.propagate = r at L ⊢
   obtain ⟨s2, conflict, i⟩ := r

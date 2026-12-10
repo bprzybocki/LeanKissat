@@ -146,6 +146,9 @@ theorem markFixedLiteral_levels (s : Solver) (lit : Lit) : (s.markFixedLiteral l
 theorem markFixedLiteral_shrinkable (s : Solver) (lit : Lit) : (s.markFixedLiteral lit).shrinkable = s.shrinkable := by
   simp [markFixedLiteral, deactivateVariable, setVarFlag]
   split <;> rfl
+theorem markFixedLiteral_analyzed (s : Solver) (lit : Lit) : (s.markFixedLiteral lit).analyzed = s.analyzed := by
+  simp [markFixedLiteral, deactivateVariable, setVarFlag]
+  split <;> rfl
 
 theorem markFixedLiteral_frameUsed (s : Solver) (lit : Lit) : (s.markFixedLiteral lit).frameUsed = s.frameUsed := by
   simp [markFixedLiteral, deactivateVariable, setVarFlag]
@@ -159,6 +162,10 @@ theorem assign_shrinkable (s : Solver) (probing : Bool) (level : UInt32) (binary
     (reason : UInt32) : (s.assign probing level binary lit reason).shrinkable = s.shrinkable := by
   unfold Solver.assign
   split <;> simp [markFixedLiteral_shrinkable]
+theorem assign_analyzed (s : Solver) (probing : Bool) (level : UInt32) (binary : Bool) (lit : Lit)
+    (reason : UInt32) : (s.assign probing level binary lit reason).analyzed = s.analyzed := by
+  unfold Solver.assign
+  split <;> simp [markFixedLiteral_analyzed]
 
 theorem assign_frameUsed (s : Solver) (probing : Bool) (level : UInt32) (binary : Bool) (lit : Lit)
     (reason : UInt32) : (s.assign probing level binary lit reason).frameUsed = s.frameUsed := by

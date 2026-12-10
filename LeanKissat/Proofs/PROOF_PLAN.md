@@ -479,12 +479,14 @@ Code changes for provability (behavior-preserving, difftested `--plain`, `--basi
     --vivifytier2=0 --vivifytier3=0 --probeinit=10 --probeint=10` (alone, with `--transitivekeep=0`,
     and with compaction) on instances where a metrics build of C Kissat reports backbone units and
     transitive reductions.
-    Vivification port checks (C asserts, unreachable in practice): the candidate is not garbage
-    and not a reason, `solver->clause` and `solver->analyzed` are empty before the deduction, the
-    deduction loop terminates within its fuel, a learned unit is unassigned, the backtrack level of
-    `vivify_learn_large` is at most the current level, a strengthened clause stays large and a
-    binary strengthening keeps exactly two literals, the reestablished watch level is positive, the
-    sorted literals are the decisions of their levels at the instantiation and its literal becomes
+    Vivification port checks (C asserts): the deduction loop terminates within its fuel, and the
+    instantiation requires `level == SIZE (sorted)` (needs propagation completeness, see A22). The
+    other vivification asserts are proved instead of checked: the candidate is live and not a
+    reason, `solver->clause` and `solver->analyzed` are empty before the deduction (`VC.anaEmpty`;
+    the analyzed stack is empty between analyses, `SearchInv.anaEmpty`), a learned unit is
+    unassigned, the backtrack level of `vivify_learn_large` is at most the current level, a
+    strengthened clause stays large and a binary strengthening keeps exactly two literals, the
+    reestablished watch level is positive, the instantiated literal is false on the top level and
     unassigned after backtracking, and a simplified candidate keeps at least three literals.
     Port refactors (behavior-preserving, difftested): `vivifyReasonBacktrack` is factored out of
     `vivify_clause`, the literal loop of `large_strengthen_after_instantiation` is the recursive

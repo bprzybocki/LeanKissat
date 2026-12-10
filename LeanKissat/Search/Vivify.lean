@@ -317,8 +317,8 @@ termination_by lits.size - i
   derivation used a redundant clause; the deduced clause is in `solver->clause`. -/
 def vivifyDeduce (s : Solver) (cand : Ref) (conflict : Option CRef) (implied : Lit) :
     Solver × Option CRef × Bool :=
-  -- C asserts that `solver->clause` and `solver->analyzed` are empty (checked)
-  if s.clause.size != 0 || s.analyzed.size != 0 then ({ s with notPorted := true }, none, false) else
+  -- C asserts that `solver->clause` and `solver->analyzed` are empty (proved: `VC.clauseEmpty`,
+  -- `VC.anaEmpty`, used by `vivifyDeduce_spec`)
   if implied != INVALID_LIT then
     let notImplied := NOT implied
     let s := s.vivifyAnalyze notImplied

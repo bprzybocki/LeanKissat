@@ -331,7 +331,9 @@ theorem markGarbage_searchInv {Φ : (Nat → Bool) → Prop} {c v : Solver} {sta
     by have e : v.levels = c.levels := by have := congrArg Solver.levels g1; exact this
        rw [e]; exact hSc.levelsEmpty,
     by have e : v.shrinkable = c.shrinkable := by have := congrArg Solver.shrinkable g1; exact this
-       rw [e]; exact hSc.shrinkEmpty⟩
+       rw [e]; exact hSc.shrinkEmpty,
+    by have e : v.analyzed = c.analyzed := by have := congrArg Solver.analyzed g1; exact this
+       rw [e]; exact hSc.anaEmpty⟩
 
 /-- The non-compacting sparse collection keeps the search invariants. -/
 theorem collect_false_out {Φ : (Nat → Bool) → Prop} {v : Solver} {start : Ref} {P Q : List Ref}
@@ -363,7 +365,7 @@ theorem collect_false_out {Φ : (Nat → Bool) → Prop} {v : Solver} {start : R
         (fun d hd x hx => hC.dbMem hpv hd hx)
     refine ⟨hinc, Or.inr ⟨⟨f1, f2, fun i b hb => ?_, ?_, hinc, ?_, ?_,
       hSv.marks.congr hC.marks hC.vars, hll, hactF, hC.xinv hpv hSv.x hst,
-      by rw [hC.levels]; exact hSv.levelsEmpty, by rw [hC.shrinkable]; exact hSv.shrinkEmpty⟩, IMono.of f3 hC.flg, hC.act, hC.fx, hC.vars, by rw [hC.asg], hC.fq.1, hC.fq.2.1, hC.fq.2.2,
+      by rw [hC.levels]; exact hSv.levelsEmpty, by rw [hC.shrinkable]; exact hSv.shrinkEmpty, by rw [hC.analyzed]; exact hSv.anaEmpty⟩, IMono.of f3 hC.flg, hC.act, hC.fx, hC.vars, by rw [hC.asg], hC.fq.1, hC.fq.2.1, hC.fq.2.2,
       N, hC.refs, hC.shr⟩⟩
     · rw [hC.bits i b hb]; exact hSv.clean i b hb
     · rw [hC.clause]; exact hSv.clauseEmpty
@@ -385,7 +387,7 @@ theorem flushAndMark_fr {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInv �
 
 theorem ColPre.setFr {Φ : (Nat → Bool) → Prop} {u : Solver} {start : Ref} {P Q : List Ref} (h : ColPre Φ u start P Q)
     (v : Ref) : ColPre Φ { u with firstReducible := v } start P Q :=
-  ⟨(show Same { u with firstReducible := v } u from ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩).sinv h.sinv,
+  ⟨(show Same { u with firstReducible := v } u from ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩).sinv h.sinv,
     h.invS, h.prop, h.lp, h.refs, h.lq, h.rb, h.empty, h.uf⟩
 
 theorem IMono.setFr (s : Solver) (v : Ref) : IMono s { s with firstReducible := v } :=

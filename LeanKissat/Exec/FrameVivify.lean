@@ -198,8 +198,6 @@ theorem vivifyDeduce_sk (s : Solver) (cand : Ref) (c : Option CRef) (implied : L
     SKey (s.vivifyDeduce cand c implied).1 = SKey s := by
   unfold vivifyDeduce
   split
-  · rfl
-  split
   · exact vivifyDeduceLoop_sk _ _ _ _ _
   dsimp only
   have h := vivifyDeduceStart_sk (s.crefLits (c.getD (.large cand))) 0 true s

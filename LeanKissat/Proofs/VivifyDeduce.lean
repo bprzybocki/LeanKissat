@@ -100,33 +100,29 @@ theorem vivifyDeduce_levels (s : Solver) (cand : Ref) (c : Option CRef) (implied
   unfold vivifyDeduce
   dsimp only
   split
-  · rfl
-  · split
-    · rw [vivifyDeduceLoop_levels]; rfl
-    · have hS := vivifyDeduceStart_levels (s.crefLits (c.getD (.large cand))) 0 true s
-      generalize vivifyDeduceStart _ 0 true s = R at hS ⊢
-      obtain ⟨r, b⟩ := R
-      dsimp only at hS ⊢
-      split
-      · split <;> (try split) <;> simp_all [recomputeAndPromote_levels]
-      · rw [vivifyDeduceLoop_levels]
-        split <;> (try split) <;> simp_all [recomputeAndPromote_levels]
+  · rw [vivifyDeduceLoop_levels]; rfl
+  · have hS := vivifyDeduceStart_levels (s.crefLits (c.getD (.large cand))) 0 true s
+    generalize vivifyDeduceStart _ 0 true s = R at hS ⊢
+    obtain ⟨r, b⟩ := R
+    dsimp only at hS ⊢
+    split
+    · split <;> (try split) <;> simp_all [recomputeAndPromote_levels]
+    · rw [vivifyDeduceLoop_levels]
+      split <;> (try split) <;> simp_all [recomputeAndPromote_levels]
 theorem vivifyDeduce_shrinkable (s : Solver) (cand : Ref) (c : Option CRef) (implied : Lit) :
     (s.vivifyDeduce cand c implied).1.shrinkable = s.shrinkable := by
   unfold vivifyDeduce
   dsimp only
   split
-  · rfl
-  · split
-    · rw [vivifyDeduceLoop_shrinkable]; rfl
-    · have hS := vivifyDeduceStart_shrinkable (s.crefLits (c.getD (.large cand))) 0 true s
-      generalize vivifyDeduceStart _ 0 true s = R at hS ⊢
-      obtain ⟨r, b⟩ := R
-      dsimp only at hS ⊢
-      split
-      · split <;> (try split) <;> simp_all [recomputeAndPromote_shrinkable]
-      · rw [vivifyDeduceLoop_shrinkable]
-        split <;> (try split) <;> simp_all [recomputeAndPromote_shrinkable]
+  · rw [vivifyDeduceLoop_shrinkable]; rfl
+  · have hS := vivifyDeduceStart_shrinkable (s.crefLits (c.getD (.large cand))) 0 true s
+    generalize vivifyDeduceStart _ 0 true s = R at hS ⊢
+    obtain ⟨r, b⟩ := R
+    dsimp only at hS ⊢
+    split
+    · split <;> (try split) <;> simp_all [recomputeAndPromote_shrinkable]
+    · rw [vivifyDeduceLoop_shrinkable]
+      split <;> (try split) <;> simp_all [recomputeAndPromote_shrinkable]
 
 
 /-! ### Transfer of the invariant -/
@@ -209,7 +205,7 @@ theorem VB.of_same {Φ : (Nat → Bool) → Prop} {s0 t u : Solver} (h : VB Φ s
 
 theorem VB.of_marks {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (h : VB Φ s0 t) (m : ByteArray) :
     VB Φ s0 { t with marks := m } :=
-  h.of_same ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, fun _ h => h, rfl, rfl⟩
+  h.of_same ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, fun _ h => h, rfl, rfl⟩
 
 theorem vivifyAnalyze_af (s : Solver) (lit : Lit) : AF (s.vivifyAnalyze lit) s :=
   AF.trans_left (setABit_af s (IDX lit) ABits.analyzed true (by decide)) af_rfl
@@ -964,16 +960,12 @@ theorem vivifyDeduce_spec {Φ : (Nat → Bool) → Prop} {s0 s : Solver} (hV : V
       ∀ y ∈ (s.crefLits (conflict.getD (.large cand))).toList, s.IsFalse y ∧ s.lvl y ≤ V)
     (hconf : ∀ c, conflict = some c → ConflictOK s s c ∧ c ≠ .large cand)
     (hndS : implied = INVALID_LIT → ((s.crefLits (conflict.getD (.large cand))).toList.map IDX).Nodup)
-    (hnr : ∀ l, s.IsTrue l → 0 < s.lvl l → s.binOf l = false → s.reasonOf l ≠ cand) :
+    (hnr : ∀ l, s.IsTrue l → 0 < s.lvl l → s.binOf l = false → s.reasonOf l ≠ cand)
+    (hc0 : s.clause.size = 0) (ha0 : s.analyzed.size = 0) :
     DOK s V cand conflict implied (s.vivifyDeduce cand conflict implied) := by
   have hs := hV.inv
   have hc := hs.core
   unfold vivifyDeduce
-  by_cases hchk : (s.clause.size != 0 || s.analyzed.size != 0) = true
-  · rw [ite_eq_left hchk]; exact Or.inl rfl
-  rw [ite_eq_right hchk]
-  simp only [Bool.or_eq_true, bne_iff_ne, ne_eq, not_or, Decidable.not_not] at hchk
-  obtain ⟨hc0, ha0⟩ := hchk
   have ev : s.analyzed.view = [] := List.eq_nil_of_length_eq_zero (by simp [ha0])
   have evc : s.clause.view = [] := List.eq_nil_of_length_eq_zero (by simp [hc0])
   have hA0 : ANA s := fun v hv => by unfold isAnalyzed at hv; rw [hcl v] at hv; exact absurd hv (by simp)

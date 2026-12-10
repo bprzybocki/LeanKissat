@@ -53,24 +53,27 @@ theorem internalAssume_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (h : Sea
   have xshv := assign_shrinkable (({ s with level := s.level + 1 } : Solver).pushFrame lit)
     (({ s with level := s.level + 1 } : Solver).pushFrame lit).probing ({ s with level := s.level + 1 } : Solver).level
     false lit DECISION_REASON
+  have xanv := assign_analyzed (({ s with level := s.level + 1 } : Solver).pushFrame lit)
+    (({ s with level := s.level + 1 } : Solver).pushFrame lit).probing ({ s with level := s.level + 1 } : Solver).level
+    false lit DECISION_REASON
   generalize (({ s with level := s.level + 1 } : Solver).pushFrame lit).assign
       (({ s with level := s.level + 1 } : Solver).pushFrame lit).probing
-      ({ s with level := s.level + 1 } : Solver).level false lit DECISION_REASON = t at p1 p2' p3 p4 p5 p6 p7 p8 p9 p10 xm xl xa xw xli hact xst xlv xshv
+      ({ s with level := s.level + 1 } : Solver).level false lit DECISION_REASON = t at p1 p2' p3 p4 p5 p6 p7 p8 p9 p10 xm xl xa xw xli hact xst xlv xshv xanv
   have p2 : ∀ c, t.InDB c → t.InvS c := fun c hc => by unfold InvS; rw [p9]; exact p2' c hc
   refine ⟨⟨p1, p2, clean_of_bits p4 h.clean, by rw [p6]; exact h.clauseEmpty,
     fun e => h.incons (by rw [← Flg.inconsistent p7]; exact e), by rw [Flg.watching p7]; exact h.watching,
     h.imp.flg p7, h.marks.congr xm (Flg.vars p7), h.ll.congr xl
-      (by unfold refsL; rw [xa]), ?_, h.x.congr (s := s) xa xw xli, by rw [xlv]; exact h.levelsEmpty, by rw [xshv]; exact h.shrinkEmpty⟩, IMono.of p3 p7, p8, p5, Flg.inconsistent p7,
+      (by unfold refsL; rw [xa]), ?_, h.x.congr (s := s) xa xw xli, by rw [xlv]; exact h.levelsEmpty, by rw [xshv]; exact h.shrinkEmpty, by rw [xanv]; exact h.anaEmpty⟩, IMono.of p3 p7, p8, p5, Flg.inconsistent p7,
     Flg.options p7, xst.trans rfl⟩
   exact hact
 
 /-- `SearchInv` does not depend on the `probing` flag. -/
 theorem SearchInv.setProbing {Φ : (Nat → Bool) → Prop} {s : Solver} (h : SearchInv Φ s) (b : Bool) :
     SearchInv Φ { s with probing := b } :=
-  have hS : Same { s with probing := b } s := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  have hS : Same { s with probing := b } s := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   ⟨hS.sinv h.inv, fun c hc => by unfold InvS; exact h.invS c hc, h.clean, h.clauseEmpty, h.incons, h.watching,
     h.imp, h.marks, h.ll, ActInv.of_key (s := s) (actKey_eq rfl rfl rfl rfl rfl rfl rfl rfl (fun _ => Iff.rfl) rfl rfl) h.act,
-    h.x.congr (s := s) rfl rfl rfl, h.levelsEmpty, h.shrinkEmpty⟩
+    h.x.congr (s := s) rfl rfl rfl, h.levelsEmpty, h.shrinkEmpty, h.anaEmpty⟩
 
 /-- `IrrMono` that also keeps a consistent state consistent. Lucky learns units only, so it keeps
   `first_reducible` (no redundant large clause appears, which the uniform assignment relies on,
@@ -322,7 +325,7 @@ theorem backtrackConflict_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {c : 
     fun e => hinc (by rw [← Flg.inconsistent hflg]; exact e), by rw [Flg.watching hflg]; exact hcp.watching,
     himp.flg hflg, hmk.congr (auxSide_marks bx) (Flg.vars hflg),
     hll.congr (auxSide_ll bx) (by unfold refsL; rw [auxSide_arena bx]), b5.actInv (ukey_of_sides ba bx) hact,
-    hx.congr (auxSide_arena bx) (xSide_watches by') (xSide_li by'), by rw [anaSide_levels ba]; exact hA.levelsEmpty, by rw [anaSide_shrinkable ba]; exact hA.shrinkEmpty⟩,
+    hx.congr (auxSide_arena bx) (xSide_watches by') (xSide_li by'), by rw [anaSide_levels ba]; exact hA.levelsEmpty, by rw [anaSide_shrinkable ba]; exact hA.shrinkEmpty, by rw [anaSide_analyzed ba]; exact hA.anaEmpty⟩,
     IMono.of b5.irrMono hflg, b2, b5.vars,
     Flg.inconsistent hflg, Flg.options hflg, bst⟩
   unfold abit abits; rw [b5.aBits]; exact hA.clean i b hb
@@ -381,7 +384,7 @@ theorem searchPropagate_trailExt {Φ : (Nat → Bool) → Prop} {s : Solver} (hs
     ∃ ext, s.searchPropagate.1.trailL = s.trailL ++ ext := by
   rw [searchPropagate_eq]
   have hs1 : SInv Φ { s with ticks := 0 } :=
-    Same.sinv (t := { s with ticks := 0 }) (s := s) ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ hs
+    Same.sinv (t := { s with ticks := 0 }) (s := s) ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ hs
   have L := searchPropagateLoop_spec (Φ := Φ) s.vars.toNat { s with ticks := 0 } s.propagate hs1 rfl
     (Nat.le_refl _) hs.levelOK.propLe hinv
   generalize searchPropagateLoop s.vars.toNat { s with ticks := 0 } s.propagate = r at L

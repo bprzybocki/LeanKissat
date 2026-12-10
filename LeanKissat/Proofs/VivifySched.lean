@@ -59,7 +59,8 @@ theorem NW.of_lf {Φ : (Nat → Bool) → Prop} {S t u : Solver} (h : NW Φ S t)
     h.marks.congr f7 f12, hll,
     h.act.of_mem hact f1 f12 f9 f10 f11 hfx (lfTuple_ukey hlf) (fun c hc x hx => Or.inl ((hdb c hc).2 x hx)),
     h.cont.trans (IMono.cont ⟨IrrMono.mk' (fun d hd => ?_) (fun l hl => (rootTrue_congr f1 l).mpr hl),
-      IMap.of_flg hF⟩ hcore), fun l hl => hhigh l (by rw [f12] at hl; exact hl), hx⟩
+      IMap.of_flg hF⟩ hcore), fun l hl => hhigh l (by rw [f12] at hl; exact hl), hx,
+    by rw [lf_analyzed hlf]; exact h.anaEmpty⟩
   · have := h.rsizes; unfold ReasonSizes at *; rw [f12, f1, eTr]; exact this
   · obtain ⟨k1, k2, k3, k4⟩ := hbin a b hab
     exact ⟨k1, (eV a).mpr k2, (eV b).mpr k3, k4⟩

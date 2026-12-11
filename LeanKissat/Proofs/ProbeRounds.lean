@@ -55,68 +55,6 @@ theorem BBI.setFlag (h : BBI Φ S x) (idx : UInt32) (l : Lit) (on : Bool) :
   exact ⟨h.strip, h.vals, h.vsize, h.lsize, h.rsize, h.bsize, h.bbin, h.bclean, by rw [ha]; exact h.act,
     by rw [hf]; exact h.fx, h.nodup, h.valid, h.unas, h.nv, h.rsn, h.prop, h.lkeep, h.rkeep, h.aempty⟩
 
-theorem vZero : ∀ v : UInt8, vPos v = false → vNeg v = false → v = 0 := by decide
-
-/-! ### Frames of the temporary steps -/
-
-theorem bbPropLoop_level (se : Bool) (ws : WVec) (lit : Lit) : ∀ (p : Nat) (x : Solver),
-    (backbonePropLoop se ws lit p x).1.level = x.level := by
-  intro p x
-  fun_induction backbonePropLoop se ws lit p x <;> simp_all [backboneAssign]
-
-theorem bbPropagateLoop_level (se : Bool) (bound : Nat) (i : Nat) (x : Solver) :
-    (backbonePropagateLoop se bound i x).1.level = x.level := by
-  rw [backbonePropagateLoop]
-  split
-  · have e : (x.backbonePropagateLiteral se (x.asg.trail.get! i)).1.level = x.level := by
-      unfold backbonePropagateLiteral
-      have := bbPropLoop_level se (x.watchesOf (NOT (x.asg.trail.get! i))) (x.asg.trail.get! i) 0 x
-      generalize backbonePropLoop _ _ _ _ _ = R at this ⊢
-      obtain ⟨y, c, t⟩ := R
-      cases c <;> exact this
-    generalize x.backbonePropagateLiteral se (x.asg.trail.get! i) = R at e ⊢
-    obtain ⟨y, c⟩ := R
-    cases c
-    · simp only [Bool.false_eq_true, ite_false]; rw [bbPropagateLoop_level]; exact e
-    · exact e
-  · rfl
-termination_by bound - i
-decreasing_by omega
-
-theorem bbPropagate_level (x : Solver) : x.backbonePropagate.1.level = x.level := by
-  unfold backbonePropagate
-  dsimp only
-  have := bbPropagateLoop_level x.largeClausesWatchedAfterBinaryClauses x.vars.toNat x.propagate { x with ticks := 0 }
-  generalize backbonePropagateLoop _ _ _ _ = R at this ⊢
-  obtain ⟨y, c, i⟩ := R
-  exact this
-
-theorem clearBitsUp_level (v : U32Vec) (b : UInt8) (n : Nat) : ∀ (x : Solver) (k : Nat),
-    (x.clearBitsUp v b k n).level = x.level := by
-  intro x k
-  induction x, k using clearBitsUp.induct v b n with
-  | case1 x k hk ih => rw [clearBitsUp]; simp only [hk, dite_true]; exact ih
-  | case2 x k hk => rw [clearBitsUp]; simp only [hk, dite_false]
-
-theorem bbAnalyzeLoop_level : ∀ (t : Nat) (x : Solver), (x.backboneAnalyzeLoop t).1.level = x.level := by
-  intro t
-  induction t with
-  | zero => intro x; rfl
-  | succ t ih =>
-    intro x
-    unfold backboneAnalyzeLoop
-    dsimp only
-    split
-    · exact ih x
-    · split
-      · rfl
-      · split
-        · exact ih _
-        · exact clearBitsUp_level _ _ _ _ _
-
-theorem bbAnalyze_level (x : Solver) : x.backboneAnalyze.1.level = x.level :=
-  bbAnalyzeLoop_level _ _
-
 theorem mem_extract_toList {a : Array Lit} {i j : Nat} {c : Lit} (h : c ∈ (a.extract i j).toList) : c ∈ a.toList := by
   rw [Array.toList_extract] at h
   simp [List.extract] at h
@@ -194,15 +132,16 @@ theorem unas_of_value {x : Solver} {l : Lit} (h : x.value l = 0) : ¬ x.IsTrue l
 /-- The candidate loop of a backbone round. -/
 theorem bbCandLoop_spec (hS : SearchInv Φ S) (hl0 : S.level = 0) (cands : Array Lit) (hC : CandOK S cands)
     (tl : UInt64) (u0 : Nat) :
-    ∀ (n i : Nat) (kept : Array Lit) (failed : Nat) (units : Array Lit) (x : Solver), cands.size - i < n →
+    ∀ (n i : Nat) (kept : Array Lit) (failed : Nat) (units : Array Lit) (x : Solver) (hb : BinOK x),
+      cands.size - i < n →
       BBI Φ S x → CandOK S kept → UnI Φ x u0 units failed → (x.trailL = [] → x.level = 0) →
-      BBCRes Φ S u0 (backboneCandLoop cands tl i kept failed units x) := by
+      BBCRes Φ S u0 (backboneCandLoop cands tl i kept failed units x hb) := by
   have hc := hS.inv.core
   intro n
   induction n with
-  | zero => intro i kept failed units x h; omega
+  | zero => intro i kept failed units x hb h; omega
   | succ n ih =>
-    intro i kept failed units x hn hx hK hU hL0
+    intro i kept failed units x hb hn hx hK hU hL0
     rw [backboneCandLoop]
     split
     · rename_i hi
@@ -211,11 +150,11 @@ theorem bbCandLoop_spec (hS : SearchInv Φ S) (hl0 : S.level = 0) (cands : Array
       have hn' : cands.size - (i + 1) < n := by omega
       dsimp only
       split
-      · exact ih _ _ _ _ _ hn' (hx.setFlag _ _ _) hK (hU.mono fun _ h => h) hL0
+      · exact ih _ _ _ _ _ _ hn' (hx.setFlag _ _ _) hK (hU.mono fun _ h => h) hL0
       split
       · split
-        · exact ih _ _ _ _ _ hn' hx (hK.push hcc) hU hL0
-        · exact ih _ _ _ _ _ hn' hx hK hU hL0
+        · exact ih _ _ _ _ _ _ hn' hx (hK.push hcc) hU hL0
+        · exact ih _ _ _ _ _ _ hn' hx hK hU hL0
       split
       · exact Or.inr ⟨hx, hU, hK.append_extract hC _ _, hL0, fun h => absurd rfl h⟩
       rename_i hv1 hv2 _
@@ -224,72 +163,82 @@ theorem bbCandLoop_spec (hS : SearchInv Φ S) (hl0 : S.level = 0) (cands : Array
       have hx1 : BBI Φ S ({ x with level := x.level + 1 } : Solver) := hx.of_strip rfl rfl rfl rfl
       have hx2 := hx1.assign hc hS.inv.rsizes hcc.1 hun hcc.2 (Or.inl rfl)
       have eT2 := backboneAssign_trailL ({ x with level := x.level + 1 } : Solver) cands[i] DECISION_REASON
-      generalize hy : (({ x with level := x.level + 1 } : Solver).backboneAssign cands[i] DECISION_REASON) = y at hx2 eT2
-      obtain ⟨g1, ⟨U, hU1⟩, g3⟩ := bbPropagate_spec hS hx2
-      generalize hR : y.backbonePropagate = R at g1 hU1 g3
-      obtain ⟨y1, c⟩ := R
-      dsimp only at g1 hU1 g3 ⊢
+      have hb2 := hb.of_frame (hx.frame hx2)
+      obtain ⟨g1, ⟨U, hU1⟩, g3, -⟩ := bbPropagate_spec hS hb2 hx2
+      -- the intermediate states are named in the facts only: the certificates in the goal mention them
+      obtain ⟨y1, hy1⟩ : ∃ y1, (Solver.backbonePropagate _ hb2).1 = y1 := ⟨_, rfl⟩
+      obtain ⟨c, hcy⟩ : ∃ c, (Solver.backbonePropagate _ hb2).2 = c := ⟨_, rfl⟩
+      rw [hy1] at g1 hU1 g3
+      rw [hcy] at g3
       have eT1 : y1.trailL = x.trailL ++ ([cands[i]] ++ U) := by
         rw [hU1, eT2]; simp; rfl
       have hsub1 : ∀ z ∈ x.trailL, z ∈ y1.trailL := fun z hz => by rw [eT1]; exact List.mem_append_left _ hz
+      -- each leaf substitutes the names back and selects its branch of the code
       cases c
-      · simp only [Bool.not_false, ite_true]
-        exact ih _ _ _ _ _ hn' g1 (hK.push hcc) (hU.mono hsub1) (fun h => by rw [eT1] at h; simp at h)
-      · simp only [Bool.not_true, Bool.false_eq_true, ite_false]
-        have hcf := g3 rfl
-        have hA := bbAnalyze_spec hS hl0 g1 hcf
-        generalize hA' : y1.backboneAnalyze = A at hA
-        obtain ⟨y2, uip⟩ := A
-        dsimp only at hA ⊢
-        split
-        · exact Or.inl (by assumption)
-        rename_i hnp
-        rcases hA with hA | ⟨a1, a2, _, a4, a5⟩
-        · exact absurd hA hnp
-        have eT2' : y2.trailL = y1.trailL := by unfold trailL; rw [a2]
-        have hsl : x.asg.trail.size ≤ y2.trailL.length := by
-          rw [eT2', eT1]; unfold trailL; simp
-        have hx3 := a1.backtrack hS hsl x.level
-        have eT3 : (y2.backboneBacktrack x.asg.trail.size x.level).trailL = x.trailL := by
-          rw [backboneBacktrack_trailL, eT2', eT1]
-          have : x.asg.trail.size = x.trailL.length := by unfold trailL; simp
-          rw [this, List.take_left]
-        generalize y2.backboneBacktrack x.asg.trail.size x.level = y3 at hx3 eT3
-        split
-        · exact Or.inl rfl
-        rename_i hv3
-        have hun3 := unas_of_value (l := NOT uip) (x := y3) (by simpa using hv3)
-        have huT : uip ∈ y2.trailL := by rw [eT2']; exact a5
-        have hvu : S.ValidLit (NOT uip) := validLit_not (a1.valid _ huT)
-        have hnu : nvF S.flags S.asg (IDX (NOT uip)).toNat = false := by rw [IDX_NOT]; exact a1.nv _ huT
-        have hx4 := hx3.assign hc hS.inv.rsizes hvu hun3 hnu (Or.inr (Or.inl ⟨rfl, a4⟩))
-        have eT4 := backboneAssign_trailL y3 (NOT uip) UNIT_REASON
-        generalize y3.backboneAssign (NOT uip) UNIT_REASON = y4 at hx4 eT4
-        obtain ⟨k1, ⟨V, hV⟩, k3⟩ := bbPropagate_spec hS hx4
-        generalize y4.backbonePropagate = D at k1 hV k3
-        obtain ⟨y5, c2⟩ := D
-        dsimp only at k1 hV k3 ⊢
-        have hsub5 : ∀ z ∈ x.trailL, z ∈ y5.trailL := fun z hz => by
-          rw [hV, eT4, eT3]; simp [hz]
-        have hmem5 : NOT uip ∈ y5.trailL := by rw [hV, eT4]; simp
-        have hd : ∀ (k : Nat) (hk : k < units.size), u0 ≤ k → IDX units[k] ≠ IDX (NOT uip) := by
-          intro k hk hk0 e
-          have hkT : units[k] ∈ y3.trailL := by rw [eT3]; exact hU.cur k hk hk0
-          have hkt : y3.IsTrue units[k] := (hx3.isTrue hc _).mpr (Or.inl hkT)
-          rcases (IDX_eq_iff _ _).mp e with e' | e'
-          · rw [e'] at hkt; exact hun3.1 hkt
-          · rw [e', NOT_NOT] at hkt
-            exact hun3.2 ((hx3.isFalse hc _).mpr (by
-              rcases (hx3.isTrue hc _).mp hkt with h' | h'
-              · left; rw [NOT_NOT]; exact h'
-              · right; exact (hc.valCons _).1.mp h'))
-        have hU5 := (hU.mono hsub5).push a4 hmem5 hd
-        cases c2
-        · simp only [Bool.false_eq_true, ite_false]
-          exact ih _ _ _ _ _ hn' k1 hK hU5 (fun h => by rw [h] at hmem5; simp at hmem5)
-        · simp only [ite_true]
-          exact Or.inr ⟨k1, hU5, hK.append_extract hC _ _, (fun h => by rw [h] at hmem5; simp at hmem5),
-            fun _ => ⟨a4, hmem5⟩⟩
+      · subst hy1
+        rw [ite_eq_left (show (!(Solver.backbonePropagate _ hb2).2) = true by rw [hcy]; rfl)]
+        exact ih _ _ _ _ _ _ hn' g1 (hK.push hcc) (hU.mono hsub1) (fun h => by rw [eT1] at h; simp at h)
+      have h1 : ¬ (!(Solver.backbonePropagate _ hb2).2) = true := by rw [hcy]; decide
+      have hcf := g3 rfl
+      have hA := bbAnalyze_spec hS hl0 g1 hcf
+      obtain ⟨y2, hy2⟩ : ∃ y2, y1.backboneAnalyze.1 = y2 := ⟨_, rfl⟩
+      obtain ⟨uip, hu⟩ : ∃ uip, y1.backboneAnalyze.2 = uip := ⟨_, rfl⟩
+      rw [hy2, hu] at hA
+      by_cases hnp : y2.notPorted = true
+      · subst hy1 hy2 hu
+        rw [ite_eq_right h1, ite_eq_left hnp]
+        exact Or.inl hnp
+      rcases hA with hA | ⟨a1, a2, _, a4, a5⟩
+      · exact absurd hA hnp
+      have eT2' : y2.trailL = y1.trailL := by unfold trailL; rw [a2]
+      have hsl : x.asg.trail.size ≤ y2.trailL.length := by
+        rw [eT2', eT1]; unfold trailL; simp
+      have hx3 := a1.backtrack hS hsl x.level
+      have eT3 : (y2.backboneBacktrack x.asg.trail.size x.level).trailL = x.trailL := by
+        rw [backboneBacktrack_trailL, eT2', eT1]
+        have : x.asg.trail.size = x.trailL.length := by unfold trailL; simp
+        rw [this, List.take_left]
+      obtain ⟨y3, hy3⟩ : ∃ y3, y2.backboneBacktrack x.asg.trail.size x.level = y3 := ⟨_, rfl⟩
+      rw [hy3] at hx3 eT3
+      have huT : uip ∈ y2.trailL := by rw [eT2']; exact a5
+      have hvu : S.ValidLit (NOT uip) := validLit_not (a1.valid _ huT)
+      have hnu : nvF S.flags S.asg (IDX (NOT uip)).toNat = false := by rw [IDX_NOT]; exact a1.nv _ huT
+      by_cases hv : (y3.value (NOT uip) != 0) = true
+      · subst hy1 hy2 hu hy3
+        rw [ite_eq_right h1, ite_eq_right hnp, ite_eq_left hv]
+        exact Or.inl rfl
+      have hv3 : y3.value (NOT uip) = 0 := bne_eq_false_iff_eq.mp (Bool.eq_false_iff.mpr hv)
+      have hun3 := unas_of_value hv3
+      have hx4 := hx3.assign hc hS.inv.rsizes hvu hun3 hnu (Or.inr (Or.inl ⟨rfl, a4⟩))
+      have eT4 := backboneAssign_trailL y3 (NOT uip) UNIT_REASON
+      have hb4 := hb.of_frame (hx.frame hx4)
+      obtain ⟨k1, ⟨V, hV⟩, -, -⟩ := bbPropagate_spec hS hb4 hx4
+      obtain ⟨y5, hy5⟩ : ∃ y5, (Solver.backbonePropagate _ hb4).1 = y5 := ⟨_, rfl⟩
+      obtain ⟨c2, hc2⟩ : ∃ c2, (Solver.backbonePropagate _ hb4).2 = c2 := ⟨_, rfl⟩
+      rw [hy5] at k1 hV
+      have hsub5 : ∀ z ∈ x.trailL, z ∈ y5.trailL := fun z hz => by
+        rw [hV, eT4, eT3]; simp [hz]
+      have hmem5 : NOT uip ∈ y5.trailL := by rw [hV, eT4]; simp
+      have hd : ∀ (k : Nat) (hk : k < units.size), u0 ≤ k → IDX units[k] ≠ IDX (NOT uip) := by
+        intro k hk hk0 e
+        have hkT : units[k] ∈ y3.trailL := by rw [eT3]; exact hU.cur k hk hk0
+        have hkt : y3.IsTrue units[k] := (hx3.isTrue hc _).mpr (Or.inl hkT)
+        rcases (IDX_eq_iff _ _).mp e with e' | e'
+        · rw [e'] at hkt; exact hun3.1 hkt
+        · rw [e', NOT_NOT] at hkt
+          exact hun3.2 ((hx3.isFalse hc _).mpr (by
+            rcases (hx3.isTrue hc _).mp hkt with h' | h'
+            · left; rw [NOT_NOT]; exact h'
+            · right; exact (hc.valCons _).1.mp h'))
+      have hU5 := (hU.mono hsub5).push a4 hmem5 hd
+      subst hy1 hy2 hu hy3 hy5
+      rw [ite_eq_right h1, ite_eq_right hnp, ite_eq_right hv]
+      cases c2
+      · rw [ite_eq_right (show ¬ (Solver.backbonePropagate _ hb4).2 = true by rw [hc2]; decide)]
+        exact ih _ _ _ _ _ _ hn' k1 hK hU5 (fun h => by rw [h] at hmem5; simp at hmem5)
+      · rw [ite_eq_left hc2]
+        exact Or.inr ⟨k1, hU5, hK.append_extract hC _ _, (fun h => by rw [h] at hmem5; simp at hmem5),
+          fun _ => ⟨a4, hmem5⟩⟩
     · exact Or.inr ⟨hx, hU, hK, hL0, fun h => absurd rfl h⟩
 
 end
@@ -530,34 +479,25 @@ theorem CandOK.of_nsame {s t : Solver} {c : Array Lit} (h : CandOK s c) (hv : t.
     (hN : NSame s.flags s.asg t.flags t.asg s.vars.toNat) : CandOK t c :=
   fun d hd => ⟨by unfold ValidLit; rw [hv]; exact (h d hd).1, by rw [hN _ (h d hd).1]; exact (h d hd).2⟩
 
-theorem backboneRounds_spec {s0 : Solver} (tl : UInt64) (rl : Nat) : ∀ (n round : Nat) (cands : Array Lit)
-    (failed : Nat) (units : Array Lit) (s : Solver), rl - round < n → RStart Φ s0 s → CandOK s cands →
-    (∀ u ∈ units.toList, Implied Φ [u]) → failed = units.size →
-    BBRRes Φ s0 (backboneRounds tl rl round cands failed units s) := by
-  intro n
-  induction n with
-  | zero => intro _ _ _ _ _ h; omega
-  | succ n ih =>
-  intro round cands failed units s hn hR hC hu hf
-  have stay : BBRRes Φ s0 (s, cands, INVALID_LIT) := Or.inr ⟨hR.pgood, fun h => absurd rfl h⟩
-  rw [backboneRounds]
-  split
-  · exact stay
-  split
-  · exact stay
-  split
-  · exact stay
-  dsimp only
+/-- The end of a backbone round (`backboneRoundEnd`) after a candidate loop that did not stop. -/
+theorem roundEnd_spec {s0 s : Solver} (hR : RStart Φ s0 s) (failed : Nat) (r : BBRound)
+    (hL : BBCRes Φ s failed r) (hnp : ¬ r.s.notPorted = true) :
+    ((backboneRoundEnd failed r).2.2 = true → (backboneRoundEnd failed r).1.inconsistent = true ∧
+      (¬ ∃ β, Φ β) ∧ (backboneRoundEnd failed r).1.level = 0) ∧
+    ((backboneRoundEnd failed r).2.2 = false → RStart Φ s0 (backboneRoundEnd failed r).1 ∧
+      CandOK (backboneRoundEnd failed r).1 (backboneRoundEnd failed r).2.1 ∧
+      (∀ u ∈ r.units.toList, Implied Φ [u]) ∧ r.failed = r.units.size ∧
+      (r.inconsistent ≠ INVALID_LIT → (backboneRoundEnd failed r).1.inconsistent = false ∧
+        Implied Φ [r.inconsistent] ∧ (backboneRoundEnd failed r).1.ValidLit r.inconsistent ∧
+        (¬ (backboneRoundEnd failed r).1.IsTrue r.inconsistent ∧
+          ¬ (backboneRoundEnd failed r).1.IsFalse r.inconsistent) ∧
+        nvF (backboneRoundEnd failed r).1.flags (backboneRoundEnd failed r).1.asg (IDX r.inconsistent).toNat
+          = false)) := by
   have hS := hR.inv
   have hST := trail_nil_of_unflushed hS.inv hR.level hR.unfl
   have hSp : s.propagate = 0 := by rw [hR.prop, hST]; rfl
-  have hL := bbCandLoop_spec hS hR.level cands hC tl failed (cands.size + 1) 0 #[] failed units s (by omega)
-    (BBI.init hST hSp hS.clean hS.anaEmpty) (fun _ h => by simp at h)
-    ⟨hu, hf, by omega, fun k hk hk0 => by omega, fun j k hj hk hj0 _ _ => by omega⟩ (fun _ => hR.level)
-  generalize backboneCandLoop cands tl 0 #[] failed units s = r at hL
-  split
-  · exact Or.inl (by assumption)
-  rename_i hnp
+  unfold backboneRoundEnd
+  dsimp only
   rcases hL with hL | ⟨l1, l2, l3, l4, l5⟩
   · exact absurd hL hnp
   have hq : BBI Φ s (if (r.inconsistent == INVALID_LIT) = true then flushBackboneCandidates r.s r.cands
@@ -644,28 +584,67 @@ theorem backboneRounds_spec {s0 : Solver} (tl : UInt64) (rl : Nat) : ∀ (n roun
   generalize (if (r.inconsistent == INVALID_LIT && Decidable.decide (failed < r.failed)) = true then
         (((learnBackboneUnits r.units z2 failed r.failed).probingPropagate none true).snd.isSome,
           ((learnBackboneUnits r.units z2 failed r.failed).probingPropagate none true).fst)
-      else (false, z2)) = Q at hQf
+      else (false, z2)) = Q at hQf ⊢
   obtain ⟨stop, z3⟩ := Q
   dsimp only at hQf ⊢
-  split
-  · rename_i hs
-    obtain ⟨i1, i2, i3⟩ := hQf.1 hs
+  refine ⟨fun hs => hQf.1 hs, fun hs => ?_⟩
+  obtain ⟨t1, t2, t3⟩ := hQf.2 hs
+  refine ⟨t1, t2, l2.imp, l2.cnt, fun hi' => ?_⟩
+  have e := t3 hi'
+  obtain ⟨k1, k2⟩ := l5 hi'
+  have hm : r.inconsistent ∈ z1.trailL := by rw [eT1]; exact k2
+  refine ⟨t1.inc, k1, ?_, ?_, ?_⟩
+  · rw [e]; unfold ValidLit; rw [hV2]; exact q1.valid _ hm
+  · rw [e, hT2, hF2]; exact q1.unas _ hm
+  · rw [e, hN2 _ (q1.valid _ hm)]; exact q1.nv _ hm
+
+theorem backboneRounds_spec {K : Solver → Array Lit → Nat → Array Lit → Prop} (hK : BBHooks K) {s0 : Solver}
+    (tl : UInt64) (rl : Nat) : ∀ (n round : Nat) (cands : Array Lit) (failed : Nat) (units : Array Lit)
+    (s : Solver) (h : K s cands failed units), rl - round < n → RStart Φ s0 s → CandOK s cands →
+    (∀ u ∈ units.toList, Implied Φ [u]) → failed = units.size →
+    BBRRes Φ s0 (backboneRounds hK tl rl round cands failed units s h) := by
+  intro n
+  induction n with
+  | zero => intro _ _ _ _ _ _ _ h; omega
+  | succ n ih =>
+  intro round cands failed units s h hn hR hC hu hf
+  have stay : BBRRes Φ s0 (s, cands, INVALID_LIT) := Or.inr ⟨hR.pgood, fun h => absurd rfl h⟩
+  rw [backboneRounds]
+  by_cases c1 : round ≥ rl
+  · rw [ite_eq_left c1]; exact stay
+  rw [ite_eq_right c1]
+  by_cases c2 : s.stats.backbone_ticks > tl
+  · rw [ite_eq_left c2]; exact stay
+  rw [ite_eq_right c2]
+  by_cases c3 : s.terminationFlagged = true
+  · rw [ite_eq_left c3]; exact stay
+  rw [ite_eq_right c3]
+  dsimp only
+  have hS := hR.inv
+  have hST := trail_nil_of_unflushed hS.inv hR.level hR.unfl
+  have hSp : s.propagate = 0 := by rw [hR.prop, hST]; rfl
+  have hL := bbCandLoop_spec hS hR.level cands hC tl failed (cands.size + 1) 0 #[] failed units s (hK.bin h)
+    (by omega) (BBI.init hST hSp hS.clean hS.anaEmpty) (fun _ h => by simp at h)
+    ⟨hu, hf, by omega, fun k hk hk0 => by omega, fun j k hj hk hj0 _ _ => by omega⟩ (fun _ => hR.level)
+  by_cases hn : (backboneCandLoop cands tl 0 #[] failed units s (hK.bin h)).s.notPorted = true
+  · rw [dite_eq_left hn]; exact Or.inl hn
+  rw [dite_eq_right hn]
+  obtain ⟨e1, e2⟩ := roundEnd_spec hR failed _ hL hn
+  by_cases hs : (backboneRoundEnd failed (backboneCandLoop cands tl 0 #[] failed units s (hK.bin h))).2.2 = true
+  · rw [dite_eq_left hs]
+    obtain ⟨i1, i2, i3⟩ := e1 hs
     exact Or.inr ⟨⟨fun _ => ⟨i2, i3⟩, fun e => by rw [i1] at e; simp at e⟩, fun h => absurd rfl h⟩
-  rename_i hs
-  obtain ⟨t1, t2, t3⟩ := hQf.2 (by simpa using hs)
-  split
-  · rename_i hi
-    have hi' : r.inconsistent ≠ INVALID_LIT := by simpa using hi
-    have e := t3 hi'
-    obtain ⟨k1, k2⟩ := l5 hi'
-    have hm : r.inconsistent ∈ z1.trailL := by rw [eT1]; exact k2
-    refine Or.inr ⟨t1.pgood, fun _ => ⟨t1.inc, k1, ?_, ?_, ?_⟩⟩
-    · rw [e]; unfold ValidLit; rw [hV2]; exact q1.valid _ hm
-    · rw [e, hT2, hF2]; exact q1.unas _ hm
-    · rw [e, hN2 _ (q1.valid _ hm)]; exact q1.nv _ hm
-  split
-  · exact Or.inr ⟨t1.pgood, fun h => absurd rfl h⟩
-  · exact ih (round + 1) cands1 r.failed r.units z3 (by omega) t1 t2 l2.imp l2.cnt
+  rw [dite_eq_right hs]
+  obtain ⟨t1, t2, t3, t4, t5⟩ := e2 (by simpa using hs)
+  by_cases hi : ((backboneCandLoop cands tl 0 #[] failed units s (hK.bin h)).inconsistent != INVALID_LIT) = true
+  · rw [dite_eq_left hi]
+    exact Or.inr ⟨t1.pgood, fun _ => t5 (by simpa using hi)⟩
+  rw [dite_eq_right hi]
+  by_cases he : (backboneRoundEnd failed (backboneCandLoop cands tl 0 #[] failed units s (hK.bin h))).2.1.isEmpty = true
+  · rw [ite_eq_left he]; exact Or.inr ⟨t1.pgood, fun h => absurd rfl h⟩
+  rw [ite_eq_right he]
+  exact ih (round + 1) _ _ _ _ _ (by omega) t1 t2 t3 t4
+
 
 /-! ### The computation -/
 
@@ -762,18 +741,20 @@ theorem PGood.of_sfr {s0 t t' : Solver} (h : PGood Φ s0 t) (hs : SFr t' t) : PG
       by rw [hs.same.propagate, d]; simp [trailL, hs.same.asg], by rw [hs.same.asg]; exact g⟩
 
 /-- `compute_backbone`. -/
-theorem computeBackbone_spec {s0 s : Solver} (hR : RStart Φ s0 s) : PRes Φ s0 s.computeBackbone := by
+theorem computeBackbone_spec {K : Solver → Array Lit → Nat → Array Lit → Prop} (hK : BBHooks K) {s0 s : Solver}
+    (h : BBStart K s) (hR : RStart Φ s0 s) : PRes Φ s0 (computeBackbone hK s h) := by
   have hsm : s.vars.toNat < 2 ^ 30 := hR.inv.inv.ws.varsBound
   have hC := schedule_candOK hsm
   unfold computeBackbone
-  generalize s.scheduleBackboneCandidates = cands at hC
+  unfold BBStart at h
+  generalize s.scheduleBackboneCandidates = cands at hC h ⊢
   generalize s.effortLimit s.stats.backbone_ticks s.options.backboneeffort = tl
   dsimp only
   have hR1 : RStart Φ s0 s ∧ CandOK s cands := ⟨hR, hC⟩
-  generalize s = s1 at hR1 ⊢
-  have hRR := backboneRounds_spec tl (min (s1.options.backbonerounds * s1.stats.backbone_computations.toNat)
-    s1.options.backbonemaxrounds) _ 0 cands 0 #[] s1 (Nat.lt_succ_self _) hR1.1 hR1.2 (by simp) rfl
-  generalize backboneRounds tl _ 0 cands 0 #[] s1 = res at hRR
+  generalize s = s1 at hR1 h ⊢
+  have hRR := backboneRounds_spec hK tl (min (s1.options.backbonerounds * s1.stats.backbone_computations.toNat)
+    s1.options.backbonemaxrounds) _ 0 cands 0 #[] s1 h (Nat.lt_succ_self _) hR1.1 hR1.2 (by simp) rfl
+  generalize backboneRounds hK tl _ 0 cands 0 #[] s1 h = res at hRR
   obtain ⟨s2, cands2, inc⟩ := res
   dsimp only at hRR ⊢
   split
@@ -809,8 +790,9 @@ theorem computeBackbone_spec {s0 s : Solver} (hR : RStart Φ s0 s) : PRes Φ s0 
   · exact Or.inr (hP3.of_sfr (keep_sfr s3 cands2))
 
 /-- `kissat_binary_clauses_backbone` keeps the probing invariant. -/
-theorem backbone_ok (Φ : (Nat → Bool) → Prop) (s0 : Solver) : PStepOK Φ s0 binaryClausesBackbone := by
-  intro t _ h
+theorem backbone_ok {K : Solver → Array Lit → Nat → Array Lit → Prop} (hK : BBHooks K) (Φ : (Nat → Bool) → Prop)
+    (s0 : Solver) (t : Solver) (hc : t.inconsistent = false → BBStart K (INC! t backbone_computations))
+    (h : PGood Φ s0 t) : PRes Φ s0 (binaryClausesBackbone hK t hc) := by
   unfold binaryClausesBackbone
   split
   · exact Or.inr h
@@ -822,7 +804,19 @@ theorem backbone_ok (Φ : (Nat → Bool) → Prop) (s0 : Solver) : PStepOK Φ s0
   have hinc' : t.inconsistent = false := by simpa using hinc
   obtain ⟨a, b, c, d, e⟩ := h.2 hinc'
   have hR : RStart Φ s0 t := ⟨hinc', a, b, c, d, e⟩
-  exact computeBackbone_spec (hR.of_sfr (by sf_rfl))
+  exact computeBackbone_spec hK _ (hR.of_sfr (by sf_rfl))
+
+/-- `binaryClausesBackbone` unless stopped. -/
+theorem bbStep_res {K : Solver → Array Lit → Nat → Array Lit → Prop} (hK : BBHooks K) {Φ : (Nat → Bool) → Prop}
+    {s0 t : Solver} (hc : t.notPorted = false → t.inconsistent = false → BBStart K (INC! t backbone_computations))
+    (h : PRes Φ s0 t) : PRes Φ s0 (bbStep hK t hc) := by
+  unfold bbStep
+  split
+  · exact h
+  · rename_i hn
+    rcases h with h | h
+    · exact absurd h hn
+    · exact backbone_ok hK Φ s0 t _ h
 
 end
 

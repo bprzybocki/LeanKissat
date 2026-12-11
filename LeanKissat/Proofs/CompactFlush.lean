@@ -11,25 +11,6 @@ mapped literal.
 namespace LeanKissat
 namespace Solver
 
-/-- A loop over `[:n]` that may stop early: `P j` before index `j`, `Q` at the end. -/
-theorem forIn_range_idx_done {β : Type} (P : Nat → β → Prop) (Q : β → Prop) (n : Nat)
-    (f : Nat → β → Id (ForInStep β))
-    (hf : ∀ j b, j < n → P j b → (∃ c, f j b = ForInStep.yield c ∧ P (j + 1) c) ∨
-      (∃ c, f j b = ForInStep.done c ∧ Q c))
-    (hn : ∀ b, P n b → Q b) (b : β) (hb : P 0 b) : Q (forIn [:n] b f) := by
-  rw [Std.Legacy.Range.forIn_eq_forIn_range']
-  have key : ∀ (m a : Nat) (b : β), a + m = n → P a b → Q (forIn (List.range' a m) b f) := by
-    intro m
-    induction m with
-    | zero => intro a b h hb; simp only [Nat.add_zero] at h; subst h; exact hn b hb
-    | succ m ih =>
-      intro a b h hb
-      rw [List.range'_succ, List.forIn_cons]
-      rcases hf a b (by omega) hb with ⟨c, hc, hP⟩ | ⟨c, hc, hQ⟩
-      · rw [hc]; exact ih (a + 1) c (by omega) hP
-      · rw [hc]; exact hQ
-  exact key _ 0 b (by simp [Std.Legacy.Range.size]) hb
-
 /-- The fixed value of `lit` as computed inline by the compacting flush. -/
 theorem litFx_eq (s : Solver) (lit : Lit) :
     (if (s.value lit != 0 && s.level' lit == 0) = true then s.value lit else 0) = s.fixedValue lit := by

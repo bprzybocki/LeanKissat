@@ -25,10 +25,6 @@ theorem drop_cons_getElem {α : Type} (L : List α) (p : Nat) (w : α) (rest : L
 theorem wvec_getElem_eq (ws : WVec) (p : Nat) (hp : p < ws.size) : ws[p] = ws.data.toList[p]'(by simpa [WVec.size] using hp) := by
   rfl
 
-theorem wvec_get!_eq (ws : WVec) (p : Nat) (hp : p < ws.data.toList.length) : ws.get! p = ws.data.toList[p] := by
-  show ws.data[p]! = _
-  rw [getElem!_pos ws.data p (by simpa using hp)]; simp
-
 theorem take_set_one {α : Type} (L : List α) (q : Nat) (v : α) (hq : q < L.length) :
     (L.set q v).take (q + 1) = L.take q ++ [v] := by
   have hq' : q < (L.set q v).length := by simpa using hq

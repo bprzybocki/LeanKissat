@@ -52,7 +52,7 @@ structure VB (Φ : (Nat → Bool) → Prop) (s0 t : Solver) : Prop where
   fd : ∀ j, 1 ≤ j → j ≤ t.level.toNat → t.IsTrue (t.frameDecision.get! j) ∧ t.lvl (t.frameDecision.get! j) = j
   dr : ∀ l, t.IsTrue l → 0 < t.lvl l → t.binOf l = false → t.reasonOf l = DECISION_REASON →
     t.frameDecision.get! (t.lvl l) = l
-  bok : BinOK t t.BinWatched
+  bok : BinRsnOK t t.BinWatched
   watching : t.watching = true
   incons : t.inconsistent = false
   imp : ImportOK t

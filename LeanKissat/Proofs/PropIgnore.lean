@@ -403,7 +403,7 @@ theorem BinDer.mono {B B' : Lit → Lit → Prop} (hm : ∀ a b, B a b → B' a 
     BinDer B' x y := fun τ hn hB => h τ hn (fun a b hab => hB a b (hm a b hab))
 
 /-- Binary reasons of a state follow from the binary clauses `B`. -/
-def BinOK (s : Solver) (B : Lit → Lit → Prop) : Prop :=
+def BinRsnOK (s : Solver) (B : Lit → Lit → Prop) : Prop :=
   ∀ l, s.IsTrue l → 0 < s.lvl l → s.binOf l = true → BinDer B l (s.reasonOf l)
 
 /-- The literals assigned by a round from `s0` (propagating a literal of level `L`): of level at
@@ -424,8 +424,8 @@ theorem NewInv.congr {s0 : Solver} {L : Nat} {ig : Option Ref} {st st' : PS} (h 
   · rw [e] at hl; rw [e2, e3, e4]; exact h.new l hl hn
   · rw [e3, e4]; exact h.old l hl
 
-theorem BinOK.congrV {s0 : Solver} {st st' : PS} (h : BinOK (V s0 st) s0.BinWatched) (ha : st'.a = st.a) :
-    BinOK (V s0 st') s0.BinWatched := by
+theorem BinRsnOK.congrV {s0 : Solver} {st st' : PS} (h : BinRsnOK (V s0 st) s0.BinWatched) (ha : st'.a = st.a) :
+    BinRsnOK (V s0 st') s0.BinWatched := by
   have hv : V s0 st' = { V s0 st with arena := st'.arena } := by simp [V, ha]
   rw [hv]; exact h
 
@@ -433,21 +433,21 @@ theorem newInv_init (s0 : Solver) (L : Nat) (ig : Option Ref) (cold : Solver) : 
   ⟨fun _ hl hn => absurd hl hn, fun _ _ => ⟨rfl, rfl⟩⟩
 
 theorem newInv_assign {s0 : Solver} {L : Nat} {ig : Option Ref} {st : PS} (hN : NewInv s0 L ig st)
-    (hB : BinOK (V s0 st) s0.BinWatched) (hc : (V s0 st).Core) (hrs : (V s0 st).ReasonSizes)
+    (hB : BinRsnOK (V s0 st) s0.BinWatched) (hc : (V s0 st).Core) (hrs : (V s0 st).ReasonSizes)
     (hpers : ∀ l, s0.IsTrue l → (V s0 st).IsTrue l)
     {probing : Bool} {k : UInt32} {bb : Bool} {x : Lit} {rr : UInt32}
     (hx : (V s0 st).ValidLit x) (hun : ¬ (V s0 st).IsTrue x ∧ ¬ (V s0 st).IsFalse x) (hk : k ≠ 0)
     (hL : L ≤ k.toNat)
     (hnew : (bb = true ∧ BinDer s0.BinWatched x rr) ∨ (bb = false ∧ rr ∈ s0.refsL ∧ ∀ y, ig = some y → rr ≠ y))
     (st' : PS) (ha : st'.a = st.a.assign probing k bb x rr) (har : st'.arena = st.arena) :
-    NewInv s0 L ig st' ∧ BinOK (V s0 st') s0.BinWatched := by
+    NewInv s0 L ig st' ∧ BinRsnOK (V s0 st') s0.BinWatched := by
   have hV : V s0 st' = (V s0 st).withAssign probing k bb x rr := by simp [V, withAssign, ha, har]
   suffices (∀ l, (V s0 st').IsTrue l → ¬ s0.IsTrue l → L ≤ (V s0 st').lvl l ∧
     (((V s0 st').binOf l = true ∧ BinDer s0.BinWatched l ((V s0 st').reasonOf l)) ∨
      ((V s0 st').binOf l = false ∧ (V s0 st').reasonOf l ∈ s0.refsL ∧
        ∀ y, ig = some y → (V s0 st').reasonOf l ≠ y))) ∧
     (∀ l, s0.IsTrue l → (V s0 st').binOf l = s0.binOf l ∧ (V s0 st').reasonOf l = s0.reasonOf l) ∧
-    BinOK (V s0 st') s0.BinWatched from ⟨⟨this.1, this.2.1⟩, this.2.2⟩
+    BinRsnOK (V s0 st') s0.BinWatched from ⟨⟨this.1, this.2.1⟩, this.2.2⟩
   rw [hV]
   obtain ⟨hN, hNo⟩ := hN
   generalize V s0 st = W at hN hNo hB hc hrs hpers hx hun
@@ -498,10 +498,10 @@ theorem newInv_assign {s0 : Solver} {L : Nat} {ig : Option Ref} {st : PS} (hN : 
 theorem new_step {Φ : (Nat → Bool) → Prop} {s0 : Solver} {bey : Bool} {i : Nat} {lit : Lit} {st : PS}
     {done rest : List WEntry} {e : WEntry} (H : StepHyp s0 i lit st done rest e bey) (hj : JustInv Φ s0 st)
     (probing jump : Bool) {lv : UInt32} (hlv : lv.toNat = s0.lvl lit) (h0 : lv ≠ 0)
-    {ig : Option Ref} (hN : NewInv s0 lv.toNat ig st) (hB : BinOK (V s0 st) s0.BinWatched)
+    {ig : Option Ref} (hN : NewInv s0 lv.toNat ig st) (hB : BinRsnOK (V s0 st) s0.BinWatched)
     (hE : ∀ b r, e = .large b r → ∀ y, ig = some y → r ≠ y) :
     NewInv s0 lv.toNat ig (PS.step probing jump lv (NOT lit) st e) ∧
-    BinOK (V s0 (PS.step probing jump lv (NOT lit) st e)) s0.BinWatched := by
+    BinRsnOK (V s0 (PS.step probing jump lv (NOT lit) st e)) s0.BinWatched := by
   have hc := H.run.core
   have hrs := hj.2.2.1
   have hpers : ∀ l, s0.IsTrue l → (V s0 st).IsTrue l := fun l h => (H.run.persist l h).1
@@ -666,14 +666,14 @@ theorem run_allI {Φ : (Nat → Bool) → Prop} {s0 : Solver} {i : Nat} {lit : L
     (hctx : CtxS s0 i lit) (hjc : JCtx Φ s0) (ig : Option Ref) (probing jump : Bool)
     {lv : UInt32} (hlv : lv.toNat = s0.lvl lit) (h0 : lv ≠ 0) :
     ∀ (es : List WEntry) (st : PS) (done : List WEntry), RunInv s0 i (NOT lit) st done true →
-    WSInv s0 (NOT lit) st es → JustInv Φ s0 st → NewInv s0 lv.toNat ig st → BinOK (V s0 st) s0.BinWatched →
+    WSInv s0 (NOT lit) st es → JustInv Φ s0 st → NewInv s0 lv.toNat ig st → BinRsnOK (V s0 st) s0.BinWatched →
     ConfI s0 ig st → s0.entries (NOT lit) = done ++ es →
     RunInv s0 i (NOT lit) (PS.runI ig probing jump lv (NOT lit) st es) (done ++ es) true ∧
     WSInv s0 (NOT lit) (PS.runI ig probing jump lv (NOT lit) st es) [] ∧
     JustInv Φ s0 (PS.runI ig probing jump lv (NOT lit) st es) ∧
     (PS.runI ig probing jump lv (NOT lit) st es).a.unflushed = st.a.unflushed ∧
     NewInv s0 lv.toNat ig (PS.runI ig probing jump lv (NOT lit) st es) ∧
-    BinOK (V s0 (PS.runI ig probing jump lv (NOT lit) st es)) s0.BinWatched ∧
+    BinRsnOK (V s0 (PS.runI ig probing jump lv (NOT lit) st es)) s0.BinWatched ∧
     ConfI s0 ig (PS.runI ig probing jump lv (NOT lit) st es) := by
   have hlv' : lv.toNat ≤ s0.level.toNat := by
     rw [hlv]; exact hctx.levelOK.trueLe lit hctx.litTrue
@@ -696,7 +696,7 @@ theorem run_allI {Φ : (Nat → Bool) → Prop} {s0 : Solver} {i : Nat} {lit : L
           | bin b => exact step_bin H probing jump hlv'
           | large b r => exact step_large H probing jump lv
         have hNB : NewInv s0 lv.toNat ig (PS.step probing jump lv (NOT lit) st e) ∧
-            BinOK (V s0 (PS.step probing jump lv (NOT lit) st e)) s0.BinWatched := by
+            BinRsnOK (V s0 (PS.step probing jump lv (NOT lit) st e)) s0.BinWatched := by
           cases e with
           | bin b => exact new_step H hj probing jump hlv h0 hN hB (fun _ _ e => by cases e)
           | large b r =>
@@ -789,11 +789,11 @@ structure PropOutI (Φ : (Nat → Bool) → Prop) (s0 : Solver) (i : Nat) (lit :
   newLits : ∀ l, s1.IsTrue l → ¬ s0.IsTrue l → s0.lvl lit ≤ s1.lvl l ∧
     ((s1.binOf l = true ∧ BinDer s0.BinWatched l (s1.reasonOf l)) ∨
       (s1.binOf l = false ∧ s1.reasonOf l ∈ s0.refsL ∧ ∀ y, ig = some y → s1.reasonOf l ≠ y))
-  binOK : BinOK s1 s0.BinWatched
+  binOK : BinRsnOK s1 s0.BinWatched
   oldLits : ∀ l, s0.IsTrue l → s1.binOf l = s0.binOf l ∧ s1.reasonOf l = s0.reasonOf l
 
 theorem propagateLiteralI_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {i : Nat} {lit : Lit}
-    (hctx : CtxS s i lit) (hjc : JCtx Φ s) (ig : Option Ref) (hbo : BinOK s s.BinWatched) (hl0 : s.lvl lit ≠ 0) :
+    (hctx : CtxS s i lit) (hjc : JCtx Φ s) (ig : Option Ref) (hbo : BinRsnOK s s.BinWatched) (hl0 : s.lvl lit ≠ 0) :
     PropOutI Φ s i lit ig (s.propagateLiteral ig false lit).1 (s.propagateLiteral ig false lit).2 := by
   rw [propagateLiteralI_eq]
   generalize (s.options.jumpreasons != 0 && s.classification.bigbig) = jump
@@ -1024,7 +1024,7 @@ theorem PropOutI.dbrel {Φ : (Nat → Bool) → Prop} {s0 : Solver} {i : Nat} {l
 
 theorem propLitI_step {Φ : (Nat → Bool) → Prop} {s : Solver} {i : Nat} (hs : SInv Φ s)
     (hi : i < s.asg.trail.size) (hinv : ∀ c, s.InDB c → s.InvSAt 0 c) (ig : Option Ref)
-    (hbo : BinOK s s.BinWatched) (hl0 : s.lvl (s.asg.trail.get! i) ≠ 0) :
+    (hbo : BinRsnOK s s.BinWatched) (hl0 : s.lvl (s.asg.trail.get! i) ≠ 0) :
     PropOutI Φ s 0 (s.asg.trail.get! i) ig (s.propagateLiteral ig false (s.asg.trail.get! i)).1
       (s.propagateLiteral ig false (s.asg.trail.get! i)).2 ∧
     SInv Φ (s.propagateLiteral ig false (s.asg.trail.get! i)).1 := by
@@ -1049,7 +1049,7 @@ structure TLOut (Φ : (Nat → Bool) → Prop) (s : Solver) (i : Nat) (ig : Opti
   jle : j ≤ t.trailL.length
   done : res = none → j = t.trailL.length
   act : ActStep s t
-  bok : BinOK t t.BinWatched
+  bok : BinRsnOK t t.BinWatched
   top : ∀ l ∈ t.trailL.drop i, t.lvl l = s.level.toNat
   newR : ∀ l, t.IsTrue l → ¬ s.IsTrue l → t.binOf l = true ∨ (t.binOf l = false ∧ t.reasonOf l ∈ s.refsL)
   newL : ∀ l, t.IsTrue l → ¬ s.IsTrue l → s.level.toNat ≤ t.lvl l
@@ -1080,12 +1080,12 @@ theorem ext_new {Φ : (Nat → Bool) → Prop} {s s' : Solver} {ext : List Lit} 
     exact hnd.2.2 _ (List.mem_map_of_mem h) _ (List.mem_map_of_mem hl) rfl
   · exact h0 h
 
-theorem binOK_congr {s : Solver} {B B' : Lit → Lit → Prop} (h : BinOK s B) (hb : ∀ a b, B a b ↔ B' a b) :
-    BinOK s B' := fun l h1 h2 h3 => (h l h1 h2 h3).mono (fun a b hab => (hb a b).mp hab)
+theorem binOK_congr {s : Solver} {B B' : Lit → Lit → Prop} (h : BinRsnOK s B) (hb : ∀ a b, B a b ↔ B' a b) :
+    BinRsnOK s B' := fun l h1 h2 h3 => (h l h1 h2 h3).mono (fun a b hab => (hb a b).mp hab)
 
 theorem propagateTrailLoopI_spec {Φ : (Nat → Bool) → Prop} (bound : Nat) (ig : Option Ref) (s : Solver) (i : Nat) :
     SInv Φ s → bound = s.vars.toNat → (∀ c, s.InDB c → s.InvSAt 0 c) → s.asg.unflushed = 0 →
-    BinOK s s.BinWatched → i ≤ s.trailL.length → (∀ l ∈ s.trailL.drop i, s.lvl l = s.level.toNat) →
+    BinRsnOK s s.BinWatched → i ≤ s.trailL.length → (∀ l ∈ s.trailL.drop i, s.lvl l = s.level.toNat) →
     TLOut Φ s i ig (propagateTrailLoop bound ig s i).1 (propagateTrailLoop bound ig s i).2.1
       (propagateTrailLoop bound ig s i).2.2 := by
   fun_induction propagateTrailLoop bound ig s i with
@@ -1243,7 +1243,7 @@ structure PPOut (Φ : (Nat → Bool) → Prop) (s : Solver) (cand : Ref) (t : So
   propGe : s.propagate ≤ t.propagate
   done : c = none → t.propagate = t.trailL.length
   act : ActStep s t
-  bok : BinOK t t.BinWatched
+  bok : BinRsnOK t t.BinWatched
   top : ∀ l ∈ t.trailL.drop s.propagate, t.lvl l = s.level.toNat
   newR : ∀ l, t.IsTrue l → ¬ s.IsTrue l → t.binOf l = true ∨ (t.binOf l = false ∧ t.reasonOf l ∈ s.refsL)
   newL : ∀ l, t.IsTrue l → ¬ s.IsTrue l → s.level.toNat ≤ t.lvl l
@@ -1255,7 +1255,7 @@ structure PPOut (Φ : (Nat → Bool) → Prop) (s : Solver) (cand : Ref) (t : So
   shrinkable : t.shrinkable = s.shrinkable
 
 theorem probingPropI_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (cand : Ref) (hs : SInv Φ s)
-    (hr0 : ∀ c, s.InDB c → s.InvSAt 0 c) (hu : s.asg.unflushed = 0) (hbo : BinOK s s.BinWatched)
+    (hr0 : ∀ c, s.InDB c → s.InvSAt 0 c) (hu : s.asg.unflushed = 0) (hbo : BinRsnOK s s.BinWatched)
     (hl : s.level ≠ 0) (htop : ∀ l ∈ s.trailL.drop s.propagate, s.lvl l = s.level.toNat) :
     PPOut Φ s cand (s.probingPropagate (some cand) true).1 (s.probingPropagate (some cand) true).2 := by
   unfold probingPropagate

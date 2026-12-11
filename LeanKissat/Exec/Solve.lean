@@ -27,23 +27,27 @@ open Std.Sat
 namespace Solver
 
 theorem procedures_ok : ∀ Φ, ProcsOK Φ procedures :=
-  fun Φ => procsOK rephaseHooks reduceHooks reducePreLoop decPreLoop reorderPreLoop (reduce_ok Φ)
-    (rephase_ok rephaseHooks (walk_ok Φ warmKeep) (walk_np warmKeep)) (probe_ok Φ) (eliminate_ok Φ)
+  fun Φ => procsOK rephaseHooks reduceHooks reducePreStep decPreStep reorderPreStep probeHooks probePreStep
+    (reduce_ok Φ) (rephase_ok rephaseHooks (walk_ok Φ warmKeep) (walk_np warmKeep)) (probe_ok probeHooks Φ)
+    (eliminate_ok Φ)
 
 theorem procedures_prog : ProcsProg procedures :=
   ⟨fun s h hr => by
-      show (s.reduce reduceHooks (reducePreLoop s h)).1 = 0 → ¬ Flagged (s.reduce reduceHooks (reducePreLoop s h)).2 →
-        (s.reduce reduceHooks (reducePreLoop s h)).2.inconsistent = false → Prog s (s.reduce reduceHooks (reducePreLoop s h)).2
-      rw [reduce_eqP]; exact reduce_prog s h hr,
+      show (s.reduce reduceHooks (reducePreStep s h)).1 = 0 → ¬ Flagged (s.reduce reduceHooks (reducePreStep s h)).2 →
+        (s.reduce reduceHooks (reducePreStep s h)).2.inconsistent = false →
+          Prog s (s.reduce reduceHooks (reducePreStep s h)).2
+      rw [reduce_eqP]; exact reduce_prog s h.1 hr,
     fun s h hr => by
-      show ¬ Flagged (s.reorder (reorderPreLoop s h)) → (s.reorder (reorderPreLoop s h)).inconsistent = false →
-        Prog s (s.reorder (reorderPreLoop s h))
-      rw [reorder_eqP]; exact reorder_prog s h hr, fun s h hr => rephase_prog rephaseHooks s h (rephasing_stable hr) hr, probe_prog,
-    eliminate_prog⟩
+      show ¬ Flagged (s.reorder (reorderPreStep s h)) → (s.reorder (reorderPreStep s h)).inconsistent = false →
+        Prog s (s.reorder (reorderPreStep s h))
+      rw [reorder_eqP]; exact reorder_prog s h.1 hr,
+    fun s h hr => rephase_prog rephaseHooks s h.1 (rephasing_stable hr) hr,
+    fun s h hr => probe_prog probeHooks s (probePreStep s h) h.1 hr,
+    fun s h hr => eliminate_prog s h.1 hr⟩
 
 /-- The default preprocessing hook stops with `notPorted`. -/
 theorem procedures_pre : ∀ s, (procedures.preprocess s).1 = 0 ∧ Flagged (procedures.preprocess s).2 :=
-  procedures_hyps rephaseHooks reduceHooks reducePreLoop decPreLoop reorderPreLoop
+  procedures_hyps rephaseHooks reduceHooks reducePreStep decPreStep reorderPreStep probeHooks probePreStep
 
 theorem reach_options {s : Solver} (h : AppReach s) : ∃ o : Options, s.options = o.clamp := by
   induction h with

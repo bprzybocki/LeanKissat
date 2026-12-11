@@ -2,6 +2,7 @@ import LeanKissat.Exec.Progress
 import LeanKissat.Proofs.Main
 import LeanKissat.Proofs.CompactReduce
 import LeanKissat.Util.RandomPeriod
+import LeanKissat.Proofs.ProbeSpec
 
 /-!
 # The erased hypotheses of the search procedures
@@ -284,9 +285,21 @@ theorem reorderPreLoop (s : Solver) (h : LoopInv s) : ReorderAt s := by
   intro _
   exact ⟨⟨hS.act.dec.ql, hS.act.core.bound⟩, sortActive_act (INC! s reordered) _⟩
 
+theorem reducePreStep (s : Solver) (h : StepInv s) : ReducePre s := reducePreLoop s h.1
+
+theorem decPreStep (s : Solver) (h : StepInv s) (hu : s.asg.unassigned ≠ 0) : DecPre s := decPreLoop s h.1 hu
+
+theorem reorderPreStep (s : Solver) (h : StepInv s) : ReorderAt s := reorderPreLoop s h.1
+
+/-- The erased invariant at the start of probing: the search loop schedules probing on propagated
+  states (`StepInv`). -/
+theorem probePreStep (s : Solver) (h : StepInv s) : J0I s.probeStart := by
+  obtain ⟨⟨⟨Φ, hS⟩, hi, _⟩, hp, hu⟩ := h
+  exact j0_probeStart hS hi hp hu
+
 /-- The procedures scheduled by `kissat_search`. -/
-def procedures : Procedures LoopInv :=
-  mkProcedures rephaseHooks reduceHooks reducePreLoop decPreLoop reorderPreLoop
+def procedures : Procedures StepInv :=
+  mkProcedures rephaseHooks reduceHooks reducePreStep decPreStep reorderPreStep probeHooks probePreStep
 
 end Solver
 end LeanKissat

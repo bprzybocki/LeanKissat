@@ -57,22 +57,27 @@ def unasg (s : Solver) : Nat :=
 def LoopInv (s : Solver) : Prop :=
   (∃ Φ, SearchInv Φ s) ∧ s.inconsistent = false ∧ ∃ o : Options, s.options = o.clamp
 
+/-- The invariant of the propagated states of the search loop, on which the procedures are
+  scheduled. -/
+def StepInv (s : Solver) : Prop :=
+  LoopInv s ∧ s.propagate = s.trailL.length ∧ (s.level = 0 → s.asg.unflushed = 0)
+
 /-- The outcome of a scheduled procedure (or another step without conflict) on `s`: the options are
   kept and, unless `CONFLICTS` changed, the budget decreases. -/
 def Prog (s t : Solver) : Prop :=
   t.options = s.options ∧ (t.nConflicts = s.nConflicts → budget t < budget s)
 
 /-- Progress of the procedures scheduled by the search loop (on consistent, unflagged results). -/
-structure ProcsProg (P : Procedures LoopInv) : Prop where
-  reduce : ∀ s (h : LoopInv s) (hr : s.reducing = true), (P.reduce s h hr).1 = 0 →
+structure ProcsProg (P : Procedures StepInv) : Prop where
+  reduce : ∀ s (h : StepInv s) (hr : s.reducing = true), (P.reduce s h hr).1 = 0 →
     ¬ Flagged (P.reduce s h hr).2 → (P.reduce s h hr).2.inconsistent = false → Prog s (P.reduce s h hr).2
-  reorder : ∀ s (h : LoopInv s) (hr : s.reordering = true), ¬ Flagged (P.reorder s h hr) →
+  reorder : ∀ s (h : StepInv s) (hr : s.reordering = true), ¬ Flagged (P.reorder s h hr) →
     (P.reorder s h hr).inconsistent = false → Prog s (P.reorder s h hr)
-  rephase : ∀ s (h : LoopInv s) (hr : s.rephasing = true), ¬ Flagged (P.rephase s h hr) →
+  rephase : ∀ s (h : StepInv s) (hr : s.rephasing = true), ¬ Flagged (P.rephase s h hr) →
     (P.rephase s h hr).inconsistent = false → Prog s (P.rephase s h hr)
-  probe : ∀ s (h : LoopInv s) (hr : s.probingP = true), (P.probe s h hr).1 = 0 →
+  probe : ∀ s (h : StepInv s) (hr : s.probingP = true), (P.probe s h hr).1 = 0 →
     ¬ Flagged (P.probe s h hr).2 → (P.probe s h hr).2.inconsistent = false → Prog s (P.probe s h hr).2
-  eliminate : ∀ s (h : LoopInv s) (hr : s.eliminating = true), (P.eliminate s h hr).1 = 0 →
+  eliminate : ∀ s (h : StepInv s) (hr : s.eliminating = true), (P.eliminate s h hr).1 = 0 →
     ¬ Flagged (P.eliminate s h hr).2 → (P.eliminate s h hr).2.inconsistent = false →
     Prog s (P.eliminate s h hr).2
 
@@ -500,14 +505,13 @@ theorem Prog.out {s t : Solver} (h : Prog s t) :
   ⟨h.1, fun e => Or.inl (h.2 e)⟩
 
 /-- A step after a propagation without conflict, on the propagated state `t`. -/
-theorem stepNone_prog {P : Procedures LoopInv} (hP : ∀ Φ, ProcsOK Φ P) (hG : ProcsProg P) {t s2 : Solver}
-    (h : LoopInv t) (hpt : t.propagate = t.trailL.length) (hu0 : t.level = 0 → t.asg.unflushed = 0)
-    (hn : searchStepNone P t h = (none, s2)) (hf : ¬ Flagged s2) :
+theorem stepNone_prog {P : Procedures StepInv} (hP : ∀ Φ, ProcsOK Φ P) (hG : ProcsProg P) {t s2 : Solver}
+    (h : StepInv t) (hn : searchStepNone P t h = (none, s2)) (hf : ¬ Flagged s2) :
     s2.options = t.options ∧ (s2.nConflicts = t.nConflicts →
       (budget s2 < budget t ∨ (budget s2 = budget t ∧ unasg s2 < unasg t))) := by
+  obtain ⟨-, hpt, hu0⟩ := id h
   have hcons : s2.inconsistent = false := by
-    have h1 := h
-    obtain ⟨⟨Φ, hS⟩, hi, _⟩ := h1
+    obtain ⟨⟨Φ, hS⟩, hi, _⟩ := h.1
     have st := searchStepNone_spec (hP Φ) h hS hi hpt hu0
     rw [hn] at st
     rcases st.2.2 rfl with hfl | ⟨_, _, _, c⟩
@@ -547,7 +551,7 @@ theorem stepNone_prog {P : Procedures LoopInv} (hP : ∀ Φ, ProcsOK Φ P) (hG :
   cases r with
   | true =>
     rw [dite_eq_left_of_eq_true (eq_true rfl)] at hn; cases hn
-    exact (restart_prog h hRs _ hf).out
+    exact (restart_prog h.1 hRs _ hf).out
   | false =>
   rw [dite_eq_right_of_eq_false (by simp)] at hn
   dsimp only at hn
@@ -599,7 +603,7 @@ theorem stepNone_prog {P : Procedures LoopInv} (hP : ∀ Φ, ProcsOK Φ P) (hG :
   · rw [ite_eq_left hd] at hn; cases hn
   rw [ite_eq_right hd] at hn
   cases hn
-  obtain ⟨_, d2, d3, d4⟩ := decide_prog t' h' (by simpa using hu) hd' hf
+  obtain ⟨_, d2, d3, d4⟩ := decide_prog t' h'.1 (by simpa using hu) hd' hf
   exact ⟨d2, fun _ => Or.inr ⟨d3, d4⟩⟩
 
 theorem filter_len_mono (L : List Nat) (p q : Nat → Bool) (h : ∀ x, p x = true → q x = true) :
@@ -638,7 +642,7 @@ theorem prop_none_frame {s s1 : Solver} (h : LoopInv s) (hp : s.searchPropagate 
 
 /-- The propagated state satisfies the loop invariant. -/
 theorem prop_none_inv {s s1 : Solver} (h : LoopInv s) (hp : s.searchPropagate = (s1, none)) :
-    LoopInv s1 ∧ s1.propagate = s1.trailL.length ∧ (s1.level = 0 → s1.asg.unflushed = 0) := by
+    StepInv s1 := by
   obtain ⟨⟨Φ, hS⟩, hi, o, ho⟩ := h
   obtain ⟨_, hn, _⟩ := searchProp_spec hS
   have huf := searchPropagate_unflushed s
@@ -649,32 +653,31 @@ theorem prop_none_inv {s s1 : Solver} (h : LoopInv s) (hp : s.searchPropagate = 
   simp only [SKey, Prod.mk.injEq] at hk
   exact ⟨⟨⟨Φ, hs⟩, by rw [hic rfl]; exact hi, o, by rw [hk.1, ho]⟩, hpp, huf rfl⟩
 
-theorem inv_after_none {P : Procedures LoopInv} (hP : ∀ Φ, ProcsOK Φ P) (hG : ProcsProg P) {s s1 s2 : Solver}
+theorem inv_after_none {P : Procedures StepInv} (hP : ∀ Φ, ProcsOK Φ P) (hG : ProcsProg P) {s s1 s2 : Solver}
     (h : LoopInv s) (hp : s.searchPropagate = (s1, none))
-    (hn : searchStepNone P s1 (prop_none_inv h hp).1 = (none, s2))
+    (hn : searchStepNone P s1 (prop_none_inv h hp) = (none, s2))
     (hf : ¬ (s2.overflowed || s2.outOfResources || s2.notPorted) = true) : LoopInv s2 := by
   have hpi := prop_none_inv h hp
-  generalize (prop_none_inv h hp).1 = h1 at hn
+  generalize (prop_none_inv h hp) = h1 at hn
   obtain ⟨-, hpp, hu0⟩ := hpi
-  have h1' := h1
-  obtain ⟨⟨Φ, hS⟩, hi, o, ho⟩ := h1'
+  obtain ⟨⟨Φ, hS⟩, hi, o, ho⟩ := h1.1
   have st := searchStepNone_spec (hP Φ) h1 hS hi hpp hu0
   rw [hn] at st
   rcases st.2.2 rfl with hfl | ⟨Φ', a, _, c⟩
   · exact absurd hfl (Flagged.of_bool hf)
-  · obtain ⟨e2, _⟩ := stepNone_prog hP hG h1 hpp hu0 hn (Flagged.of_bool hf)
+  · obtain ⟨e2, _⟩ := stepNone_prog hP hG h1 hn (Flagged.of_bool hf)
     exact ⟨⟨Φ', a⟩, c, o, by rw [e2, ho]⟩
 
-theorem none_progress {P : Procedures LoopInv} (hP : ∀ Φ, ProcsOK Φ P) (hG : ProcsProg P) {s s1 s2 : Solver}
+theorem none_progress {P : Procedures StepInv} (hP : ∀ Φ, ProcsOK Φ P) (hG : ProcsProg P) {s s1 s2 : Solver}
     (h : LoopInv s) (hp : s.searchPropagate = (s1, none))
-    (hn : searchStepNone P s1 (prop_none_inv h hp).1 = (none, s2))
+    (hn : searchStepNone P s1 (prop_none_inv h hp) = (none, s2))
     (hf : ¬ (s2.overflowed || s2.outOfResources || s2.notPorted) = true) (hc : s2.nConflicts = s.nConflicts) :
     budget s2 < budget s ∨ (budget s2 = budget s ∧ unasg s2 < unasg s) := by
   have hpi := prop_none_inv h hp
-  generalize (prop_none_inv h hp).1 = h1 at hn
+  generalize (prop_none_inv h hp) = h1 at hn
   obtain ⟨-, hpp, hu0⟩ := hpi
   obtain ⟨k1, i1, c1, u1⟩ := prop_none_frame h hp
-  obtain ⟨_, b2⟩ := stepNone_prog hP hG h1 hpp hu0 hn (Flagged.of_bool hf)
+  obtain ⟨_, b2⟩ := stepNone_prog hP hG h1 hn (Flagged.of_bool hf)
   have hb : budget s1 = budget s := budget_congr k1 i1 c1
   rw [← hb]
   rcases b2 (hc.trans c1.symm) with b | ⟨b, u⟩
@@ -683,7 +686,7 @@ theorem none_progress {P : Procedures LoopInv} (hP : ∀ Φ, ProcsOK Φ P) (hG :
 
 /-- The search loop (`while (!res)` in `kissat_search`), with the propagation of
   `searchStep` inlined (the measure compares `CONFLICTS` before and after it). -/
-def searchLoopN (P : Procedures LoopInv) (hP : ∀ Φ, ProcsOK Φ P) (hG : ProcsProg P) (s : Solver)
+def searchLoopN (P : Procedures StepInv) (hP : ∀ Φ, ProcsOK Φ P) (hG : ProcsProg P) (s : Solver)
     (h : ¬ Flagged s → LoopInv s) : UInt32 × Solver :=
   if hfl : s.overflowed || s.outOfResources || s.notPorted then (0, s) else
   match hp : s.searchPropagate with
@@ -700,7 +703,7 @@ def searchLoopN (P : Procedures LoopInv) (hP : ∀ Φ, ProcsOK Φ P) (hG : Procs
         rw [← analyze_eqP _ _ (anaPre_loop (h (Flagged.of_bool hfl)) hp)]
         simpa using ha.trans (by simp only [bne_iff_ne, ne_eq, Decidable.not_not] at hr; rw [hr])) hf)
   | (s1, none) =>
-    match hn : searchStepNone P s1 (prop_none_inv (h (Flagged.of_bool hfl)) hp).1 with
+    match hn : searchStepNone P s1 (prop_none_inv (h (Flagged.of_bool hfl)) hp) with
     | (some res, s2) => (res, s2)
     | (none, s2) =>
       if hf : s2.overflowed || s2.outOfResources || s2.notPorted then (0, s2)
@@ -738,7 +741,7 @@ decreasing_by
 /-! ### Soundness of the loop -/
 
 /-- The search loop: 20 refutes `Φ`, 10 ends in a satisfying state. -/
-theorem searchLoopN_spec {P : Procedures LoopInv} (hP : ∀ Φ, ProcsOK Φ P) (hG : ProcsProg P) :
+theorem searchLoopN_spec {P : Procedures StepInv} (hP : ∀ Φ, ProcsOK Φ P) (hG : ProcsProg P) :
     ∀ (s : Solver) (h : ¬ Flagged s → LoopInv s) (Φ : (Nat → Bool) → Prop), SearchInv Φ s → s.inconsistent = false →
       ((searchLoopN P hP hG s h).1 = 20 → ¬ ∃ β, Φ β) ∧
       ((searchLoopN P hP hG s h).1 = 10 → ∃ Φ', SATState Φ' s (searchLoopN P hP hG s h).2) := by
@@ -765,12 +768,12 @@ theorem searchLoopN_spec {P : Procedures LoopInv} (hP : ∀ Φ, ProcsOK Φ P) (h
       exact ⟨fun e => m.unsat (i1 e), fun e => by obtain ⟨Φ'', hS⟩ := i2 e; exact ⟨Φ'', hS.trans_left m.cov⟩⟩
   | case7 s h hfl s1 hp res s2 hn =>
     intro Φ hS hi
-    have := stepNone_spec (hP Φ) hS hi hp (prop_none_inv (h (Flagged.of_bool hfl)) hp).1
+    have := stepNone_spec (hP Φ) hS hi hp (prop_none_inv (h (Flagged.of_bool hfl)) hp)
     rw [hn] at this
     exact ⟨fun e => this.1 (by simp at e; simp [e]), fun e => ⟨Φ, this.2.1 (by simp at e; simp [e])⟩⟩
   | case10 s h hfl s1 hp s2 hn hf hw3 ih =>
     intro Φ hS hi
-    have := stepNone_spec (hP Φ) hS hi hp (prop_none_inv (h (Flagged.of_bool hfl)) hp).1
+    have := stepNone_spec (hP Φ) hS hi hp (prop_none_inv (h (Flagged.of_bool hfl)) hp)
     rw [hn] at this
     rcases this.2.2 rfl with hfl' | ⟨Φ', h', m, hc'⟩
     · exact absurd hfl' (Flagged.of_bool hf)

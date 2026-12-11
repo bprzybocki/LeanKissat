@@ -53,7 +53,7 @@ theorem luckyPre_early {s : Solver} (h : SearchPre s) : LuckyPre s := by
   obtain ⟨⟨Φ, hS⟩, -, h0, hp, hfr⟩ := h.1 (Flagged.of_bool (by simp [hf])) hi
   exact luckyPre_of hS hp h0 hfr hi hf
 
-theorem luckyPre_late {P : Procedures LoopInv} (hpre : ∀ s, (P.preprocess s).1 = 0 ∧ Flagged (P.preprocess s).2)
+theorem luckyPre_late {P : Procedures StepInv} (hpre : ∀ s, (P.preprocess s).1 = 0 ∧ Flagged (P.preprocess s).2)
     {s : Solver} (h : SearchPre s) (hi : ¬ s.inconsistent = true)
     {r1 : UInt32} {s1 : Solver} (h1 : (if s.options.luckyearly != 0 then s.luckyP else (0, s)) = (r1, s1))
     (e1 : ¬ (r1 != 0) = true)
@@ -77,7 +77,7 @@ theorem luckyPre_late {P : Procedures LoopInv} (hpre : ∀ s, (P.preprocess s).1
   exact luckyPre_of a1 a6 a5 a7 hc2 hf2
 
 /-- The state at the start of the search loop satisfies the loop invariant (unless flagged). -/
-theorem search_loop_pre {P : Procedures LoopInv} (hpre : ∀ s, (P.preprocess s).1 = 0 ∧ Flagged (P.preprocess s).2)
+theorem search_loop_pre {P : Procedures StepInv} (hpre : ∀ s, (P.preprocess s).1 = 0 ∧ Flagged (P.preprocess s).2)
     {s : Solver} (h : SearchPre s) (hi : ¬ s.inconsistent = true)
     {r1 : UInt32} {s1 : Solver} (h1 : (if s.options.luckyearly != 0 then s.luckyP else (0, s)) = (r1, s1))
     (e1 : ¬ (r1 != 0) = true)
@@ -115,7 +115,7 @@ theorem search_loop_pre {P : Procedures LoopInv} (hpre : ∀ s, (P.preprocess s)
     o, by rw [hsf.same.options, b3, a3, ho]⟩
 
 /-- Port of `kissat_search` (search.c). -/
-def search (P : Procedures LoopInv) (hP : ∀ Φ, ProcsOK Φ P) (hG : ProcsProg P)
+def search (P : Procedures StepInv) (hP : ∀ Φ, ProcsOK Φ P) (hG : ProcsProg P)
     (hpre : ∀ s, (P.preprocess s).1 = 0 ∧ Flagged (P.preprocess s).2) (s : Solver) (h : SearchPre s) :
     UInt32 × Solver :=
   if hi : s.inconsistent then (20, s) else
@@ -144,7 +144,7 @@ end LeanKissat
 namespace LeanKissat
 namespace Solver
 
-theorem search_flagged {P : Procedures LoopInv} (hP : ∀ Φ, ProcsOK Φ P) (hG : ProcsProg P)
+theorem search_flagged {P : Procedures StepInv} (hP : ∀ Φ, ProcsOK Φ P) (hG : ProcsProg P)
     (hpre : ∀ s, (P.preprocess s).1 = 0 ∧ Flagged (P.preprocess s).2) {s : Solver} (h : SearchPre s)
     (hf : Flagged s) (hi : s.inconsistent = false) : (search P hP hG hpre s h).1 = 0 := by
   unfold search
@@ -182,7 +182,7 @@ theorem search_flagged {P : Procedures LoopInv} (hP : ∀ Φ, ProcsOK Φ P) (hG 
   · rfl
 
 /-- `kissat_search`: 20 refutes `Φ`, 10 ends in a satisfying state. -/
-theorem kissatSearch_spec {Φ : (Nat → Bool) → Prop} {P : Procedures LoopInv} (hP : ∀ Φ, ProcsOK Φ P) (hG : ProcsProg P)
+theorem kissatSearch_spec {Φ : (Nat → Bool) → Prop} {P : Procedures StepInv} (hP : ∀ Φ, ProcsOK Φ P) (hG : ProcsProg P)
     (hpre : ∀ s, (P.preprocess s).1 = 0 ∧ Flagged (P.preprocess s).2) {s : Solver} (h : SearchPre s)
     (hS : SearchInv Φ s) :
     ((search P hP hG hpre s h).1 = 20 → ¬ ∃ β, Φ β) ∧

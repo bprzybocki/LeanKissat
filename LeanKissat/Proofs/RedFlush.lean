@@ -289,21 +289,6 @@ theorem flushLoop_spec (lit : Lit) (litFixed : Value) (start : Ref) (ws : WVec) 
       rw [List.drop_eq_nil_of_le hL] at hd
       cases e <;> simp [encodeWatches, WEntry.words] at hd
 
-theorem watchesOf_modify (s : Solver) (lit l : Lit) (f : WVec → WVec) :
-    (s.modifyWatches lit f).watchesOf l =
-      if l = lit ∧ lit.toNat < s.watches.size then f (s.watchesOf lit) else s.watchesOf l := by
-  show (s.watches.modify lit.toNat f)[l.toNat]! = _
-  by_cases hl : l.toNat < s.watches.size
-  · rw [getElem!_pos (s.watches.modify lit.toNat f) l.toNat (by simpa using hl), Array.getElem_modify]
-    by_cases e : l = lit
-    · subst e; simp [hl, watchesOf]
-    · have : lit.toNat ≠ l.toNat := fun h => e (UInt32.toNat_inj.mp h).symm
-      simp [this, e, watchesOf, getElem!_pos s.watches l.toNat hl]
-  · have e : ¬ (l = lit ∧ lit.toNat < s.watches.size) := by
-      rintro ⟨rfl, h⟩; exact hl h
-    rw [ite_eq_right e, getElem!_neg _ l.toNat (by simpa using hl)]
-    simp only [watchesOf]; rw [getElem!_neg s.watches l.toNat hl]
-
 theorem modifyWatches_size (s : Solver) (lit : Lit) (f : WVec → WVec) :
     (s.modifyWatches lit f).watches.size = s.watches.size := by
   simp [modifyWatches]

@@ -1151,7 +1151,7 @@ theorem DL.beta {Φ : (Nat → Bool) → Prop} (hs : SInv Φ s) (h : DL s V cand
 /-- Under an assignment satisfying the irredundant clauses other than the candidate, the binary
   clauses and the root-level units, and falsifying the deduced clause, all analyzed literals are
   false (when only irredundant reasons are used). -/
-theorem DL.tau {Φ : (Nat → Bool) → Prop} (hs : SInv Φ s) (hbok : BinOK s s.BinWatched)
+theorem DL.tau {Φ : (Nat → Bool) → Prop} (hs : SInv Φ s) (hbok : BinRsnOK s s.BinWatched)
     (h : DL s V cand K B u.analyzed.size false u) (τ : Lit → Bool) (hneg : ∀ y, τ (NOT y) = !τ y)
     (hirr : ∀ r, s.LiveRef r → s.arena.redundant r = false → r ≠ cand → ∃ y ∈ s.clauseL r, τ y = true)
     (hbinW : ∀ a b, s.BinWatched a b → τ a = true ∨ τ b = true)

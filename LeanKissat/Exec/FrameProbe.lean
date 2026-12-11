@@ -71,30 +71,29 @@ theorem backbonePropagateLiteral_sk (s : Solver) (se : Bool) (lit : Lit) :
   | none => exact h
   | some p => obtain ⟨a, b⟩ := p; exact h
 
-theorem backbonePropagateLoop_sk (se : Bool) (bound : Nat) (i : Nat) (s : Solver) :
-    SKey (backbonePropagateLoop se bound i s).1 = SKey s := by
+theorem backbonePropagateLoop_sk (se : Bool) (i : Nat) (s : Solver) (h : BinOK s) :
+    SKey (backbonePropagateLoop se i s h).1 = SKey s := by
   rw [backbonePropagateLoop]
   split
-  · have h := backbonePropagateLiteral_sk s se (s.asg.trail.get! i)
-    generalize s.backbonePropagateLiteral se (s.asg.trail.get! i) = R at h ⊢
-    obtain ⟨u, c⟩ := R
-    dsimp only at h ⊢
+  · dsimp only
     split
-    · exact h
-    · exact (backbonePropagateLoop_sk se bound _ _).trans h
+    · exact backbonePropagateLiteral_sk s se _
+    · exact (backbonePropagateLoop_sk se (i + 1) _ _).trans (backbonePropagateLiteral_sk s se _)
   · rfl
-termination_by bound - i
-decreasing_by omega
+termination_by s.freeSlots + (s.asg.trail.size - i)
+decreasing_by
+  have := backbonePropagateLiteral_meas s h se (s.asg.trail.get! i)
+  unfold PMeas at this
+  omega
 
-theorem backbonePropagate_sk (s : Solver) : SKey s.backbonePropagate.1 = SKey s := by
+theorem backbonePropagate_sk (s : Solver) (h : BinOK s) : SKey (s.backbonePropagate h).1 = SKey s := by
   unfold backbonePropagate
-  have h := backbonePropagateLoop_sk s.largeClausesWatchedAfterBinaryClauses s.vars.toNat s.propagate
-    { s with ticks := 0 }
+  have hk := backbonePropagateLoop_sk s.largeClausesWatchedAfterBinaryClauses s.propagate
+    { s with ticks := 0 } (h.of_frame ⟨rfl, rfl, rfl⟩)
   dsimp only
-  generalize backbonePropagateLoop s.largeClausesWatchedAfterBinaryClauses s.vars.toNat s.propagate
-    { s with ticks := 0 } = R at h ⊢
+  generalize backbonePropagateLoop _ _ _ _ = R at hk ⊢
   obtain ⟨u, c, i⟩ := R
-  exact h
+  exact hk
 
 theorem backboneBacktrack_sk (s : Solver) (sv : Nat) (l : UInt32) : SKey (s.backboneBacktrack sv l) = SKey s := rfl
 
@@ -118,24 +117,25 @@ theorem backboneAnalyze_sk (s : Solver) : SKey s.backboneAnalyze.1 = SKey s := b
   unfold backboneAnalyze; exact backboneAnalyzeLoop_sk _ _
 
 theorem backboneCandLoop_sk (cands : Array Lit) (tl : UInt64) (i : Nat) (kept : Array Lit) (failed : Nat)
-    (units : Array Lit) (s : Solver) : SKey (backboneCandLoop cands tl i kept failed units s).s = SKey s := by
+    (units : Array Lit) (s : Solver) (h : BinOK s) :
+    SKey (backboneCandLoop cands tl i kept failed units s h).s = SKey s := by
   have hv : ∀ (t : Solver) (l : UInt32), SKey { t with level := l } = SKey t := fun _ _ => rfl
   have hn : ∀ (t : Solver), SKey { t with notPorted := true } = SKey t := fun _ => rfl
   unfold backboneCandLoop
   split
   · dsimp only
     split
-    · exact backboneCandLoop_sk cands tl _ _ _ _ _
+    · exact backboneCandLoop_sk cands tl _ _ _ _ _ _
     split
     · split
-      · exact backboneCandLoop_sk cands tl _ _ _ _ _
-      · exact backboneCandLoop_sk cands tl _ _ _ _ _
+      · exact backboneCandLoop_sk cands tl _ _ _ _ _ _
+      · exact backboneCandLoop_sk cands tl _ _ _ _ _ _
     split
     · rfl
     repeat' split
     all_goals first
       | (simp only [backbonePropagate_sk, backboneAssign_sk, backboneBacktrack_sk, backboneAnalyze_sk, hv, hn]; done)
-      | (refine (backboneCandLoop_sk cands tl _ _ _ _ _).trans ?_
+      | (refine (backboneCandLoop_sk cands tl _ _ _ _ _ _).trans ?_
          simp only [backbonePropagate_sk, backboneAssign_sk, backboneBacktrack_sk, backboneAnalyze_sk, hv])
   · rfl
 termination_by cands.size - i
@@ -160,30 +160,18 @@ theorem learnBackboneUnits_sk (units : Array Lit) (n : Nat) : ∀ (s : Solver) (
   | case1 s i h ih => rw [ih, learnedUnit_sk]
   | case2 => rfl
 
-theorem backboneRounds_sk (tl : UInt64) (rl : Nat) (round : Nat) (cands : Array Lit) (failed : Nat)
-    (units : Array Lit) (s : Solver) : SKey (backboneRounds tl rl round cands failed units s).1 = SKey s := by
-  unfold backboneRounds
-  split
-  · rfl
-  split
-  · rfl
-  split
-  · rfl
-  have h1 := backboneCandLoop_sk cands tl 0 #[] failed units s
-  generalize backboneCandLoop cands tl 0 #[] failed units s = r at h1 ⊢
-  dsimp only
-  split
-  · exact h1
+theorem backboneRoundEnd_sk (failed : Nat) (r : BBRound) : SKey (backboneRoundEnd failed r).1 = SKey r.s := by
+  unfold backboneRoundEnd
   have h2 : SKey (if r.inconsistent == INVALID_LIT then flushBackboneCandidates r.s r.cands
-      else (r.s, r.cands)).1 = SKey s := by
+      else (r.s, r.cands)).1 = SKey r.s := by
     split
-    · rw [flushBackboneCandidates_sk]; exact h1
-    · exact h1
+    · rw [flushBackboneCandidates_sk]
+    · rfl
   generalize (if r.inconsistent == INVALID_LIT then flushBackboneCandidates r.s r.cands
       else (r.s, r.cands)) = Q at h2 ⊢
   obtain ⟨u, cs⟩ := Q
   dsimp only at h2 ⊢
-  have h3 : SKey (if u.asg.trail.size != 0 then u.backboneBacktrack 0 0 else u) = SKey s := by
+  have h3 : SKey (if u.asg.trail.size != 0 then u.backboneBacktrack 0 0 else u) = SKey r.s := by
     split
     · exact h2
     · exact h2
@@ -191,17 +179,46 @@ theorem backboneRounds_sk (tl : UInt64) (rl : Nat) (round : Nat) (cands : Array 
   repeat' split
   all_goals first
     | (simp only [probingPropagate_sk, learnBackboneUnits_sk, h3]; done)
-    | (refine (backboneRounds_sk tl rl _ _ _ _ _).trans ?_
-       simp only [probingPropagate_sk, learnBackboneUnits_sk, h3])
+
+theorem backboneRounds_sk {K : Solver → Array Lit → Nat → Array Lit → Prop} (hK : BBHooks K) (tl : UInt64)
+    (rl : Nat) (round : Nat) (cands : Array Lit) (failed : Nat) (units : Array Lit) (s : Solver)
+    (h : K s cands failed units) : SKey (backboneRounds hK tl rl round cands failed units s h).1 = SKey s := by
+  rw [backboneRounds]
+  by_cases c1 : round ≥ rl
+  · rw [ite_eq_left c1]
+  rw [ite_eq_right c1]
+  by_cases c2 : s.stats.backbone_ticks > tl
+  · rw [ite_eq_left c2]
+  rw [ite_eq_right c2]
+  by_cases c3 : s.terminationFlagged = true
+  · rw [ite_eq_left c3]
+  rw [ite_eq_right c3]
+  dsimp only
+  have h1 := backboneCandLoop_sk cands tl 0 #[] failed units s (hK.bin h)
+  have hE := (backboneRoundEnd_sk failed (backboneCandLoop cands tl 0 #[] failed units s (hK.bin h))).trans h1
+  by_cases hn : (backboneCandLoop cands tl 0 #[] failed units s (hK.bin h)).s.notPorted = true
+  · rw [dite_eq_left hn]; exact h1
+  rw [dite_eq_right hn]
+  by_cases hs : (backboneRoundEnd failed (backboneCandLoop cands tl 0 #[] failed units s (hK.bin h))).2.2 = true
+  · rw [dite_eq_left hs]; exact hE
+  rw [dite_eq_right hs]
+  by_cases hi : ((backboneCandLoop cands tl 0 #[] failed units s (hK.bin h)).inconsistent != INVALID_LIT) = true
+  · rw [dite_eq_left hi]; exact hE
+  rw [dite_eq_right hi]
+  by_cases he : (backboneRoundEnd failed (backboneCandLoop cands tl 0 #[] failed units s (hK.bin h))).2.1.isEmpty = true
+  · rw [ite_eq_left he]; exact hE
+  rw [ite_eq_right he]
+  exact (backboneRounds_sk hK tl rl _ _ _ _ _ _).trans hE
 termination_by rl - round
 
-theorem computeBackbone_sk (s : Solver) : SKey s.computeBackbone = SKey s := by
+theorem computeBackbone_sk {K : Solver → Array Lit → Nat → Array Lit → Prop} (hK : BBHooks K) (s : Solver)
+    (h : BBStart K s) : SKey (computeBackbone hK s h) = SKey s := by
   unfold computeBackbone
   dsimp only
-  have h1 := backboneRounds_sk (s.effortLimit s.stats.backbone_ticks s.options.backboneeffort)
+  have h1 := backboneRounds_sk hK (s.effortLimit s.stats.backbone_ticks s.options.backboneeffort)
     (min (s.options.backbonerounds * s.stats.backbone_computations.toNat) s.options.backbonemaxrounds) 0
-    s.scheduleBackboneCandidates 0 #[] s
-  generalize backboneRounds _ _ _ _ _ _ _ = R at h1 ⊢
+    s.scheduleBackboneCandidates 0 #[] s h
+  generalize backboneRounds _ _ _ _ _ _ _ _ _ = R at h1 ⊢
   obtain ⟨u, cs, inc⟩ := R
   dsimp only at h1 ⊢
   split
@@ -217,7 +234,9 @@ theorem computeBackbone_sk (s : Solver) : SKey s.computeBackbone = SKey s := by
   · exact h2
   · rw [keepBackboneCandidates_sk]; exact h2
 
-theorem binaryClausesBackbone_sk (s : Solver) : SKey s.binaryClausesBackbone = SKey s := by
+theorem binaryClausesBackbone_sk {K : Solver → Array Lit → Nat → Array Lit → Prop} (hK : BBHooks K) (s : Solver)
+    (h : s.inconsistent = false → BBStart K (INC! s backbone_computations)) :
+    SKey (binaryClausesBackbone hK s h) = SKey s := by
   unfold binaryClausesBackbone
   split
   · rfl
@@ -225,7 +244,15 @@ theorem binaryClausesBackbone_sk (s : Solver) : SKey s.binaryClausesBackbone = S
   · rfl
   split
   · rfl
-  · exact computeBackbone_sk _
+  · exact computeBackbone_sk hK _ _
+
+theorem bbStep_sk {K : Solver → Array Lit → Nat → Array Lit → Prop} (hK : BBHooks K) (s : Solver)
+    (h : s.notPorted = false → s.inconsistent = false → BBStart K (INC! s backbone_computations)) :
+    SKey (bbStep hK s h) = SKey s := by
+  unfold bbStep
+  split
+  · rfl
+  · exact binaryClausesBackbone_sk hK _ _
 
 /-! ### `transitive.c` -/
 
@@ -240,119 +267,112 @@ theorem transitiveWatchLoop_sk (src dst notLit : Lit) (pi : Nat) (ws : WVec) : �
     | rfl
     | (rename_i ih; exact ih)
 
-theorem transitivePropLoop_sk (src dst : Lit) (pi : Nat) (bound : Nat) (i : Nat) (ticks : UInt64) (s : Solver) :
-    SKey (transitivePropLoop src dst pi bound i ticks s).1 = SKey s := by
+theorem transitivePropLoop_sk (src dst : Lit) (pi : Nat) (i : Nat) (ticks : UInt64) (s : Solver)
+    (h : TBinOK src s) : SKey (transitivePropLoop src dst pi i ticks s h).1 = SKey s := by
   rw [transitivePropLoop]
   split
   · dsimp only
-    have h := transitiveWatchLoop_sk src dst (NOT (s.asg.trail.get! i)) pi (s.watchesOf (NOT (s.asg.trail.get! i))) 0 s
-    generalize transitiveWatchLoop _ _ _ _ _ _ _ = R at h ⊢
-    obtain ⟨u, r⟩ := R
-    dsimp only at h ⊢
+    have hk := transitiveWatchLoop_sk src dst (NOT (s.asg.trail.get! i)) pi (s.watchesOf (NOT (s.asg.trail.get! i))) 0 s
     split
-    · exact (transitivePropLoop_sk src dst pi bound _ _ _).trans h
-    · exact h
+    · exact (transitivePropLoop_sk src dst pi _ _ _ _).trans hk
+    · exact hk
   · rfl
-termination_by bound - i
-decreasing_by omega
+termination_by s.freeSlots + (s.asg.trail.size - i)
+decreasing_by
+  have := transitiveWatchLoop_meas src dst (NOT (s.asg.trail.get! i)) pi (s.watchesOf (NOT (s.asg.trail.get! i))) 0 s
+    (h.watch _) h.vsize
+  unfold PMeas at this
+  omega
 
-theorem transitiveProbe_sk (src dst : Lit) (pi : Nat) (s : Solver) :
-    SKey (transitiveProbe src dst pi s).1 = SKey s := by
+theorem transitiveProbe_sk (src dst : Lit) (pi : Nat) (s : Solver) (h : TBinOK src s) :
+    SKey (transitiveProbe src dst pi s h).1 = SKey s := by
   unfold transitiveProbe transitiveProbeEnd
   dsimp only
-  have h := transitivePropLoop_sk src dst pi (transitiveProbeStart src s).vars.toNat
-    (transitiveProbeStart src s).propagate 0 (transitiveProbeStart src s)
-  generalize transitivePropLoop _ _ _ _ _ _ _ = R at h ⊢
+  have hk := transitivePropLoop_sk src dst pi (transitiveProbeStart src s).propagate 0 (transitiveProbeStart src s)
+    (h.of_frame (transitiveProbeStart_frame src s))
+  generalize transitivePropLoop _ _ _ _ _ _ _ = R at hk ⊢
   obtain ⟨u, r, i, t⟩ := R
-  exact h
+  exact hk
 
 theorem transitiveRemove_sk (src dst : Lit) (pi : Nat) (s : Solver) :
     SKey (transitiveRemove src dst pi s) = SKey s := by
   unfold transitiveRemove
   exact deleteBinary_sk _ _ _
 
-theorem transitiveSrcLoop_sk (src : Lit) (limit : UInt64) (n : Nat) (pi reduced : Nat) (s : Solver) :
-    SKey (transitiveSrcLoop src limit n pi reduced s).s = SKey s := by
-  unfold transitiveSrcLoop
+theorem transitiveRemoveStep_sk (src dst : Lit) (pi : Nat) (t : Solver) (c : Bool) (rd : Nat) :
+    SKey (if c = true then (transitiveRemove src dst pi t, rd + 1) else (t, rd)).1 = SKey t := by
+  cases c
+  · rfl
+  · exact transitiveRemove_sk _ _ _ _
+
+theorem transitiveSrcLoop_sk (src : Lit) (limit : UInt64) (n : Nat) (pi reduced : Nat) (s : Solver)
+    (h : TBinOK src s) : SKey (transitiveSrcLoop src limit n pi reduced s h).s = SKey s := by
+  rw [transitiveSrcLoop]
   split
   · dsimp only
     split
     · rfl
     split
-    · exact transitiveSrcLoop_sk src limit n _ _ _
+    · exact transitiveSrcLoop_sk src limit n _ _ _ _
     split
-    · exact transitiveSrcLoop_sk src limit n _ _ _
-    have h := transitiveProbe_sk src (watchLit ((s.watchesOf src).get! pi)) pi s
-    generalize transitiveProbe _ _ _ _ = R at h ⊢
-    obtain ⟨u, r⟩ := R
-    dsimp only at h ⊢
-    have h2 : SKey (if r == .transitive then (transitiveRemove src (watchLit ((s.watchesOf src).get! pi)) pi u,
-        reduced + 1) else (u, reduced)).1 = SKey s := by
-      split
-      · rw [transitiveRemove_sk]; exact h
-      · exact h
-    generalize (if r == .transitive then (transitiveRemove src (watchLit ((s.watchesOf src).get! pi)) pi u,
-        reduced + 1) else (u, reduced)) = Q at h2 ⊢
-    obtain ⟨v, rd⟩ := Q
-    dsimp only at h2 ⊢
-    split
-    · exact h2
-    split
-    · exact h2
-    · exact (transitiveSrcLoop_sk src limit n _ _ _).trans h2
+    · exact transitiveSrcLoop_sk src limit n _ _ _ _
+    have hp := transitiveProbe_sk src (watchLit ((s.watchesOf src).get! pi)) pi s h
+    repeat' split
+    all_goals first
+      | exact hp
+      | exact (transitiveRemove_sk _ _ _ _).trans hp
+      | exact (transitiveRemoveStep_sk _ _ _ _ _ _).trans hp
+      | exact (transitiveSrcLoop_sk src limit n _ _ _ _).trans hp
+      | exact (transitiveSrcLoop_sk src limit n _ _ _ _).trans ((transitiveRemove_sk _ _ _ _).trans hp)
   · rfl
 termination_by n - pi
 
-theorem transitiveReduce_sk (s : Solver) (src : Lit) (limit : UInt64) :
-    SKey (s.transitiveReduce src limit).1 = SKey s := by
+theorem transitiveReduce_sk (s : Solver) (src : Lit) (limit : UInt64) (h : BinOK s) :
+    SKey (s.transitiveReduce src limit h).1 = SKey s := by
   unfold transitiveReduce
   dsimp only
-  have h := transitiveSrcLoop_sk src limit ((transitiveReduceTicks s src).watchesOf src).size 0 0
-    (transitiveReduceTicks s src)
-  generalize transitiveSrcLoop _ _ _ _ _ _ = r at h ⊢
+  have hk := transitiveSrcLoop_sk src limit ((transitiveReduceTicks s src).watchesOf src).size 0 0
+    (transitiveReduceTicks s src) ((BinOK.of_frame (t := transitiveReduceTicks s src) h ⟨rfl, rfl, rfl⟩).tbin src)
+  generalize transitiveSrcLoop _ _ _ _ _ _ _ = r at hk ⊢
   have h2 : SKey (if r.reduced != 0 then r.s.modifyWatches src dropIllegalWatches else r.s) = SKey s := by
-    split <;> exact h
+    split <;> exact hk
   generalize (if r.reduced != 0 then r.s.modifyWatches src dropIllegalWatches else r.s) = u at h2 ⊢
   split
   · dsimp only; rw [probingPropagate_sk, learnedUnit_sk]; exact h2
   · exact h2
 
-theorem transitiveSign_sk (limit : UInt64) (idx : UInt32) (sign : Nat) (s : Solver) :
-    SKey (transitiveProbeLoop.transitiveSign limit idx sign s).1 = SKey s := by
-  unfold transitiveProbeLoop.transitiveSign
+theorem transitiveSign_sk {K : Solver → Prop} {KS : UInt32 → Solver → Prop} (hT : TRHooks K KS)
+    (limit : UInt64) (idx : UInt32) (sign : Nat) (s : Solver) (h : KS idx s) :
+    SKey (transitiveProbeLoop.transitiveSign hT limit idx sign s h).1 = SKey s := by
+  rw [transitiveProbeLoop.transitiveSign]
   split
   · dsimp only
     split
-    · exact transitiveSign_sk limit idx _ _
-    have h := transitiveReduce_sk s (2 * idx + UInt32.ofNat sign) limit
-    generalize s.transitiveReduce _ _ = R at h ⊢
-    obtain ⟨u, b⟩ := R
-    dsimp only at h ⊢
+    · exact transitiveSign_sk hT limit idx _ _ _
+    have hk := transitiveReduce_sk s (2 * idx + UInt32.ofNat sign) limit (hT.bin idx s h)
     split
-    · exact h
-    · exact (transitiveSign_sk limit idx _ _).trans h
+    · exact hk
+    · exact (transitiveSign_sk hT limit idx _ _ _).trans hk
   · rfl
 termination_by 2 - sign
 
-theorem transitiveProbeLoop_sk (limit : UInt64) (probes : Array UInt32) (s : Solver) :
-    SKey (transitiveProbeLoop limit probes s).1 = SKey s := by
-  unfold transitiveProbeLoop
+theorem transitiveProbeLoop_sk {K : Solver → Prop} {KS : UInt32 → Solver → Prop} (hT : TRHooks K KS)
+    (limit : UInt64) (probes : Array UInt32) (s : Solver) (h : K s) :
+    SKey (transitiveProbeLoop hT limit probes s h).1 = SKey s := by
+  rw [transitiveProbeLoop]
   split
   · rfl
   dsimp only
   split
-  · exact transitiveProbeLoop_sk limit _ _
-  have h := transitiveSign_sk limit probes.back! 0 (s.setVarFlag probes.back! VarFlags.transitive false)
-  generalize transitiveProbeLoop.transitiveSign _ _ _ _ = R at h ⊢
-  obtain ⟨u, b⟩ := R
-  dsimp only at h ⊢
+  · exact transitiveProbeLoop_sk hT limit _ _ _
   split
-  · exact h
-  · exact (transitiveProbeLoop_sk limit _ _).trans h
+  · exact transitiveSign_sk hT _ _ _ _ _
+  · exact (transitiveProbeLoop_sk hT limit _ _ _).trans (transitiveSign_sk hT _ _ _ _ _)
 termination_by probes.size
 decreasing_by all_goals (simp [Array.size_pop]; omega)
 
-theorem transitiveReduction_sk (s : Solver) : SKey s.transitiveReduction = SKey s := by
+theorem transitiveReduction_sk {K : Solver → Prop} {KS : UInt32 → Solver → Prop} (hT : TRHooks K KS) (s : Solver)
+    (h : s.inconsistent = false → K s.prioritizeBinaries) : SKey (transitiveReduction hT s h) = SKey s := by
   unfold transitiveReduction
   split
   · rfl
@@ -360,18 +380,28 @@ theorem transitiveReduction_sk (s : Solver) : SKey s.transitiveReduction = SKey 
   · rfl
   split
   · rfl
+  rename_i hinc _ _
   dsimp only
-  have h := transitiveProbeLoop_sk (s.prioritizeBinaries.effortLimit s.prioritizeBinaries.stats.transitive_ticks
+  have hk := transitiveProbeLoop_sk hT (s.prioritizeBinaries.effortLimit s.prioritizeBinaries.stats.transitive_ticks
     s.prioritizeBinaries.options.transitiveeffort) s.prioritizeBinaries.scheduleTransitive s.prioritizeBinaries
-  rw [prioritizeBinaries_sk] at h
-  generalize transitiveProbeLoop _ _ _ = R at h ⊢
+    (h (by simpa using hinc))
+  rw [prioritizeBinaries_sk] at hk
+  generalize transitiveProbeLoop _ _ _ _ _ = R at hk ⊢
   obtain ⟨u, ps⟩ := R
-  dsimp only at h ⊢
+  dsimp only at hk ⊢
   split
-  · exact h
+  · exact hk
   · dsimp only [Id.run]
-    apply forIn_array_inv (fun t => SKey t = SKey s) _ ?_ _ _ h
+    apply forIn_array_inv (fun t => SKey t = SKey s) _ ?_ _ _ hk
     intro a b hb; exact hb
+
+theorem trStep_sk {K : Solver → Prop} {KS : UInt32 → Solver → Prop} (hT : TRHooks K KS) (s : Solver)
+    (h : s.notPorted = false → s.inconsistent = false → K s.prioritizeBinaries) :
+    SKey (trStep hT s h) = SKey s := by
+  unfold trStep
+  split
+  · rfl
+  · exact transitiveReduction_sk hT _ _
 
 /-! ### Entries and rounds -/
 
@@ -396,27 +426,32 @@ theorem unlessNP_sk {f : Solver → Solver} (hf : ∀ t, SKey (f t) = SKey t) (s
   · rfl
   · exact hf s
 
-theorem probeRound_sk (s : Solver) :
-    SKey s.probeRound = SKey s := by
+variable {J0 J : Solver → Prop} {Kb : Solver → Array Lit → Nat → Array Lit → Prop} {Kt : Solver → Prop}
+  {KSt : UInt32 → Solver → Prop}
+
+theorem probeRound_sk (H : ProbeHooks J0 J Kb Kt KSt) (s : Solver) (h : J0 s) :
+    SKey (probeRound H s h) = SKey s := by
   unfold probeRound
   simp only [unlessNP_sk (fun t => congrArg Prod.fst (bpft_tk t)), unlessNP_sk congruenceEntry_sk,
-    unlessNP_sk (substitute_sk false), unlessNP_sk binaryClausesBackbone_sk, unlessNP_sk vivify_sk,
-    unlessNP_sk sweepEntry_sk, unlessNP_sk transitiveReduction_sk, unlessNP_sk factorEntry_sk]
+    unlessNP_sk (substitute_sk false), bbStep_sk, unlessNP_sk vivify_sk,
+    unlessNP_sk sweepEntry_sk, trStep_sk, unlessNP_sk factorEntry_sk]
 
-theorem probeRounds_sk (mr : Nat) : ∀ (s : Solver) (round : Nat),
-    SKey (s.probeRounds round mr) = SKey s := by
-  intro s round
-  fun_induction probeRounds s round mr
-  all_goals first
-    | rfl
-    | exact probeRound_sk _
-    | (rename_i ih; exact ih.trans (probeRound_sk _))
+theorem probeRounds_sk (H : ProbeHooks J0 J Kb Kt KSt) (mr : Nat) (s : Solver) (h : J0 s) (round : Nat) :
+    SKey (probeRounds H s h round mr) = SKey s := by
+  rw [probeRounds]
+  split
+  · dsimp only
+    split
+    · exact probeRound_sk H s h
+    · exact (probeRounds_sk H mr _ _ _).trans (probeRound_sk H s h)
+  · rfl
+termination_by mr - round
 
 /-! ### Progress of `probe` -/
 
-theorem probe_prog (s : Solver) (h : LoopInv s)
-    (hr : s.probingP = true) (_h0 : s.probe.1 = 0) (hf : ¬ Flagged s.probe.2)
-    (hc : s.probe.2.inconsistent = false) : Prog s s.probe.2 := by
+theorem probe_prog (H : ProbeHooks J0 J Kb Kt KSt) (s : Solver) (hj : J0 s.probeStart) (h : LoopInv s)
+    (hr : s.probingP = true) (_h0 : (s.probe H hj).1 = 0) (hf : ¬ Flagged (s.probe H hj).2)
+    (hc : (s.probe H hj).2.inconsistent = false) : Prog s (s.probe H hj).2 := by
   obtain ⟨_, _, o, ho⟩ := h
   have hlt : s.limits.probeConflicts < s.nConflicts := by
     unfold probingP at hr
@@ -426,9 +461,9 @@ theorem probe_prog (s : Solver) (h : LoopInv s)
     · simp at hr
     simpa using hr
   unfold probe at hf hc ⊢
-  have h2 : SKey (probeRounds s.probeStart 0 s.options.proberounds) = SKey s :=
-    (probeRounds_sk _ _ _).trans rfl
-  generalize probeRounds s.probeStart 0 s.options.proberounds = s2 at h2 hf hc ⊢
+  have h2 : SKey (probeRounds H s.probeStart hj 0 s.options.proberounds) = SKey s :=
+    (probeRounds_sk H _ _ _ _).trans rfl
+  generalize probeRounds H s.probeStart hj 0 s.options.proberounds = s2 at h2 hf hc ⊢
   have h3 : SKey s2.classify = SKey s := by unfold classify; dsimp only; split <;> exact h2
   unfold probeFinish at hf hc ⊢
   generalize s2.classify = s3 at h3 hf hc ⊢

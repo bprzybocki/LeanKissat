@@ -77,6 +77,11 @@ theorem BBI.arena (h : BBI Φ S x) : x.arena = S.arena := by
   have := congrArg Solver.arena h.strip; unfold stripBB at this; exact this
 theorem BBI.vars (h : BBI Φ S x) : x.vars = S.vars := by
   have := congrArg Solver.vars h.strip; unfold stripBB at this; exact this
+
+/-- Two states of a backbone round share the watches, the variables and the size of the values. -/
+theorem BBI.frame {y : Solver} (hx : BBI Φ S x) (hy : BBI Φ S y) : WFrame x y :=
+  ⟨hy.watches.trans hx.watches.symm, hy.vars.trans hx.vars.symm, hy.vsize.trans hx.vsize.symm⟩
+
 theorem BBI.notPorted (h : BBI Φ S x) : x.notPorted = S.notPorted := by
   have := congrArg Solver.notPorted h.strip; unfold stripBB at this; exact this
 theorem BBI.inconsistent (h : BBI Φ S x) : x.inconsistent = S.inconsistent := by
@@ -472,106 +477,56 @@ theorem bbPropLit_spec (hS : SearchInv Φ S) {x : Solver} (hx : BBI Φ S x) (sto
     rw [e1, NOT_NOT, hU]
     exact ⟨List.mem_append_left _ hl, e2, e3⟩
 
-/-- The loop of `backbone_propagate`. -/
-theorem bbPropagateLoop_spec (hS : SearchInv Φ S) (stopEarly : Bool) (bound : Nat) (i : Nat) (x : Solver)
+/-- The loop of `backbone_propagate`: without a conflict it stops at the end of the trail. -/
+theorem bbPropagateLoop_spec (hS : SearchInv Φ S) (stopEarly : Bool) (i : Nat) (x : Solver) (hb : BinOK x)
     (hx : BBI Φ S x) (hi : i ≤ x.trailL.length) :
-    BBI Φ S (backbonePropagateLoop stopEarly bound i x).1 ∧
-    (∃ U, (backbonePropagateLoop stopEarly bound i x).1.trailL = x.trailL ++ U) ∧
-    (backbonePropagateLoop stopEarly bound i x).2.2 ≤ (backbonePropagateLoop stopEarly bound i x).1.trailL.length ∧
-    ((backbonePropagateLoop stopEarly bound i x).2.1 = true → BBConf S (backbonePropagateLoop stopEarly bound i x).1) := by
+    BBI Φ S (backbonePropagateLoop stopEarly i x hb).1 ∧
+    (∃ U, (backbonePropagateLoop stopEarly i x hb).1.trailL = x.trailL ++ U) ∧
+    (backbonePropagateLoop stopEarly i x hb).2.2 ≤ (backbonePropagateLoop stopEarly i x hb).1.trailL.length ∧
+    ((backbonePropagateLoop stopEarly i x hb).2.1 = true → BBConf S (backbonePropagateLoop stopEarly i x hb).1) ∧
+    ((backbonePropagateLoop stopEarly i x hb).2.1 = false →
+      (backbonePropagateLoop stopEarly i x hb).2.2 = (backbonePropagateLoop stopEarly i x hb).1.trailL.length) := by
   rw [backbonePropagateLoop]
-  by_cases hlt : i < x.asg.trail.size ∧ i < bound
-  · rw [dif_pos hlt]
+  split
+  · rename_i hlt
     have hli : x.asg.trail.get! i ∈ x.trailL := by
-      unfold trailL; exact U32Vec.get!_mem_view _ _ hlt.1
+      unfold trailL; exact U32Vec.get!_mem_view _ _ hlt
     obtain ⟨g1, ⟨U, hU⟩, g3⟩ := bbPropLit_spec hS hx stopEarly hli
-    generalize x.backbonePropagateLiteral stopEarly (x.asg.trail.get! i) = R at g1 hU g3 ⊢
-    obtain ⟨y, c⟩ := R
-    dsimp only at g1 hU g3 ⊢
-    have hil : i < x.trailL.length := by unfold trailL; rw [U32Vec.length_view]; exact hlt.1
-    cases c with
-    | true =>
-      simp only [ite_true]
-      refine ⟨g1, ⟨U, hU⟩, by rw [hU]; simp; omega, fun _ => g3 rfl⟩
-    | false =>
-      simp only [Bool.false_eq_true, ite_false]
-      obtain ⟨k1, ⟨V, hV⟩, k3, k4⟩ := bbPropagateLoop_spec hS stopEarly bound (i + 1) y g1 (by rw [hU]; simp; omega)
-      exact ⟨k1, ⟨U ++ V, by rw [hV, hU, List.append_assoc]⟩, k3, k4⟩
-  · rw [dif_neg hlt]
-    exact ⟨hx, ⟨[], by simp⟩, hi, fun e => by simp at e⟩
-termination_by bound - i
-decreasing_by omega
-
-/-- Without a conflict the loop stops at the end of the trail or at the bound. -/
-theorem backbonePropagateLoop_exit (stopEarly : Bool) (bound : Nat) (i : Nat) (x : Solver) :
-    (backbonePropagateLoop stopEarly bound i x).2.1 = false →
-    (backbonePropagateLoop stopEarly bound i x).1.asg.trail.size ≤ (backbonePropagateLoop stopEarly bound i x).2.2 ∨
-    bound ≤ (backbonePropagateLoop stopEarly bound i x).2.2 := by
-  rw [backbonePropagateLoop]
-  by_cases hlt : i < x.asg.trail.size ∧ i < bound
-  · rw [dif_pos hlt]
-    generalize x.backbonePropagateLiteral stopEarly (x.asg.trail.get! i) = R
-    obtain ⟨y, c⟩ := R
-    cases c with
-    | true => simp
-    | false => simp only [Bool.false_eq_true, ite_false]; exact backbonePropagateLoop_exit stopEarly bound (i + 1) y
-  · rw [dif_neg hlt]
-    intro _
+    have hil : i < x.trailL.length := by unfold trailL; rw [U32Vec.length_view]; exact hlt
     dsimp only
-    omega
-termination_by bound - i
-decreasing_by omega
+    split
+    · rename_i hc
+      exact ⟨g1, ⟨U, hU⟩, by rw [hU]; simp; omega, fun _ => g3 hc, fun e => by simp at e⟩
+    · obtain ⟨k1, ⟨V, hV⟩, k3, k4, k5⟩ := bbPropagateLoop_spec hS stopEarly (i + 1) _ _ g1 (by rw [hU]; simp; omega)
+      exact ⟨k1, ⟨U ++ V, by rw [hV, hU, List.append_assoc]⟩, k3, k4, k5⟩
+  · rename_i hlt
+    have hl : x.trailL.length = x.asg.trail.size := by unfold trailL; rw [U32Vec.length_view]
+    exact ⟨hx, ⟨[], by simp⟩, hi, fun e => by simp at e, fun _ => by dsimp only; omega⟩
+termination_by x.freeSlots + (x.asg.trail.size - i)
+decreasing_by
+  have := backbonePropagateLiteral_meas x hb stopEarly (x.asg.trail.get! i)
+  unfold PMeas at this
+  omega
 
-/-- The temporary trail has distinct valid variables. -/
-theorem BBI.trail_le (h : BBI Φ S x) : x.trailL.length ≤ S.vars.toNat := by
-  have := nodup_length_le S.vars.toNat ((x.trailL.map IDX).map UInt32.toNat)
-    (List.Pairwise.map UInt32.toNat (fun a b hab e => hab (UInt32.toNat_inj.mp e)) h.nodup)
-    (by
-      intro v hv
-      simp only [List.map_map, List.mem_map, Function.comp] at hv
-      obtain ⟨l, hl, rfl⟩ := hv
-      exact h.valid l hl)
-  simpa using this
-
-/-- `backbone_propagate`. -/
-theorem bbPropagate_spec (hS : SearchInv Φ S) {x : Solver} (hx : BBI Φ S x) :
-    BBI Φ S x.backbonePropagate.1 ∧ (∃ U, x.backbonePropagate.1.trailL = x.trailL ++ U) ∧
-    (x.backbonePropagate.2 = true → BBConf S x.backbonePropagate.1) := by
+/-- `backbone_propagate`; without a conflict it propagates the whole temporary trail. -/
+theorem bbPropagate_spec (hS : SearchInv Φ S) {x : Solver} (hb : BinOK x) (hx : BBI Φ S x) :
+    BBI Φ S (x.backbonePropagate hb).1 ∧ (∃ U, (x.backbonePropagate hb).1.trailL = x.trailL ++ U) ∧
+    ((x.backbonePropagate hb).2 = true → BBConf S (x.backbonePropagate hb).1) ∧
+    ((x.backbonePropagate hb).2 = false →
+      (x.backbonePropagate hb).1.propagate = (x.backbonePropagate hb).1.trailL.length) := by
   unfold backbonePropagate
   dsimp only
   have hx0 : BBI Φ S { x with ticks := 0 } := hx.of_strip rfl rfl rfl rfl
-  obtain ⟨g1, ⟨U, hU⟩, g3, g4⟩ := bbPropagateLoop_spec hS x.largeClausesWatchedAfterBinaryClauses x.vars.toNat
-    x.propagate { x with ticks := 0 } hx0 hx.prop
-  generalize backbonePropagateLoop x.largeClausesWatchedAfterBinaryClauses x.vars.toNat x.propagate
-    { x with ticks := 0 } = R at g1 hU g3 g4 ⊢
+  obtain ⟨g1, ⟨U, hU⟩, g3, g4, g5⟩ := bbPropagateLoop_spec hS x.largeClausesWatchedAfterBinaryClauses
+    x.propagate { x with ticks := 0 } (hb.of_frame ⟨rfl, rfl, rfl⟩) hx0 hx.prop
+  generalize backbonePropagateLoop x.largeClausesWatchedAfterBinaryClauses x.propagate { x with ticks := 0 } _
+    = R at g1 hU g3 g4 g5 ⊢
   obtain ⟨y, c, i⟩ := R
-  dsimp only at g1 hU g3 g4 ⊢
+  dsimp only at g1 hU g3 g4 g5 ⊢
   have hy : BBI Φ S { y with propagate := i } :=
     ⟨g1.strip, g1.vals, g1.vsize, g1.lsize, g1.rsize, g1.bsize, g1.bbin, g1.bclean, g1.act, g1.fx, g1.nodup, g1.valid,
       g1.unas, g1.nv, g1.rsn, g3, g1.lkeep, g1.rkeep, g1.aempty⟩
-  exact ⟨hy.of_strip rfl rfl rfl rfl, ⟨U, hU⟩, fun e => g4 e⟩
-
-/-- Without a conflict `backbone_propagate` propagates the whole temporary trail: the bound of
-  `backbonePropagateLoop` never stops it early. -/
-theorem bbPropagate_exhaust (hS : SearchInv Φ S) {x : Solver} (hx : BBI Φ S x) :
-    x.backbonePropagate.2 = false → x.backbonePropagate.1.propagate = x.backbonePropagate.1.trailL.length := by
-  unfold backbonePropagate
-  dsimp only
-  have hx0 : BBI Φ S { x with ticks := 0 } := hx.of_strip rfl rfl rfl rfl
-  obtain ⟨g1, -, g3, -⟩ := bbPropagateLoop_spec hS x.largeClausesWatchedAfterBinaryClauses x.vars.toNat
-    x.propagate { x with ticks := 0 } hx0 hx.prop
-  have hE := backbonePropagateLoop_exit x.largeClausesWatchedAfterBinaryClauses x.vars.toNat x.propagate
-    { x with ticks := 0 }
-  generalize backbonePropagateLoop x.largeClausesWatchedAfterBinaryClauses x.vars.toNat x.propagate
-    { x with ticks := 0 } = R at g1 g3 hE ⊢
-  obtain ⟨y, c, i⟩ := R
-  dsimp only at g1 g3 hE ⊢
-  intro hc
-  show i = y.trailL.length
-  have hl := g1.trail_le
-  have hlen : y.trailL.length = y.asg.trail.size := by unfold trailL; rw [U32Vec.length_view]
-  rw [hx.vars] at hE
-  rcases hE hc with h | h <;> omega
+  exact ⟨hy.of_strip rfl rfl rfl rfl, ⟨U, hU⟩, fun e => g4 e, fun e => g5 e⟩
 
 /-! ### The analysis of a backbone conflict -/
 

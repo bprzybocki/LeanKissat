@@ -78,5 +78,45 @@ theorem PStepOK.of_sfr {Φ : (Nat → Bool) → Prop} {s0 : Solver} {f : Solver 
       by rw [hs.same.propagate, d]; simp [trailL, hs.same.asg], by rw [hs.same.asg]; exact g⟩
   · exact Or.inl hn
 
+/-! ### The binary watches of the invariant (`BinOK`) -/
+
+/-- Every word with the binary bit of a parsing watch list is a binary entry. -/
+theorem bin_mem_parse : ∀ (n : Nat) (L : List UInt32), L.length < n → WordsOK L → ∀ w ∈ L,
+    watchIsBinary w = true → WEntry.bin (watchLit w) ∈ parseWatches L := by
+  intro n
+  induction n with
+  | zero => intro L h; omega
+  | succ n ih =>
+    intro L hn hL w hw hb
+    cases L with
+    | nil => simp at hw
+    | cons x rest =>
+      by_cases hx : watchIsBinary x = true
+      · rw [parseWatches.eq_def]; simp only [hx, ite_true]
+        rw [WordsOK.eq_def] at hL; simp only [hx, ite_true] at hL
+        rcases List.mem_cons.mp hw with e | e
+        · subst e; exact List.mem_cons_self
+        · exact List.mem_cons_of_mem _ (ih rest (by simp at hn; omega) hL w e hb)
+      · have hx' : watchIsBinary x = false := by simpa using hx
+        rw [WordsOK.eq_def] at hL; simp only [hx', Bool.false_eq_true, ite_false] at hL
+        cases rest with
+        | nil => exact absurd hL id
+        | cons t rest' =>
+          obtain ⟨ht, hL'⟩ := hL
+          rw [parseWatches.eq_def]; simp only [hx', Bool.false_eq_true, ite_false]
+          rcases List.mem_cons.mp hw with e | e
+          · subst e; rw [hx'] at hb; exact absurd hb (by decide)
+          rcases List.mem_cons.mp e with e | e
+          · subst e; rw [ht] at hb; exact absurd hb (by decide)
+          · exact List.mem_cons_of_mem _ (ih rest' (by simp at hn; omega) hL' w e hb)
+
+/-- The invariant bounds the literals of the binary watches (the certificate of the probing
+  propagations). -/
+theorem SearchInv.binOK {Φ : (Nat → Bool) → Prop} {s : Solver} (hS : SearchInv Φ s) : BinOK s := by
+  have hW := hS.inv.ws
+  refine ⟨hS.inv.core.sizes.1, fun l w hw hb => ?_⟩
+  have hm := bin_mem_parse _ _ (Nat.lt_succ_self _) (hW.words l) w hw hb
+  exact validLit_lt (hW.bin l (watchLit w) hm).2.2.1
+
 end Solver
 end LeanKissat

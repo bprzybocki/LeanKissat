@@ -38,14 +38,17 @@ def valueOf (s : Solver) (elit : Int) : Int :=
 theorem rephasing_stable {s : Solver} (h : s.rephasing = true) : s.stable = true := by
   unfold rephasing at h; simp only [Bool.and_eq_true] at h; exact h.1.2
 
-/-- The scheduled procedures, given the hooks of the rephasing chain and of `kissat_reduce`, and
-  the preconditions of `kissat_reduce`, of the decision heuristics and of `kissat_reorder` for the
-  invariant `I` (all erased). -/
+/-- The scheduled procedures, given the hooks of the rephasing chain, of `kissat_reduce` and of
+  the probing rounds, and the preconditions of `kissat_reduce`, of the decision heuristics, of
+  `kissat_reorder` and of `kissat_probe` for the invariant `I` (all erased). -/
 def mkProcedures {I : Solver → Prop} (hk : RephaseHooks) (hrk : ReduceHooks) (hr : ∀ s, I s → ReducePre s)
-    (hd : ∀ s, I s → s.asg.unassigned ≠ 0 → DecPre s) (ho : ∀ s, I s → ReorderAt s) : Procedures I :=
+    (hd : ∀ s, I s → s.asg.unassigned ≠ 0 → DecPre s) (ho : ∀ s, I s → ReorderAt s)
+    {J0 J : Solver → Prop} {Kb : Solver → Array Lit → Nat → Array Lit → Prop} {Kt : Solver → Prop}
+    {KSt : UInt32 → Solver → Prop} (hph : ProbeHooks J0 J Kb Kt KSt) (hp : ∀ s, I s → J0 s.probeStart) :
+    Procedures I :=
   { reduce := fun s h _ => s.reduce hrk (hr s h), reorder := fun s h _ => s.reorder (ho s h),
     rephase := fun s _ hr => s.rephase hk (rephasing_stable hr),
-    probe := fun s _ _ => s.probe, eliminate := fun s _ _ => s.eliminate, decPre := hd }
+    probe := fun s h _ => s.probe hph (hp s h), eliminate := fun s _ _ => s.eliminate, decPre := hd }
 
 end Solver
 

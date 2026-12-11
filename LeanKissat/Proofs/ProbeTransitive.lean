@@ -324,90 +324,6 @@ theorem parse_erase_bin (o : Lit) (ho : o.toNat < 2 ^ 31) : ∀ W : List UInt32,
       refine ⟨rfl, ?_⟩
       unfold WordsOK; simp [hb', ht, ih2]
 
-theorem removeFromVector_spec (ws : WVec) (x : UInt32) :
-    (removeFromVector ws x).data.toList = ws.data.toList.erase x := by
-  unfold removeFromVector
-  dsimp only [Id.run]
-  refine id_bind_inv (Q := fun i : Nat => (i < ws.size ∧ ws.get! i = x ∧ ∀ q < i, ws.get! q ≠ x) ∨
-      (i = ws.size ∧ ∀ q < ws.size, ws.get! q ≠ x))
-    (P := fun w : WVec => w.data.toList = ws.data.toList.erase x) ?_ ?_
-  · refine forIn_range_idx_done (fun j (st : Nat) => st = ws.size ∧ ∀ q < j, ws.get! q ≠ x)
-      (fun st => (st < ws.size ∧ ws.get! st = x ∧ ∀ q < st, ws.get! q ≠ x) ∨ (st = ws.size ∧ ∀ q < ws.size, ws.get! q ≠ x))
-      _ _ ?_ ?_ _ ⟨rfl, fun q h => absurd h (Nat.not_lt_zero _)⟩
-    · intro j st hj ⟨hst, hq⟩
-      by_cases hx : (ws.get! j == x) = true
-      · right; exact ⟨j, by rw [ite_eq_left hx]; rfl, Or.inl ⟨hj, by simpa using hx, hq⟩⟩
-      · left
-        refine ⟨st, by rw [ite_eq_right hx]; rfl, hst, fun q hq' => ?_⟩
-        by_cases e : q = j
-        · subst e; simpa using hx
-        · exact hq q (by omega)
-    · intro st ⟨hst, hq⟩; exact Or.inr ⟨hst, hq⟩
-  intro i hi
-  have hsz : ws.size = ws.data.toList.length := by simp [WVec.size]
-  have hget : ∀ q (hq : q < ws.size), ws.get! q = ws.data.toList[q]'(by omega) := fun q hq => wvec_get!_eq ws q (by omega)
-  rcases hi with ⟨hlt, hix, hfirst⟩ | ⟨hieq, hnone⟩
-  · -- the shifting loop
-    have key := forIn_range'_all (fun k (w : WVec) => i + 1 ≤ k ∧ w.size = ws.size ∧ ∀ q, q < ws.size →
-        w.get! q = if q < i then ws.get! q else if q < k - 1 then ws.get! (q + 1) else ws.get! q)
-      (fun j (w : WVec) => (pure (ForInStep.yield (w.set! (j - 1) (w.get! j))) : Id (ForInStep WVec))) ws.size
-      (fun j w hj ⟨h0, h1, h2⟩ => by
-        refine ⟨_, rfl, by omega, by simp [WVec.set!, WVec.size] at h1 ⊢; exact h1, fun q hq => ?_⟩
-        rw [WVec.get!_set!, h1]
-        by_cases e : j - 1 = q
-        · rw [ite_eq_left ⟨e, hq⟩, h2 j hj, ite_eq_right (by omega), ite_eq_right (by omega),
-            ite_eq_right (by omega), ite_eq_left (by omega)]
-          congr 1; omega
-        · rw [ite_eq_right (fun h => e h.1), h2 q hq]
-          by_cases hqi : q < i
-          · rw [ite_eq_left hqi, ite_eq_left hqi]
-          · rw [ite_eq_right hqi, ite_eq_right hqi]
-            by_cases hq1 : q < j - 1
-            · rw [ite_eq_left hq1, ite_eq_left (by omega)]
-            · rw [ite_eq_right hq1, ite_eq_right (by omega)])
-      (ws.size - (i + 1)) (i + 1) ws (by omega) ⟨Nat.le_refl _, rfl, fun q hq => by
-        by_cases h : q < i
-        · rw [ite_eq_left h]
-        · rw [ite_eq_right h, ite_eq_right (by omega)]⟩
-    rw [Std.Legacy.Range.forIn_eq_forIn_range']
-    have hrs : Std.Legacy.Range.size [i + 1:ws.size] = ws.size - (i + 1) := by
-      simp [Std.Legacy.Range.size]
-    rw [hrs]
-    generalize forIn (m := Id) (List.range' (i + 1) (ws.size - (i + 1))) ws _ = w at key
-    obtain ⟨_, k1, k2⟩ := key
-    show (if i < ws.size then w.shrink (ws.size - 1) else w).data.toList = _
-    rw [ite_eq_left hlt]
-    show (w.data.shrink (ws.size - 1)).toList = _
-    rw [Array.toList_shrink]
-    -- the first occurrence
-    have hidx : ws.data.toList.idxOf? x = some i := by
-      rw [List.idxOf?_eq_some_iff]
-      refine ⟨by omega, by rw [← hget i hlt]; exact hix, fun q hq => by rw [← hget q (by omega)]; exact hfirst q hq⟩
-    rw [List.erase_eq_eraseIdx, hidx]
-    dsimp only
-    have hw1 : w.data.toList.length = ws.size := by simpa [WVec.size] using k1
-    have hl1 : (List.take (ws.size - 1) w.data.toList).length = ws.size - 1 := by simp [hw1]
-    have hl2 : (ws.data.toList.eraseIdx i).length = ws.size - 1 := by
-      rw [List.length_eraseIdx_of_lt (by omega)]; omega
-    apply List.ext_getElem (by rw [hl1, hl2])
-    intro q h1 h2
-    have hq1 : q < ws.size - 1 := by omega
-    have hqw : q < w.data.toList.length := by omega
-    rw [List.getElem_take, ← wvec_get!_eq w q hqw, k2 q (by omega), List.getElem_eraseIdx]
-    by_cases hqi : q < i
-    · rw [ite_eq_left hqi, dite_eq_left_of_eq_true (eq_true hqi), hget q (by omega)]
-    · rw [ite_eq_right hqi, dite_eq_right_of_eq_false (eq_false hqi), ite_eq_left hq1, hget (q + 1) (by omega)]
-  · subst hieq
-    rw [Std.Legacy.Range.forIn_eq_forIn_range']
-    have hrs : Std.Legacy.Range.size [ws.size + 1:ws.size] = 0 := by simp [Std.Legacy.Range.size]
-    rw [hrs]
-    show (if ws.size < ws.size then ws.shrink (ws.size - 1) else ws).data.toList = _
-    rw [ite_eq_right (Nat.lt_irrefl _)]
-    symm; apply List.erase_of_not_mem
-    intro hm
-    obtain ⟨q, hq, e⟩ := List.getElem_of_mem hm
-    exact hnone q (by omega) (by rw [hget q (by omega)]; exact e)
-
 /-- A prefix of binary words parses to binary entries. -/
 theorem parse_bin_prefix : ∀ (k : Nat) (W : List UInt32), (∀ q (_ : q < k), ∃ h : q < W.length, watchIsBinary W[q] = true) →
     parseWatches W = (W.take k).map (fun w => WEntry.bin (watchLit w)) ++ parseWatches (W.drop k)
@@ -831,132 +747,67 @@ theorem tWatchLoop_spec {x : Solver} {src dst notLit lit : Lit} {pi : Nat} (hvc 
     · exact ih (j + 1) z (by omega) hz hl hpre'
   · exact ⟨hz, ⟨[], by simp⟩, fun h => by simp at h, fun h => by simp at h⟩
 
-/-- The propagation loop of a probe. -/
+/-- The propagation loop of a probe. Without an outcome it propagates the whole temporary trail. -/
 theorem tPropLoop_spec {x : Solver} {src dst : Lit} {pi : Nat} (hvc : x.ValCons) (hd : VDom x)
     (hsz : 2 * x.vars.toNat ≤ x.asg.values.size)
     (hval : ∀ l o, WEntry.bin o ∈ x.entries l → o ≠ ILLEGAL_LIT → x.ValidLit o)
     (hill : ∀ l, l ≠ src → ∀ o, WEntry.bin o ∈ x.entries l → o ≠ ILLEGAL_LIT)
     (hpi : ∃ h : pi < (x.watchesOf src).data.toList.length, watchIsBinary (x.watchesOf src).data.toList[pi] = true)
-    (bound i : Nat) (ticks : UInt64) (z : Solver) (hz : TT x z src pi) :
-      TT x (transitivePropLoop src dst pi bound i ticks z).1 src pi ∧
-      (∃ U, (transitivePropLoop src dst pi bound i ticks z).1.trailL = z.trailL ++ U) ∧
-      ((transitivePropLoop src dst pi bound i ticks z).2.1 = .transitive →
-        ∃ lit ∈ (transitivePropLoop src dst pi bound i ticks z).1.trailL, AllowedE x src pi (NOT lit) dst) ∧
-      ((transitivePropLoop src dst pi bound i ticks z).2.1 = .failed →
-        ∃ lit ∈ (transitivePropLoop src dst pi bound i ticks z).1.trailL, ∃ o, AllowedE x src pi (NOT lit) o ∧
-          (transitivePropLoop src dst pi bound i ticks z).1.IsFalse o) := by
+    (i : Nat) (ticks : UInt64) (z : Solver) (hzb : TBinOK src z) (hz : TT x z src pi)
+    (hi : i ≤ z.trailL.length) :
+      TT x (transitivePropLoop src dst pi i ticks z hzb).1 src pi ∧
+      (∃ U, (transitivePropLoop src dst pi i ticks z hzb).1.trailL = z.trailL ++ U) ∧
+      ((transitivePropLoop src dst pi i ticks z hzb).2.1 = .transitive →
+        ∃ lit ∈ (transitivePropLoop src dst pi i ticks z hzb).1.trailL, AllowedE x src pi (NOT lit) dst) ∧
+      ((transitivePropLoop src dst pi i ticks z hzb).2.1 = .failed →
+        ∃ lit ∈ (transitivePropLoop src dst pi i ticks z hzb).1.trailL, ∃ o, AllowedE x src pi (NOT lit) o ∧
+          (transitivePropLoop src dst pi i ticks z hzb).1.IsFalse o) ∧
+      ((transitivePropLoop src dst pi i ticks z hzb).2.1 = .none →
+        (transitivePropLoop src dst pi i ticks z hzb).2.2.1 =
+          (transitivePropLoop src dst pi i ticks z hzb).1.trailL.length) := by
+  have hlen : z.trailL.length = z.asg.trail.size := by unfold trailL; rw [U32Vec.length_view]
   rw [transitivePropLoop]
   split
-  · rename_i hi
+  · rename_i hi'
     dsimp only
-    have hl : z.asg.trail.get! i ∈ z.trailL := by unfold trailL; exact U32Vec.get!_mem_view _ _ hi.1
+    have hl : z.asg.trail.get! i ∈ z.trailL := by unfold trailL; exact U32Vec.get!_mem_view _ _ hi'
     have hws : z.watchesOf (NOT (z.asg.trail.get! i)) = x.watchesOf (NOT (z.asg.trail.get! i)) := by
       unfold watchesOf; rw [hz.watches]
     obtain ⟨g1, ⟨U, hU⟩, g3, g4⟩ := tWatchLoop_spec (dst := dst) hvc hd hsz hval
       (hill (NOT (z.asg.trail.get! i))) rfl (fun _ => hpi) _ hws
       ((z.watchesOf (NOT (z.asg.trail.get! i))).size + 1) 0 z (by omega) hz hl (fun q hq => absurd hq (Nat.not_lt_zero _))
-    generalize transitiveWatchLoop src dst (NOT (z.asg.trail.get! i)) pi
-      (z.watchesOf (NOT (z.asg.trail.get! i))) 0 z = R at g1 hU g3 g4
-    obtain ⟨z', r⟩ := R
-    dsimp only at g1 hU g3 g4 ⊢
+    have hm := transitiveWatchLoop_meas src dst (NOT (z.asg.trail.get! i)) pi
+      (z.watchesOf (NOT (z.asg.trail.get! i))) 0 z (hzb.watch _) hzb.vsize
+    generalize ticks + 1 + cacheLines (UInt64.ofNat (z.watchesOf (NOT (z.asg.trail.get! i))).size) = tk
+    -- the result of the watch loop is named in the facts only: the certificate in the goal mentions it
+    obtain ⟨z', hz'⟩ : ∃ z', (transitiveWatchLoop src dst (NOT (z.asg.trail.get! i)) pi
+        (z.watchesOf (NOT (z.asg.trail.get! i))) 0 z).1 = z' := ⟨_, rfl⟩
+    obtain ⟨r, hr⟩ : ∃ r, (transitiveWatchLoop src dst (NOT (z.asg.trail.get! i)) pi
+        (z.watchesOf (NOT (z.asg.trail.get! i))) 0 z).2 = r := ⟨_, rfl⟩
+    rw [hz'] at g1 hU g4 hm
+    rw [hr] at g3 g4
     have hl' : z.asg.trail.get! i ∈ z'.trailL := by rw [hU]; exact List.mem_append_left _ hl
-    split
-    · obtain ⟨k1, ⟨V, hV⟩, k3, k4⟩ := tPropLoop_spec (dst := dst) hvc hd hsz hval hill hpi bound (i + 1) _ z' g1
-      exact ⟨k1, ⟨U ++ V, by rw [hV, hU, List.append_assoc]⟩, k3, k4⟩
-    · exact ⟨g1, ⟨U, hU⟩, fun h => ⟨_, hl', g3 h⟩, fun h => by obtain ⟨o, ho, hf⟩ := g4 h; exact ⟨_, hl', o, ho, hf⟩⟩
-  · exact ⟨hz, ⟨[], by simp⟩, fun h => by simp at h, fun h => by simp at h⟩
-termination_by bound - i
-decreasing_by omega
-
-/-- Without an outcome the loop stops at the end of the trail or at the bound. -/
-theorem transitivePropLoop_exit (src dst : Lit) (pi : Nat) (bound i : Nat) (ticks : UInt64) (z : Solver) :
-    (transitivePropLoop src dst pi bound i ticks z).2.1 = .none →
-    (transitivePropLoop src dst pi bound i ticks z).1.asg.trail.size ≤ (transitivePropLoop src dst pi bound i ticks z).2.2.1 ∨
-    bound ≤ (transitivePropLoop src dst pi bound i ticks z).2.2.1 := by
-  rw [transitivePropLoop]
-  by_cases hlt : i < z.asg.trail.size ∧ i < bound
-  · rw [dif_pos hlt]
-    dsimp only
-    generalize transitiveWatchLoop src dst (NOT (z.asg.trail.get! i)) pi
-      (z.watchesOf (NOT (z.asg.trail.get! i))) 0 z = R
-    obtain ⟨z', r⟩ := R
-    dsimp only
-    split
-    · exact transitivePropLoop_exit src dst pi bound (i + 1) _ z'
-    · rename_i hr; intro e; dsimp only at e; subst e; exact absurd rfl hr
-  · rw [dif_neg hlt]
-    intro _
-    dsimp only
-    omega
-termination_by bound - i
-decreasing_by omega
-
-/-- The trail position reached by the propagation loop of a probe is within its temporary trail. -/
-theorem tPropLoop_le {x : Solver} {src dst : Lit} {pi : Nat} (hvc : x.ValCons) (hd : VDom x)
-    (hsz : 2 * x.vars.toNat ≤ x.asg.values.size)
-    (hval : ∀ l o, WEntry.bin o ∈ x.entries l → o ≠ ILLEGAL_LIT → x.ValidLit o)
-    (hill : ∀ l, l ≠ src → ∀ o, WEntry.bin o ∈ x.entries l → o ≠ ILLEGAL_LIT)
-    (hpi : ∃ h : pi < (x.watchesOf src).data.toList.length, watchIsBinary (x.watchesOf src).data.toList[pi] = true)
-    (bound i : Nat) (ticks : UInt64) (z : Solver) (hz : TT x z src pi) (hi : i ≤ z.trailL.length) :
-    (transitivePropLoop src dst pi bound i ticks z).2.2.1 ≤
-      (transitivePropLoop src dst pi bound i ticks z).1.trailL.length := by
-  rw [transitivePropLoop]
-  split
-  · rename_i hlt
-    dsimp only
-    have hl : z.asg.trail.get! i ∈ z.trailL := by unfold trailL; exact U32Vec.get!_mem_view _ _ hlt.1
-    have hws : z.watchesOf (NOT (z.asg.trail.get! i)) = x.watchesOf (NOT (z.asg.trail.get! i)) := by
-      unfold watchesOf; rw [hz.watches]
-    obtain ⟨g1, ⟨U, hU⟩, -, -⟩ := tWatchLoop_spec (dst := dst) hvc hd hsz hval
-      (hill (NOT (z.asg.trail.get! i))) rfl (fun _ => hpi) _ hws
-      ((z.watchesOf (NOT (z.asg.trail.get! i))).size + 1) 0 z (by omega) hz hl (fun q hq => absurd hq (Nat.not_lt_zero _))
-    generalize transitiveWatchLoop src dst (NOT (z.asg.trail.get! i)) pi
-      (z.watchesOf (NOT (z.asg.trail.get! i))) 0 z = R at g1 hU
-    obtain ⟨z', r⟩ := R
-    dsimp only at g1 hU ⊢
-    have hlen : z.trailL.length = z.asg.trail.size := by unfold trailL; rw [U32Vec.length_view]
-    have hz' : i + 1 ≤ z'.trailL.length := by rw [hU, List.length_append]; omega
-    split
-    · exact tPropLoop_le (dst := dst) hvc hd hsz hval hill hpi bound (i + 1) _ z' g1 hz'
-    · exact hz'
-  · exact hi
-termination_by bound - i
-decreasing_by omega
-
-/-- The temporary trail of a probe has distinct valid variables. -/
-theorem TT.trail_le {x z : Solver} {src : Lit} {pi : Nat} (h : TT x z src pi) : z.trailL.length ≤ x.vars.toNat := by
-  have := nodup_length_le x.vars.toNat ((z.trailL.map IDX).map UInt32.toNat)
-    (List.Pairwise.map UInt32.toNat (fun a b hab e => hab (UInt32.toNat_inj.mp e)) h.nodup)
-    (by
-      intro v hv
-      simp only [List.map_map, List.mem_map, Function.comp] at hv
-      obtain ⟨l, hl, rfl⟩ := hv
-      exact h.valid l hl)
-  simpa using this
-
-/-- Without an outcome the propagation loop of a probe propagates the whole temporary trail: the
-  bound never stops it early. -/
-theorem tPropLoop_exhaust {x : Solver} {src dst : Lit} {pi : Nat} (hvc : x.ValCons) (hd : VDom x)
-    (hsz : 2 * x.vars.toNat ≤ x.asg.values.size)
-    (hval : ∀ l o, WEntry.bin o ∈ x.entries l → o ≠ ILLEGAL_LIT → x.ValidLit o)
-    (hill : ∀ l, l ≠ src → ∀ o, WEntry.bin o ∈ x.entries l → o ≠ ILLEGAL_LIT)
-    (hpi : ∃ h : pi < (x.watchesOf src).data.toList.length, watchIsBinary (x.watchesOf src).data.toList[pi] = true)
-    (i : Nat) (ticks : UInt64) (z : Solver) (hz : TT x z src pi) (hi : i ≤ z.trailL.length) :
-    (transitivePropLoop src dst pi z.vars.toNat i ticks z).2.1 = .none →
-    (transitivePropLoop src dst pi z.vars.toNat i ticks z).2.2.1 =
-      (transitivePropLoop src dst pi z.vars.toNat i ticks z).1.trailL.length := by
-  have hS := tPropLoop_spec (dst := dst) hvc hd hsz hval hill hpi z.vars.toNat i ticks z hz
-  have hE := transitivePropLoop_exit src dst pi z.vars.toNat i ticks z
-  have hM := tPropLoop_le (dst := dst) hvc hd hsz hval hill hpi z.vars.toNat i ticks z hz hi
-  generalize transitivePropLoop src dst pi z.vars.toNat i ticks z = R at hS hE hM ⊢
-  obtain ⟨z', r, j, t⟩ := R
-  obtain ⟨h1, -, -, -⟩ := hS
-  dsimp only at hE hM h1 ⊢
-  intro hr
-  have hl := h1.trail_le
-  have hlen : z'.trailL.length = z'.asg.trail.size := by unfold trailL; rw [U32Vec.length_view]
-  rw [hz.vars] at hE
-  rcases hE hr with h | h <;> omega
+    have hi1 : i + 1 ≤ z'.trailL.length := by rw [hU, List.length_append]; omega
+    by_cases hn : r = .none
+    · subst hz' hn
+      obtain ⟨k1, ⟨V, hV⟩, k3, k4, k5⟩ :=
+        tPropLoop_spec (dst := dst) hvc hd hsz hval hill hpi (i + 1) tk _ (hzb.of_frame hm.1) g1 hi1
+      rw [hr]
+      have hc : (TStop.none == TStop.none) = true := rfl
+      rw [ite_eq_left hc]
+      exact ⟨k1, ⟨U ++ V, by rw [hV, hU, List.append_assoc]⟩, k3, k4, k5⟩
+    · subst hz'
+      have hne : (r == TStop.none) = false := by
+        cases r
+        · exact absurd rfl hn
+        all_goals rfl
+      rw [hr, hne, ite_eq_right Bool.false_ne_true]
+      exact ⟨g1, ⟨U, hU⟩, fun h => ⟨_, hl', g3 h⟩,
+        fun h => by obtain ⟨o, ho, hf⟩ := g4 h; exact ⟨_, hl', o, ho, hf⟩, fun h => absurd h hn⟩
+  · rename_i hi'
+    exact ⟨hz, ⟨[], by simp⟩, fun h => by simp at h, fun h => by simp at h, fun _ => by dsimp only; omega⟩
+termination_by z.freeSlots + (z.asg.trail.size - i)
+decreasing_by unfold PMeas at hm; omega
 
 theorem TT.zero {x z : Solver} {src : Lit} {pi : Nat} (h : TT x z src pi) (hk : 0 < z.trailL.length) :
     z.trailL[0] = NOT src := by
@@ -1522,14 +1373,14 @@ theorem probeEnd_frame (saved : Nat) (R : Solver × TStop × Nat × UInt64) :
 
 /-- One probe of `transitive_reduce`. -/
 theorem tProbe_spec {Φ : (Nat → Bool) → Prop} {S x : Solver} {src : Lit} {pi : Nat} {Del : List Lit}
-    (hS : SearchInv Φ S) (hl0 : S.level = 0) (hx : TL S x src pi Del) (hvs : S.ValidLit src)
+    (hS : SearchInv Φ S) (hl0 : S.level = 0) (hx : TL S x src pi Del) (hb : TBinOK src x) (hvs : S.ValidLit src)
     (hus : ¬ S.IsTrue src ∧ ¬ S.IsFalse src)
     (hpi : ∃ h : pi < (x.watchesOf src).data.toList.length, watchIsBinary (x.watchesOf src).data.toList[pi] = true)
     {dst : Lit} (hdS : dst ≠ src) :
-    TL S (transitiveProbe src dst pi x).1 src pi Del ∧ (transitiveProbe src dst pi x).1.watches = x.watches ∧
-    ((transitiveProbe src dst pi x).2 = .transitive → ∀ τ : Lit → Bool, (∀ v, τ (NOT v) = !τ v) →
+    TL S (transitiveProbe src dst pi x hb).1 src pi Del ∧ (transitiveProbe src dst pi x hb).1.watches = x.watches ∧
+    ((transitiveProbe src dst pi x hb).2 = .transitive → ∀ τ : Lit → Bool, (∀ v, τ (NOT v) = !τ v) →
       (∀ l o, AllowedE x src pi l o → o ≠ src → τ l = true ∨ τ o = true) → τ (NOT src) = true → τ dst = true) ∧
-    ((transitiveProbe src dst pi x).2 = .failed → Implied Φ [src]) := by
+    ((transitiveProbe src dst pi x hb).2 = .failed → Implied Φ [src]) := by
   have hc := hS.inv.core
   have hW := hS.inv.ws
   have hvc := hx.valCons hc
@@ -1542,15 +1393,16 @@ theorem tProbe_spec {Φ : (Nat → Bool) → Prop} {S x : Solver} {src : Lit} {p
   have h0 : TT x (transitiveProbeStart src x) src pi :=
     TT.init hx.trail hvc hsz ((hx.validLit src).mpr hvs) ⟨fun e => hus.1 ((hx.isTrue src).mp e),
       fun e => hus.2 ((hx.isFalse src).mp e)⟩
-  have hz := tPropLoop_spec (dst := dst) hvc hd hsz hval hill hpi (transitiveProbeStart src x).vars.toNat
-    (transitiveProbeStart src x).propagate 0 _ h0
+  have hz := tPropLoop_spec (dst := dst) hvc hd hsz hval hill hpi
+    (transitiveProbeStart src x).propagate 0 _ (hb.of_frame (transitiveProbeStart_frame src x)) h0
+    (by show x.propagate ≤ _; rw [hx.prop]; exact Nat.zero_le _)
   unfold transitiveProbe
   dsimp only
-  generalize transitivePropLoop src dst pi (transitiveProbeStart src x).vars.toNat (transitiveProbeStart src x).propagate 0
-    (transitiveProbeStart src x) = R at hz ⊢
+  generalize transitivePropLoop src dst pi (transitiveProbeStart src x).propagate 0
+    (transitiveProbeStart src x) _ = R at hz ⊢
   obtain ⟨e1, z', a1, a2, a3, a4, a5⟩ := probeEnd_frame x.propagate R
   rw [a5, e1, hx.prop]
-  obtain ⟨hT, _, htr, hfa⟩ := hz
+  obtain ⟨hT, _, htr, hfa, -⟩ := hz
   obtain ⟨b1, b2, b3, b4, b5, b6⟩ := tBacktrack_spec hT hd hvc a1 a2
   have hwz : (z'.transitiveBacktrack 0).watches = x.watches := by
     show z'.watches = _; rw [a3]; exact hT.watches
@@ -1581,17 +1433,17 @@ theorem transitiveRemove_eq (src dst : Lit) (pi : Nat) (s : Solver) : transitive
 
 theorem tSrcLoop_spec {Φ : (Nat → Bool) → Prop} {S : Solver} (hS : SearchInv Φ S) (hl0 : S.level = 0) {src : Lit}
     (hvs : S.ValidLit src) (hus : ¬ S.IsTrue src ∧ ¬ S.IsFalse src) (limit : UInt64) :
-    ∀ (m pi reduced : Nat) (Del : List Lit) (x : Solver), (S.watchesOf src).size - pi < m →
+    ∀ (m pi reduced : Nat) (Del : List Lit) (x : Solver) (hcx : TBinOK src x), (S.watchesOf src).size - pi < m →
       TL S x src pi Del → reduced = Del.length →
-      ∃ pi' Del', TL S (transitiveSrcLoop src limit (S.watchesOf src).size pi reduced x).s src pi' Del' ∧
-        (transitiveSrcLoop src limit (S.watchesOf src).size pi reduced x).reduced = Del'.length ∧
-        ((transitiveSrcLoop src limit (S.watchesOf src).size pi reduced x).failed = true → Implied Φ [src]) := by
+      ∃ pi' Del', TL S (transitiveSrcLoop src limit (S.watchesOf src).size pi reduced x hcx).s src pi' Del' ∧
+        (transitiveSrcLoop src limit (S.watchesOf src).size pi reduced x hcx).reduced = Del'.length ∧
+        ((transitiveSrcLoop src limit (S.watchesOf src).size pi reduced x hcx).failed = true → Implied Φ [src]) := by
   have hW := hS.inv.ws
   intro m
   induction m with
-  | zero => intro pi reduced Del x h; omega
+  | zero => intro pi reduced Del x hcx h; omega
   | succ m ih =>
-  intro pi reduced Del x hm hx hred
+  intro pi reduced Del x hcx hm hx hred
   rw [transitiveSrcLoop]
   split
   · rename_i hpn
@@ -1621,13 +1473,15 @@ theorem tSrcLoop_spec {Φ : (Nat → Bool) → Prop} {S : Solver} (hS : SearchIn
     rw [← wvec_get!_eq _ _ hSL, ← hx.srcSuf pi (Nat.le_refl _)] at hmS
     have hdS : watchLit ((x.watchesOf src).get! pi) ≠ src := fun e => (hW.bin _ _ hmS).2.2.2 e.symm
     split
-    · exact ih (pi + 1) reduced Del x (by omega) hx' hred
+    · exact ih (pi + 1) reduced Del x hcx (by omega) hx' hred
     split
-    · exact ih (pi + 1) reduced Del x (by omega) hx' hred
-    obtain ⟨p1, p2, p3, p4⟩ := tProbe_spec hS hl0 hx hvs hus hpi hdS
-    generalize transitiveProbe src (watchLit ((x.watchesOf src).get! pi)) pi x = P at p1 p2 p3 p4
-    obtain ⟨y, r⟩ := P
-    dsimp only at p1 p2 p3 p4 ⊢
+    · exact ih (pi + 1) reduced Del x hcx (by omega) hx' hred
+    obtain ⟨p1, p2, p3, p4⟩ := tProbe_spec hS hl0 hx hcx hvs hus hpi hdS
+    -- the probed state is named in the facts only: the certificate in the goal mentions it
+    obtain ⟨y, hy⟩ : ∃ y, (transitiveProbe src (watchLit ((x.watchesOf src).get! pi)) pi x hcx).1 = y := ⟨_, rfl⟩
+    obtain ⟨r, hr⟩ : ∃ r, (transitiveProbe src (watchLit ((x.watchesOf src).get! pi)) pi x hcx).2 = r := ⟨_, rfl⟩
+    rw [hy] at p1 p2
+    rw [hr] at p3 p4
     have hwy : y.watchesOf src = x.watchesOf src := by unfold watchesOf; rw [p2]
     have hpiy : ∃ h : pi < (y.watchesOf src).data.toList.length, watchIsBinary (y.watchesOf src).data.toList[pi] = true := by
       rw [hwy]; exact hpi
@@ -1636,17 +1490,19 @@ theorem tSrcLoop_spec {Φ : (Nat → Bool) → Prop} {S : Solver} (hS : SearchIn
       have hD := tDelete_spec hW p1 hvs hpiy (fun τ hneg hA hs => by
         rw [hwy]; exact p3 rfl τ hneg (fun l o h ho => hA l o ((AllowedE.congr p2).mpr h) ho) hs)
       rw [hwy, ← transitiveRemove_eq] at hD
-      simp only [show (TStop.transitive == TStop.transitive) = true from rfl, ite_true,
+      subst hy
+      simp only [hr, show (TStop.transitive == TStop.transitive) = true from rfl, ite_true,
         show (TStop.transitive == TStop.failed) = false from rfl, Bool.false_eq_true, ite_false]
       split
       · exact ⟨pi + 1, _, hD, by rw [hred]; simp, fun h => by simp at h⟩
-      · exact ih (pi + 1) (reduced + 1) _ _ (by omega) hD (by rw [hred]; simp)
+      · exact ih (pi + 1) (reduced + 1) _ _ _ (by omega) hD (by rw [hred]; simp)
     · have hr1 : (r == TStop.transitive) = false := by
         cases r with
         | none => rfl
         | transitive => exact absurd rfl hrt
         | failed => rfl
-      simp only [hr1, Bool.false_eq_true, ite_false]
+      subst hy
+      simp only [hr, hr1, Bool.false_eq_true, ite_false]
       split
       · rename_i hf
         have : r = .failed := by
@@ -1657,7 +1513,7 @@ theorem tSrcLoop_spec {Φ : (Nat → Bool) → Prop} {S : Solver} (hS : SearchIn
         exact ⟨pi, Del, p1, hred, fun _ => p4 this⟩
       split
       · exact ⟨pi, Del, p1, hred, fun h => by simp at h⟩
-      · exact ih (pi + 1) reduced Del y (by omega) (p1.next hpiy) hred
+      · exact ih (pi + 1) reduced Del _ _ (by omega) (p1.next hpiy) hred
   · exact ⟨pi, Del, hx, hred, fun h => by simp at h⟩
 
 /-! ### The end of `transitive_reduce` -/
@@ -1839,18 +1695,22 @@ theorem transitiveReduceTicks_sfr (s : Solver) (src : Lit) : SFr (s.transitiveRe
   unfold transitiveReduceTicks; sf_rfl
 
 /-- `transitive_reduce` of an unassigned active literal keeps the state at the start of a round. -/
-theorem transitiveReduce_spec {Φ : (Nat → Bool) → Prop} {s0 s : Solver} (hR : RStart Φ s0 s) {src : Lit}
+theorem transitiveReduce_spec {Φ : (Nat → Bool) → Prop} {s0 s : Solver} (hR : RStart Φ s0 s) (hb : BinOK s) {src : Lit}
     (hvs : s.ValidLit src) (hus : ¬ s.IsTrue src ∧ ¬ s.IsFalse src) (hnv : nvF s.flags s.asg (IDX src).toNat = false)
     (limit : UInt64) :
-    ((s.transitiveReduce src limit).1.inconsistent = true → (¬ ∃ β, Φ β) ∧ (s.transitiveReduce src limit).1.level = 0) ∧
-    ((s.transitiveReduce src limit).1.inconsistent = false → RStart Φ s0 (s.transitiveReduce src limit).1) ∧
-    (s.transitiveReduce src limit).1.vars = s.vars ∧
-    NSame s.flags s.asg (s.transitiveReduce src limit).1.flags (s.transitiveReduce src limit).1.asg s.vars.toNat := by
+    ((s.transitiveReduce src limit hb).1.inconsistent = true → (¬ ∃ β, Φ β) ∧ (s.transitiveReduce src limit hb).1.level = 0) ∧
+    ((s.transitiveReduce src limit hb).1.inconsistent = false → RStart Φ s0 (s.transitiveReduce src limit hb).1) ∧
+    (s.transitiveReduce src limit hb).1.vars = s.vars ∧
+    NSame s.flags s.asg (s.transitiveReduce src limit hb).1.flags (s.transitiveReduce src limit hb).1.asg s.vars.toNat := by
   have hF := transitiveReduceTicks_sfr s src
   have hRS : RStart Φ s0 (s.transitiveReduceTicks src) := hR.of_sfr hF
+  have hb0 : TBinOK src (s.transitiveReduceTicks src) :=
+    (BinOK.of_frame (t := s.transitiveReduceTicks src) hb ⟨rfl, rfl, rfl⟩).tbin src
   unfold transitiveReduce
   dsimp only
-  generalize s.transitiveReduceTicks src = S at hF hRS
+  -- `S` is named in the facts only until the loop is generalized: the certificate in the goal mentions it
+  obtain ⟨S, hSd⟩ : ∃ S, s.transitiveReduceTicks src = S := ⟨_, rfl⟩
+  rw [hSd] at hF hRS hb0
   have hS := hRS.inv
   have hW := hS.inv.ws
   have hST := trail_nil_of_unflushed hS.inv hRS.level hRS.unfl
@@ -1859,8 +1719,11 @@ theorem transitiveReduce_spec {Φ : (Nat → Bool) → Prop} {s0 s : Solver} (hR
   have husS : ¬ S.IsTrue src ∧ ¬ S.IsFalse src := by unfold IsTrue IsFalse at *; rw [hF.same.asg]; exact hus
   have hNs : NSame s.flags s.asg S.flags S.asg s.vars.toNat := fun v _ => by unfold nvF asgF; rw [hF.act, hF.same.asg]
   obtain ⟨pi', Del, hL, hred, hfail⟩ := tSrcLoop_spec hS hRS.level hvS husS limit ((S.watchesOf src).size + 1) 0 0 []
-    S (by omega) (TL.init hS hST hSp hRS.level src) rfl
-  generalize transitiveSrcLoop src limit (S.watchesOf src).size 0 0 S = r at hL hred hfail
+    S hb0 (by omega) (TL.init hS hST hSp hRS.level src) rfl
+  subst hSd
+  generalize transitiveSrcLoop src limit _ 0 0 _ _ = r at hL hred hfail ⊢
+  clear hb0
+  generalize s.transitiveReduceTicks src = S at hF hRS hS hW hST hSp hvS husS hNs hL hred hfail
   obtain ⟨c1, c2, c3, c4, c5, c6, c7, c8⟩ := tCompact_entries hW hL hvS r.reduced hred
   generalize (if (r.reduced != 0) = true then r.s.modifyWatches src dropIllegalWatches else r.s) = f at c1 c2 c3 c4 c5 c6 c7 c8
   -- the entries of `f`
@@ -1968,57 +1831,60 @@ theorem sfr_setTr (s : Solver) (idx : UInt32) : SFr (s.setVarFlag idx VarFlags.t
   exact ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, hact, hfx, DecStep.of_eq rfl rfl rfl, rfl, rfl⟩
 
 /-- Both signs of an active variable. -/
-theorem transitiveSign_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} (limit : UInt64) (idx : UInt32) :
-    ∀ (m sign : Nat) (s : Solver), 2 - sign < m → RStart Φ s0 s → idx.toNat < s.vars.toNat →
+theorem transitiveSign_spec {K : Solver → Prop} {KS : UInt32 → Solver → Prop} (hT : TRHooks K KS)
+    {Φ : (Nat → Bool) → Prop} {s0 : Solver} (limit : UInt64) (idx : UInt32) :
+    ∀ (m sign : Nat) (s : Solver) (h : KS idx s), 2 - sign < m → RStart Φ s0 s → idx.toNat < s.vars.toNat →
       nvF s.flags s.asg idx.toNat = false →
-      ((transitiveProbeLoop.transitiveSign limit idx sign s).1.inconsistent = true → (¬ ∃ β, Φ β) ∧
-        (transitiveProbeLoop.transitiveSign limit idx sign s).1.level = 0) ∧
-      ((transitiveProbeLoop.transitiveSign limit idx sign s).1.inconsistent = false →
-        RStart Φ s0 (transitiveProbeLoop.transitiveSign limit idx sign s).1) ∧
-      ((transitiveProbeLoop.transitiveSign limit idx sign s).2 = false →
-        (transitiveProbeLoop.transitiveSign limit idx sign s).1.inconsistent = false) := by
+      ((transitiveProbeLoop.transitiveSign hT limit idx sign s h).1.inconsistent = true → (¬ ∃ β, Φ β) ∧
+        (transitiveProbeLoop.transitiveSign hT limit idx sign s h).1.level = 0) ∧
+      ((transitiveProbeLoop.transitiveSign hT limit idx sign s h).1.inconsistent = false →
+        RStart Φ s0 (transitiveProbeLoop.transitiveSign hT limit idx sign s h).1) ∧
+      ((transitiveProbeLoop.transitiveSign hT limit idx sign s h).2 = false →
+        (transitiveProbeLoop.transitiveSign hT limit idx sign s h).1.inconsistent = false) := by
   intro m
   induction m with
-  | zero => intro sign s h; omega
+  | zero => intro sign s h hm; omega
   | succ m ih =>
-  intro sign s hm hR hi hn
+  intro sign s h hm hR hi hn
   rw [transitiveProbeLoop.transitiveSign]
   split
   · rename_i hs
     dsimp only
     split
-    · exact ih (sign + 1) s (by omega) hR hi hn
+    · exact ih (sign + 1) s h (by omega) hR hi hn
     rename_i hv
     have hsm := hR.inv.inv.ws.varsBound
     have hidx : IDX (2 * idx + UInt32.ofNat sign) = idx := IDX_sign idx sign hs (by omega)
     have hval : s.ValidLit (2 * idx + UInt32.ofNat sign) := by unfold ValidLit; rw [hidx]; exact hi
     have hun := unas_of_value (x := s) (l := 2 * idx + UInt32.ofNat sign) (by simpa using hv)
-    obtain ⟨r1, r2, r3, r4⟩ := transitiveReduce_spec hR hval hun (by rw [hidx]; exact hn) limit
-    generalize s.transitiveReduce (2 * idx + UInt32.ofNat sign) limit = P at r1 r2 r3 r4
-    obtain ⟨s', _⟩ := P
-    dsimp only at r1 r2 r3 r4 ⊢
-    split
-    · rename_i hstop
-      refine ⟨r1, r2, fun h => by simp at h⟩
-    · rename_i hstop
-      have hinc : s'.inconsistent = false := by
-        cases e : s'.inconsistent
-        · rfl
-        · rw [e] at hstop; simp at hstop
-      exact ih (sign + 1) s' (by omega) (r2 hinc) (by rw [r3]; exact hi) (by rw [r4 _ hi]; exact hn)
+    obtain ⟨r1, r2, r3, r4⟩ := transitiveReduce_spec hR (hT.bin idx s h) hval hun (by rw [hidx]; exact hn) limit
+    -- the reduced state is named in the facts only: the certificate in the goal mentions it
+    obtain ⟨s', hs'⟩ : ∃ s', (s.transitiveReduce (2 * idx + UInt32.ofNat sign) limit (hT.bin idx s h)).1 = s' :=
+      ⟨_, rfl⟩
+    rw [hs'] at r1 r2 r3 r4
+    by_cases hstop : (s'.inconsistent || s'.stats.transitive_ticks > limit || s'.terminationFlagged) = true
+    · subst hs'
+      rw [dite_eq_left hstop]
+      exact ⟨r1, r2, fun h => by simp at h⟩
+    · have hinc : s'.inconsistent = false := Bool.or3_left hstop
+      subst hs'
+      rw [dite_eq_right hstop]
+      exact ih (sign + 1) _ _ (by omega) (r2 hinc) (by rw [r3]; exact hi) (by rw [r4 _ hi]; exact hn)
   · exact ⟨fun e => by rw [hR.inc] at e; simp at e, fun _ => hR, fun _ => hR.inc⟩
 
 /-- The probing loop of the transitive reduction. -/
-theorem transitiveProbeLoop_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} (limit : UInt64) :
-    ∀ (m : Nat) (probes : Array UInt32) (s : Solver), probes.size < m → RStart Φ s0 s →
-      ((transitiveProbeLoop limit probes s).1.inconsistent = true → (¬ ∃ β, Φ β) ∧
-        (transitiveProbeLoop limit probes s).1.level = 0) ∧
-      ((transitiveProbeLoop limit probes s).1.inconsistent = false → RStart Φ s0 (transitiveProbeLoop limit probes s).1) := by
+theorem transitiveProbeLoop_spec {K : Solver → Prop} {KS : UInt32 → Solver → Prop} (hT : TRHooks K KS)
+    {Φ : (Nat → Bool) → Prop} {s0 : Solver} (limit : UInt64) :
+    ∀ (m : Nat) (probes : Array UInt32) (s : Solver) (h : K s), probes.size < m → RStart Φ s0 s →
+      ((transitiveProbeLoop hT limit probes s h).1.inconsistent = true → (¬ ∃ β, Φ β) ∧
+        (transitiveProbeLoop hT limit probes s h).1.level = 0) ∧
+      ((transitiveProbeLoop hT limit probes s h).1.inconsistent = false →
+        RStart Φ s0 (transitiveProbeLoop hT limit probes s h).1) := by
   intro m
   induction m with
-  | zero => intro probes s h; omega
+  | zero => intro probes s h hm; omega
   | succ m ih =>
-  intro probes s hm hR
+  intro probes s h hm hR
   rw [transitiveProbeLoop]
   split
   · exact ⟨fun e => by rw [hR.inc] at e; simp at e, fun _ => hR⟩
@@ -2027,7 +1893,7 @@ theorem transitiveProbeLoop_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} (l
   have hR1 := hR.of_sfr (sfr_setTr s probes.back!)
   have hsz : probes.pop.size < m := by simp [Array.size_pop]; omega
   split
-  · exact ih _ _ hsz hR1
+  · exact ih _ _ _ hsz hR1
   rename_i ha
   have hact : actF (s.setVarFlag probes.back! VarFlags.transitive false).flags probes.back!.toNat = true := by
     simpa [isActive, varFlags, actF] using ha
@@ -2036,15 +1902,21 @@ theorem transitiveProbeLoop_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} (l
   have hn : nvF (s.setVarFlag probes.back! VarFlags.transitive false).flags
       (s.setVarFlag probes.back! VarFlags.transitive false).asg probes.back!.toNat = false := by
     unfold nvF; rw [hact]; rfl
-  obtain ⟨q1, q2, q3⟩ := transitiveSign_spec (s0 := s0) limit probes.back! 3 0 _ (by omega) hR1 hi hn
-  generalize transitiveProbeLoop.transitiveSign limit probes.back! 0 (s.setVarFlag probes.back! VarFlags.transitive false) = P
-    at q1 q2 q3
-  obtain ⟨s', stop⟩ := P
-  dsimp only at q1 q2 q3 ⊢
-  split
-  · exact ⟨q1, q2⟩
-  · rename_i hst
-    exact ih _ _ hsz (q2 (q3 (by simpa using hst)))
+  have hst := hT.start _ probes.back! (hT.flag s probes.back! h) (by simpa using ha)
+  obtain ⟨q1, q2, q3⟩ := transitiveSign_spec hT (s0 := s0) limit probes.back! 3 0 _ hst (by omega) hR1 hi hn
+  -- the result of the probes is named in the facts only: the certificate in the goal mentions it
+  obtain ⟨s', hs'⟩ : ∃ s', (transitiveProbeLoop.transitiveSign hT limit probes.back! 0 _ hst).1 = s' := ⟨_, rfl⟩
+  obtain ⟨stop, hstop⟩ : ∃ b, (transitiveProbeLoop.transitiveSign hT limit probes.back! 0 _ hst).2 = b := ⟨_, rfl⟩
+  rw [hs'] at q1 q2 q3
+  rw [hstop] at q3
+  subst hs'
+  cases stop
+  · have hnst : ¬ (transitiveProbeLoop.transitiveSign hT limit probes.back! 0 _ hst).2 = true := by
+      rw [hstop]; decide
+    rw [dite_eq_right hnst]
+    exact ih _ _ _ hsz (q2 (q3 rfl))
+  · rw [dite_eq_left hstop]
+    exact ⟨q1, q2⟩
 
 theorem setTr_loop_sfr (L : List UInt32) : ∀ s : Solver,
     SFr (L.foldl (fun s idx => s.setVarFlag idx VarFlags.transitive false) s) s := by
@@ -2053,8 +1925,9 @@ theorem setTr_loop_sfr (L : List UInt32) : ∀ s : Solver,
   | cons i L ih => intro s; exact (ih _).trans (sfr_setTr s i)
 
 /-- `kissat_transitive_reduction` keeps the probing invariant. -/
-theorem transitive_ok' {Φ : (Nat → Bool) → Prop} (s0 : Solver) : PStepOK Φ s0 transitiveReduction := by
-  intro t _ h
+theorem transitive_ok {K : Solver → Prop} {KS : UInt32 → Solver → Prop} (hT : TRHooks K KS)
+    {Φ : (Nat → Bool) → Prop} (s0 t : Solver) (hc : t.inconsistent = false → K t.prioritizeBinaries)
+    (h : PGood Φ s0 t) : PRes Φ s0 (transitiveReduction hT t hc) := by
   unfold transitiveReduction
   split
   · exact Or.inr h
@@ -2067,14 +1940,13 @@ theorem transitive_ok' {Φ : (Nat → Bool) → Prop} (s0 : Solver) : PStepOK Φ
   obtain ⟨a, b, c, d, e⟩ := h.2 hinc'
   have hR : RStart Φ s0 t := ⟨hinc', a, b, c, d, e⟩
   obtain ⟨hR1, _⟩ := prioritize_rstart hR
-  generalize t.prioritizeBinaries = t1 at hR1
   dsimp only
-  generalize t1.effortLimit t1.stats.transitive_ticks t1.options.transitiveeffort = limit
-  have hR2 : RStart Φ s0 t1 := hR1
-  generalize t1 = t2 at hR2 ⊢
-  obtain ⟨p1, p2⟩ := transitiveProbeLoop_spec (s0 := s0) limit (t2.scheduleTransitive.size + 1)
-    t2.scheduleTransitive t2 (by omega) hR2
-  generalize transitiveProbeLoop limit t2.scheduleTransitive t2 = P at p1 p2
+  generalize t.prioritizeBinaries.effortLimit t.prioritizeBinaries.stats.transitive_ticks
+    t.prioritizeBinaries.options.transitiveeffort = limit
+  obtain ⟨p1, p2⟩ := transitiveProbeLoop_spec hT (s0 := s0) limit (t.prioritizeBinaries.scheduleTransitive.size + 1)
+    t.prioritizeBinaries.scheduleTransitive t.prioritizeBinaries (hc hinc') (by omega) hR1
+  generalize transitiveProbeLoop hT limit t.prioritizeBinaries.scheduleTransitive t.prioritizeBinaries _ = P
+    at p1 p2 ⊢
   obtain ⟨t3, probes⟩ := P
   dsimp only at p1 p2 ⊢
   have hP3 : PGood Φ s0 t3 := ⟨p1, fun e => by obtain ⟨g1, g2, g3, g4, g5, g6⟩ := p2 e; exact ⟨g2, g3, g4, g5, g6⟩⟩
@@ -2090,6 +1962,19 @@ theorem transitive_ok' {Φ : (Nat → Bool) → Prop} (s0 : Solver) : PStepOK Φ
       | nil => intro u hu; exact hu
       | cons i L ih => intro u hu; rw [List.forIn_cons]; exact ih _ (hu.of_sfr (sfr_setTr u i))
     exact key _ _ hP3
+
+/-- `transitiveReduction` unless stopped. -/
+theorem trStep_res {K : Solver → Prop} {KS : UInt32 → Solver → Prop} (hT : TRHooks K KS)
+    {Φ : (Nat → Bool) → Prop} {s0 t : Solver}
+    (hc : t.notPorted = false → t.inconsistent = false → K t.prioritizeBinaries)
+    (h : PRes Φ s0 t) : PRes Φ s0 (trStep hT t hc) := by
+  unfold trStep
+  split
+  · exact h
+  · rename_i hn
+    rcases h with h | h
+    · exact absurd h hn
+    · exact transitive_ok hT s0 t _ h
 
 end Solver
 end LeanKissat

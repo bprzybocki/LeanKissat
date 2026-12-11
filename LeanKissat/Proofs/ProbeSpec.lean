@@ -56,11 +56,6 @@ theorem substitute_ok (Φ : (Nat → Bool) → Prop) (s0 : Solver) : PStepOK Φ 
 theorem vivify_ok (Φ : (Nat → Bool) → Prop) (s0 : Solver) : PStepOK Φ s0 vivify :=
   vivify_ok' Φ s0
 
-/-! ### Transitive reduction -/
-
-theorem transitive_ok (Φ : (Nat → Bool) → Prop) (s0 : Solver) : PStepOK Φ s0 transitiveReduction :=
-  transitive_ok' s0
-
 /-! ### The rounds -/
 
 theorem bpft_root (s : Solver) (h : s.level = 0) : s.backtrackPropagateAndFlushTrail = s := by
@@ -74,14 +69,16 @@ theorem bpft_ok (Φ : (Nat → Bool) → Prop) (s0 : Solver) : PStepOK Φ s0 bac
     · exact (h.1 hinc).2
   rw [bpft_root t hl]; exact Or.inr h
 
-theorem probeRound_res {Φ : (Nat → Bool) → Prop} {s0 t : Solver}
-    (h : PRes Φ s0 (unlessNP backtrackPropagateAndFlushTrail t)) : PRes Φ s0 t.probeRound := by
+variable {J0 J : Solver → Prop} {Kb : Solver → Array Lit → Nat → Array Lit → Prop} {Kt : Solver → Prop}
+  {KSt : UInt32 → Solver → Prop}
+
+theorem probeRound_res (H : ProbeHooks J0 J Kb Kt KSt) {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (ht : J0 t)
+    (h : PRes Φ s0 (unlessNP backtrackPropagateAndFlushTrail t)) : PRes Φ s0 (probeRound H t ht) := by
   unfold probeRound
   dsimp only
-  exact unlessNP_res (factorEntry_ok Φ s0) (unlessNP_res (backbone_ok Φ s0) (unlessNP_res (transitive_ok Φ s0)
+  exact unlessNP_res (factorEntry_ok Φ s0) (bbStep_res H.hbb _ (trStep_res H.htr _
     (unlessNP_res (substitute_ok Φ s0) (unlessNP_res (sweepEntry_ok Φ s0) (unlessNP_res (vivify_ok Φ s0)
-    (unlessNP_res (backbone_ok Φ s0) (unlessNP_res (substitute_ok Φ s0)
-    (unlessNP_res (congruenceEntry_ok Φ s0) h))))))))
+    (bbStep_res H.hbb _ (unlessNP_res (substitute_ok Φ s0) (unlessNP_res (congruenceEntry_ok Φ s0) h))))))))
 
 /-- The state after the probing rounds. -/
 def PEnd (Φ : (Nat → Bool) → Prop) (s0 t : Solver) : Prop :=
@@ -93,16 +90,18 @@ theorem PRes.toEnd {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (h : PRes Φ s
   · exact Or.inl h
   · exact Or.inr ⟨fun e => (h.1 e).1, fun e => ⟨(h.2 e).1, (h.2 e).2.1⟩⟩
 
-theorem probeRounds_end {Φ : (Nat → Bool) → Prop} {s0 : Solver} (t : Solver) (r m : Nat)
-    (h1 : PRes Φ s0 (unlessNP backtrackPropagateAndFlushTrail t)) (h2 : PEnd Φ s0 t) :
-    PEnd Φ s0 (probeRounds t r m) := by
-  fun_induction probeRounds t r m with
-  | case1 t round hlt before t' hstop =>
-    exact (probeRound_res h1).toEnd
-  | case2 t round hlt before t' hstop ih =>
-    have hr := probeRound_res h1
-    exact ih (unlessNP_res (bpft_ok Φ s0) hr) hr.toEnd
-  | case3 t round hlt => exact h2
+theorem probeRounds_end (H : ProbeHooks J0 J Kb Kt KSt) {Φ : (Nat → Bool) → Prop} {s0 : Solver} (t : Solver)
+    (ht : J0 t) (r m : Nat) (h1 : PRes Φ s0 (unlessNP backtrackPropagateAndFlushTrail t)) (h2 : PEnd Φ s0 t) :
+    PEnd Φ s0 (probeRounds H t ht r m) := by
+  rw [probeRounds]
+  split
+  · dsimp only
+    have hr := probeRound_res H ht h1
+    split
+    · exact hr.toEnd
+    · exact probeRounds_end H _ _ (r + 1) m (unlessNP_res (bpft_ok Φ s0) hr) hr.toEnd
+  · exact h2
+termination_by m - r
 
 theorem PEnd.of_sfr {Φ : (Nat → Bool) → Prop} {s0 t t' : Solver} (h : PEnd Φ s0 t) (hs : SFr t' t)
     (hn : t'.notPorted = t.notPorted) : PEnd Φ s0 t' := by
@@ -172,9 +171,11 @@ theorem probeFinish_ok {Φ : (Nat → Bool) → Prop} {s0 s3 : Solver} (hE3 : PE
         (h2 e).2.trans ((IMono.withProbing _ false).cont ((h2 e).1.withProbing false).inv.core)⟩⟩
   exact finish_res hE7
 
-theorem probe_ok (Φ : (Nat → Bool) → Prop) : ProbeOK Φ Solver.probe := by
-  intro s hS hc hp hu0
-  unfold probe probeStart
+/-- The start of probing. -/
+theorem probeStart_res {Φ : (Nat → Bool) → Prop} {s : Solver} (hS : SearchInv Φ s) (hc : s.inconsistent = false)
+    (hp : s.propagate = s.trailL.length) (hu0 : s.level = 0 → s.asg.unflushed = 0) :
+    PRes Φ s (unlessNP backtrackPropagateAndFlushTrail s.probeStart) ∧ PEnd Φ s s.probeStart := by
+  unfold probeStart
   -- the start of probing
   have hS1 : SFr (INC! s probings) s := by sf_rfl
   have hopt : s.options = ({ (INC! s probings) with probing := true } : Solver).options := rfl
@@ -203,9 +204,112 @@ theorem probe_ok (Φ : (Nat → Bool) → Prop) : ProbeOK Φ Solver.probe := by
         · exact Or.inl hn'
         · exact Or.inr ⟨fun e => ⟨b1 e, d⟩, fun _ => ⟨a, hC2.trans (b.cont a.inv.core), d, c, hf d⟩⟩
     · simp only [ite_true]; exact Or.inl hn
-  have hE3 := probeRounds_end s2 0 s2.options.proberounds hR2 hE2
-  generalize probeRounds s2 0 s2.options.proberounds = s3 at hE3
-  exact probeFinish_ok hE3
+  exact ⟨hR2, hE2⟩
+
+theorem probe_ok (H : ProbeHooks J0 J Kb Kt KSt) (Φ : (Nat → Bool) → Prop) :
+    ∀ s (h : J0 s.probeStart), ProbeAt Φ s (s.probe H h) := by
+  intro s h hS hc hp hu0
+  obtain ⟨hR2, hE2⟩ := probeStart_res hS hc hp hu0
+  unfold probe
+  exact probeFinish_ok (probeRounds_end H _ h 0 _ hR2 hE2)
+
+/-! ### The erased invariants of probing -/
+
+/-- The invariant of the backbone rounds. -/
+def KbI (s : Solver) (c : Array Lit) (f : Nat) (u : Array Lit) : Prop :=
+  ∃ Φ s0, RStart Φ s0 s ∧ CandOK s c ∧ (∀ x ∈ u.toList, Implied Φ [x]) ∧ f = u.size
+
+/-- The invariant between the probes of transitive reduction. -/
+def KtI (s : Solver) : Prop := ∃ Φ s0, RStart Φ s0 s
+
+/-- The invariant during the probes of the two literals of `idx`. -/
+def KStI (idx : UInt32) (s : Solver) : Prop :=
+  ∃ Φ s0, RStart Φ s0 s ∧ idx.toNat < s.vars.toNat ∧ nvF s.flags s.asg idx.toNat = false
+
+/-- The invariant between the probing techniques. -/
+def JI (t : Solver) : Prop := ∃ Φ s0, PRes Φ s0 t
+
+/-- The invariant at the start of a probing round. -/
+def J0I (t : Solver) : Prop := JI (unlessNP backtrackPropagateAndFlushTrail t)
+
+theorem JI.step {f : Solver → Solver} (hf : ∀ Φ s0, PStepOK Φ s0 f) {t : Solver} (h : JI t) :
+    JI (unlessNP f t) := by
+  obtain ⟨Φ, s0, h⟩ := h; exact ⟨Φ, s0, unlessNP_res (hf Φ s0) h⟩
+
+theorem JI.rstart {t : Solver} (h : JI t) (hn : t.notPorted = false) (hi : t.inconsistent = false) :
+    ∃ Φ s0, RStart Φ s0 t := by
+  obtain ⟨Φ, s0, h | h⟩ := h
+  · rw [hn] at h; exact absurd h (by decide)
+  · obtain ⟨a, b, c, d, e⟩ := h.2 hi
+    exact ⟨Φ, s0, hi, a, b, c, d, e⟩
+
+theorem bbHooks : BBHooks KbI where
+  bin := fun ⟨_, _, hR, _⟩ => hR.inv.binOK
+  round := by
+    intro s c f u tl hb ⟨Φ, s0, hR, hC, hu, hf⟩ hnp hs _
+    have hS := hR.inv
+    have hST := trail_nil_of_unflushed hS.inv hR.level hR.unfl
+    have hSp : s.propagate = 0 := by rw [hR.prop, hST]; rfl
+    have hL := bbCandLoop_spec hS hR.level c hC tl f (c.size + 1) 0 #[] f u s hb
+      (by omega) (BBI.init hST hSp hS.clean hS.anaEmpty) (fun _ h => by simp at h)
+      ⟨hu, hf, by omega, fun k hk hk0 => by omega, fun j k hj hk hj0 _ _ => by omega⟩ (fun _ => hR.level)
+    obtain ⟨-, e2⟩ := roundEnd_spec hR f _ hL (by rw [hnp]; decide)
+    obtain ⟨t1, t2, t3, t4, -⟩ := e2 hs
+    exact ⟨Φ, s0, t1, t2, t3, t4⟩
+
+theorem trHooks : TRHooks KtI KStI where
+  flag := fun s idx ⟨Φ, s0, hR⟩ => ⟨Φ, s0, hR.of_sfr (sfr_setTr s idx)⟩
+  start := by
+    intro s idx ⟨Φ, s0, hR⟩ ha
+    have hact : actF s.flags idx.toNat = true := by simpa [isActive, varFlags, actF] using ha
+    exact ⟨Φ, s0, hR, hR.inv.act.core.bound _ hact, by unfold nvF; rw [hact]; rfl⟩
+  bin := fun _ _ ⟨_, _, hR, _⟩ => hR.inv.binOK
+  step := by
+    intro idx sign s limit hb ⟨Φ, s0, hR, hi, hn⟩ hs hv hinc
+    have hsm := hR.inv.inv.ws.varsBound
+    have hidx : IDX (2 * idx + UInt32.ofNat sign) = idx := IDX_sign idx sign hs (by omega)
+    have hval : s.ValidLit (2 * idx + UInt32.ofNat sign) := by unfold ValidLit; rw [hidx]; exact hi
+    obtain ⟨-, r2, r3, r4⟩ := transitiveReduce_spec hR hb hval (unas_of_value hv) (by rw [hidx]; exact hn) limit
+    exact ⟨Φ, s0, r2 hinc, by rw [r3]; exact hi, by rw [r4 _ hi]; exact hn⟩
+  back := fun _ _ ⟨Φ, s0, hR, _⟩ => ⟨Φ, s0, hR⟩
+
+theorem probe_bb (t : Solver) (h : JI t) (hn : t.notPorted = false) (hi : t.inconsistent = false) :
+    BBStart KbI (INC! t backbone_computations) := by
+  obtain ⟨Φ, s0, hR⟩ := h.rstart hn hi
+  have hR1 : RStart Φ s0 (INC! t backbone_computations) := hR.of_sfr (by sf_rfl)
+  exact ⟨Φ, s0, hR1, schedule_candOK hR1.inv.inv.ws.varsBound, by simp, rfl⟩
+
+theorem probe_tr (t : Solver) (h : JI t) (hn : t.notPorted = false) (hi : t.inconsistent = false) :
+    KtI t.prioritizeBinaries := by
+  obtain ⟨Φ, s0, hR⟩ := h.rstart hn hi
+  exact ⟨Φ, s0, (prioritize_rstart hR).1⟩
+
+theorem probe_bbKeep (t : Solver) (ht : JI t) : JI (bbStep bbHooks t (probe_bb t ht)) := by
+  obtain ⟨Φ, s0, h⟩ := id ht; exact ⟨Φ, s0, bbStep_res bbHooks _ h⟩
+
+theorem probe_trKeep (t : Solver) (ht : JI t) : JI (trStep trHooks t (probe_tr t ht)) := by
+  obtain ⟨Φ, s0, h⟩ := id ht; exact ⟨Φ, s0, trStep_res trHooks _ h⟩
+
+/-- The erased invariants of the probing rounds. -/
+theorem probeHooks : ProbeHooks J0I JI KbI KtI KStI where
+  first := fun _ h => h
+  cong := fun _ h => h.step congruenceEntry_ok
+  subst := fun _ h => h.step substitute_ok
+  viv := fun _ h => h.step vivify_ok
+  sweep := fun _ h => h.step sweepEntry_ok
+  factor := fun _ h => h.step factorEntry_ok
+  hbb := bbHooks
+  bb := probe_bb
+  bbKeep := probe_bbKeep
+  htr := trHooks
+  tr := probe_tr
+  trKeep := probe_trKeep
+  last := fun _ h => h.step bpft_ok
+
+/-- The invariant at the start of probing from a propagated state of the search loop. -/
+theorem j0_probeStart {Φ : (Nat → Bool) → Prop} {s : Solver} (hS : SearchInv Φ s) (hc : s.inconsistent = false)
+    (hp : s.propagate = s.trailL.length) (hu0 : s.level = 0 → s.asg.unflushed = 0) : J0I s.probeStart :=
+  ⟨Φ, s, (probeStart_res hS hc hp hu0).1⟩
 
 end Solver
 end LeanKissat

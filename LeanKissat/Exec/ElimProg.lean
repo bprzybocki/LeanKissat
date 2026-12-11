@@ -8,8 +8,8 @@ namespace LeanKissat
 namespace Solver
 
 theorem eliminate_prog (s : Solver) (h : LoopInv s)
-    (hr : s.eliminating = true) (_h0 : s.eliminate.1 = 0) (hf : ¬ Flagged s.eliminate.2)
-    (hc : s.eliminate.2.inconsistent = false) : Prog s s.eliminate.2 := by
+    (hr : s.eliminating = true) (_h0 : s.eliminateG.1 = 0) (hf : ¬ Flagged s.eliminateG.2)
+    (hc : s.eliminateG.2.inconsistent = false) : Prog s s.eliminateG.2 := by
   obtain ⟨_, _, o, ho⟩ := h
   have hle : s.limits.eliminateConflicts ≤ s.nConflicts := by
     unfold eliminating at hr
@@ -24,11 +24,11 @@ theorem eliminate_prog (s : Solver) (h : LoopInv s)
     rename_i h4
     simpa using h4
   by_cases hx : (s.options.extract != 0 && s.options.definitions != 0) = true
-  · unfold eliminate at hf; rw [ite_eq_left hx] at hf; exact absurd (Or.inr (Or.inr rfl)) hf
+  · unfold eliminateG at hf; rw [ite_eq_left hx] at hf; exact absurd (Or.inr (Or.inr rfl)) hf
   rw [eliminate_eq s hx] at hf hc ⊢
   unfold elimTail at hf hc ⊢
-  have h2 : SKey (INC! s eliminations).eliminateCore = SKey s := (eliminateCore_sk _).trans rfl
-  generalize (INC! s eliminations).eliminateCore = s2 at h2 hf hc ⊢
+  have h2 : SKey (INC! s eliminations).eliminateCoreG = SKey s := (eliminateCore_sk _).trans rfl
+  generalize (INC! s eliminations).eliminateCoreG = s2 at h2 hf hc ⊢
   have h3 : SKey s2.classify = SKey s := by unfold classify; dsimp only; split <;> exact h2
   generalize s2.classify = s3 at h3 hf hc ⊢
   dsimp only at hf hc ⊢

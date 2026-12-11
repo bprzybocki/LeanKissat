@@ -3,6 +3,7 @@ import LeanKissat.Proofs.Main
 import LeanKissat.Proofs.CompactReduce
 import LeanKissat.Util.RandomPeriod
 import LeanKissat.Proofs.ProbeSpec
+import LeanKissat.Proofs.ElimHooks
 
 /-!
 # The erased hypotheses of the search procedures
@@ -508,9 +509,15 @@ theorem bpft_warm {Φ : (Nat → Bool) → Prop} {s : Solver} (hS : SearchInv Φ
 theorem rephaseHooks : RephaseHooks StepInv BeyK WarmW :=
   ⟨warmHooks, fun s => (TKey.fields (bpft_tk s)).2.1, fun s ⟨⟨⟨_, hS⟩, _, _⟩, _, _⟩ => (bpft_warm hS).sfr (by sf_rfl)⟩
 
+/-- The start of `kissat_eliminate`. -/
+theorem elimPreStep (s : Solver) (h : StepInv s) : PE s := by
+  obtain ⟨⟨⟨Φ, hS⟩, hi, _⟩, hp, hu⟩ := h
+  exact ⟨Φ, hS, hi, hp, hu⟩
+
 /-- The procedures scheduled by `kissat_search`. -/
 def procedures : Procedures StepInv :=
   mkProcedures rephaseHooks reduceHooks reducePreStep decPreStep reorderPreStep probeHooks probePreStep
+    elimHooks elimPreStep
 
 end Solver
 end LeanKissat

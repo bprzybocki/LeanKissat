@@ -1,5 +1,6 @@
 import LeanKissat.Proofs.ProbeSpec
 import LeanKissat.Proofs.ElimResumeInv
+import LeanKissat.Proofs.ElimG
 
 /-!
 # Variable elimination (`kissat_eliminate`)
@@ -35,13 +36,13 @@ theorem flushLargeWatches_allBin {E : Solver} (hS : SearchInv Φ E) : AllBinW E.
 /-- The dense part of `eliminate` from a propagated root-level state `E`. -/
 theorem elimDense_spec {E : Solver} (hS : SearchInv Φ E) (hl : E.level = 0) (hp : E.propagate = E.trailL.length)
     (hu : E.asg.unflushed = 0) (hc : E.inconsistent = false) :
-    (({ E.flushLargeWatches with watching := false } : Solver).eliminateVariables.resumeSparseModeElim.inconsistent
+    (({ E.flushLargeWatches with watching := false } : Solver).eliminateVariablesG.resumeSparseModeElim.inconsistent
         = true → ¬ ∃ β, Φ β) ∧
-    (({ E.flushLargeWatches with watching := false } : Solver).eliminateVariables.resumeSparseModeElim.inconsistent
+    (({ E.flushLargeWatches with watching := false } : Solver).eliminateVariablesG.resumeSparseModeElim.inconsistent
         = false →
-      Flagged ({ E.flushLargeWatches with watching := false } : Solver).eliminateVariables.resumeSparseModeElim ∨
-      (SearchInv Φ ({ E.flushLargeWatches with watching := false } : Solver).eliminateVariables.resumeSparseModeElim ∧
-        CovRel E ({ E.flushLargeWatches with watching := false } : Solver).eliminateVariables.resumeSparseModeElim)) := by
+      Flagged ({ E.flushLargeWatches with watching := false } : Solver).eliminateVariablesG.resumeSparseModeElim ∨
+      (SearchInv Φ ({ E.flushLargeWatches with watching := false } : Solver).eliminateVariablesG.resumeSparseModeElim ∧
+        CovRel E ({ E.flushLargeWatches with watching := false } : Solver).eliminateVariablesG.resumeSparseModeElim)) := by
   obtain ⟨D0, -, -⟩ := di_entry hS hl hp hu hc hS.x
   obtain ⟨F0, -⟩ := flushLargeWatches_spec hS.inv hS.marks
   have hB := flushLargeWatches_allBin hS
@@ -66,7 +67,7 @@ theorem elimDense_spec {E : Solver} (hS : SearchInv Φ E) (hl : E.level = 0) (hp
   have hocc : d.options.eliminateocclim < 2 ^ 31 := by rw [hdE]; exact hO.eliminateocclim
   have hsub : d.options.subsumeocclim < MAX_SIZE_T := by rw [hdE]; exact hO.subsumeocclim
   have R := eliminateVariables_spec hocc hsub d hdc hRI
-  generalize d.eliminateVariables = t at R
+  generalize d.eliminateVariablesG = t at R
   by_cases hti : t.inconsistent = true
   · have e : t.resumeSparseModeElim = t := by unfold resumeSparseModeElim; rw [ite_eq_left hti]
     rw [e]
@@ -172,13 +173,13 @@ def elimTail (s2 : Solver) : UInt32 × Solver :=
   (if s.inconsistent && !s.notPorted then 20 else 0, s)
 
 theorem eliminate_eq (s : Solver) (h : ¬ (s.options.extract != 0 && s.options.definitions != 0) = true) :
-    Solver.eliminate s = elimTail (INC! s eliminations).eliminateCore := by
-  unfold eliminate; rw [ite_eq_right h]; rfl
+    Solver.eliminateG s = elimTail (INC! s eliminations).eliminateCoreG := by
+  unfold eliminateG; rw [ite_eq_right h]; rfl
 
-/-- The state after `eliminateCore`. -/
+/-- The state after `eliminateCoreG`. -/
 theorem elimCore_end {Φ : (Nat → Bool) → Prop} {s : Solver} (hS : SearchInv Φ s) (hc : s.inconsistent = false)
     (hp : s.propagate = s.trailL.length) (hu0 : s.level = 0 → s.asg.unflushed = 0) :
-    EEnd Φ s (INC! s eliminations).eliminateCore := by
+    EEnd Φ s (INC! s eliminations).eliminateCoreG := by
   have hS1 : SFr (INC! s eliminations) s := by sf_rfl
   generalize INC! s eliminations = s1 at hS1 ⊢
   have hT1 := hS1.searchInv hS
@@ -187,7 +188,7 @@ theorem elimCore_end {Φ : (Nat → Bool) → Prop} {s : Solver} (hS : SearchInv
     rw [hS1.same.propagate, hp]; simp [trailL, hS1.same.asg]
   have hu1 : s1.level = 0 → s1.asg.unflushed = 0 := by rw [hS1.same.level, hS1.same.asg]; exact hu0
   have hC1 : Cont Φ s Φ s1 := hS1.imono.cont hT1.inv.core
-  unfold eliminateCore
+  unfold eliminateCoreG
   obtain ⟨b1, b2⟩ := bpft_spec hT1 hp1
   have bu := bpft_unflushed s1 hu1
   have bc := bpft_consistent hT1 hc1
@@ -226,10 +227,10 @@ theorem elimTail_spec {Φ : (Nat → Bool) → Prop} {s s2 : Solver} (hE : EEnd 
   exact elimFinish_res hE5
 
 /-- Elimination keeps the search invariants. -/
-theorem eliminate_ok (Φ : (Nat → Bool) → Prop) : ProbeOK Φ Solver.eliminate := by
+theorem eliminate_ok (Φ : (Nat → Bool) → Prop) : ProbeOK Φ Solver.eliminateG := by
   intro s hS hc hp hu0
   by_cases hx : (s.options.extract != 0 && s.options.definitions != 0) = true
-  · unfold eliminate
+  · unfold eliminateG
     rw [ite_eq_left hx]
     exact ⟨fun e => by simp at e, Or.inl rfl, fun _ => Or.inl (Or.inr (Or.inr rfl))⟩
   rw [eliminate_eq s hx]

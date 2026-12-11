@@ -1,4 +1,5 @@
 import LeanKissat.Proofs.ElimFwdCand
+import LeanKissat.Proofs.ElimG
 
 /-!
 # Forward subsumption: duplicated binary clauses (`remove_all_duplicated_binary_clauses`)
@@ -307,25 +308,15 @@ theorem removeDup_spec (s : Solver) (lit : Lit) (units0 : Array Lit) (hm0 : ∀ 
 
 /-! ### All variables -/
 
-/-- The body of the variable loop of `remove_all_duplicated_binary_clauses`. -/
-def dupStep (p : Array Lit × Solver) (i : Nat) : Array Lit × Solver :=
-  let (units, s) := p
-  let idx := UInt32.ofNat i
-  let f := s.varFlags idx
-  if f &&& VarFlags.active == 0 || f &&& VarFlags.subsume == 0 then (units, s) else
-  let lit := LIT idx
-  let (units, s) := s.removeDuplicatedBinaries lit units
-  s.removeDuplicatedBinaries (NOT lit) units
-
 /-- The end of `remove_all_duplicated_binary_clauses`. -/
 def dupEnd (p : Array Lit × Solver) : Solver :=
   let (units, s) := p
   if units.size == 0 then s else
   let s := dupUnitsLoop units 0 s
-  if !s.inconsistent then s.flushUnitsWhileConnected else s
+  if !s.inconsistent then s.flushUnitsWhileConnectedG else s
 
 theorem removeAllDup_eq (s : Solver) :
-    s.removeAllDuplicatedBinaryClauses = dupEnd ((List.range s.vars.toNat).foldl dupStep (#[], s)) := rfl
+    s.removeAllDuplicatedBinaryClausesG = dupEnd ((List.range s.vars.toNat).foldl dupStep (#[], s)) := rfl
 
 /-- The invariant of the variable loop after the variables `D`. -/
 structure DOI (s0 : Solver) (D : List Nat) (p : Array Lit × Solver) : Prop where
@@ -599,13 +590,14 @@ theorem dupUnitsLoop_spec {S : Solver → Prop} {P : Nat} {s0 : Solver} (units :
     intro D hk hb _
     exact ⟨fun e => by rw [D.incons] at e; simp at e, fun _ => D, fun _ => hk, fun _ => hb⟩
 
-/-- `remove_all_duplicated_binary_clauses` from a dense state with only binary watches. -/
-theorem removeAllDup_spec {S : Solver → Prop} {P : Nat} {s0 : Solver} (D0 : DI Φ S P false s0) (hB : AllBinW s0)
-    (hm0 : ∀ j, s0.marks.get! j = 0) : DupOut Φ S P s0 s0.removeAllDuplicatedBinaryClauses := by
+/-- The state and the units after the scan of the duplicated binary clauses. -/
+theorem dupFold_out {S : Solver → Prop} {P : Nat} {s0 : Solver} (D0 : DI Φ S P false s0) (hB : AllBinW s0)
+    (hm0 : ∀ j, s0.marks.get! j = 0) {units : Array Lit} {t : Solver}
+    (hp : (List.range s0.vars.toNat).foldl dupStep (#[], s0) = (units, t)) :
+    DI Φ S P false t ∧ FKey t = FKey s0 ∧ AllBinW t ∧
+      ∀ u ∈ units.toList, Implied Φ [u] ∧ t.ValidLit u ∧ nvF t.flags t.asg (IDX u).toNat = false := by
   obtain ⟨D1, K1, B1, N1, U1⟩ := dupFold_di D0 hB hm0
-  rw [removeAllDup_eq]
-  generalize (List.range s0.vars.toNat).foldl dupStep (#[], s0) = R at D1 K1 B1 N1 U1 ⊢
-  obtain ⟨units, t⟩ := R
+  rw [hp] at D1 K1 B1 N1 U1
   dsimp only at D1 K1 B1 N1 U1
   have hv : t.vars = s0.vars := by
     have := K1; simp only [FKey, Prod.mk.injEq] at this; exact this.2.2.2.2.2.2.2.1
@@ -619,6 +611,15 @@ theorem removeAllDup_spec {S : Solver → Prop} {P : Nat} {s0 : Solver} (D0 : DI
       (i2.perm (fun x hx => by simp only [List.mem_cons, List.not_mem_nil, or_false] at hx ⊢; exact hx.symm)),
       by unfold ValidLit; rw [hv]; exact hvu, ?_⟩
     rw [N1]; unfold nvF; unfold ASf at ha; simp only [Bool.and_eq_true] at ha; rw [ha.1]; rfl
+  exact ⟨D1, K1, B1, hU⟩
+
+/-- `remove_all_duplicated_binary_clauses` from a dense state with only binary watches. -/
+theorem removeAllDup_spec {S : Solver → Prop} {P : Nat} {s0 : Solver} (D0 : DI Φ S P false s0) (hB : AllBinW s0)
+    (hm0 : ∀ j, s0.marks.get! j = 0) : DupOut Φ S P s0 s0.removeAllDuplicatedBinaryClausesG := by
+  rw [removeAllDup_eq]
+  generalize hp : (List.range s0.vars.toNat).foldl dupStep (#[], s0) = R
+  obtain ⟨units, t⟩ := R
+  obtain ⟨D1, K1, B1, hU⟩ := dupFold_out D0 hB hm0 hp
   unfold dupEnd
   dsimp only
   split

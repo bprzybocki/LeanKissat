@@ -54,19 +54,32 @@ def dupUnitsLoop (units : Array Lit) (i : Nat) (s : Solver) : Solver :=
   else s
 termination_by units.size - i
 
+/-- The body of the variable loop of `remove_all_duplicated_binary_clauses` (forward.c). -/
+def dupStep (p : Array Lit × Solver) (i : Nat) : Array Lit × Solver :=
+  let (units, s) := p
+  let idx := UInt32.ofNat i
+  let f := s.varFlags idx
+  if f &&& VarFlags.active == 0 || f &&& VarFlags.subsume == 0 then (units, s) else
+  let lit := LIT idx
+  let (units, s) := s.removeDuplicatedBinaries lit units
+  s.removeDuplicatedBinaries (NOT lit) units
+
+/-- The erased certificates of `remove_all_duplicated_binary_clauses` (B34): `D` at the start gives
+  the certificate of dense propagation at the flush of the units. -/
+structure DupHooks (K : Solver → Nat → Prop) (D : Solver → Prop) : Prop where
+  dense : DenseHooks K
+  flush : ∀ (s : Solver) (units : Array Lit) (t : Solver), D s →
+    (List.range s.vars.toNat).foldl dupStep (#[], s) = (units, t) → ¬ (units.size == 0) = true →
+    (!(dupUnitsLoop units 0 t).inconsistent) = true → KAt K (dupUnitsLoop units 0 t)
+
 /-- Port of `remove_all_duplicated_binary_clauses` (forward.c). -/
-def removeAllDuplicatedBinaryClauses (s : Solver) : Solver :=
-  let (units, s) := (List.range s.vars.toNat).foldl (fun (p : Array Lit × Solver) i =>
-      let (units, s) := p
-      let idx := UInt32.ofNat i
-      let f := s.varFlags idx
-      if f &&& VarFlags.active == 0 || f &&& VarFlags.subsume == 0 then (units, s) else
-      let lit := LIT idx
-      let (units, s) := s.removeDuplicatedBinaries lit units
-      s.removeDuplicatedBinaries (NOT lit) units) (#[], s)
-  if units.size == 0 then s else
-  let s := dupUnitsLoop units 0 s
-  if !s.inconsistent then s.flushUnitsWhileConnected else s
+def removeAllDuplicatedBinaryClauses {K : Solver → Nat → Prop} {D : Solver → Prop} (hk : DupHooks K D)
+    (s : Solver) (hs : D s) : Solver :=
+  match hp : (List.range s.vars.toNat).foldl dupStep (#[], s) with
+  | (units, t) =>
+    if hz : units.size == 0 then t else
+    let t := dupUnitsLoop units 0 t
+    if hc : !t.inconsistent then t.flushUnitsWhileConnected hk.dense (hk.flush s units _ hs hp hz hc) else t
 
 /-! ### Candidates -/
 
@@ -230,42 +243,60 @@ def fwdPairLoop (c : Ref) (remove : Lit) (n : Nat) (i : Nat) (first second : Lit
   else (first, second, s)
 termination_by n - i
 
+/-- The erased certificates of `forward_subsumed_clause` (B34): `C s c` for the candidate `c` gives
+  the certificate of dense propagation at the flushes of the two kinds of learned units. -/
+structure FscHooks (K : Solver → Nat → Prop) (C : Solver → Ref → Prop) : Prop where
+  dense : DenseHooks K
+  unit : ∀ (s : Solver) (c : Ref) (m : ByteArray) (nf : Nat) (u : Lit), C s c →
+    ({ s with marks := .empty } : Solver).fwdMarkScan c 0 s.marks 0 INVALID_LIT = (m, some (nf, u)) →
+    ¬ (nf == 0) = true → (nf == 1) = true →
+    KAt K (((({ ({ s with marks := .empty } : Solver) with marks := m } : Solver).unmarkClause c).learnedUnit u).markClauseAsGarbage c)
+  str : ∀ (s : Solver) (c : Ref) (m : ByteArray) (nf : Nat) (u : Lit), C s c →
+    ({ s with marks := .empty } : Solver).fwdMarkScan c 0 s.marks 0 INVALID_LIT = (m, some (nf, u)) →
+    ¬ (nf == 0) = true → ¬ (nf == 1) = true →
+    let q := ({ ({ s with marks := .empty } : Solver) with marks := m } : Solver).forwardMarkedClause c
+    ¬ q.1 = true → (q.2.1 != INVALID_LIT) = true → (nf == 2) = true →
+    KAt K (((INC! (q.2.2.unmarkClause c) strengthened).learnedUnit (u ^^^ q.2.1)).markClauseAsGarbage c)
+
 /-- Port of `forward_subsumed_clause` (forward.c): whether `c` is subsumed, whether it is
   strengthened, the new binary clauses. -/
-def forwardSubsumedClause (s : Solver) (c : Ref) (newBinaries : Array Lit) :
-    Bool × Bool × Array Lit × Solver :=
-  let marks := s.marks
-  let s := { s with marks := .empty }
-  let (marks, r) := s.fwdMarkScan c 0 marks 0 INVALID_LIT
-  let s := { s with marks := marks }
-  match r with
-  | none =>
+def forwardSubsumedClause {K : Solver → Nat → Prop} {C : Solver → Ref → Prop} (hk : FscHooks K C) (s0 : Solver)
+    (c : Ref) (hc : C s0 c) (newBinaries : Array Lit) : Bool × Bool × Array Lit × Solver :=
+  let marks := s0.marks
+  let s := { s0 with marks := .empty }
+  match hp : s.fwdMarkScan c 0 marks 0 INVALID_LIT with
+  | (marks, none) =>
+    let s := { s with marks := marks }
     -- satisfied: the marks set so far are cleared
     let s := s.unmarkClause c
     (false, false, newBinaries, s.markClauseAsGarbage c)
-  | some (nonFalse, unit) =>
-    if nonFalse == 0 then
+  | (marks, some (nonFalse, unit)) =>
+    let s := { s with marks := marks }
+    if h0 : nonFalse == 0 then
       let s := s.unmarkClause c
       (false, false, newBinaries, { s with inconsistent := true })
-    else if nonFalse == 1 then
+    else if h1 : nonFalse == 1 then
       let s := s.unmarkClause c
       let s := s.learnedUnit unit
       let s := s.markClauseAsGarbage c
-      (false, false, newBinaries, s.flushUnitsWhileConnected)
+      (false, false, newBinaries, s.flushUnitsWhileConnected hk.dense (hk.unit s0 c _ nonFalse unit hc hp h0 h1))
     else
-      let (subsume, remove, s) := s.forwardMarkedClause c
-      let s := s.unmarkClause c
-      if subsume then
+      let q := s.forwardMarkedClause c
+      let subsume := q.1
+      let remove := q.2.1
+      let s := q.2.2.unmarkClause c
+      if hsub : subsume then
         let s := s.markClauseAsGarbage c
         let s := INC! s subsumed
         (true, false, newBinaries, s)
-      else if remove != INVALID_LIT then
+      else if hrm : remove != INVALID_LIT then
         let s := INC! s strengthened
-        if nonFalse == 2 then
+        if h2 : nonFalse == 2 then
           let unit := unit ^^^ remove
           let s := s.learnedUnit unit
           let s := s.markClauseAsGarbage c
-          (false, true, newBinaries, s.flushUnitsWhileConnected)
+          (false, true, newBinaries,
+            s.flushUnitsWhileConnected hk.dense (hk.str s0 c _ nonFalse _ hc hp h0 h1 hsub hrm h2))
         else
           let s := s.markRemovedLiteral remove
           if nonFalse > 3 then
@@ -309,18 +340,33 @@ def connectSubsuming (s : Solver) (occlim : Nat) (c : Ref) : Solver :=
   | some (minLit, minOccs) =>
     if minOccs > occlim then s else s.connectLiteral minLit c
 
+/-- The erased certificates of the candidate loop of `forward_subsume_all_clauses` (B34): the loop
+  invariant `L` gives the certificate of the candidate and is kept by the steps. -/
+structure CandHooks (K : Solver → Nat → Prop) (C : Solver → Ref → Prop)
+    (L : Array Ref → Nat → Nat → Solver → Prop) : Prop where
+  fsc : FscHooks K C
+  cand : ∀ (cands : Array Ref) (occlim p : Nat) (s : Solver), L cands occlim p s → p < cands.size → C s cands[p]!
+  next : ∀ (cands : Array Ref) (occlim p : Nat) (nb : Array Lit) (s : Solver) (h : L cands occlim p s)
+    (hp : p < cands.size),
+    let t := (s.forwardSubsumedClause fsc cands[p]! (cand cands occlim p s h hp) nb).2.2.2
+    ¬ t.inconsistent = true →
+    L cands occlim (p + 1) (if !t.arena.garbage cands[p]! then t.connectSubsuming occlim cands[p]! else t)
+
 /-- The candidate loop of `forward_subsume_all_clauses` (forward.c) from position `p`: returns
   the stop position. -/
-def fwdCandLoop (cands : Array Ref) (limit : UInt64) (occlim : Nat) (p : Nat) (newBinaries : Array Lit)
-    (s : Solver) : Nat × Array Lit × Solver :=
-  if p < cands.size then
+def fwdCandLoop {K : Solver → Nat → Prop} {C : Solver → Ref → Prop} {L : Array Ref → Nat → Nat → Solver → Prop}
+    (hk : CandHooks K C L) (cands : Array Ref) (limit : UInt64) (occlim : Nat) (p : Nat) (newBinaries : Array Lit)
+    (s : Solver) (hs : L cands occlim p s) : Nat × Array Lit × Solver :=
+  if hp : p < cands.size then
     if s.stats.forward_steps > limit then (p, newBinaries, s)
     else if s.terminationFlagged then (p, newBinaries, s) else
     let c := cands[p]!
-    let (_, _, newBinaries, s) := s.forwardSubsumedClause c newBinaries
-    if s.inconsistent then (p + 1, newBinaries, s) else
+    let r := s.forwardSubsumedClause hk.fsc c (hk.cand cands occlim p s hs hp) newBinaries
+    let newBinaries := r.2.2.1
+    let s := r.2.2.2
+    if hi : s.inconsistent then (p + 1, newBinaries, s) else
     let s := if !s.arena.garbage c then s.connectSubsuming occlim c else s
-    fwdCandLoop cands limit occlim (p + 1) newBinaries s
+    fwdCandLoop hk cands limit occlim (p + 1) newBinaries s (hk.next cands occlim p _ _ hs hp hi)
   else (p, newBinaries, s)
 termination_by cands.size - p
 
@@ -331,13 +377,29 @@ def reactivateSubsume (p : Solver × Nat) (lit : Lit) : Solver × Nat :=
   if s.varFlags idx &&& VarFlags.subsume != 0 then (s, n)
   else (s.setVarFlag idx VarFlags.subsume true, n + 1)
 
+/-- The erased certificates of `kissat_forward_subsume_during_elimination` (B34): `F` at the start
+  gives `D` for the duplicated binary clauses and then `A` for the candidates, whose start gives
+  the invariant `L` of the candidate loop. -/
+structure FsdeHooks (K : Solver → Nat → Prop) (C : Solver → Ref → Prop) (L : Array Ref → Nat → Nat → Solver → Prop)
+    (A D F : Solver → Prop) : Prop where
+  dup : DupHooks K D
+  cand : CandHooks K C L
+  start : ∀ (s s1 : Solver) (cands : Array Ref), A s → s.findForwardCandidates = (s1, cands) →
+    L (Radix.radixSortArray32 (fun c => s1.arena.size c) cands) s1.options.subsumeocclim 0 s1
+  d : ∀ (s : Solver), F s → D s
+  a : ∀ (s : Solver) (h : F s), ¬ (s.removeAllDuplicatedBinaryClauses dup (d s h)).inconsistent = true →
+    A (s.removeAllDuplicatedBinaryClauses dup (d s h))
+
 /-- Port of `forward_subsume_all_clauses` (forward.c). -/
-def forwardSubsumeAllClauses (s : Solver) : Bool × Solver :=
-  let (s, cands) := s.findForwardCandidates
+def forwardSubsumeAllClauses {K : Solver → Nat → Prop} {C : Solver → Ref → Prop}
+    {L : Array Ref → Nat → Nat → Solver → Prop} {A D F : Solver → Prop} (hk : FsdeHooks K C L A D F)
+    (s0 : Solver) (hs : A s0) : Bool × Solver :=
+  match hf : s0.findForwardCandidates with
+  | (s, cands) =>
   let cands := Radix.radixSortArray32 (fun c => s.arena.size c) cands
   let occlim := s.options.subsumeocclim
   let limit := s.effortLimit s.stats.forward_steps s.options.forwardeffort
-  let (p, newBinaries, s) := fwdCandLoop cands limit occlim 0 #[] s
+  let (p, newBinaries, s) := fwdCandLoop hk.cand cands limit occlim 0 #[] s (hk.start s0 _ _ hs hf)
   let s := (List.range s.vars.toNat).foldl (fun s i => s.setVarFlag (UInt32.ofNat i) VarFlags.subsume false) s
   let (s, reactivated) := (List.range cands.size).foldl (fun (q : Solver × Nat) k =>
       let (s, _) := q
@@ -350,10 +412,12 @@ def forwardSubsumeAllClauses (s : Solver) : Bool × Solver :=
   (completed, s)
 
 /-- Port of `kissat_forward_subsume_during_elimination` (forward.c). -/
-def forwardSubsumeDuringElimination (s : Solver) : Bool × Solver :=
+def forwardSubsumeDuringElimination {K : Solver → Nat → Prop} {C : Solver → Ref → Prop}
+    {L : Array Ref → Nat → Nat → Solver → Prop} {A D F : Solver → Prop} (hk : FsdeHooks K C L A D F)
+    (s : Solver) (hs : F s) : Bool × Solver :=
   -- INC (forward_subsumptions): METRIC
-  let s := s.removeAllDuplicatedBinaryClauses
-  if s.inconsistent then (true, s) else s.forwardSubsumeAllClauses
+  let s' := s.removeAllDuplicatedBinaryClauses hk.dup (hk.d s hs)
+  if h : s'.inconsistent then (true, s') else s'.forwardSubsumeAllClauses hk (hk.a s hs h)
 
 end Solver
 end LeanKissat

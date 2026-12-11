@@ -1,4 +1,5 @@
 import LeanKissat.Proofs.ElimFwdTop
+import LeanKissat.Proofs.ElimG
 
 /-!
 # The rounds of variable elimination (`eliminate_variables`)
@@ -59,19 +60,6 @@ theorem OptsOK.subsumeocclim {s : Solver} (h : OptsOK s) : s.options.subsumeoccl
   · omega
   · split <;> omega
 
-/-- The block of a round before the elimination loop. -/
-def rndPre (forward : Bool) (s : Solver) : Solver ⊕ (Bool × Solver) :=
-  if forward then
-    let propagate := s.propagate
-    let (complete, s) := s.forwardSubsumeDuringElimination
-    if s.inconsistent then .inl s else
-    let s := s.flushLargeConnected
-    let s := s.connectIrredundantLargeClauses
-    let s := { s with propagate := propagate }
-    let s := s.flushUnitsWhileConnected
-    if s.inconsistent then .inl s else .inr (complete, s)
-  else .inr (true, s.connectIrredundantLargeClauses)
-
 /-- The outcome of the block before the elimination loop. -/
 def RPOut (Φ : (Nat → Bool) → Prop) (S : Solver → Prop) (t : Solver) : Solver ⊕ (Bool × Solver) → Prop
   | .inl s => s.inconsistent = true ∧ ¬ ∃ β, Φ β
@@ -85,7 +73,7 @@ theorem rndPre_spec {S : Solver → Prop} {t : Solver} (D : DI Φ S t.propagate 
   split
   · dsimp only
     have FW := forwardSubsume_spec D hB hm0 hocc
-    generalize t.forwardSubsumeDuringElimination = R at FW ⊢
+    generalize t.forwardSubsumeDuringEliminationG = R at FW ⊢
     obtain ⟨complete, s1⟩ := R
     dsimp only at FW ⊢
     split
@@ -115,27 +103,6 @@ theorem rndPre_spec {S : Solver → Prop} {t : Solver} (D : DI Φ S t.propagate 
   · obtain ⟨D1, hp, ha, -⟩ := connectIrredundant_spec D rfl
     refine ⟨by rw [hp]; exact D1, connectIrr_fkey t, by rw [hp, hpt]; unfold trailL; rw [ha]⟩
 
-/-- The block of a round after the block `rndPre`. -/
-def rndPost (limit : UInt64) (forward : Bool) (rounds round : UInt32) (r : Solver ⊕ (Bool × Solver)) : Solver :=
-  match r with
-  | .inl s => s
-  | .inr (complete, s) =>
-    let s := s.scheduleVariables
-    let (complete, eliminated, s) := elimLoop limit complete 0 s (elimFuel s)
-    let complete := if eliminated != 0 then false else complete
-    let s := if !s.inconsistent then s.flushLargeConnected.denseCollect else s
-    if s.inconsistent then s else
-    let s := { s with schedule := s.schedule.release }
-    if complete then s
-    else if _h : round + 1 == rounds then s
-    else if s.stats.eliminate_resolutions > limit then s
-    else if s.terminationFlagged then s
-    else elimRounds limit forward rounds (round + 1) s
-
-theorem elimRounds_succ (limit : UInt64) (forward : Bool) (rounds round : UInt32) (s : Solver) :
-    elimRounds limit forward rounds round s = rndPost limit forward rounds round (rndPre forward s) := by
-  rw [elimRounds]; rfl
-
 /-- The measure of the rounds decreases. -/
 theorem rounds_dec {rounds round : UInt32} (h : ¬ (round + 1 == rounds) = true) :
     (rounds - (round + 1 + 1)).toNat < (rounds - (round + 1)).toNat := by
@@ -148,14 +115,14 @@ theorem rounds_dec {rounds round : UInt32} (h : ¬ (round + 1 == rounds) = true)
 
 theorem elimLoop_prop {S0 s0 : Solver} (hocc : s0.options.eliminateocclim < 2 ^ 31) (limit : UInt64) :
     ∀ fuel complete eliminated t, ELInv Φ S0 s0 t → (t.inconsistent = false → t.propagate = t.trailL.length) →
-      (elimLoop limit complete eliminated t fuel).2.2.inconsistent = false →
-      (elimLoop limit complete eliminated t fuel).2.2.propagate = (elimLoop limit complete eliminated t fuel).2.2.trailL.length := by
+      (elimLoopG limit complete eliminated t fuel).2.2.inconsistent = false →
+      (elimLoopG limit complete eliminated t fuel).2.2.propagate = (elimLoopG limit complete eliminated t fuel).2.2.trailL.length := by
   intro fuel
   induction fuel with
   | zero => intro complete eliminated t _ hp hc; exact hp hc
   | succ fuel ih =>
     intro complete eliminated t h hp
-    unfold elimLoop
+    unfold elimLoopG
     split
     · exact hp
     split
@@ -180,7 +147,7 @@ theorem elimLoop_prop {S0 s0 : Solver} (hocc : s0.options.eliminateocclim < 2 ^ 
     have hidx : idx.toNat < ({ t with schedule := hpq } : Solver).vars.toNat := D2.shd.act.core.bound _ hact
     have E := eliminateVariable_spec (S0 := S0) D2 (h2.cov hc) (h2.clean hc)
       (by rw [h2.opts hc]; exact hocc) hidx hact
-    generalize ({ t with schedule := hpq } : Solver).eliminateVariable idx = re at E
+    generalize ({ t with schedule := hpq } : Solver).eliminateVariableG idx = re at E
     obtain ⟨r, t2⟩ := re
     dsimp only at E ⊢
     have I2 : ELInv Φ S0 s0 t2 := by
@@ -261,9 +228,9 @@ theorem rnd_after {S0 s0 s2 u : Solver} (hE : ELInv Φ S0 s2 u) (hcu : u.inconsi
 theorem elimRounds_spec {S0 s0 : Solver} (hocc : s0.options.eliminateocclim < 2 ^ 31)
     (hsub : s0.options.subsumeocclim < MAX_SIZE_T) (limit : UInt64) (forward : Bool) (rounds : UInt32) :
     ∀ (round : UInt32) (t : Solver), t.inconsistent = false → RInv Φ S0 s0 t →
-      RInv Φ S0 s0 (elimRounds limit forward rounds round t) := by
+      RInv Φ S0 s0 (elimRoundsG limit forward rounds round t) := by
   suffices H : ∀ n (round : UInt32), (rounds - (round + 1)).toNat = n → ∀ t : Solver, t.inconsistent = false →
-      RInv Φ S0 s0 t → RInv Φ S0 s0 (elimRounds limit forward rounds round t) from
+      RInv Φ S0 s0 t → RInv Φ S0 s0 (elimRoundsG limit forward rounds round t) from
     fun round t hc hI => H _ round rfl t hc hI
   intro n
   induction n using Nat.strongRecOn with
@@ -298,7 +265,7 @@ theorem elimRounds_spec {S0 s0 : Solver} (hocc : s0.options.eliminateocclim < 2 
       have hps2 : s2.propagate = s2.trailL.length := by
         rw [p2, hp1, hS]; rfl
       have EP := elimLoop_prop hocc2 limit (elimFuel s2) c 0 s2 EL (fun _ => hps2)
-      generalize elimLoop limit c 0 s2 (elimFuel s2) = R at EL2 EP ⊢
+      generalize elimLoopG limit c 0 s2 (elimFuel s2) = R at EL2 EP ⊢
       obtain ⟨c2, e2, u⟩ := R
       dsimp only at EL2 ⊢
       have hv : s2.vars = s0.vars := by rw [v2, kv1, hI.vars hc]
@@ -402,12 +369,12 @@ theorem RInv.trivFrame {S0 s0 t : Solver} (h : RInv Φ S0 s0 t) (hc : t.inconsis
 
 theorem eliminateVariables_spec {S0 s0 : Solver} (hocc : s0.options.eliminateocclim < 2 ^ 31)
     (hsub : s0.options.subsumeocclim < MAX_SIZE_T) (t : Solver) (hc : t.inconsistent = false)
-    (hI : RInv Φ S0 s0 t) : RInv Φ S0 s0 t.eliminateVariables := by
-  unfold eliminateVariables
+    (hI : RInv Φ S0 s0 t) : RInv Φ S0 s0 t.eliminateVariablesG := by
+  unfold eliminateVariablesG
   generalize t.effortLimit t.stats.eliminate_resolutions t.options.eliminateeffort = limit
   dsimp only
   have hI2 := elimRounds_spec hocc hsub limit (t.options.forward != 0) (UInt32.ofNat t.options.eliminaterounds) 0 t hc hI
-  generalize elimRounds limit (t.options.forward != 0) (UInt32.ofNat t.options.eliminaterounds) 0 t = s2 at hI2 ⊢
+  generalize elimRoundsG limit (t.options.forward != 0) (UInt32.ofNat t.options.eliminaterounds) 0 t = s2 at hI2 ⊢
   by_cases hc2t : s2.inconsistent = true
   · split
     · exact RInv.incons (hI2.unsat hc2t) (by simp only; exact hc2t)

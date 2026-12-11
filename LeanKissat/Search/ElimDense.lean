@@ -110,20 +110,39 @@ def densePropagateLiteral (s : Solver) (lit : Lit) : Bool × Solver :=
   let notLit := NOT lit
   denseWatchLoop notLit (s.watchesOf notLit) 0 s
 
-/-- The loop of `kissat_dense_propagate` (propdense.c) from trail position `i` (below `bound`,
-  the number of variables, as for `searchPropagateLoop`). -/
-def densePropagateLoop (bound : Nat) (s : Solver) (i : Nat) : Bool × Solver × Nat :=
-  if _h : i < s.asg.trail.size ∧ i < bound then
+/-- The erased certificate of the loop of `kissat_dense_propagate` (B34): `K s i` bounds the trail
+  by the number of variables and is kept by propagating the literal at position `i` without a
+  conflict. C relies on the same fact (every variable is assigned at most once, so the trail never
+  passes its capacity `vars`). -/
+structure DenseHooks (K : Solver → Nat → Prop) : Prop where
+  cap : ∀ (s : Solver) (i : Nat), K s i → s.asg.trail.size ≤ s.vars.toNat
+  step : ∀ (s : Solver) (i : Nat), K s i → i < s.asg.trail.size →
+    (s.densePropagateLiteral (s.asg.trail.get! i)).1 = true →
+      K (s.densePropagateLiteral (s.asg.trail.get! i)).2 (i + 1)
+  vars : ∀ (s : Solver) (lit : Lit), (s.densePropagateLiteral lit).2.vars = s.vars
+
+/-- The certificate `K` at the propagation position of `s`. -/
+abbrev KAt (K : Solver → Nat → Prop) (s : Solver) : Prop := K s s.propagate
+
+/-- The loop of `kissat_dense_propagate` (propdense.c) from trail position `i`. -/
+def densePropagateLoop {K : Solver → Nat → Prop} (hd : DenseHooks K) (s : Solver) (i : Nat) (hs : K s i) :
+    Bool × Solver × Nat :=
+  if h : i < s.asg.trail.size then
     let lit := s.asg.trail.get! i
-    let (res, s) := s.densePropagateLiteral lit
-    if !res then (false, s, i + 1) else densePropagateLoop bound s (i + 1)
+    let r := s.densePropagateLiteral lit
+    if hr : r.1 = true then densePropagateLoop hd r.2 (i + 1) (hd.step s i hs h hr)
+    else (false, r.2, i + 1)
   else (true, s, i)
-termination_by bound - i
+termination_by s.vars.toNat - i
+decreasing_by
+  have h1 := hd.cap s i hs
+  have h2 := congrArg UInt32.toNat (hd.vars s (s.asg.trail.get! i))
+  omega
 
 /-- Port of `kissat_dense_propagate` (propdense.c). -/
-def densePropagate (s : Solver) : Bool × Solver :=
+def densePropagate {K : Solver → Nat → Prop} (hd : DenseHooks K) (s : Solver) (hs : KAt K s) : Bool × Solver :=
   let saved := s.propagate
-  let (res, s, i) := densePropagateLoop s.vars.toNat s saved
+  let (res, s, i) := densePropagateLoop hd s saved hs
   let s := { s with propagate := i }
   let s := ADD! s propagations (UInt64.ofNat (i - saved))
   if !res then (false, { s with inconsistent := true }) else (true, s)
@@ -162,10 +181,10 @@ def flushUnitsLoop (e : Nat) (i : Nat) (s : Solver) : Solver :=
 termination_by e - i
 
 /-- Port of `kissat_flush_units_while_connected` (eliminate.c). -/
-def flushUnitsWhileConnected (s : Solver) : Solver :=
+def flushUnitsWhileConnected {K : Solver → Nat → Prop} (hd : DenseHooks K) (s : Solver) (hs : KAt K s) : Solver :=
   let propagate := s.propagate
   if s.asg.trail.size - propagate == 0 then s else
-  let (res, s) := s.densePropagate
+  let (res, s) := s.densePropagate hd hs
   if !res then s else
   flushUnitsLoop s.asg.trail.size propagate s
 

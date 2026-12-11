@@ -1,4 +1,5 @@
 import LeanKissat.Proofs.ElimProp
+import LeanKissat.Proofs.ElimG
 
 /-!
 # Flushing the units in dense mode
@@ -306,12 +307,12 @@ section Flush
 variable {Φ : (Nat → Bool) → Prop}
 
 theorem flushUnits_spec {S : Solver → Prop} {P : Nat} {conn : Bool} {s : Solver} (D : DI Φ S P conn s) :
-    (s.flushUnitsWhileConnected.inconsistent = false →
-      (∃ P', DI Φ S P' conn s.flushUnitsWhileConnected ∧ (conn = false → P' = P)) ∧
-      s.flushUnitsWhileConnected.propagate = s.flushUnitsWhileConnected.trailL.length ∧
-      ∃ L, s.flushUnitsWhileConnected.trailL = s.trailL ++ L) ∧
-    (s.flushUnitsWhileConnected.inconsistent = true → ¬ ∃ β, Φ β) := by
-  unfold flushUnitsWhileConnected
+    (s.flushUnitsWhileConnectedG.inconsistent = false →
+      (∃ P', DI Φ S P' conn s.flushUnitsWhileConnectedG ∧ (conn = false → P' = P)) ∧
+      s.flushUnitsWhileConnectedG.propagate = s.flushUnitsWhileConnectedG.trailL.length ∧
+      ∃ L, s.flushUnitsWhileConnectedG.trailL = s.trailL ++ L) ∧
+    (s.flushUnitsWhileConnectedG.inconsistent = true → ¬ ∃ β, Φ β) := by
+  unfold flushUnitsWhileConnectedG
   dsimp only
   split
   · rename_i hz
@@ -321,7 +322,7 @@ theorem flushUnits_spec {S : Solver → Prop} {P : Nat} {conn : Bool} {s : Solve
     refine ⟨fun _ => ⟨⟨P, D, fun _ => rfl⟩, by rw [trailL_length]; omega, ⟨[], by simp⟩⟩, fun h => ?_⟩
     rw [D.incons] at h; simp at h
   · have DP := densePropagate_spec D
-    generalize s.densePropagate = r at DP ⊢
+    generalize s.densePropagateG = r at DP ⊢
     obtain ⟨res, s1⟩ := r
     cases res <;> simp only [Bool.not_false, Bool.not_true, ↓reduceIte, Bool.false_eq_true]
     · obtain ⟨hb, hi⟩ := DP.2 rfl

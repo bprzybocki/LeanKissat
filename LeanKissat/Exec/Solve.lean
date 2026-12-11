@@ -28,8 +28,9 @@ namespace Solver
 
 theorem procedures_ok : ∀ Φ, ProcsOK Φ procedures :=
   fun Φ => procsOK rephaseHooks reduceHooks reducePreStep decPreStep reorderPreStep probeHooks probePreStep
+    elimHooks elimPreStep
     (reduce_ok Φ) (rephase_ok rephaseHooks (walk_ok Φ warmHooks) (walk_np warmHooks)) (probe_ok probeHooks Φ)
-    (eliminate_ok Φ)
+    (fun s h => eliminate_okH Φ s (elimPreStep s h))
 
 theorem procedures_prog : ProcsProg procedures :=
   ⟨fun s h hr => by
@@ -43,11 +44,15 @@ theorem procedures_prog : ProcsProg procedures :=
       rw [reorder_eqP]; exact reorder_prog s h.1 hr,
     fun s h hr => rephase_prog rephaseHooks s h.1 (rephasing_stable hr) h hr,
     fun s h hr => probe_prog probeHooks s (probePreStep s h) h.1 hr,
-    fun s h hr => eliminate_prog s h.1 hr⟩
+    fun s h hr => by
+      show (s.eliminate elimHooks (elimPreStep s h)).1 = 0 → ¬ Flagged (s.eliminate elimHooks (elimPreStep s h)).2 →
+        (s.eliminate elimHooks (elimPreStep s h)).2.inconsistent = false → Prog s (s.eliminate elimHooks (elimPreStep s h)).2
+      rw [eliminate_eqG]; exact eliminate_prog s h.1 hr⟩
 
 /-- The default preprocessing hook stops with `notPorted`. -/
 theorem procedures_pre : ∀ s, (procedures.preprocess s).1 = 0 ∧ Flagged (procedures.preprocess s).2 :=
   procedures_hyps rephaseHooks reduceHooks reducePreStep decPreStep reorderPreStep probeHooks probePreStep
+    elimHooks elimPreStep
 
 theorem reach_options {s : Solver} (h : AppReach s) : ∃ o : Options, s.options = o.clamp := by
   induction h with

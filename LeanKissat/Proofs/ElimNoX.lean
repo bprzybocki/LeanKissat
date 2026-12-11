@@ -1,4 +1,5 @@
 import LeanKissat.Proofs.ElimWeaken
+import LeanKissat.Proofs.ElimG
 
 /-!
 # Flushing the units does not assign the eliminated variable
@@ -165,7 +166,7 @@ theorem dwl_noX {S : Solver → Prop} {P : Nat} {conn : Bool} {W : Solver} (D : 
 theorem dpl_noX {S : Solver → Prop} {P : Nat} {conn : Bool} {W : Solver} (D : DI Φ S P conn W) {x : UInt32}
     (hxc : ∀ r, W.LiveRef r → W.arena.redundant r = false → ∀ y ∈ W.clauseL r, IDX y ≠ x)
     (hxb : ∀ a b, DBin W a b → IDX b ≠ x) (bound : Nat) (t : Solver) (i : Nat) :
-    NXF W x t → NXF W x (densePropagateLoop bound t i).2.1 := by
+    NXF W x t → NXF W x (densePropagateLoopG bound t i).2.1 := by
   have key : ∀ (t t' : Solver) (lit : Lit) (res : Bool), NXF W x t → t.densePropagateLiteral lit = (res, t') →
       NXF W x t' := by
     intro t t' lit res hF he
@@ -173,7 +174,7 @@ theorem dpl_noX {S : Solver → Prop} {P : Nat} {conn : Bool} {W : Solver} (D : 
       unfold watchesOf at hw ⊢; rw [hF.1] at hw; exact hw) 0 t hF
     unfold densePropagateLiteral at he
     rw [he] at this; exact this
-  fun_induction densePropagateLoop bound t i
+  fun_induction densePropagateLoopG bound t i
   all_goals intro hF
   all_goals first | exact hF | skip
   case case1 t i h lit res t' he hh => exact key t t' lit res hF he
@@ -181,11 +182,11 @@ theorem dpl_noX {S : Solver → Prop} {P : Nat} {conn : Bool} {W : Solver} (D : 
 
 theorem densePropagate_noX {S : Solver → Prop} {P : Nat} {conn : Bool} {W : Solver} (D : DI Φ S P conn W) {x : UInt32}
     (hxc : ∀ r, W.LiveRef r → W.arena.redundant r = false → ∀ y ∈ W.clauseL r, IDX y ≠ x)
-    (hxb : ∀ a b, DBin W a b → IDX b ≠ x) (t : Solver) (hF : NXF W x t) : NXF W x t.densePropagate.2 := by
-  unfold densePropagate
+    (hxb : ∀ a b, DBin W a b → IDX b ≠ x) (t : Solver) (hF : NXF W x t) : NXF W x t.densePropagateG.2 := by
+  unfold densePropagateG
   dsimp only
   have := dpl_noX D hxc hxb t.vars.toNat t t.propagate hF
-  generalize densePropagateLoop t.vars.toNat t t.propagate = r at this ⊢
+  generalize densePropagateLoopG t.vars.toNat t t.propagate = r at this ⊢
   obtain ⟨res, t1, i⟩ := r
   obtain ⟨h1, h2, h3⟩ := this
   split
@@ -277,17 +278,17 @@ theorem ful_noX (e : Nat) (x : UInt32) (i : Nat) (t : Solver) :
 theorem flush_noX {S : Solver → Prop} {P : Nat} {conn : Bool} {W : Solver} (D : DI Φ S P conn W) {x : UInt32}
     (hxc : ∀ r, W.LiveRef r → W.arena.redundant r = false → ∀ y ∈ W.clauseL r, IDX y ≠ x)
     (hxb : ∀ a b, DBin W a b → IDX b ≠ x) (hun : ∀ l, IDX l = x → ¬ W.IsTrue l) :
-    (∀ l, IDX l = x → W.flushUnitsWhileConnected.asg.values.get! l.toNat = W.asg.values.get! l.toNat) ∧
-    (∀ l, IDX l = x → W.flushUnitsWhileConnected.watchesOf l = W.watchesOf l) ∧
-    (∀ v, nvF W.flags W.asg v = false → nvF W.flushUnitsWhileConnected.flags W.flushUnitsWhileConnected.asg v = false) ∧
-    actF W.flushUnitsWhileConnected.flags x.toNat = actF W.flags x.toNat := by
+    (∀ l, IDX l = x → W.flushUnitsWhileConnectedG.asg.values.get! l.toNat = W.asg.values.get! l.toNat) ∧
+    (∀ l, IDX l = x → W.flushUnitsWhileConnectedG.watchesOf l = W.watchesOf l) ∧
+    (∀ v, nvF W.flags W.asg v = false → nvF W.flushUnitsWhileConnectedG.flags W.flushUnitsWhileConnectedG.asg v = false) ∧
+    actF W.flushUnitsWhileConnectedG.flags x.toNat = actF W.flags x.toNat := by
   have hN := densePropagate_noX D hxc hxb W ⟨rfl, GSet.refl' _, fun _ _ => rfl, rfl, fun _ h => h, rfl⟩
   have DP := densePropagate_spec D
-  unfold flushUnitsWhileConnected
+  unfold flushUnitsWhileConnectedG
   dsimp only
   split
   · exact ⟨fun _ _ => rfl, fun _ _ => rfl, fun _ h => h, rfl⟩
-  · generalize W.densePropagate = r at hN DP ⊢
+  · generalize W.densePropagateG = r at hN DP ⊢
     obtain ⟨res, t⟩ := r
     obtain ⟨h1, -, h3, -, h5, h6⟩ := hN
     have hwt : ∀ l, t.watchesOf l = W.watchesOf l := fun l => by unfold watchesOf; rw [h1]

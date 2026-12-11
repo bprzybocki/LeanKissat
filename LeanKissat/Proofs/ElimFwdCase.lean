@@ -1,4 +1,5 @@
 import LeanKissat.Proofs.ElimFwdShrink
+import LeanKissat.Proofs.ElimG
 
 /-!
 # Forward subsumption: the frame of a candidate
@@ -42,13 +43,13 @@ theorem CFr.of_gonly {c : Ref} {s s' : Solver} (hl : s.arena.Layout) (hc : c ∈
       by rw [clauseL_eq_litsL, clauseL_eq_litsL, k3], by unfold Arena.redundant; exact Arena.flag_eq_of_word0 k1 _⟩
 
 theorem flush_subw {S : Solver → Prop} {P : Nat} {conn : Bool} {W : Solver} (D : DI Φ S P conn W) :
-    SubW W W.flushUnitsWhileConnected := by
+    SubW W W.flushUnitsWhileConnectedG := by
   obtain ⟨hw, hG⟩ := densePropagate_go D
-  unfold flushUnitsWhileConnected
+  unfold flushUnitsWhileConnectedG
   dsimp only
   split
   · exact fun _ _ h => h
-  · generalize W.densePropagate = r at hw hG ⊢
+  · generalize W.densePropagateG = r at hw hG ⊢
     obtain ⟨res, t⟩ := r
     have hS : SubW W t := fun l w hw' => by unfold watchesOf at hw' ⊢; rw [← hw]; exact hw'
     cases res
@@ -71,7 +72,7 @@ theorem cfr_unit {c : Ref} {s : Solver} (hl : s.arena.Layout) (hc : c ∈ s.refs
     (assign_fkey _ _ _ _ _ _) (fun l w hw => by unfold watchesOf at hw ⊢; rw [f2] at hw; exact hw)
 
 theorem cfr_flush {S : Solver → Prop} {P : Nat} {conn : Bool} {c : Ref} {s : Solver} (D : DI Φ S P conn s)
-    (hc : c ∈ s.refsL) : CFr c s s.flushUnitsWhileConnected :=
+    (hc : c ∈ s.refsL) : CFr c s s.flushUnitsWhileConnectedG :=
   CFr.of_gonly D.lay hc (fun _ h => Or.inr h) (flush_gonly D) (flush_fkey s) (flush_subw D)
 
 theorem cfr_fwd {c : Ref} {s s' : Solver} (hl : s.arena.Layout) (hc : c ∈ s.refsL) (h : FwdFr s s') : CFr c s s' := by

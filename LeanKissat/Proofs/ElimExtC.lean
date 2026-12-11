@@ -1,4 +1,5 @@
 import LeanKissat.Proofs.ElimConnRes
+import LeanKissat.Proofs.ElimG
 
 /-!
 # The dense-mode operations do not read the extension stack
@@ -198,16 +199,16 @@ theorem densePropagateLiteral_setE (s : Solver) (E : Array Extension) (lit : Lit
   exact denseWatchLoop_setE _ _ E 0 s
 
 theorem densePropagateLoop_setE (bound : Nat) (E : Array Extension) (s : Solver) (i : Nat) :
-    densePropagateLoop bound (setE s E) i =
-      ((densePropagateLoop bound s i).1, setE (densePropagateLoop bound s i).2.1 E, (densePropagateLoop bound s i).2.2) := by
+    densePropagateLoopG bound (setE s E) i =
+      ((densePropagateLoopG bound s i).1, setE (densePropagateLoopG bound s i).2.1 E, (densePropagateLoopG bound s i).2.2) := by
   have ht : ∀ (t : Solver), (setE t E).asg = t.asg := fun _ => rfl
-  fun_induction densePropagateLoop bound s i
-  all_goals (rw [densePropagateLoop]; simp only [ht, densePropagateLiteral_setE]; simp_all +zetaDelta)
+  fun_induction densePropagateLoopG bound s i
+  all_goals (rw [densePropagateLoopG]; simp only [ht, densePropagateLiteral_setE]; simp_all +zetaDelta)
   all_goals (intro h; omega)
 
 theorem densePropagate_setE (s : Solver) (E : Array Extension) :
-    (setE s E).densePropagate = (s.densePropagate.1, setE s.densePropagate.2 E) := by
-  unfold densePropagate
+    (setE s E).densePropagateG = (s.densePropagateG.1, setE s.densePropagateG.2 E) := by
+  unfold densePropagateG
   have hv : (setE s E).vars = s.vars := rfl
   have hp : (setE s E).propagate = s.propagate := rfl
   simp only [hv, hp, densePropagateLoop_setE]
@@ -232,8 +233,8 @@ theorem flushUnitsLoop_setE (e : Nat) (E : Array Extension) (i : Nat) (s : Solve
   all_goals first | (intro h; omega) | (split <;> simp_all +zetaDelta)
 
 theorem flushUnitsWhileConnected_setE (s : Solver) (E : Array Extension) :
-    (setE s E).flushUnitsWhileConnected = setE s.flushUnitsWhileConnected E := by
-  unfold flushUnitsWhileConnected
+    (setE s E).flushUnitsWhileConnectedG = setE s.flushUnitsWhileConnectedG E := by
+  unfold flushUnitsWhileConnectedG
   have ht : (setE s E).asg = s.asg := rfl
   have hp : (setE s E).propagate = s.propagate := rfl
   simp only [ht, hp, densePropagate_setE]
@@ -241,7 +242,7 @@ theorem flushUnitsWhileConnected_setE (s : Solver) (E : Array Extension) :
   · rfl
   · split
     · rfl
-    · have ht' : (setE s.densePropagate.2 E).asg = s.densePropagate.2.asg := rfl
+    · have ht' : (setE s.densePropagateG.2 E).asg = s.densePropagateG.2.asg := rfl
       rw [ht', flushUnitsLoop_setE]
 
 end ExtC

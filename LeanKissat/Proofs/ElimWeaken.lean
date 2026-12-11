@@ -1,4 +1,5 @@
 import LeanKissat.Proofs.ElimExtC
+import LeanKissat.Proofs.ElimG
 
 /-!
 # Removing the clauses of the eliminated variable (`weaken_clauses`)
@@ -500,9 +501,9 @@ theorem weakLoop_key (lit : Lit) (ws : WVec) : ∀ m p s, ws.size - p = m →
 
 /-- `weaken_clauses` is the push-free part with the pushes, followed by the flush of the units. -/
 theorem weakenClauses_eq (s : Solver) (L : Lit) :
-    s.weakenClauses L = setE (s.weakenPF L).flushUnitsWhileConnected ⟨s.extend.toList ++ s.weakenPushes L⟩ := by
+    s.weakenClausesG L = setE (s.weakenPF L).flushUnitsWhileConnectedG ⟨s.extend.toList ++ s.weakenPushes L⟩ := by
   conv => lhs; rw [← setE_self s]
-  unfold weakenClauses weakenPF weakenPushes
+  unfold weakenClausesG weakenPF weakenPushes
   dsimp only
   have hw : ∀ l, (setE s s.extend).watchesOf l = s.watchesOf l := fun _ => rfl
   rw [hw, weakenLoop_push L _ _ 0 s rfl, modifyWatches_setE]

@@ -83,10 +83,18 @@ for all options, assuming `CNF.ValidVars F`.
   the warm-up also runs after a conflict in `kissat_backtrack_propagate_and_flush_trail` (the
   `notPorted` path), where a decision is taken with the pointer behind the trail end; propagating
   a literal and assigning do not read the pointer (`propagateLiteral_setProp`, `assign_setProp`).
-  The other propagation loops (search, probing, dense propagation) stop at `i < trail.size` or
-  at the trail capacity `vars`; the second guard never fires, since the trail has distinct valid
-  variables (`trail_le`), and their specifications prove the loop exhausts the trail
-  (`densePropagate_spec`). A few loops still have fuel (`minimizeBinary`, `reassignLoop`,
+  Dense propagation (`densePropagateLoop`) also stops only at `i < trail.size`: it takes
+  `DenseHooks K` (cap `trail.size ≤ vars`, closure under one dense literal) and recurses on
+  `vars − i`. Every flush of elimination gets `K` from a hook structure of its function
+  (`DupHooks`, `FscHooks`, `CandHooks`, `FsdeHooks`, `VarHooks`, `LoopHooks`, `RoundHooks`,
+  `ElimHooks`), and `mkProcedures` takes `ElimHooks` with the start `I s → Pe s`. The proofs run
+  on verbatim copies of the old code (`Proofs/ElimG.lean`, suffix `G`); `Proofs/ElimGEq.lean`
+  shows the certified code equals them for every certificate, and `Proofs/ElimHooks.lean`
+  instantiates the predicates from the specifications (`KD`: `DI` up to the extension stack, since
+  `weaken_clauses` flushes after pushing the pivot's entries and before marking it eliminated).
+  The search and probing propagation loops stop at `i < trail.size` or at the trail capacity
+  `vars`; the second guard never fires, since the trail has distinct valid variables
+  (`trail_le`). A few loops still have fuel (`minimizeBinary`, `reassignLoop`,
   `vivifyDeduceLoop`, `drWork`, `warmupLoop`, `elimLoop`); they are being moved to invariant
   arguments.
 * Search loop (`Exec/Loop.lean`, 2026-12-05): no cap and no step bound. The measure is
@@ -532,7 +540,8 @@ Code changes for provability (behavior-preserving, difftested `--plain`, `--basi
 
   * `eliminate` (`eliminate.c`, `dense.c`, `propdense.c`, `forward.c`, `resolve.c`, `gates.c`,
     `ands.c`, `equivalences.c`, `ifthenelse.c`, `classify.c`; `ElimDI` to `ElimSpec`):
-    `eliminate_ok`: bounded variable elimination meets `ProbeOK`. After
+    `eliminate_ok`: bounded variable elimination (the model `eliminateG`) meets `ProbeOK`;
+    `eliminate_okH` transfers it to the certified code. After
     `backtrack_propagate_and_flush_trail` the solver enters dense mode (`di_entry`). `DI` states
     the search invariants of the state with binary watches only and every large clause garbage
     (`dsh`), the occurrence lists of the irredundant large clauses (`occ`; `conn` once they are

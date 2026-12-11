@@ -1,4 +1,5 @@
 import LeanKissat.Proofs.ElimCov
+import LeanKissat.Proofs.ElimG
 
 /-!
 # `eliminate_variable` keeps the invariant of dense mode and the coverage
@@ -96,8 +97,8 @@ theorem dwl_fkey (n : Lit) (ws : WVec) (j : Nat) (t : Solver) : FKey (denseWatch
   · rw [ih]; exact assign_fkey _ _ _ _ _ _
   · exact ih
 
-theorem dpl_fkey (bound : Nat) (t : Solver) (i : Nat) : FKey (densePropagateLoop bound t i).2.1 = FKey t := by
-  fun_induction densePropagateLoop bound t i
+theorem dpl_fkey (bound : Nat) (t : Solver) (i : Nat) : FKey (densePropagateLoopG bound t i).2.1 = FKey t := by
+  fun_induction densePropagateLoopG bound t i
   · rename_i t _ _ lit res t' he _
     have := dwl_fkey (NOT lit) (t.watchesOf (NOT lit)) 0 t
     unfold densePropagateLiteral at he; rw [he] at this; exact this
@@ -107,11 +108,11 @@ theorem dpl_fkey (bound : Nat) (t : Solver) (i : Nat) : FKey (densePropagateLoop
     unfold densePropagateLiteral at he; rw [he] at this; exact this
   · rfl
 
-theorem densePropagate_fkey (t : Solver) : FKey t.densePropagate.2 = FKey t := by
-  unfold densePropagate
+theorem densePropagate_fkey (t : Solver) : FKey t.densePropagateG.2 = FKey t := by
+  unfold densePropagateG
   dsimp only
   have := dpl_fkey t.vars.toNat t t.propagate
-  generalize densePropagateLoop t.vars.toNat t t.propagate = r at this ⊢
+  generalize densePropagateLoopG t.vars.toNat t t.propagate = r at this ⊢
   obtain ⟨res, t1, i⟩ := r
   split
   · exact this
@@ -148,13 +149,13 @@ theorem ful_fkey (e : Nat) (i : Nat) (t : Solver) : FKey (flushUnitsLoop e i t) 
     · exact h1
   · rfl
 
-theorem flush_fkey (W : Solver) : FKey W.flushUnitsWhileConnected = FKey W := by
-  unfold flushUnitsWhileConnected
+theorem flush_fkey (W : Solver) : FKey W.flushUnitsWhileConnectedG = FKey W := by
+  unfold flushUnitsWhileConnectedG
   dsimp only
   split
   · rfl
   · have h1 := densePropagate_fkey W
-    generalize W.densePropagate = r at h1 ⊢
+    generalize W.densePropagateG = r at h1 ⊢
     obtain ⟨res, t⟩ := r
     cases res
     · exact h1
@@ -202,8 +203,8 @@ theorem markElim_setE (X : Solver) (E : Array Extension) (x : UInt32) :
   rfl
 
 theorem ev_final_eq (s3 : Solver) (L : Lit) (x : UInt32) (h : s3.inconsistent = false) :
-    (INC! (if !s3.inconsistent then s3.weakenClauses L else s3) eliminated).markEliminatedVariable x =
-      setE ((INC! (s3.weakenPF L).flushUnitsWhileConnected eliminated).markEliminatedVariable x)
+    (INC! (if !s3.inconsistent then s3.weakenClausesG L else s3) eliminated).markEliminatedVariable x =
+      setE ((INC! (s3.weakenPF L).flushUnitsWhileConnectedG eliminated).markEliminatedVariable x)
         ⟨s3.extend.toList ++ s3.weakenPushes L⟩ := by
   rw [h]
   simp only [Bool.not_false, ite_true]
@@ -236,15 +237,15 @@ theorem asgF_of_vals {s t : Solver} {x : UInt32} (hx : x.toNat < 2 ^ 31)
   mode (without coverage). -/
 theorem ev_weakDI {s3 : Solver} (D3 : DI Φ (fun _ => True) s3.propagate true s3) {L : Lit} (hvL : s3.ValidLit L)
     (hun3 : asgF s3.asg (IDX L).toNat = false) (hnv3 : nvF s3.flags s3.asg (IDX L).toNat = false) :
-    ((s3.weakenPF L).flushUnitsWhileConnected.inconsistent = true → ¬ ∃ β, Φ β) ∧
-    ((s3.weakenPF L).flushUnitsWhileConnected.inconsistent = false →
-      DI Φ (fun _ => True) (s3.weakenPF L).flushUnitsWhileConnected.propagate true
-        ((INC! (s3.weakenPF L).flushUnitsWhileConnected eliminated).markEliminatedVariable (IDX L)) ∧
-      DI Φ (TRel (bv (s3.weakenPF L))) (s3.weakenPF L).flushUnitsWhileConnected.propagate true
-        (s3.weakenPF L).flushUnitsWhileConnected ∧
-      asgF (s3.weakenPF L).flushUnitsWhileConnected.asg (IDX L).toNat = false ∧
+    ((s3.weakenPF L).flushUnitsWhileConnectedG.inconsistent = true → ¬ ∃ β, Φ β) ∧
+    ((s3.weakenPF L).flushUnitsWhileConnectedG.inconsistent = false →
+      DI Φ (fun _ => True) (s3.weakenPF L).flushUnitsWhileConnectedG.propagate true
+        ((INC! (s3.weakenPF L).flushUnitsWhileConnectedG eliminated).markEliminatedVariable (IDX L)) ∧
+      DI Φ (TRel (bv (s3.weakenPF L))) (s3.weakenPF L).flushUnitsWhileConnectedG.propagate true
+        (s3.weakenPF L).flushUnitsWhileConnectedG ∧
+      asgF (s3.weakenPF L).flushUnitsWhileConnectedG.asg (IDX L).toNat = false ∧
       (∀ v, nvF s3.flags s3.asg v = false →
-        nvF (s3.weakenPF L).flushUnitsWhileConnected.flags (s3.weakenPF L).flushUnitsWhileConnected.asg v = false)) := by
+        nvF (s3.weakenPF L).flushUnitsWhileConnectedG.flags (s3.weakenPF L).flushUnitsWhileConnectedG.asg v = false)) := by
   obtain ⟨DW, kW, gW, aW, xW, eL, eN, gsrc, dbk, hN2⟩ := weakenPF_spec D3 hvL
   generalize hW : s3.weakenPF L = W at DW kW gW aW xW eL eN gsrc dbk
   have hv30 : s3.vars.toNat < 2 ^ 30 := D3.shd.inv.ws.varsBound
@@ -263,7 +264,7 @@ theorem ev_weakDI {s3 : Solver} (D3 : DI Φ (fun _ => True) s3.propagate true s3
     have := asgF_of_false hcW hf
     rw [IDX_NOT, hl, kasg, hun3] at this; simp at this
   obtain ⟨nx1, nx2, nx3, nx4⟩ := flush_noX DW hxc (fun a b h => (hxb a b h).2) hunW
-  generalize hF : W.flushUnitsWhileConnected = F at FL FU nx1 nx2 nx3 nx4
+  generalize hF : W.flushUnitsWhileConnectedG = F at FL FU nx1 nx2 nx3 nx4
   refine ⟨FU, fun hFc => ?_⟩
   obtain ⟨⟨P', DF, -⟩, hprop, -⟩ := FL hFc
   have hP' : P' = F.propagate := DF.pconn rfl
@@ -397,7 +398,7 @@ theorem pushes_cases {S : Solver → Prop} {P : Nat} {s3 : Solver} (D3 : DI Φ S
 
 
 theorem ev_keys {S : Solver → Prop} {P : Nat} {s3 : Solver} (D3 : DI Φ S P true s3) {L : Lit} (hvL : s3.ValidLit L) :
-    FKey (s3.weakenPF L).flushUnitsWhileConnected = FKey s3 := by
+    FKey (s3.weakenPF L).flushUnitsWhileConnectedG = FKey s3 := by
   rw [flush_fkey]
   obtain ⟨-, kW, -⟩ := weakenPF_spec D3 hvL
   exact fkey_of_ebkey kW
@@ -410,13 +411,13 @@ theorem markElim_nv (t : Solver) (x : UInt32) (v : Nat) (hv : v ≠ x.toNat) :
 /-- The entries pushed by `weaken_clauses` are valid once the pivot is eliminated. -/
 theorem ev_pushOK {s3 : Solver} (D3 : DI Φ (fun _ => True) s3.propagate true s3) {L : Lit} (hvL : s3.ValidLit L)
     (hun3 : asgF s3.asg (IDX L).toNat = false) (hnv3 : nvF s3.flags s3.asg (IDX L).toNat = false)
-    (hF : (s3.weakenPF L).flushUnitsWhileConnected.inconsistent = false) :
+    (hF : (s3.weakenPF L).flushUnitsWhileConnectedG.inconsistent = false) :
     ∀ e ∈ s3.weakenPushes L,
-      PushOK ((INC! (s3.weakenPF L).flushUnitsWhileConnected eliminated).markEliminatedVariable (IDX L)) e := by
+      PushOK ((INC! (s3.weakenPF L).flushUnitsWhileConnectedG eliminated).markEliminatedVariable (IDX L)) e := by
   obtain ⟨-, hW⟩ := ev_weakDI D3 hvL hun3 hnv3
   obtain ⟨-, DF, hunF, hnvF⟩ := hW hF
   have hk := ev_keys D3 hvL
-  generalize (s3.weakenPF L).flushUnitsWhileConnected = F at DF hunF hnvF hk
+  generalize (s3.weakenPF L).flushUnitsWhileConnectedG = F at DF hunF hnvF hk
   simp only [FKey, Prod.mk.injEq] at hk
   obtain ⟨kx, -, -, -, -, -, -, kv, -⟩ := hk
   have hv30 : s3.vars.toNat < 2 ^ 30 := D3.shd.inv.ws.varsBound
@@ -461,8 +462,8 @@ theorem ev_cov {s2 s3 : Solver} (D2 : DI Φ (fun _ => True) s2.propagate true s2
     (hCov : ∀ w0 ∈ (s2.watchesOf L).data.toList, ∀ w1 ∈ (s2.watchesOf (NOT L)).data.toList, wlive s2 w0 →
       wlive s2 w1 → Cov2 s2 Rs L (wcl s2 L w0) (wcl s2 (NOT L) w1))
     (hRvar : ∀ R ∈ Rs, ∀ y ∈ R, IDX y ≠ IDX L) (hSub : ∀ R ∈ Rs, Sub s3 R)
-    (hF : (s3.weakenPF L).flushUnitsWhileConnected.inconsistent = false) :
-    CovRel (bv s3) (bv (setE ((INC! (s3.weakenPF L).flushUnitsWhileConnected eliminated).markEliminatedVariable (IDX L))
+    (hF : (s3.weakenPF L).flushUnitsWhileConnectedG.inconsistent = false) :
+    CovRel (bv s3) (bv (setE ((INC! (s3.weakenPF L).flushUnitsWhileConnectedG eliminated).markEliminatedVariable (IDX L))
       ⟨s3.extend.toList ++ s3.weakenPushes L⟩)) := by
   -- the states
   obtain ⟨DW, kW, gW, aW, xW, eL, eN, gsrc, dbk, hN2⟩ := weakenPF_spec D3 hvL
@@ -474,7 +475,7 @@ theorem ev_cov {s2 s3 : Solver} (D2 : DI Φ (fun _ => True) s2.propagate true s2
   have hkW := kW
   obtain ⟨k2, g2, n2, l2⟩ := weakenL_facts D3 hvL
   generalize hW : s3.weakenPF L = W at DW kW gW aW xW eL eN gsrc dbk hkF DF DM DZ hunF hnvF hPO
-  generalize hF' : W.flushUnitsWhileConnected = F at DF DM DZ hunF hnvF hkF hPO
+  generalize hF' : W.flushUnitsWhileConnectedG = F at DF DM DZ hunF hnvF hkF hPO
   have hv30 : s3.vars.toNat < 2 ^ 30 := D3.shd.inv.ws.varsBound
   have hx31 : (IDX L).toNat < 2 ^ 31 := by have := hvL; unfold ValidLit at this; omega
   have hc3 : s3.Core := D3.core
@@ -775,11 +776,11 @@ theorem eliminateVariable_spec {S0 : Solver} {s : Solver}
     (D : DI Φ (fun _ => True) s.propagate true s) (hC : s.outOfResources = false → CovRel S0 (bv s))
     (h0 : ∀ j, s.marks.get! j = 0) (hocc : s.options.eliminateocclim < 2 ^ 31)
     {idx : UInt32} (hidx : idx.toNat < s.vars.toNat) (hact : actF s.flags idx.toNat = true) :
-    EVOut Φ S0 s (s.eliminateVariable idx).2 := by
+    EVOut Φ S0 s (s.eliminateVariableG idx).2 := by
   have hv30 : s.vars.toNat < 2 ^ 30 := D.shd.inv.ws.varsBound
   have hx31 : idx.toNat < 2 ^ 31 := by omega
   have hun := D.unassigned_of_active hidx hact
-  unfold eliminateVariable
+  unfold eliminateVariableG
   dsimp only
   generalize hs1 : s.setVarFlag idx VarFlags.eliminate false = s1
   have e1 : s1 = { s with flags := s.flags.set! idx.toNat (s.flags.get! idx.toNat &&& ~~~VarFlags.eliminate) } := by
@@ -828,7 +829,7 @@ theorem eliminateVariable_spec {S0 : Solver} {s : Solver}
     cases hc3 : s3.inconsistent
     · -- the resolvents are connected
       obtain ⟨D3, hX, hSub⟩ := CR2 hc3
-      suffices main : EVOut Φ S0 s (setE ((INC! (s3.weakenPF L).flushUnitsWhileConnected eliminated).markEliminatedVariable
+      suffices main : EVOut Φ S0 s (setE ((INC! (s3.weakenPF L).flushUnitsWhileConnectedG eliminated).markEliminatedVariable
           (IDX L)) ⟨s3.extend.toList ++ s3.weakenPushes L⟩) by
         rw [← ev_final_eq s3 L (IDX L) hc3, hc3] at main
         exact main
@@ -851,7 +852,7 @@ theorem eliminateVariable_spec {S0 : Solver} {s : Solver}
       have hRvar : ∀ R ∈ Rs, ∀ y ∈ R, IDX y ≠ IDX L := fun R hR y hy => (hRV R hR).var y hy
       have hcovE := fun (ho3 : s3.outOfResources = false) hFc =>
         ev_cov D2 D3' hvL3 hun3 hnv3 hX hCov hRvar (hSub ho3) hFc
-      generalize hF : (s3.weakenPF L).flushUnitsWhileConnected = F at EW1 EW2 hk hPO hcovE ⊢
+      generalize hF : (s3.weakenPF L).flushUnitsWhileConnectedG = F at EW1 EW2 hk hPO hcovE ⊢
       have hFk := hk
       simp only [FKey, Prod.mk.injEq] at hFk
       obtain ⟨-, -, -, fopt, fmarks, foor, -, fvars, fext⟩ := hFk

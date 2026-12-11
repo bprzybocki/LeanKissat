@@ -1,4 +1,5 @@
 import LeanKissat.Proofs.ElimUnit
+import LeanKissat.Proofs.ElimG
 
 /-!
 # Dense propagation (`propdense.c`)
@@ -608,18 +609,18 @@ structure DPOut (Φ : (Nat → Bool) → Prop) (S : Solver → Prop) (P : Nat) (
 
 theorem densePropagateLoop_spec {S : Solver → Prop} {conn : Bool} (bound : Nat) :
     ∀ m i P (s : Solver), bound - i = m → DI Φ S P conn { s with propagate := i } → i ≤ s.trailL.length →
-      DPOut Φ S P conn bound i s (densePropagateLoop bound s i) := by
+      DPOut Φ S P conn bound i s (densePropagateLoopG bound s i) := by
   intro m
   induction m with
   | zero =>
     intro i P s hm D hi
-    rw [densePropagateLoop, dite_eq_right (by omega)]
+    rw [densePropagateLoopG, dite_eq_right (by omega)]
     exact ⟨rfl, rfl, Nat.le_refl _, ⟨[], by simp⟩, fun _ => ⟨⟨P, D, fun _ => rfl⟩, Or.inr (by show bound ≤ i; omega)⟩,
       fun h => absurd h (by simp)⟩
   | succ m ih =>
     intro i P s hm D hi
     by_cases hc : i < s.asg.trail.size ∧ i < bound
-    · rw [densePropagateLoop, dite_eq_left hc]
+    · rw [densePropagateLoopG, dite_eq_left hc]
       dsimp only
       have hn := trail_get!_some s hc.1
       have hi' : i < s.trailL.length := by rw [trailL_length]; exact hc.1
@@ -647,7 +648,7 @@ theorem densePropagateLoop_spec {S : Solver → Prop} {conn : Bool} (bound : Nat
           fun h => ?_, fun h => R.bad h⟩
         obtain ⟨⟨P', D3, hP'⟩, hend⟩ := R.ok h
         refine ⟨⟨P', D3, fun hc => by rw [hP' hc, hc]; rfl⟩, hend⟩
-    · rw [densePropagateLoop, dite_eq_right hc]
+    · rw [densePropagateLoopG, dite_eq_right hc]
       refine ⟨rfl, rfl, Nat.le_refl _, ⟨[], by simp⟩, fun _ => ⟨⟨P, D, fun _ => rfl⟩, ?_⟩, fun h => absurd h (by simp)⟩
       show i = s.trailL.length ∨ bound ≤ i
       rw [trailL_length] at hi ⊢
@@ -673,15 +674,15 @@ theorem DI.stats {S : Solver → Prop} {P : Nat} {conn : Bool} {t : Solver} (h :
 /-- The outcome of `kissat_dense_propagate`: the invariant with every unit propagated, or an
   unsatisfiable formula. -/
 theorem densePropagate_spec {S : Solver → Prop} {P : Nat} {conn : Bool} {s : Solver} (D : DI Φ S P conn s) :
-    (s.densePropagate.1 = true → (∃ P', DI Φ S P' conn s.densePropagate.2 ∧ (conn = false → P' = P)) ∧
-      s.densePropagate.2.propagate = s.densePropagate.2.trailL.length ∧
-      ∃ L, s.densePropagate.2.trailL = s.trailL ++ L) ∧
-    (s.densePropagate.1 = false → (¬ ∃ β, Φ β) ∧ s.densePropagate.2.inconsistent = true) := by
+    (s.densePropagateG.1 = true → (∃ P', DI Φ S P' conn s.densePropagateG.2 ∧ (conn = false → P' = P)) ∧
+      s.densePropagateG.2.propagate = s.densePropagateG.2.trailL.length ∧
+      ∃ L, s.densePropagateG.2.trailL = s.trailL ++ L) ∧
+    (s.densePropagateG.1 = false → (¬ ∃ β, Φ β) ∧ s.densePropagateG.2.inconsistent = true) := by
   have hpl : s.propagate ≤ s.trailL.length := D.shd.inv.levelOK.propLe
   have R := densePropagateLoop_spec (Φ := Φ) (S := S) (conn := conn) s.vars.toNat _ s.propagate P s rfl D hpl
-  unfold densePropagate
+  unfold densePropagateG
   dsimp only
-  generalize densePropagateLoop s.vars.toNat s s.propagate = r at R ⊢
+  generalize densePropagateLoopG s.vars.toNat s s.propagate = r at R ⊢
   obtain ⟨res, s1, i⟩ := r
   cases res <;> simp only [Bool.not_false, Bool.not_true, ↓reduceIte, Bool.false_eq_true]
   · exact ⟨fun h => absurd h (by simp), fun _ => ⟨R.bad rfl, trivial⟩⟩

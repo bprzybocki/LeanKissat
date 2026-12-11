@@ -1,7 +1,8 @@
 import LeanKissat.Proofs.ElimVarSpec
+import LeanKissat.Proofs.ElimG
 
 /-!
-# The elimination loop of a round (`elimLoop`)
+# The elimination loop of a round (`elimLoopG`)
 
 The loop pops the candidates from the schedule, eliminates the eliminable ones and flushes the
 units in between; it keeps the invariant `ELInv`: either the formula is refuted, or the invariant of
@@ -42,15 +43,15 @@ theorem ELInv.notPorted {S0 s0 t : Solver} (h : ELInv Φ S0 s0 t) :
 
 /-- Flushing the units keeps the invariant. -/
 theorem ELInv.flush {S0 s0 t : Solver} (h : ELInv Φ S0 s0 t) (hc : t.inconsistent = false) :
-    ELInv Φ S0 s0 t.flushUnitsWhileConnected := by
+    ELInv Φ S0 s0 t.flushUnitsWhileConnectedG := by
   have D := h.di hc
   obtain ⟨FL, FU⟩ := flushUnits_spec D
   have hk := flush_fkey t
   simp only [FKey, Prod.mk.injEq] at hk
   obtain ⟨-, -, -, kopt, kmarks, koor, -, kvars, -⟩ := hk
-  cases hF : t.flushUnitsWhileConnected.inconsistent
+  cases hF : t.flushUnitsWhileConnectedG.inconsistent
   · obtain ⟨⟨P', DF, -⟩, -, -⟩ := FL hF
-    have DF' : DI Φ (fun _ => True) t.flushUnitsWhileConnected.propagate true t.flushUnitsWhileConnected := by
+    have DF' : DI Φ (fun _ => True) t.flushUnitsWhileConnectedG.propagate true t.flushUnitsWhileConnectedG := by
       rw [← DF.pconn rfl]; exact DF
     refine ⟨fun e => by rw [hF] at e; simp at e, fun _ => DF', fun _ ho => ?_, fun _ => by rw [kmarks]; exact h.clean hc,
       fun _ => by rw [kvars]; exact h.vars hc, fun _ => by rw [kopt]; exact h.opts hc,
@@ -69,13 +70,13 @@ theorem canEliminate_act {t : Solver} {idx : UInt32} (h : t.canEliminateVariable
   exact h.1
 
 theorem elimLoop_spec {S0 s0 : Solver} (hocc : s0.options.eliminateocclim < 2 ^ 31) (limit : UInt64) :
-    ∀ fuel complete eliminated t, ELInv Φ S0 s0 t → ELInv Φ S0 s0 (elimLoop limit complete eliminated t fuel).2.2 := by
+    ∀ fuel complete eliminated t, ELInv Φ S0 s0 t → ELInv Φ S0 s0 (elimLoopG limit complete eliminated t fuel).2.2 := by
   intro fuel
   induction fuel with
   | zero => intro complete eliminated t h; exact h.notPorted
   | succ fuel ih =>
     intro complete eliminated t h
-    unfold elimLoop
+    unfold elimLoopG
     split
     · exact h
     split
@@ -98,7 +99,7 @@ theorem elimLoop_spec {S0 s0 : Solver} (hocc : s0.options.eliminateocclim < 2 ^ 
     have hidx : idx.toNat < ({ t with schedule := hp } : Solver).vars.toNat := D2.shd.act.core.bound _ hact
     have E := eliminateVariable_spec (S0 := S0) D2 (h2.cov hc) (h2.clean hc)
       (by rw [h2.opts hc]; exact hocc) hidx hact
-    generalize ({ t with schedule := hp } : Solver).eliminateVariable idx = re at E
+    generalize ({ t with schedule := hp } : Solver).eliminateVariableG idx = re at E
     obtain ⟨r, t2⟩ := re
     dsimp only at E ⊢
     have I2 : ELInv Φ S0 s0 t2 := by

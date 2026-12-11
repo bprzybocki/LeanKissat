@@ -1,5 +1,6 @@
 import LeanKissat.Proofs.ElimLoop
 import LeanKissat.Proofs.ElimCollect
+import LeanKissat.Proofs.ElimG
 
 /-!
 # Frames for forward subsumption
@@ -82,8 +83,8 @@ theorem dwl_go {S : Solver → Prop} {P : Nat} {conn : Bool} {W : Solver} (D : D
 theorem dpl_go {S : Solver → Prop} {P : Nat} {conn : Bool} {W : Solver} (D : DI Φ S P conn W) (bound : Nat)
     (t : Solver) (i : Nat) :
     t.watches = W.watches → GOnly (Watched W) W.arena t.arena →
-    (densePropagateLoop bound t i).2.1.watches = W.watches ∧
-      GOnly (Watched W) W.arena (densePropagateLoop bound t i).2.1.arena := by
+    (densePropagateLoopG bound t i).2.1.watches = W.watches ∧
+      GOnly (Watched W) W.arena (densePropagateLoopG bound t i).2.1.arena := by
   have key : ∀ (t t' : Solver) (lit : Lit) (res : Bool), t.watches = W.watches → GOnly (Watched W) W.arena t.arena →
       t.densePropagateLiteral lit = (res, t') → t'.watches = W.watches ∧ GOnly (Watched W) W.arena t'.arena := by
     intro t t' lit res hw hG he
@@ -91,7 +92,7 @@ theorem dpl_go {S : Solver → Prop} {P : Nat} {conn : Bool} {W : Solver} (D : D
       unfold watchesOf at hw' ⊢; rw [hw] at hw'; exact hw') 0 t hw hG
     unfold densePropagateLiteral at he
     rw [he] at this; exact this
-  fun_induction densePropagateLoop bound t i
+  fun_induction densePropagateLoopG bound t i
   all_goals intro hw hG
   all_goals first | exact ⟨hw, hG⟩ | skip
   case case1 t i h lit res t' he hh => exact key t t' lit res hw hG he
@@ -100,11 +101,11 @@ theorem dpl_go {S : Solver → Prop} {P : Nat} {conn : Bool} {W : Solver} (D : D
     exact ih a b
 
 theorem densePropagate_go {S : Solver → Prop} {P : Nat} {conn : Bool} {W : Solver} (D : DI Φ S P conn W) :
-    W.densePropagate.2.watches = W.watches ∧ GOnly (Watched W) W.arena W.densePropagate.2.arena := by
-  unfold densePropagate
+    W.densePropagateG.2.watches = W.watches ∧ GOnly (Watched W) W.arena W.densePropagateG.2.arena := by
+  unfold densePropagateG
   dsimp only
   have := dpl_go D W.vars.toNat W W.propagate rfl (GOnly.refl _ _)
-  generalize densePropagateLoop W.vars.toNat W W.propagate = r at this ⊢
+  generalize densePropagateLoopG W.vars.toNat W W.propagate = r at this ⊢
   obtain ⟨res, t1, i⟩ := r
   obtain ⟨h1, h2⟩ := this
   split
@@ -207,13 +208,13 @@ theorem ful_go {S : Solver → Prop} {P : Nat} {conn : Bool} {W : Solver} (D : D
 
 /-- Flushing the units in dense mode only removes clauses with occurrences. -/
 theorem flush_gonly {S : Solver → Prop} {P : Nat} {conn : Bool} {W : Solver} (D : DI Φ S P conn W) :
-    GOnly (Watched W) W.arena W.flushUnitsWhileConnected.arena := by
+    GOnly (Watched W) W.arena W.flushUnitsWhileConnectedG.arena := by
   obtain ⟨hw, hG⟩ := densePropagate_go D
-  unfold flushUnitsWhileConnected
+  unfold flushUnitsWhileConnectedG
   dsimp only
   split
   · exact GOnly.refl _ _
-  · generalize W.densePropagate = r at hw hG ⊢
+  · generalize W.densePropagateG = r at hw hG ⊢
     obtain ⟨res, t⟩ := r
     cases res
     · exact hG

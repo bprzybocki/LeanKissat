@@ -1,4 +1,5 @@
 import LeanKissat.Proofs.ElimFwdCase
+import LeanKissat.Proofs.ElimG
 
 /-!
 # Forward subsumption of one candidate (`forward_subsumed_clause`)
@@ -30,22 +31,22 @@ def fscB (s : Solver) (c : Ref) (nb : Array Lit) (remove : Lit) : Bool × Bool �
   let s := INC! s clauses_binary
   (false, true, (nb.push first).push second, s)
 
-/-- The strengthening by removing `remove`. -/
-def fscR (c : Ref) (nb : Array Lit) (nonFalse : Nat) (unit remove : Lit) (s : Solver) :
+/-- The strengthening by removing `remove` (with the flush `fl`). -/
+def fscR (fl : Solver → Solver) (c : Ref) (nb : Array Lit) (nonFalse : Nat) (unit remove : Lit) (s : Solver) :
     Bool × Bool × Array Lit × Solver :=
   let s := INC! s strengthened
   if nonFalse == 2 then
     let unit := unit ^^^ remove
     let s := s.learnedUnit unit
     let s := s.markClauseAsGarbage c
-    (false, true, nb, s.flushUnitsWhileConnected)
+    (false, true, nb, fl s)
   else
     let s := s.markRemovedLiteral remove
     if nonFalse > 3 then fscL s c nb remove
     else fscB s c nb remove
 
 /-- After the forward checks. -/
-def fscM (c : Ref) (nb : Array Lit) (nonFalse : Nat) (unit : Lit) (q : Bool × Lit × Solver) :
+def fscM (fl : Solver → Solver) (c : Ref) (nb : Array Lit) (nonFalse : Nat) (unit : Lit) (q : Bool × Lit × Solver) :
     Bool × Bool × Array Lit × Solver :=
   match q with
   | (subsume, remove, s) =>
@@ -54,11 +55,11 @@ def fscM (c : Ref) (nb : Array Lit) (nonFalse : Nat) (unit : Lit) (q : Bool × L
       let s := s.markClauseAsGarbage c
       let s := INC! s subsumed
       (true, false, nb, s)
-    else if remove != INVALID_LIT then fscR c nb nonFalse unit remove s
+    else if remove != INVALID_LIT then fscR fl c nb nonFalse unit remove s
     else (false, false, nb, s)
 
 /-- After the scan, with a non-false literal. -/
-def fscS (s : Solver) (c : Ref) (nb : Array Lit) (nonFalse : Nat) (unit : Lit) : Bool × Bool × Array Lit × Solver :=
+def fscS (fl : Solver → Solver) (s : Solver) (c : Ref) (nb : Array Lit) (nonFalse : Nat) (unit : Lit) : Bool × Bool × Array Lit × Solver :=
   if nonFalse == 0 then
     let s := s.unmarkClause c
     (false, false, nb, { s with inconsistent := true })
@@ -66,11 +67,11 @@ def fscS (s : Solver) (c : Ref) (nb : Array Lit) (nonFalse : Nat) (unit : Lit) :
     let s := s.unmarkClause c
     let s := s.learnedUnit unit
     let s := s.markClauseAsGarbage c
-    (false, false, nb, s.flushUnitsWhileConnected)
-  else fscM c nb nonFalse unit (s.forwardMarkedClause c)
+    (false, false, nb, fl s)
+  else fscM fl c nb nonFalse unit (s.forwardMarkedClause c)
 
 /-- After the scan. -/
-def fscK (s : Solver) (c : Ref) (nb : Array Lit) (p : ByteArray × Option (Nat × Lit)) : Bool × Bool × Array Lit × Solver :=
+def fscK (fl : Solver → Solver) (s : Solver) (c : Ref) (nb : Array Lit) (p : ByteArray × Option (Nat × Lit)) : Bool × Bool × Array Lit × Solver :=
   match p with
   | (marks, r) =>
     let s := ({ s with marks := marks } : Solver)
@@ -78,11 +79,11 @@ def fscK (s : Solver) (c : Ref) (nb : Array Lit) (p : ByteArray × Option (Nat �
     | none =>
       let s := s.unmarkClause c
       (false, false, nb, s.markClauseAsGarbage c)
-    | some (nonFalse, unit) => fscS s c nb nonFalse unit
+    | some (nonFalse, unit) => fscS fl s c nb nonFalse unit
 
 theorem fsc_eq (s : Solver) (c : Ref) (nb : Array Lit) :
-    s.forwardSubsumedClause c nb =
-      fscK s c nb (({ s with marks := ByteArray.empty } : Solver).fwdMarkScan c 0 s.marks 0 INVALID_LIT) := by
+    s.forwardSubsumedClauseG c nb =
+      fscK flushUnitsWhileConnectedG s c nb (({ s with marks := ByteArray.empty } : Solver).fwdMarkScan c 0 s.marks 0 INVALID_LIT) := by
   rfl
 
 /-! ### The outcome -/
@@ -110,11 +111,24 @@ theorem mem_NF {s : Solver} (hc : s.Core) {c : Ref} {y : Lit} :
     · rfl
     · exact absurd ((vNeg_value hc y).mp e) h2
 
-/-- Learning the unit `u` of the candidate `c`, removing `c` and flushing. -/
-theorem fsc_unit {S : Solver → Prop} {P : Nat} {s t : Solver} {c : Ref} (D : DI Φ S P false t) (hf : CFr c s t)
+/-- Flushing a state with the invariant. -/
+theorem fsout_flush {S : Solver → Prop} {P : Nat} {s : Solver} {c : Ref} {nb : Array Lit} (b1 b2 : Bool) (t : Solver)
+    (D2 : DI Φ S P false t) (F2 : CFr c s t) (hc2 : c ∈ t.refsL) :
+    FSOut Φ S P s c (b1, b2, nb, t.flushUnitsWhileConnectedG) := by
+  have F3 := F2.trans (cfr_flush D2 hc2)
+  obtain ⟨FL, FU⟩ := flushUnits_spec D2
+  refine ⟨fun e => FU e, fun e => ?_, fun _ => F3⟩
+  obtain ⟨⟨P', DF, hP⟩, -, -⟩ := FL e
+  rw [hP rfl] at DF; exact DF
+
+/-- Learning the unit `u` of the candidate `c`, removing `c` and flushing (with `fl`). -/
+theorem fsc_unit {S : Solver → Prop} {P : Nat} {s t : Solver} {c : Ref} {fl : Solver → Solver} {nb : Array Lit}
+    {Out : Bool × Bool × Array Lit × Solver → Prop}
+    (hF : ∀ (b1 b2 : Bool) (t' : Solver), DI Φ S P false t' → CFr c s t' → c ∈ t'.refsL → Out (b1, b2, nb, fl t'))
+    (D : DI Φ S P false t) (hf : CFr c s t)
     (hc : t.LiveRef c) {u : Lit} (hu : u ∈ t.clauseL c) (hun : ¬ t.IsTrue u ∧ ¬ t.IsFalse u)
-    (hnv : nvF t.flags t.asg (IDX u).toNat = false) (himp : Implied Φ [u]) (b1 b2 : Bool) (nb : Array Lit) :
-    FSOut Φ S P s c (b1, b2, nb, ((t.learnedUnit u).markClauseAsGarbage c).flushUnitsWhileConnected) := by
+    (hnv : nvF t.flags t.asg (IDX u).toNat = false) (himp : Implied Φ [u]) (b1 b2 : Bool) :
+    Out (b1, b2, nb, fl ((t.learnedUnit u).markClauseAsGarbage c)) := by
   have hvu : t.ValidLit u := (D.live c hc).2.2 u hu
   have D1 := D.unit hvu hun hnv himp
   obtain ⟨f1, -, -, -⟩ := learnedUnit_fields t u
@@ -126,11 +140,7 @@ theorem fsc_unit {S : Solver → Prop} {P : Nat} {s t : Solver} {c : Ref} (D : D
   have F2 : CFr c s ((t.learnedUnit u).markClauseAsGarbage c) := F1.trans (cfr_mcg D1.lay hc1 hc1 (Or.inl rfl))
   have hc2 : c ∈ ((t.learnedUnit u).markClauseAsGarbage c).refsL := by
     rw [(cfr_mcg (c := c) D1.lay hc1 hc1 (Or.inl rfl)).refs]; exact hc1
-  have F3 := F2.trans (cfr_flush D2 hc2)
-  obtain ⟨FL, FU⟩ := flushUnits_spec D2
-  refine ⟨fun e => FU e, fun e => ?_, fun _ => F3⟩
-  obtain ⟨⟨P', DF, hP⟩, -, -⟩ := FL e
-  rw [hP rfl] at DF; exact DF
+  exact hF b1 b2 _ D2 F2 hc2
 
 /-! ### Strengthening a clause of more than three literals in place -/
 
@@ -361,14 +371,17 @@ theorem NF_nodup {S : Solver → Prop} {P : Nat} {conn : Bool} {s : Solver} (D :
     (hc : s.LiveRef c) : (s.NFt c (s.arena.size c).toNat).Nodup := by
   unfold NFt; exact ((D.live c hc).2.1.sublist (List.take_sublist _ _)).filter _
 
-theorem fscR_spec {S : Solver → Prop} {P : Nat} {s s3 : Solver} {c : Ref} (D : DI Φ S P false s) (hc : s.LiveRef c)
+theorem fscR_spec {S : Solver → Prop} {P : Nat} {s s3 : Solver} {c : Ref} {fl : Solver → Solver} {nb : Array Lit} {Out : Bool × Bool × Array Lit × Solver → Prop}
+    (hO : ∀ R, FSOut Φ S P s c R → Out R)
+    (hF : ∀ (b1 b2 : Bool) (t' : Solver), DI Φ S P false t' → CFr c s t' → c ∈ t'.refsL → Out (b1, b2, nb, fl t'))
+    (D : DI Φ S P false s) (hc : s.LiveRef c)
     (D3 : DI Φ S P false s3) (F3 : CFr c s s3) (hc3 : s3.LiveRef c) (hcr3 : s3.arena.redundant c = false)
     (hcw3 : ¬ Watched s3 c) (hcl3 : s3.clauseL c = s.clauseL c) (hsz3 : s3.arena.size c = s.arena.size c)
     (hs3a : s3.asg = s.asg) (hnotrue : ∀ y ∈ s.clauseL c, ¬ s.IsTrue y)
     {rem : Lit} (hrem : rem ∈ s.NFt c (s.arena.size c).toNat) {Dw : List Lit} (hDw : FInW s3 c Dw)
     (hnr : NOT rem ∈ Dw) (hy : ∀ y ∈ Dw, y = NOT rem ∨ y ∈ s.NFt c (s.arena.size c).toNat ∨ s.IsFalse y)
-    (h2 : 2 ≤ (s.NFt c (s.arena.size c).toNat).length) (nb : Array Lit) :
-    FSOut Φ S P s c (fscR c nb (s.NFt c (s.arena.size c).toNat).length (xorF (s.NFt c (s.arena.size c).toNat)) rem s3) := by
+    (h2 : 2 ≤ (s.NFt c (s.arena.size c).toNat).length) :
+    Out (fscR fl c nb (s.NFt c (s.arena.size c).toNat).length (xorF (s.NFt c (s.arena.size c).toNat)) rem s3) := by
   have hcore := D.core
   have hnd := NF_nodup D hc
   have hmemNF : ∀ y, y ∈ s.NFt c (s.arena.size c).toNat ↔ y ∈ s.clauseL c ∧ ¬ s.IsFalse y := fun y => mem_NF hcore
@@ -450,9 +463,9 @@ theorem fscR_spec {S : Solver → Prop} {P : Nat} {s s3 : Solver} {c : Ref} (D :
               · exact absurd h' e'
               · exact absurd (h.trans h'.symm) h2
         · exact Or.inr (Or.inr h)
-    exact fsc_unit D4 F4 hc4 (by rw [hcl4]; exact ho1)
+    exact fsc_unit hF D4 F4 hc4 (by rw [hcl4]; exact ho1)
       ⟨fun ht => hnotrue other ho1 ((hT4 other).mp ht), fun hf => ho2 ((hF4 other).mp hf)⟩
-      (D4.act c hc4 hcr4 other (by rw [hcl4]; exact ho1)) himp false true nb
+      (D4.act c hc4 hcr4 other (by rw [hcl4]; exact ho1)) himp false true
   · rename_i hl2
     obtain ⟨F, st, e5, ha5, hx5⟩ := markRemovedLiteral_fs s4 rem
     have D5 := D4.flagsStats F st ha5 hx5
@@ -485,8 +498,8 @@ theorem fscR_spec {S : Solver → Prop} {P : Nat} {s s3 : Solver} {c : Ref} (D :
         · exact Or.inr (Or.inr h)
     split
     · rename_i hl3
-      refine fscL_spec D5 F5 hc5 hcr5 hcw5 (by rw [hK, hKlen]; omega) (by rw [hK, hKlen, hsz5]; omega)
-        (by rw [hK]; exact himpK) nb
+      exact hO _ (fscL_spec D5 F5 hc5 hcr5 hcw5 (by rw [hK, hKlen]; omega) (by rw [hK, hKlen, hsz5]; omega)
+        (by rw [hK]; exact himpK) nb)
     · rename_i hl3
       have hl : (NF.filter (fun y => y != rem)).length = 2 := by
         rw [hKlen]; simp at hl2 hl3; omega
@@ -495,7 +508,7 @@ theorem fscR_spec {S : Solver → Prop} {P : Nat} {s s3 : Solver} {c : Ref} (D :
         match L, hl with
         | [a, b], _ => exact ⟨a, b, rfl⟩
       rw [hab] at himpK
-      exact fscB_spec D5 F5 hc5 hcr5 (by rw [hK, hab]) himpK nb
+      exact hO _ (fscB_spec D5 F5 hc5 hcr5 (by rw [hK, hab]) himpK nb)
 
 /-! ### After the forward checks -/
 
@@ -513,12 +526,15 @@ theorem mk_NF {M m0 : ByteArray} {NF : List Lit} (hM : ∀ j, M.get! j = if j �
   · intro h
     rw [ite_eq_left (List.mem_map_of_mem h)]; decide
 
-theorem fscM_spec {S : Solver → Prop} {P : Nat} {s : Solver} {c : Ref} (D : DI Φ S P false s) (hc : s.LiveRef c)
+theorem fscM_spec {S : Solver → Prop} {P : Nat} {s : Solver} {c : Ref} {fl : Solver → Solver} {nb : Array Lit} {Out : Bool × Bool × Array Lit × Solver → Prop}
+    (hO : ∀ R, FSOut Φ S P s c R → Out R)
+    (hF : ∀ (b1 b2 : Bool) (t' : Solver), DI Φ S P false t' → CFr c s t' → c ∈ t'.refsL → Out (b1, b2, nb, fl t'))
+    (D : DI Φ S P false s) (hc : s.LiveRef c)
     (hcr : s.arena.redundant c = false) (hcw : ¬ Watched s c) (hm0 : ∀ j, s.marks.get! j = 0) {M : ByteArray} (hMsz : M.size = s.marks.size)
     (hM : ∀ j, M.get! j = if j ∈ (s.NFt c (s.arena.size c).toNat).map UInt32.toNat then 1 else s.marks.get! j)
     (hnotrue : ∀ y ∈ s.clauseL c, ¬ s.IsTrue y) (h2 : 2 ≤ (s.NFt c (s.arena.size c).toNat).length)
-    {q : Bool × Lit × Solver} (hq : FMOut Φ S P { s with marks := M } c q) (nb : Array Lit) :
-    FSOut Φ S P s c (fscM c nb (s.NFt c (s.arena.size c).toNat).length (xorF (s.NFt c (s.arena.size c).toNat)) q) := by
+    {q : Bool × Lit × Solver} (hq : FMOut Φ S P { s with marks := M } c q) :
+    Out (fscM fl c nb (s.NFt c (s.arena.size c).toNat).length (xorF (s.NFt c (s.arena.size c).toNat)) q) := by
   have hcore := D.core
   have mkNF := mk_NF hM hm0
   have hNFc : ∀ y ∈ s.NFt c (s.arena.size c).toNat, y ∈ s.clauseL c := fun y hy => ((mem_NF hcore).mp hy).1
@@ -566,25 +582,28 @@ theorem fscM_spec {S : Solver → Prop} {P : Nat} {s : Solver} {c : Ref} (D : DI
     have Fg := F3.trans (cfr_mcg D3.lay hc3.1 hc3.1 (Or.inl rfl))
     have hcg : c ∈ (s3.markClauseAsGarbage c).refsL := by
       rw [(cfr_mcg (c := c) D3.lay hc3.1 hc3.1 (Or.inl rfl)).refs]; exact hc3.1
-    exact fsout_of (Dg.flagsStats _ _ rfl rfl) (Fg.trans (cfr_fs Dg.lay hcg _ _)) true false nb
+    exact hO _ (fsout_of (Dg.flagsStats _ _ rfl rfl) (Fg.trans (cfr_fs Dg.lay hcg _ _)) true false nb)
   · split
     · rename_i hs hr
       have hr' : rem ≠ INVALID_LIT := by simpa using hr
       rcases hstr with e | ⟨hMr, Dw, hDw, hnr, hy⟩
       · exact absurd e hr'
-      · exact fscR_spec D hc D3 F3 hc3 hcr3 hcw3 hcl3 hsz3 hs3a hnotrue ((mkNF rem).mp hMr) (hInW Dw hDw) hnr
+      · exact fscR_spec hO hF D hc D3 F3 hc3 hcr3 hcw3 hcl3 hsz3 hs3a hnotrue ((mkNF rem).mp hMr) (hInW Dw hDw) hnr
           (fun y hy' => (hy y hy').elim Or.inl (fun h => h.elim (fun hm => Or.inr (Or.inl ((mkNF y).mp hm)))
-            (fun hf => Or.inr (Or.inr (hF3 y hf))))) h2 nb
-    · exact fsout_of D3 F3 false false nb
+            (fun hf => Or.inr (Or.inr (hF3 y hf))))) h2
+    · exact hO _ (fsout_of D3 F3 false false nb)
 
 /-! ### After the scan -/
 
-theorem fscS_spec {S : Solver → Prop} {P : Nat} {s : Solver} {c : Ref} (D : DI Φ S P false s) (hc : s.LiveRef c)
+theorem fscS_spec {S : Solver → Prop} {P : Nat} {s : Solver} {c : Ref} {fl : Solver → Solver} {nb : Array Lit} {Out : Bool × Bool × Array Lit × Solver → Prop}
+    (hO : ∀ R, FSOut Φ S P s c R → Out R)
+    (hF : ∀ (b1 b2 : Bool) (t' : Solver), DI Φ S P false t' → CFr c s t' → c ∈ t'.refsL → Out (b1, b2, nb, fl t'))
+    (D : DI Φ S P false s) (hc : s.LiveRef c)
     (hcr : s.arena.redundant c = false) (hcw : ¬ Watched s c) (hm0 : ∀ j, s.marks.get! j = 0) {M : ByteArray}
-    {nf : Nat} {u : Lit} (hF : FMS s c s.marks (M, some (nf, u))) (nb : Array Lit) :
-    FSOut Φ S P s c (fscS { s with marks := M } c nb nf u) := by
+    {nf : Nat} {u : Lit} (hFM : FMS s c s.marks (M, some (nf, u))) :
+    Out (fscS fl { s with marks := M } c nb nf u) := by
   have hcore := D.core
-  obtain ⟨hnotrue, hnf, hu, hMsz, hM⟩ := hF
+  obtain ⟨hnotrue, hnf, hu, hMsz, hM⟩ := hFM
   have mkNF := mk_NF hM hm0
   have hmemNF : ∀ y, y ∈ s.NFt c (s.arena.size c).toNat ↔ y ∈ s.clauseL c ∧ ¬ s.IsFalse y := fun y => mem_NF hcore
   have hdiff : ∀ j, M.get! j ≠ s.marks.get! j → j ∈ (s.clauseL c).map UInt32.toNat := by
@@ -605,7 +624,7 @@ theorem fscS_spec {S : Solver → Prop} {P : Nat} {s : Solver} {c : Ref} (D : DI
     have hall : ∀ y ∈ s.clauseL c, s.IsFalse y := fun y hy => Classical.byContradiction fun hf => by
       have := (hmemNF y).mpr ⟨hy, hf⟩; rw [hnil] at this; simp at this
     have himp : Implied Φ [] := D.implied_filter (D.db c hc) (fun y hy => Or.inr (hall y hy))
-    refine ⟨fun _ ⟨β, hβ⟩ => ?_, fun e => by simp at e, fun e => by simp at e⟩
+    refine hO _ ⟨fun _ ⟨β, hβ⟩ => ?_, fun e => by simp at e, fun e => by simp at e⟩
     obtain ⟨x, hx, -⟩ := himp β hβ
     simp at hx
   split
@@ -623,7 +642,7 @@ theorem fscS_spec {S : Solver → Prop} {P : Nat} {s : Solver} {c : Ref} (D : DI
       by_cases hfy : s.IsFalse y
       · exact Or.inr hfy
       · exact Or.inl (by rw [← hx]; exact (hmemNF y).mpr ⟨hy, hfy⟩))
-    exact fsc_unit D (CFr.refl c s) hc hx1 ⟨hnotrue x hx1, hx2⟩ (D.act c hc hcr x hx1) himp false false nb
+    exact fsc_unit hF D (CFr.refl c s) hc hx1 ⟨hnotrue x hx1, hx2⟩ (D.act c hc hcr x hx1) himp false false
   · rename_i h0 h1
     have h2 : 2 ≤ (s.NFt c (s.arena.size c).toNat).length := by
       rw [← hnf]; simp at h0 h1; omega
@@ -631,7 +650,7 @@ theorem fscS_spec {S : Solver → Prop} {P : Nat} {s : Solver} {c : Ref} (D : DI
       (fun y hy hf => (mkNF y).mpr ((hmemNF y).mpr ⟨hy, hf⟩))
       (fun y hy => ⟨hnotrue y ((hmemNF y).mp ((mkNF y).mp hy)).1, ((hmemNF y).mp ((mkNF y).mp hy)).2⟩)
     rw [hnf, hu]
-    exact fscM_spec D hc hcr hcw hm0 hMsz hM hnotrue h2 hFM nb
+    exact fscM_spec hO hF D hc hcr hcw hm0 hMsz hM hnotrue h2 hFM
 
 theorem fwdMarkScan_marks (s : Solver) (m : ByteArray) (c : Ref) : ∀ (i : Nat) (marks : ByteArray) (nf : Nat) (u : Lit),
     ({ s with marks := m } : Solver).fwdMarkScan c i marks nf u = s.fwdMarkScan c i marks nf u := by
@@ -641,16 +660,19 @@ theorem fwdMarkScan_marks (s : Solver) (m : ByteArray) (c : Ref) : ∀ (i : Nat)
     rw [fwdMarkScan.eq_1 ({ s with marks := m } : Solver) c] <;> simp_all +zetaDelta
   all_goals (intro h; exfalso; omega)
 
-/-- The specification of `forward_subsumed_clause` on an unconnected live irredundant candidate. -/
-theorem forwardSubsumedClause_spec {S : Solver → Prop} {P : Nat} {s : Solver} (D : DI Φ S P false s) {c : Ref}
-    (hc : s.LiveRef c) (hcr : s.arena.redundant c = false) (hcw : ¬ Watched s c) (hm0 : ∀ j, s.marks.get! j = 0)
-    (nb : Array Lit) : FSOut Φ S P s c (s.forwardSubsumedClause c nb) := by
+/-- The specification of `forward_subsumed_clause` on an unconnected live irredundant candidate,
+  for a flush `fl` and an outcome `Out` of the outcomes of the flushes and the other branches. -/
+theorem fsc_gen {S : Solver → Prop} {P : Nat} {s : Solver} {c : Ref} {fl : Solver → Solver} {nb : Array Lit} {Out : Bool × Bool × Array Lit × Solver → Prop}
+    (hO : ∀ R, FSOut Φ S P s c R → Out R)
+    (hF : ∀ (b1 b2 : Bool) (t' : Solver), DI Φ S P false t' → CFr c s t' → c ∈ t'.refsL → Out (b1, b2, nb, fl t'))
+    (D : DI Φ S P false s)
+    (hc : s.LiveRef c) (hcr : s.arena.redundant c = false) (hcw : ¬ Watched s c) (hm0 : ∀ j, s.marks.get! j = 0) :
+    Out (fscK fl s c nb (s.fwdMarkScan c 0 s.marks 0 INVALID_LIT)) := by
   have hcore := D.core
   have hmsz : 2 * s.vars.toNat ≤ s.marks.size := by
     have := D.shd.marks.2; rw [show (dsh s).marks = zm s.marks from rfl, zm_size] at this; exact this
   have hsz : ∀ y ∈ s.clauseL c, y.toNat < s.marks.size := fun y hy => by
     have := validLit_lt ((D.live c hc).2.2 y hy); omega
-  rw [fsc_eq, fwdMarkScan_marks]
   have FM := fwdMarkScan_spec s hcore c s.marks hsz 0 s.marks 0
     INVALID_LIT (Nat.zero_le _) rfl (fun j => by
       rw [ite_eq_right (by unfold NFt; simp)]) (by unfold NFt; simp) (by unfold NFt; simp; rfl)
@@ -662,12 +684,19 @@ theorem forwardSubsumedClause_spec {S : Solver → Prop} {P : Nat} {s : Solver} 
     obtain ⟨hsat, hMsz, hdiff⟩ := FM
     have hU : ({ s with marks := M } : Solver).unmarkClause c = s := by
       rw [unmark_eq hm0 hMsz hdiff]
-    show FSOut Φ S P s c (false, false, nb, (({ s with marks := M } : Solver).unmarkClause c).markClauseAsGarbage c)
+    show Out (false, false, nb, (({ s with marks := M } : Solver).unmarkClause c).markClauseAsGarbage c)
     rw [hU]
-    exact fsout_of (D.garbageSat hc.1 hsat) (cfr_mcg D.lay hc.1 hc.1 (Or.inl rfl)) false false nb
+    exact hO _ (fsout_of (D.garbageSat hc.1 hsat) (cfr_mcg D.lay hc.1 hc.1 (Or.inl rfl)) false false nb)
   | some q =>
     obtain ⟨nf, u⟩ := q
-    exact fscS_spec D hc hcr hcw hm0 FM nb
+    exact fscS_spec hO hF D hc hcr hcw hm0 FM
+
+/-- The specification of `forward_subsumed_clause` on an unconnected live irredundant candidate. -/
+theorem forwardSubsumedClause_spec {S : Solver → Prop} {P : Nat} {s : Solver} (D : DI Φ S P false s) {c : Ref}
+    (hc : s.LiveRef c) (hcr : s.arena.redundant c = false) (hcw : ¬ Watched s c) (hm0 : ∀ j, s.marks.get! j = 0)
+    (nb : Array Lit) : FSOut Φ S P s c (s.forwardSubsumedClauseG c nb) := by
+  rw [fsc_eq, fwdMarkScan_marks]
+  exact fsc_gen (fun _ h => h) fsout_flush D hc hcr hcw hm0
 
 end Subsumed
 

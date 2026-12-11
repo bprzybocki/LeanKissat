@@ -1,4 +1,5 @@
 import LeanKissat.Proofs.ElimFwdDup
+import LeanKissat.Proofs.ElimG
 
 /-!
 # Forward subsumption during elimination (`kissat_forward_subsume_during_elimination`)
@@ -94,14 +95,14 @@ theorem FwdOut.of_fo {S : Solver → Prop} {P : Nat} {s0 t t' : Solver} (h : Fwd
 
 theorem forwardSubsumeAll_spec {S : Solver → Prop} {P : Nat} {s0 : Solver} (D0 : DI Φ S P false s0)
     (hB : AllBinW s0) (hm0 : ∀ j, s0.marks.get! j = 0) (hocc : s0.options.subsumeocclim < MAX_SIZE_T) :
-    FwdOut Φ S P s0 s0.forwardSubsumeAllClauses.2 := by
+    FwdOut Φ S P s0 s0.forwardSubsumeAllClausesG.2 := by
   have hnw0 : ∀ r, ¬ Watched s0 r := fun r ⟨l, w, hw, hb, _⟩ => by rw [hB l w hw] at hb; simp at hb
   have CL := candLoop_spec (S := S) (P := P) s0.lastIrredundant s0.options.subsumeclslim
     (s0.arena.clauseRefsFrom 0).toList s0 #[] [] (by rw [Arena.clauseRefsFrom_eq0 D0.lay]; simp; rfl) D0 hnw0 (by simp)
     (fun r hr => by simp at hr)
   have hfc : s0.findForwardCandidates = candLoop s0.lastIrredundant s0.options.subsumeclslim
     (s0.arena.clauseRefsFrom 0).toList s0 #[] := rfl
-  unfold forwardSubsumeAllClauses
+  unfold forwardSubsumeAllClausesG
   rw [hfc]
   generalize candLoop s0.lastIrredundant s0.options.subsumeclslim (s0.arena.clauseRefsFrom 0).toList s0 #[] = R at CL ⊢
   obtain ⟨s1, cands⟩ := R
@@ -132,7 +133,7 @@ theorem forwardSubsumeAll_spec {S : Solver → Prop} {P : Nat} {s0 : Solver} (D0
   have hm2 : ∀ j, s2.marks.get! j = 0 := by
     have := k2; simp only [FKey, Prod.mk.injEq] at this; rw [this.2.2.2.2.1]; exact hm1
   have FC := fwdCandLoop_spec (Φ := Φ) (S := S) (P := P) (s0 := s2) hndc hm2 limit hocc2 0 #[] s2 D2.incons FI
-  generalize fwdCandLoop cs limit s2.options.subsumeocclim 0 #[] s2 = R2 at FC ⊢
+  generalize fwdCandLoopG cs limit s2.options.subsumeocclim 0 #[] s2 = R2 at FC ⊢
   obtain ⟨p, nb, s3⟩ := R2
   dsimp only at FC ⊢
   have FO3 : FwdOut Φ S P s0 s3 := ⟨FC.unsat, FC.di, fun e => (FC.key e).trans (k2.trans k1)⟩
@@ -162,11 +163,11 @@ theorem forwardSubsumeAll_spec {S : Solver → Prop} {P : Nat} {s0 : Solver} (D0
 /-- `kissat_forward_subsume_during_elimination` from a dense state with only binary watches. -/
 theorem forwardSubsume_spec {S : Solver → Prop} {P : Nat} {s0 : Solver} (D0 : DI Φ S P false s0)
     (hB : AllBinW s0) (hm0 : ∀ j, s0.marks.get! j = 0) (hocc : s0.options.subsumeocclim < MAX_SIZE_T) :
-    FwdOut Φ S P s0 s0.forwardSubsumeDuringElimination.2 := by
+    FwdOut Φ S P s0 s0.forwardSubsumeDuringEliminationG.2 := by
   have DO := removeAllDup_spec D0 hB hm0
-  unfold forwardSubsumeDuringElimination
+  unfold forwardSubsumeDuringEliminationG
   dsimp only
-  generalize s0.removeAllDuplicatedBinaryClauses = s1 at DO ⊢
+  generalize s0.removeAllDuplicatedBinaryClausesG = s1 at DO ⊢
   split
   · rename_i hc
     exact ⟨fun _ => DO.unsat hc, fun e => by simp only at e; rw [hc] at e; simp at e,

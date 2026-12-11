@@ -136,9 +136,9 @@ theorem densePropagateLiteral_sk (s : Solver) (l : Lit) : SKey (s.densePropagate
   unfold densePropagateLiteral; exact denseWatchLoop_sk _ _ _ _
 
 theorem densePropagateLoop_sk (bound : Nat) : ∀ (s : Solver) (i : Nat),
-    SKey (densePropagateLoop bound s i).2.1 = SKey s := by
+    SKey (densePropagateLoopG bound s i).2.1 = SKey s := by
   intro s i
-  fun_induction densePropagateLoop bound s i
+  fun_induction densePropagateLoopG bound s i
   · rename_i t _ _ lit res t' he _
     have := densePropagateLiteral_sk t lit
     rw [he] at this; exact this
@@ -148,11 +148,11 @@ theorem densePropagateLoop_sk (bound : Nat) : ∀ (s : Solver) (i : Nat),
     rw [he] at this; exact this
   · rfl
 
-theorem densePropagate_sk (s : Solver) : SKey s.densePropagate.2 = SKey s := by
-  unfold densePropagate
+theorem densePropagate_sk (s : Solver) : SKey s.densePropagateG.2 = SKey s := by
+  unfold densePropagateG
   dsimp only
   have := densePropagateLoop_sk s.vars.toNat s s.propagate
-  generalize densePropagateLoop s.vars.toNat s s.propagate = r at this ⊢
+  generalize densePropagateLoopG s.vars.toNat s s.propagate = r at this ⊢
   obtain ⟨res, t1, i⟩ := r
   split
   · exact this
@@ -190,13 +190,13 @@ theorem flushUnitsLoop_sk (e : Nat) : ∀ (i : Nat) (s : Solver), SKey (flushUni
     · exact h1
   · rfl
 
-theorem flushUnitsWhileConnected_sk (s : Solver) : SKey s.flushUnitsWhileConnected = SKey s := by
-  unfold flushUnitsWhileConnected
+theorem flushUnitsWhileConnected_sk (s : Solver) : SKey s.flushUnitsWhileConnectedG = SKey s := by
+  unfold flushUnitsWhileConnectedG
   dsimp only
   split
   · rfl
   · have h1 := densePropagate_sk s
-    generalize s.densePropagate = r at h1 ⊢
+    generalize s.densePropagateG = r at h1 ⊢
     obtain ⟨res, t⟩ := r
     cases res
     · exact h1
@@ -299,8 +299,8 @@ theorem dupUnitsLoop_sk (units : Array Lit) : ∀ (i : Nat) (s : Solver), SKey (
     | (rename_i ih; exact ih)
     | (rename_i ih; exact ih.trans (learnedUnit_skx _ _))
 
-theorem removeAllDuplicatedBinaryClauses_sk (s : Solver) : SKey s.removeAllDuplicatedBinaryClauses = SKey s := by
-  unfold removeAllDuplicatedBinaryClauses
+theorem removeAllDuplicatedBinaryClauses_sk (s : Solver) : SKey s.removeAllDuplicatedBinaryClausesG = SKey s := by
+  unfold removeAllDuplicatedBinaryClausesG
   have h : SKey ((List.range s.vars.toNat).foldl (fun (p : Array Lit × Solver) i =>
       let (units, s) := p
       let idx := UInt32.ofNat i
@@ -437,7 +437,7 @@ theorem fscB_sk (t : Solver) (c : Ref) (nb : Array Lit) (r : Lit) : SKey (fscB t
   rw [fbS_sk, watchBinary_sk, fwdPairLoop_sk, sk_arena]
 
 theorem fscR_sk (c : Ref) (nb : Array Lit) (nf : Nat) (u r : Lit) (t : Solver) :
-    SKey (fscR c nb nf u r t).2.2.2 = SKey t := by
+    SKey (fscR flushUnitsWhileConnectedG c nb nf u r t).2.2.2 = SKey t := by
   unfold fscR
   dsimp only
   split
@@ -447,7 +447,7 @@ theorem fscR_sk (c : Ref) (nb : Array Lit) (nf : Nat) (u r : Lit) (t : Solver) :
     · rw [fscB_sk, markRemovedLiteral_sk]; rfl
 
 theorem fscM_sk (c : Ref) (nb : Array Lit) (nf : Nat) (u : Lit) (q : Bool × Lit × Solver) :
-    SKey (fscM c nb nf u q).2.2.2 = SKey q.2.2 := by
+    SKey (fscM flushUnitsWhileConnectedG c nb nf u q).2.2.2 = SKey q.2.2 := by
   obtain ⟨sub, rem, t⟩ := q
   unfold fscM
   dsimp only
@@ -458,7 +458,7 @@ theorem fscM_sk (c : Ref) (nb : Array Lit) (nf : Nat) (u : Lit) (q : Bool × Lit
     · rw [unmarkClause_sk]
 
 theorem fscS_sk (t : Solver) (c : Ref) (nb : Array Lit) (nf : Nat) (u : Lit) :
-    SKey (fscS t c nb nf u).2.2.2 = SKey t := by
+    SKey (fscS flushUnitsWhileConnectedG t c nb nf u).2.2.2 = SKey t := by
   unfold fscS
   split
   · dsimp only
@@ -469,7 +469,7 @@ theorem fscS_sk (t : Solver) (c : Ref) (nb : Array Lit) (nf : Nat) (u : Lit) :
     · rw [fscM_sk, forwardMarkedClause_sk]
 
 theorem fscK_sk (t : Solver) (c : Ref) (nb : Array Lit) (p : ByteArray × Option (Nat × Lit)) :
-    SKey (fscK t c nb p).2.2.2 = SKey t := by
+    SKey (fscK flushUnitsWhileConnectedG t c nb p).2.2.2 = SKey t := by
   obtain ⟨marks, r⟩ := p
   unfold fscK
   dsimp only
@@ -478,7 +478,7 @@ theorem fscK_sk (t : Solver) (c : Ref) (nb : Array Lit) (p : ByteArray × Option
   · rw [fscS_sk]; rfl
 
 theorem forwardSubsumedClause_sk (s : Solver) (c : Ref) (nb : Array Lit) :
-    SKey (s.forwardSubsumedClause c nb).2.2.2 = SKey s := by
+    SKey (s.forwardSubsumedClauseG c nb).2.2.2 = SKey s := by
   rw [fsc_eq]; exact fscK_sk _ _ _ _
 
 theorem connectSubsuming_sk (s : Solver) (o : Nat) (c : Ref) : SKey (s.connectSubsuming o c) = SKey s := by
@@ -488,9 +488,9 @@ theorem connectSubsuming_sk (s : Solver) (o : Nat) (c : Ref) : SKey (s.connectSu
   · split <;> rfl
 
 theorem fwdCandLoop_sk (cands : Array Ref) (limit : UInt64) (o : Nat) : ∀ (p : Nat) (nb : Array Lit) (s : Solver),
-    SKey (fwdCandLoop cands limit o p nb s).2.2 = SKey s := by
+    SKey (fwdCandLoopG cands limit o p nb s).2.2 = SKey s := by
   intro p nb s
-  fun_induction fwdCandLoop cands limit o p nb s
+  fun_induction fwdCandLoopG cands limit o p nb s
   · rfl
   · rfl
   · rename_i x _; exact sk_of_eq4 x (forwardSubsumedClause_sk _ _ _)
@@ -508,8 +508,8 @@ theorem reactivateSubsume_sk (q : Solver × Nat) (l : Lit) : SKey (reactivateSub
   dsimp only
   split <;> rfl
 
-theorem forwardSubsumeAllClauses_sk (s : Solver) : SKey s.forwardSubsumeAllClauses.2 = SKey s := by
-  unfold forwardSubsumeAllClauses
+theorem forwardSubsumeAllClauses_sk (s : Solver) : SKey s.forwardSubsumeAllClausesG.2 = SKey s := by
+  unfold forwardSubsumeAllClausesG
   have h1 := findForwardCandidates_sk s
   generalize s.findForwardCandidates = R at h1 ⊢
   obtain ⟨s1, cands⟩ := R
@@ -517,7 +517,7 @@ theorem forwardSubsumeAllClauses_sk (s : Solver) : SKey s.forwardSubsumeAllClaus
   generalize Radix.radixSortArray32 (fun c => s1.arena.size c) cands = cs
   generalize s1.effortLimit s1.stats.forward_steps s1.options.forwardeffort = limit
   have h2 := fwdCandLoop_sk cs limit s1.options.subsumeocclim 0 #[] s1
-  generalize fwdCandLoop cs limit s1.options.subsumeocclim 0 #[] s1 = R2 at h2 ⊢
+  generalize fwdCandLoopG cs limit s1.options.subsumeocclim 0 #[] s1 = R2 at h2 ⊢
   obtain ⟨p, nb, s3⟩ := R2
   dsimp only at h2 ⊢
   have h4 := sk_foldl_list (fun s i => s.setVarFlag (UInt32.ofNat i) VarFlags.subsume false) (fun _ _ => rfl)
@@ -534,8 +534,8 @@ theorem forwardSubsumeAllClauses_sk (s : Solver) : SKey s.forwardSubsumeAllClaus
     · exact sk_foldl_pair_array reactivateSubsume reactivateSubsume_sk _ _
   · exact h4.trans (h2.trans h1)
 
-theorem forwardSubsumeDuringElimination_sk (s : Solver) : SKey s.forwardSubsumeDuringElimination.2 = SKey s := by
-  unfold forwardSubsumeDuringElimination
+theorem forwardSubsumeDuringElimination_sk (s : Solver) : SKey s.forwardSubsumeDuringEliminationG.2 = SKey s := by
+  unfold forwardSubsumeDuringEliminationG
   dsimp only
   split
   · exact removeAllDuplicatedBinaryClauses_sk s
@@ -897,8 +897,8 @@ theorem weakenLoop_sk (lit : Lit) (push : Bool) (ws : WVec) : ∀ (p : Nat) (s :
     · rfl
   · rfl
 
-theorem weakenClauses_sk (s : Solver) (lit : Lit) : SKey (s.weakenClauses lit) = SKey s := by
-  unfold weakenClauses
+theorem weakenClauses_sk (s : Solver) (lit : Lit) : SKey (s.weakenClausesG lit) = SKey s := by
+  unfold weakenClausesG
   dsimp only
   rw [flushUnitsWhileConnected_sk, modifyWatches_sk]
   split
@@ -923,8 +923,8 @@ theorem setNextEliminationBound_sk (s : Solver) (c : Bool) : SKey (s.setNextElim
   · simp only [SKey]
   · rw [tryToEliminateAllVariablesAgain_sk, sk_bounds]
 
-theorem eliminateVariable_sk (s : Solver) (idx : UInt32) : SKey (s.eliminateVariable idx).2 = SKey s := by
-  unfold eliminateVariable
+theorem eliminateVariable_sk (s : Solver) (idx : UInt32) : SKey (s.eliminateVariableG idx).2 = SKey s := by
+  unfold eliminateVariableG
   dsimp only
   split
   · rename_i heq
@@ -948,13 +948,13 @@ theorem scheduleVariables_sk (s : Solver) : SKey s.scheduleVariables = SKey s :=
     · exact updateAfterRemovingVariable_sk _ _), sk_schedule]
 
 theorem elimLoop_sk (limit : UInt64) : ∀ (fuel : Nat) (c : Bool) (e : Nat) (s : Solver),
-    SKey (elimLoop limit c e s fuel).2.2 = SKey s := by
+    SKey (elimLoopG limit c e s fuel).2.2 = SKey s := by
   intro fuel
   induction fuel with
   | zero => intro c e s; exact sk_notPorted _ _
   | succ n ih =>
     intro c e s
-    unfold elimLoop
+    unfold elimLoopG
     split
     · rfl
     split
@@ -967,7 +967,7 @@ theorem elimLoop_sk (limit : UInt64) : ∀ (fuel : Nat) (c : Bool) (e : Nat) (s 
     split
     · rfl
     have h1 := eliminateVariable_sk ({ s with schedule := h } : Solver) idx
-    generalize ({ s with schedule := h } : Solver).eliminateVariable idx = R at h1 ⊢
+    generalize ({ s with schedule := h } : Solver).eliminateVariableG idx = R at h1 ⊢
     obtain ⟨r, t2⟩ := R
     dsimp only at h1 ⊢
     split
@@ -986,24 +986,24 @@ theorem rndPre_sk (fw : Bool) (s : Solver) : RPS s (rndPre fw s) := by
   split
   · dsimp only
     have h1 := forwardSubsumeDuringElimination_sk s
-    generalize s.forwardSubsumeDuringElimination = R at h1 ⊢
+    generalize s.forwardSubsumeDuringEliminationG = R at h1 ⊢
     obtain ⟨complete, s1⟩ := R
     dsimp only at h1 ⊢
     split
     · exact h1
     · split
-      · show SKey (flushUnitsWhileConnected _) = _
+      · show SKey (flushUnitsWhileConnectedG _) = _
         rw [flushUnitsWhileConnected_sk, sk_propagate, connectIrredundantLargeClauses_sk, flushLargeConnected_sk]
         exact h1
-      · show SKey (flushUnitsWhileConnected _) = _
+      · show SKey (flushUnitsWhileConnectedG _) = _
         rw [flushUnitsWhileConnected_sk, sk_propagate, connectIrredundantLargeClauses_sk, flushLargeConnected_sk]
         exact h1
   · exact connectIrredundantLargeClauses_sk s
 
 theorem elimRounds_sk (limit : UInt64) (fw : Bool) (rounds : UInt32) : ∀ (round : UInt32) (s : Solver),
-    SKey (elimRounds limit fw rounds round s) = SKey s := by
+    SKey (elimRoundsG limit fw rounds round s) = SKey s := by
   suffices H : ∀ n (round : UInt32), (rounds - (round + 1)).toNat = n → ∀ s : Solver,
-      SKey (elimRounds limit fw rounds round s) = SKey s from fun round s => H _ round rfl s
+      SKey (elimRoundsG limit fw rounds round s) = SKey s from fun round s => H _ round rfl s
   intro n
   induction n using Nat.strongRecOn with
   | _ n ih =>
@@ -1020,7 +1020,7 @@ theorem elimRounds_sk (limit : UInt64) (fw : Bool) (rounds : UInt32) : ∀ (roun
       have h2 := scheduleVariables_sk s1
       generalize s1.scheduleVariables = s2 at h2 ⊢
       have h3 := elimLoop_sk limit (elimFuel s2) c 0 s2
-      generalize elimLoop limit c 0 s2 (elimFuel s2) = R at h3 ⊢
+      generalize elimLoopG limit c 0 s2 (elimFuel s2) = R at h3 ⊢
       obtain ⟨c2, e2, u⟩ := R
       dsimp only at h3 ⊢
       have h4 : SKey (if !u.inconsistent then u.flushLargeConnected.denseCollect else u) = SKey s := by
@@ -1034,12 +1034,12 @@ theorem elimRounds_sk (limit : UInt64) (fw : Bool) (rounds : UInt32) : ∀ (roun
         | (rw [sk_schedule]; exact h4)
         | exact (ih _ (hn ▸ rounds_dec ‹_›) _ rfl _).trans (by rw [sk_schedule]; exact h4)
 
-theorem eliminateVariables_sk (s : Solver) : SKey s.eliminateVariables = SKey s := by
-  unfold eliminateVariables
+theorem eliminateVariables_sk (s : Solver) : SKey s.eliminateVariablesG = SKey s := by
+  unfold eliminateVariablesG
   generalize s.effortLimit s.stats.eliminate_resolutions s.options.eliminateeffort = limit
   dsimp only
   have h1 := elimRounds_sk limit (s.options.forward != 0) (UInt32.ofNat s.options.eliminaterounds) 0 s
-  generalize elimRounds limit (s.options.forward != 0) (UInt32.ofNat s.options.eliminaterounds) 0 s = s2 at h1 ⊢
+  generalize elimRoundsG limit (s.options.forward != 0) (UInt32.ofNat s.options.eliminaterounds) 0 s = s2 at h1 ⊢
   split
   · rw [sk_schedule]; exact h1
   split
@@ -1047,8 +1047,8 @@ theorem eliminateVariables_sk (s : Solver) : SKey s.eliminateVariables = SKey s 
   · rw [sk_foldl_list (fun s i => s.setVarFlag (UInt32.ofNat i) VarFlags.eliminate false) (fun _ _ => rfl),
       setNextEliminationBound_sk, sk_schedule]; exact h1
 
-theorem eliminateCore_sk (s : Solver) : SKey s.eliminateCore = SKey s := by
-  unfold eliminateCore
+theorem eliminateCore_sk (s : Solver) : SKey s.eliminateCoreG = SKey s := by
+  unfold eliminateCoreG
   have h1 := bpft_sk s
   generalize s.backtrackPropagateAndFlushTrail = t at h1 ⊢
   dsimp only

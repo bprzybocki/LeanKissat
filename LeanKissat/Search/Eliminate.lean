@@ -62,17 +62,35 @@ def weakenLoop (lit : Lit) (push : Bool) (ws : WVec) (p : Nat) (s : Solver) : So
   else s
 termination_by ws.size - p
 
+/-- The erased certificates of `eliminate_variable` (B34): `V s idx` at the start gives `W` for the
+  clauses of the eliminated literal, which gives the certificate of dense propagation at the flush
+  of `weaken_clauses`. -/
+structure VarHooks (K : Solver → Nat → Prop) (W : Solver → Lit → Prop) (V : Solver → UInt32 → Prop) : Prop where
+  dense : DenseHooks K
+  flush : ∀ (s : Solver) (lit : Lit), W s lit →
+    let s1 := weakenLoop lit true (s.watchesOf lit) 0 s
+    let s2 := s1.modifyWatches lit (fun _ => WVec.empty)
+    let optimize := s2.options.incremental == 0
+    let negWatches := s2.watchesOf (NOT lit)
+    let s3 := weakenLoop (NOT lit) (!optimize) negWatches 0 s2
+    let s4 := if optimize && negWatches.size != 0 then s3.weakenUnit (NOT lit) else s3
+    KAt K (s4.modifyWatches (NOT lit) (fun _ => WVec.empty))
+  weak : ∀ (s : Solver) (idx : UInt32) (lit : Lit) (res : Array Lit) (t : Solver), V s idx →
+    (s.setVarFlag idx VarFlags.eliminate false).generateResolvents idx = (some (lit, res), t) →
+    (!(t.connectResolvents res).inconsistent) = true → W (t.connectResolvents res) lit
+
 /-- Port of `weaken_clauses` (eliminate.c). -/
-def weakenClauses (s : Solver) (lit : Lit) : Solver :=
+def weakenClauses {K : Solver → Nat → Prop} {W : Solver → Lit → Prop} {V : Solver → UInt32 → Prop}
+    (hk : VarHooks K W V) (s0 : Solver) (lit : Lit) (hs : W s0 lit) : Solver :=
   let notLit := NOT lit
-  let s := weakenLoop lit true (s.watchesOf lit) 0 s
+  let s := weakenLoop lit true (s0.watchesOf lit) 0 s0
   let s := s.modifyWatches lit (fun _ => WVec.empty)
   let optimize := s.options.incremental == 0
   let negWatches := s.watchesOf notLit
   let s := weakenLoop notLit (!optimize) negWatches 0 s
   let s := if optimize && negWatches.size != 0 then s.weakenUnit notLit else s
   let s := s.modifyWatches notLit (fun _ => WVec.empty)
-  s.flushUnitsWhileConnected
+  s.flushUnitsWhileConnected hk.dense (hk.flush s0 lit hs)
 
 /-! ### Rounds -/
 
@@ -103,13 +121,14 @@ def setNextEliminationBound (s : Solver) (complete : Bool) : Solver :=
   f &&& VarFlags.active != 0 && f &&& VarFlags.eliminate != 0
 
 /-- Port of `eliminate_variable` (eliminate.c). -/
-def eliminateVariable (s : Solver) (idx : UInt32) : Bool × Solver :=
-  let s := s.setVarFlag idx VarFlags.eliminate false
-  match s.generateResolvents idx with
+def eliminateVariable {K : Solver → Nat → Prop} {W : Solver → Lit → Prop} {V : Solver → UInt32 → Prop}
+    (hk : VarHooks K W V) (s0 : Solver) (idx : UInt32) (hs : V s0 idx) : Bool × Solver :=
+  let s := s0.setVarFlag idx VarFlags.eliminate false
+  match hg : s.generateResolvents idx with
   | (none, s) => (false, s)
   | (some (lit, res), s) =>
     let s := s.connectResolvents res
-    let s := if !s.inconsistent then s.weakenClauses lit else s
+    let s := if hc : !s.inconsistent then s.weakenClauses hk lit (hk.weak s0 idx lit res _ hs hg hc) else s
     let s := INC! s eliminated
     (true, s.markEliminatedVariable idx)
 
@@ -123,24 +142,56 @@ def scheduleVariables (s : Solver) : Solver :=
     else if f &&& VarFlags.eliminate == 0 then s
     else s.updateAfterRemovingVariable idx) s
 
+/-- The erased certificates of the elimination loop (B34): the loop invariant `Lp` gives `V` for
+  the eliminated variable and the certificate of dense propagation at the flush after it, and is
+  kept by the steps. -/
+structure LoopHooks (K : Solver → Nat → Prop) (W : Solver → Lit → Prop) (V : Solver → UInt32 → Prop)
+    (Lp : Solver → Prop) : Prop where
+  var : VarHooks K W V
+  sched : ∀ (s : Solver) (h : Heap), Lp s → Lp { s with schedule := h }
+  v : ∀ (s : Solver) (idx : UInt32), Lp s → ¬ s.inconsistent = true → s.canEliminateVariable idx = true → V s idx
+  flush : ∀ (s : Solver) (idx : UInt32) (h : Lp s) (hi : ¬ s.inconsistent = true) (hc : s.canEliminateVariable idx = true),
+    ¬ (s.eliminateVariable var idx (v s idx h hi hc)).2.inconsistent = true →
+    KAt K (s.eliminateVariable var idx (v s idx h hi hc)).2
+  next : ∀ (s : Solver) (idx : UInt32) (h : Lp s) (hi : ¬ s.inconsistent = true) (hc : s.canEliminateVariable idx = true)
+    (hi2 : ¬ (s.eliminateVariable var idx (v s idx h hi hc)).2.inconsistent = true),
+    Lp ((s.eliminateVariable var idx (v s idx h hi hc)).2.flushUnitsWhileConnected var.dense (flush s idx h hi hc hi2))
+
+theorem bool_of_not_not {b : Bool} (h : ¬ (!b) = true) : b = true := by cases b <;> simp_all
+
+theorem not_left_of_or {a b : Bool} (h : ¬ (a || b) = true) : ¬ a = true := fun e => h (by rw [e]; rfl)
+
+/-- The body of the elimination loop of a round of `eliminate_variables` (eliminate.c), with the
+  rest of the loop `loop` (inlined into `elimLoop`). -/
+@[inline] def elimLoopStep {K : Solver → Nat → Prop} {W : Solver → Lit → Prop} {V : Solver → UInt32 → Prop}
+    {Lp : Solver → Prop} (hk : LoopHooks K W V Lp) (limit : UInt64) (complete : Bool) (eliminated : Nat)
+    (s : Solver) (hs : Lp s) (loop : Bool → Nat → (t : Solver) → Lp t → Bool × Nat × Solver) : Bool × Nat × Solver :=
+  if h1 : s.inconsistent || s.schedule.isEmpty then (complete, eliminated, s)
+  else if s.terminationFlagged then (false, eliminated, s) else
+  let (idx, h) := s.schedule.popMax
+  let s := { s with schedule := h }
+  have hs : Lp s := hk.sched _ h hs
+  have hi : ¬ s.inconsistent = true := not_left_of_or h1
+  if hce : !s.canEliminateVariable idx then loop complete eliminated s hs
+  else if s.stats.eliminate_resolutions > limit then (false, eliminated, s) else
+  have hce : s.canEliminateVariable idx = true := bool_of_not_not hce
+  let R := s.eliminateVariable hk.var idx (hk.v s idx hs hi hce)
+  let s' := R.2
+  let eliminated := if R.1 then eliminated + 1 else eliminated
+  if hi2 : s'.inconsistent then (complete, eliminated, s') else
+  loop complete eliminated (s'.flushUnitsWhileConnected hk.var.dense (hk.flush s idx hs hi hce hi2))
+    (hk.next s idx hs hi hce hi2)
+
 /-- The elimination loop of a round of `eliminate_variables` (eliminate.c): whether the round is
   still complete and the number of eliminated variables.
   -- FUEL: every iteration pops a variable from the schedule, and a variable is only pushed again
   after a clause with it was removed (at most once per clause literal), so the size of the
   arena, the watches and the number of variables bound the number of iterations. -/
-def elimLoop (limit : UInt64) (complete : Bool) (eliminated : Nat) (s : Solver) : Nat → Bool × Nat × Solver
+def elimLoop {K : Solver → Nat → Prop} {W : Solver → Lit → Prop} {V : Solver → UInt32 → Prop} {Lp : Solver → Prop}
+    (hk : LoopHooks K W V Lp) (limit : UInt64) (complete : Bool) (eliminated : Nat) (s : Solver) (hs : Lp s) :
+    Nat → Bool × Nat × Solver
   | 0 => (complete, eliminated, { s with notPorted := true })
-  | fuel + 1 =>
-    if s.inconsistent || s.schedule.isEmpty then (complete, eliminated, s)
-    else if s.terminationFlagged then (false, eliminated, s) else
-    let (idx, h) := s.schedule.popMax
-    let s := { s with schedule := h }
-    if !s.canEliminateVariable idx then elimLoop limit complete eliminated s fuel
-    else if s.stats.eliminate_resolutions > limit then (false, eliminated, s) else
-    let (r, s) := s.eliminateVariable idx
-    let eliminated := if r then eliminated + 1 else eliminated
-    if s.inconsistent then (complete, eliminated, s) else
-    elimLoop limit complete eliminated s.flushUnitsWhileConnected fuel
+  | fuel + 1 => elimLoopStep hk limit complete eliminated s hs (fun c e t ht => elimLoop hk limit c e t ht fuel)
 
 /-- The fuel of `elimLoop`: an upper bound on the number of pushes on the schedule. -/
 def elimFuel (s : Solver) : Nat :=
@@ -148,37 +199,74 @@ def elimFuel (s : Solver) : Nat :=
   4 * (s.arena.words.size + occs + s.vars.toNat + 1) * (s.options.eliminateclslim + 2) *
     (s.options.eliminateocclim + s.bounds.eliminateAdditionalClauses.toNat + 2)
 
+/-- The erased certificates of the rounds of `eliminate_variables` (B34): the round invariant `R`
+  gives `F` for forward subsumption, the certificate of dense propagation at the flush after it,
+  the invariant `Lp` of the elimination loop, and is restored after the loop. -/
+structure RoundHooks (K : Solver → Nat → Prop) (C : Solver → Ref → Prop) (L : Array Ref → Nat → Nat → Solver → Prop)
+    (A D F : Solver → Prop) (W : Solver → Lit → Prop) (V : Solver → UInt32 → Prop) (Lp R : Solver → Prop) : Prop where
+  fsde : FsdeHooks K C L A D F
+  loop : LoopHooks K W V Lp
+  f : ∀ (s : Solver), R s → F s
+  fflush : ∀ (s : Solver) (h : R s),
+    let t := (s.forwardSubsumeDuringElimination fsde (f s h)).2
+    ¬ t.inconsistent = true →
+    KAt K { t.flushLargeConnected.connectIrredundantLargeClauses with propagate := s.propagate }
+  fstart : ∀ (s : Solver) (h : R s) (hi : ¬ (s.forwardSubsumeDuringElimination fsde (f s h)).2.inconsistent = true),
+    let t := (s.forwardSubsumeDuringElimination fsde (f s h)).2
+    let u := ({ t.flushLargeConnected.connectIrredundantLargeClauses with propagate := s.propagate } : Solver).flushUnitsWhileConnected
+      loop.var.dense (fflush s h hi)
+    ¬ u.inconsistent = true → Lp u.scheduleVariables
+  nstart : ∀ (s : Solver), R s → Lp s.connectIrredundantLargeClauses.scheduleVariables
+  next : ∀ (limit : UInt64) (c0 : Bool) (t : Solver) (h : Lp t),
+    let u := (elimLoop loop limit c0 0 t h (elimFuel t)).2.2
+    ¬ (if !u.inconsistent then u.flushLargeConnected.denseCollect else u).inconsistent = true →
+    R { (if !u.inconsistent then u.flushLargeConnected.denseCollect else u) with
+      schedule := (if !u.inconsistent then u.flushLargeConnected.denseCollect else u).schedule.release }
+
+/-- The start of a round of `eliminate_variables` (eliminate.c), up to the scheduling: `.inl` is
+  the inconsistent state after forward subsumption, `.inr` carries the certificate of the
+  elimination loop (erased). -/
+@[inline] def elimRoundStart {K : Solver → Nat → Prop} {C : Solver → Ref → Prop}
+    {L : Array Ref → Nat → Nat → Solver → Prop} {A D F : Solver → Prop} {W : Solver → Lit → Prop}
+    {V : Solver → UInt32 → Prop} {Lp R : Solver → Prop} (hk : RoundHooks K C L A D F W V Lp R) (forward : Bool)
+    (s : Solver) (hs : R s) : Solver ⊕ { p : Bool × Solver // Lp p.2.scheduleVariables } :=
+  if forward then
+    let propagate := s.propagate
+    let q := s.forwardSubsumeDuringElimination hk.fsde (hk.f s hs)
+    let complete := q.1
+    let t := q.2
+    if hi : t.inconsistent then .inl t else
+    let t := t.flushLargeConnected
+    let t := t.connectIrredundantLargeClauses
+    let t := { t with propagate := propagate }
+    let t := t.flushUnitsWhileConnected hk.loop.var.dense (hk.fflush s hs hi)
+    if hi2 : t.inconsistent then .inl t else .inr ⟨(complete, t), hk.fstart s hs hi hi2⟩
+  else .inr ⟨(true, s.connectIrredundantLargeClauses), hk.nstart s hs⟩
+
 /-- The rounds of `eliminate_variables` (eliminate.c) after round `round` (C: `int round`, at most
   `rounds`). `rounds` is `GET_OPTION (eliminaterounds)`, read once (the options do not change during
   elimination). The test `round == GET_OPTION (eliminaterounds)` bounds the rounds. -/
-def elimRounds (limit : UInt64) (forward : Bool) (rounds round : UInt32) (s : Solver) : Solver :=
+def elimRounds {K : Solver → Nat → Prop} {C : Solver → Ref → Prop} {L : Array Ref → Nat → Nat → Solver → Prop}
+    {A D F : Solver → Prop} {W : Solver → Lit → Prop} {V : Solver → UInt32 → Prop} {Lp R : Solver → Prop}
+    (hk : RoundHooks K C L A D F W V Lp R) (limit : UInt64) (forward : Bool) (rounds round : UInt32) (s : Solver)
+    (hs : R s) : Solver :=
   -- `round + 1` is the current round (C: `round++`)
-  -- `.inl`: the inconsistent state after forward subsumption
-  let r : Solver ⊕ (Bool × Solver) :=
-    if forward then
-      let propagate := s.propagate
-      let (complete, s) := s.forwardSubsumeDuringElimination
-      if s.inconsistent then .inl s else
-      let s := s.flushLargeConnected
-      let s := s.connectIrredundantLargeClauses
-      let s := { s with propagate := propagate }
-      let s := s.flushUnitsWhileConnected
-      if s.inconsistent then .inl s else .inr (complete, s)
-    else .inr (true, s.connectIrredundantLargeClauses)
-  match r with
+  match elimRoundStart hk forward s hs with
   | .inl s => s
-  | .inr (complete, s) =>
+  | .inr ⟨(complete, s), hl⟩ =>
     let s := s.scheduleVariables
-    let (complete, eliminated, s) := elimLoop limit complete 0 s (elimFuel s)
-    let complete := if eliminated != 0 then false else complete
+    let q := elimLoop hk.loop limit complete 0 s hl (elimFuel s)
+    let eliminated := q.2.1
+    let s := q.2.2
+    let complete := if eliminated != 0 then false else q.1
     let s := if !s.inconsistent then s.flushLargeConnected.denseCollect else s
-    if s.inconsistent then s else
+    if hi : s.inconsistent then s else
     let s := { s with schedule := s.schedule.release }
     if complete then s
     else if h : round + 1 == rounds then s
     else if s.stats.eliminate_resolutions > limit then s
     else if s.terminationFlagged then s
-    else elimRounds limit forward rounds (round + 1) s
+    else elimRounds hk limit forward rounds (round + 1) s (hk.next limit _ _ hl hi)
 termination_by (rounds - (round + 1)).toNat
 decreasing_by
   have h' : (round + 1).toNat ≠ rounds.toNat := fun e => h (by simp [UInt32.toNat_inj.mp e])
@@ -187,9 +275,11 @@ decreasing_by
   omega
 
 /-- Port of `eliminate_variables` (eliminate.c). -/
-def eliminateVariables (s : Solver) : Solver :=
+def eliminateVariables {K : Solver → Nat → Prop} {C : Solver → Ref → Prop} {L : Array Ref → Nat → Nat → Solver → Prop}
+    {A D F : Solver → Prop} {W : Solver → Lit → Prop} {V : Solver → UInt32 → Prop} {Lp R : Solver → Prop}
+    (hk : RoundHooks K C L A D F W V Lp R) (s : Solver) (hs : R s) : Solver :=
   let limit := s.effortLimit s.stats.eliminate_resolutions s.options.eliminateeffort
-  let s := elimRounds limit (s.options.forward != 0) (UInt32.ofNat s.options.eliminaterounds) 0 s
+  let s := elimRounds hk limit (s.options.forward != 0) (UInt32.ofNat s.options.eliminaterounds) 0 s hs
   let remain := s.schedule.sizeHeap
   let s := { s with schedule := s.schedule.release }
   if s.inconsistent then s else
@@ -209,29 +299,44 @@ def updateEliminateLimit (s : Solver) : Solver :=
   let (lim, s) := s.conflictsPlus delta
   { s with limits := { s.limits with eliminateConflicts := lim } }
 
+/-- The erased certificates of `kissat_eliminate` (B34): `Pe` at the start gives `Pc` for
+  `eliminate`, which gives the round invariant `R` in dense mode. -/
+structure ElimHooks (K : Solver → Nat → Prop) (C : Solver → Ref → Prop) (L : Array Ref → Nat → Nat → Solver → Prop)
+    (A D F : Solver → Prop) (W : Solver → Lit → Prop) (V : Solver → UInt32 → Prop) (Lp R Pc Pe : Solver → Prop) :
+    Prop where
+  round : RoundHooks K C L A D F W V Lp R
+  core : ∀ (s : Solver), Pc s → ¬ s.backtrackPropagateAndFlushTrail.notPorted = true →
+    R { s.backtrackPropagateAndFlushTrail.flushLargeWatches with watching := false }
+  elim : ∀ (s : Solver), Pe s → ¬ (s.options.extract != 0 && s.options.definitions != 0) = true →
+    Pc (INC! s eliminations)
+
 /-- Port of `eliminate` (eliminate.c). -/
-def eliminateCore (s : Solver) : Solver :=
-  let s := s.backtrackPropagateAndFlushTrail
+def eliminateCore {K : Solver → Nat → Prop} {C : Solver → Ref → Prop} {L : Array Ref → Nat → Nat → Solver → Prop}
+    {A D F : Solver → Prop} {W : Solver → Lit → Prop} {V : Solver → UInt32 → Prop} {Lp R Pc Pe : Solver → Prop}
+    (hk : ElimHooks K C L A D F W V Lp R Pc Pe) (s0 : Solver) (hs : Pc s0) : Solver :=
+  let s := s0.backtrackPropagateAndFlushTrail
   -- C asserts `!solver->inconsistent`: a conflict of this propagation (impossible in C) stops the
   -- port (`notPorted`), as after the same call in `reduce`
-  if s.notPorted then s else
+  if hn : s.notPorted then s else
   -- `kissat_enter_dense_mode (solver, 0)`
   let s := s.flushLargeWatches
   let s := { s with watching := false }
-  let s := s.eliminateVariables
+  let s := s.eliminateVariables hk.round (hk.core s0 hs hn)
   s.resumeSparseModeElim
 
 /-- Port of `kissat_eliminate` (eliminate.c). -/
-def eliminate (s : Solver) : UInt32 × Solver :=
+def eliminate {K : Solver → Nat → Prop} {C : Solver → Ref → Prop} {L : Array Ref → Nat → Nat → Solver → Prop}
+    {A D F : Solver → Prop} {W : Solver → Lit → Prop} {V : Solver → UInt32 → Prop} {Lp R Pc Pe : Solver → Prop}
+    (hk : ElimHooks K C L A D F W V Lp R Pc Pe) (s : Solver) (hs : Pe s) : UInt32 × Solver :=
   -- general definitions need `kitten`, which is not ported
-  if s.options.extract != 0 && s.options.definitions != 0 then (0, { s with notPorted := true }) else
-  let s := INC! s eliminations
-  let s := s.eliminateCore
-  let s := s.classify
-  let s := s.updateEliminateLimit
-  let s := { s with last := { s.last with ticksEliminate := s.stats.search_ticks } }
+  if hx : s.options.extract != 0 && s.options.definitions != 0 then (0, { s with notPorted := true }) else
+  let s' := INC! s eliminations
+  let s' := s'.eliminateCore hk (hk.elim s hs hx)
+  let s' := s'.classify
+  let s' := s'.updateEliminateLimit
+  let s' := { s' with last := { s'.last with ticksEliminate := s'.stats.search_ticks } }
   -- after a failed check the result is `unknown`
-  (if s.inconsistent && !s.notPorted then 20 else 0, s)
+  (if s'.inconsistent && !s'.notPorted then 20 else 0, s')
 
 end Solver
 end LeanKissat

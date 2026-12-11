@@ -73,10 +73,11 @@ def rpTail (s : Solver) (isBest : Bool) : Solver := Id.run do
   if isBest then s := { s with bestAssigned := 0 }
   return s
 
-theorem resetPhases_eq (hk : WarmKeep) (s : Solver) (hs : s.stable = true) : s.resetPhases hk hs =
+theorem resetPhases_eq {K W : Solver → Prop} (hk : WarmHooks K W) (s : Solver) (hs : s.stable = true) (hW : W s) :
+    s.resetPhases hk hs hW =
     if ((s.stats.rephased - 1) % 6 == 0 || (s.stats.rephased - 1) % 6 == 3) = true then rpTail s.rephaseBest true
     else if ((s.stats.rephased - 1) % 6 == 1 || (s.stats.rephased - 1) % 6 == 4) = true then
-      rpTail (s.walk hk hs) false
+      rpTail (s.walk hk hs hW) false
     else if ((s.stats.rephased - 1) % 6 == 2) = true then rpTail (s.rephaseConstant s.initialPhaseValue.neg) false
     else rpTail (s.rephaseConstant s.initialPhaseValue) false := by
   unfold resetPhases rpTail
@@ -147,16 +148,19 @@ theorem bpft_incons {Φ : (Nat → Bool) → Prop} {s : Solver} (hS : SearchInv 
   · exact Or.inr rfl
 
 /-- The specification of the walking phase used by rephasing. -/
-def WalkOK (Φ : (Nat → Bool) → Prop) (hk : WarmKeep) : Prop :=
-  ∀ t (hs : t.stable = true), SearchInv Φ t → t.inconsistent = false → t.level = 0 → t.trailL = [] →
+def WalkOK (Φ : (Nat → Bool) → Prop) {K W : Solver → Prop} (hk : WarmHooks K W) : Prop :=
+  ∀ t (hs : t.stable = true) (hW : W t), SearchInv Φ t → t.inconsistent = false → t.level = 0 → t.trailL = [] →
     t.propagate = 0 →
-    Flagged (t.walk hk hs) ∨ (SearchInv Φ (t.walk hk hs) ∧ IMono t (t.walk hk hs) ∧ (t.walk hk hs).inconsistent = false)
+    Flagged (t.walk hk hs hW) ∨ (SearchInv Φ (t.walk hk hs hW) ∧ IMono t (t.walk hk hs hW) ∧
+      (t.walk hk hs hW).inconsistent = false)
 
 /-- Rephasing keeps the search invariants, given the walking phase does. -/
-theorem rephase_ok {Φ : (Nat → Bool) → Prop} (hk : RephaseHooks) (hW : WalkOK Φ hk.warm)
-    (hWN : ∀ (t : Solver) (hs : t.stable = true), t.notPorted = true → (t.walk hk.warm hs).notPorted = true) :
-    ∀ (s : Solver) (hs : s.stable = true), ProcAt Φ s (s.rephase hk hs) rephasing := by
-  intro s hs h hc0 hp hu0 _
+theorem rephase_ok {Φ : (Nat → Bool) → Prop} {I K W : Solver → Prop} (hk : RephaseHooks I K W)
+    (hW : WalkOK Φ hk.warm)
+    (hWN : ∀ (t : Solver) (hs : t.stable = true) (hW : W t), t.notPorted = true →
+      (t.walk hk.warm hs hW).notPorted = true) :
+    ∀ (s : Solver) (hs : s.stable = true) (hI : I s), ProcAt Φ s (s.rephase hk hs hI) rephasing := by
+  intro s hs hI h hc0 hp hu0 _
   have key : ∀ (v : Solver), (Flagged v ∨ (SearchInv Φ v ∧ IMono s v ∧ v.inconsistent = false)) → ∀ b,
       Flagged (rpTail v b) ∨ (SearchInv Φ (rpTail v b) ∧ IMono s (rpTail v b) ∧
         (rpTail v b).inconsistent = false) := by
@@ -174,11 +178,11 @@ theorem rephase_ok {Φ : (Nat → Bool) → Prop} (hk : RephaseHooks) (hW : Walk
     rcases hv with hf | ⟨h1, h2, h3⟩
     · exact Or.inl hf
     · exact Or.inr ⟨searchInv_phase v p h1, h2.trans (IMono.of (irrMono_phase v p) rfl), h3⟩
-  have main : ∀ (u : Solver) (hsu : u.stable = true), (u.notPorted = true ∨ (SearchInv Φ u ∧ IMono s u ∧
-      u.level = 0 ∧ u.trailL = [] ∧ u.propagate = 0 ∧ u.inconsistent = false)) →
-      Flagged (u.resetPhases hk.warm hsu) ∨ (SearchInv Φ (u.resetPhases hk.warm hsu) ∧
-        IMono s (u.resetPhases hk.warm hsu) ∧ (u.resetPhases hk.warm hsu).inconsistent = false) := by
-    intro u hsu hu
+  have main : ∀ (u : Solver) (hsu : u.stable = true) (hWu : W u), (u.notPorted = true ∨ (SearchInv Φ u ∧
+      IMono s u ∧ u.level = 0 ∧ u.trailL = [] ∧ u.propagate = 0 ∧ u.inconsistent = false)) →
+      Flagged (u.resetPhases hk.warm hsu hWu) ∨ (SearchInv Φ (u.resetPhases hk.warm hsu hWu) ∧
+        IMono s (u.resetPhases hk.warm hsu hWu) ∧ (u.resetPhases hk.warm hsu hWu).inconsistent = false) := by
+    intro u hsu hWu hu
     rw [resetPhases_eq]
     have hu' : Flagged u ∨ (SearchInv Φ u ∧ IMono s u ∧ u.inconsistent = false) := by
       rcases hu with hf | ⟨h1, h2, _, _, _, h6⟩
@@ -191,8 +195,8 @@ theorem rephase_ok {Φ : (Nat → Bool) → Prop} (hk : RephaseHooks) (hW : Walk
     · split
       · apply key
         rcases hu with hf | ⟨h1, h2, h3, h4, h5, h6⟩
-        · exact Or.inl (Or.inr (Or.inr (hWN u hsu hf)))
-        · rcases hW u hsu h1 h6 h3 h4 h5 with hf | ⟨k1, k2, k3⟩
+        · exact Or.inl (Or.inr (Or.inr (hWN u hsu hWu hf)))
+        · rcases hW u hsu hWu h1 h6 h3 h4 h5 with hf | ⟨k1, k2, k3⟩
           · exact Or.inl hf
           · exact Or.inr ⟨k1, h2.trans k2, k3⟩
       · split

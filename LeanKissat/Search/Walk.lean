@@ -592,9 +592,10 @@ def walking (s : Solver) : Bool :=
   else s.binirrClauses ≤ MAX_WALK_REF
 
 /-- Port of `kissat_walk` (walk.c). -/
-def walk (hk : WarmKeep) (s : Solver) (hs : s.stable = true) : Solver :=
+def walk {K W : Solver → Prop} (hk : WarmHooks K W) (s : Solver) (hs : s.stable = true) (hW : W s) :
+    Solver :=
   if !s.walking then s else
-  let s := if s.options.warmup != 0 then s.warmup hk hs else s
+  let s := if s.options.warmup != 0 then s.warmup hk hs hW else s
   s.walkingPhase
 
 end Solver

@@ -8,7 +8,7 @@ import LeanKissat.Proofs.ProbeSpec
 # The erased hypotheses of the search procedures
 
 The decision heuristics, the warm-up and rephasing take erased hypotheses (`DecPre`,
-`WarmKeep`, `RephaseHooks`) instead of runtime checks or fuel. They are proved here for the
+`WarmHooks`, `RephaseHooks`) instead of runtime checks or fuel. They are proved here for the
 states of the search loop (`LoopInv`), which gives the procedures of `kissat_search`
 (`procedures`).
 * `RandomPre`: an active unassigned variable exists (`ActF`, C's `solver->unassigned`), and
@@ -48,17 +48,18 @@ theorem propagateLiteral_wk (s : Solver) (ig : Option Ref) (b : Bool) (lit : Lit
   dsimp only
   exact propLoop_wk _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
 
-theorem propagateBeyondLoop_wk (bound : Nat) : ∀ (s : Solver) (i : Nat),
-    WKey (propagateBeyondLoop bound s i).1 = WKey s := by
-  intro s i
-  fun_induction propagateBeyondLoop bound s i with
-  | case1 s i h lit s' res hp ih => rw [ih, ← propagateLiteral_wk s none true lit, hp]
-  | case2 s i h => rfl
+theorem propagateBeyondLoop_wk {K : Solver → Prop} (hb : BeyondHooks K) : ∀ (s : Solver) (hs : K s) (i : Nat),
+    WKey (propagateBeyondLoop hb s hs i).1 = WKey s := by
+  intro s hs i
+  fun_induction propagateBeyondLoop hb s hs i with
+  | case1 s hs i h lit ih => rw [ih, propagateLiteral_wk s none true lit]
+  | case2 s hs i h => rfl
 
-theorem propagateBeyondConflicts_wk (s : Solver) : WKey s.propagateBeyondConflicts = WKey s := by
+theorem propagateBeyondConflicts_wk {K : Solver → Prop} (hb : BeyondHooks K) (s : Solver) (hs : K s) :
+    WKey (s.propagateBeyondConflicts hb hs) = WKey s := by
   unfold propagateBeyondConflicts
   dsimp only
-  exact propagateBeyondLoop_wk _ _ _
+  exact propagateBeyondLoop_wk hb _ _ _
 
 theorem conflictsPlus_wk (s : Solver) (d : UInt64) : WKey (s.conflictsPlus d).2 = WKey s := by
   unfold conflictsPlus; dsimp only; split <;> rfl
@@ -101,13 +102,12 @@ theorem decide_wk (s : Solver) (h : DecPre s) : WKey (s.decide h) = WKey s := by
   unfold decideOn
   dsimp only; unfold assignDecision; rw [assign_wk]; exact h1
 
-theorem warmKeep : WarmKeep := fun s h => by
-  have e := (propagateBeyondConflicts_wk (s.decide h)).trans (decide_wk s h)
+theorem warmKeep {K : Solver → Prop} (hb : BeyondHooks K) (s : Solver) (h : DecPre s) (c : K (s.decide h)) :
+    ((s.decide h).propagateBeyondConflicts hb c).warming = s.warming ∧
+    ((s.decide h).propagateBeyondConflicts hb c).stable = s.stable := by
+  have e := (propagateBeyondConflicts_wk hb (s.decide h) c).trans (decide_wk s h)
   simp only [WKey, Prod.mk.injEq] at e
   exact e
-
-/-- The hooks of `kissat_rephase`. -/
-theorem rephaseHooks : RephaseHooks := ⟨warmKeep, fun s => (TKey.fields (bpft_tk s)).2.1⟩
 
 /-! ### `DecPre` on the states of the search loop -/
 
@@ -296,6 +296,217 @@ theorem reorderPreStep (s : Solver) (h : StepInv s) : ReorderAt s := reorderPreL
 theorem probePreStep (s : Solver) (h : StepInv s) : J0I s.probeStart := by
   obtain ⟨⟨⟨Φ, hS⟩, hi, _⟩, hp, hu⟩ := h
   exact j0_probeStart hS hi hp hu
+
+/-! ### The warm-up hooks
+
+The warm-up runs on the state after `kissat_backtrack_propagate_and_flush_trail`, which may have
+found a conflict (the `notPorted` path; C asserts none). Its states keep `SInv` with the watch
+invariant at pointer `0` (`WarmW`). After a decision taken with the propagation pointer behind
+the end of the trail, `SInv` holds for the state with the pointer at the end of the trail
+(`BeyK`), which caps the trail by `vars` during the propagation beyond conflicts. -/
+
+theorem propLoop_vars (ignore : Option Ref) (beyond probing jump : Bool) (level : UInt32) (notLit : Lit) :
+    ∀ (ws : WVec) (p q : Nat) (a : Asg) (arena : Arena) (delayed : U32Vec) (s : Solver) (ticks : UInt64)
+      (res : Option CRef),
+    (propLoop ignore beyond probing jump level notLit ws p q a arena delayed s ticks res).s.vars = s.vars := by
+  intro ws p q a arena delayed s ticks res
+  fun_induction propLoop ignore beyond probing jump level notLit ws p q a arena delayed s ticks res
+  all_goals first
+    | rfl
+    | (rename_i ih; rw [ih]; done)
+    | (rename_i ih; rw [ih]; rfl)
+    | (rename_i ih; rw [ih]; dsimp (config := {zetaDelta := true}) only; split <;> simp only [markFixedLiteral_vars])
+
+theorem propagateLiteral_vars (s : Solver) (ig : Option Ref) (b : Bool) (lit : Lit) :
+    (s.propagateLiteral ig b lit).1.vars = s.vars := by
+  unfold propagateLiteral
+  dsimp only
+  exact propLoop_vars _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+/-- The invariant of the propagation beyond conflicts. -/
+def BeyK (s : Solver) : Prop :=
+  ∃ Φ, SInv Φ { s with propagate := s.trailL.length } ∧ ∀ c, s.InDB c → s.InvSAt 0 c
+
+/-- The invariant of the warm-up loop. -/
+def WarmW (s : Solver) : Prop :=
+  ∃ Φ, SInv Φ s ∧ (∀ c, s.InDB c → s.InvSAt 0 c) ∧ ActInv s
+
+theorem WarmW.sfr {s t : Solver} (h : WarmW s) (hf : SFr t s) : WarmW t := by
+  obtain ⟨Φ, h1, h2, h3⟩ := h
+  exact ⟨Φ, hf.same.sinv h1, fun c hc => (hf.same.invSAt 0 c).mpr (h2 c ((hf.same.inDB c).mp hc)),
+    h3.of_dec hf.act hf.same.asg hf.same.vars hf.same.inDB hf.dec hf.fx hf.ukey⟩
+
+theorem beyondHooks : BeyondHooks BeyK where
+  cap := fun s ⟨_, h, _⟩ => by
+    have h1 : s.trailL.length ≤ s.vars.toNat := h.trail_le
+    have h2 := length_trailL s
+    omega
+  step := fun s i ⟨Φ, hS, hinv⟩ hi => by
+    obtain ⟨po, hs'⟩ := propLitB_step (s := { s with propagate := s.trailL.length }) hS hi hinv
+    have po' : PropOutB Φ { s with propagate := s.trailL.length } 0 (s.asg.trail.get! i)
+        (({ s with propagate := s.trailL.length } : Solver).propagateLiteral none true (s.asg.trail.get! i)).1
+        (({ s with propagate := s.trailL.length } : Solver).propagateLiteral none true (s.asg.trail.get! i)).2 := po
+    have hs'' : SInv Φ (({ s with propagate := s.trailL.length } : Solver).propagateLiteral none true
+        (s.asg.trail.get! i)).1 := hs'
+    rw [propagateLiteral_setProp] at po' hs''
+    refine ⟨Φ, hs''.setProp ?_ (Nat.le_refl _), fun c hc => po'.invC c hc⟩
+    obtain ⟨ext, hext⟩ := po'.trail
+    have hext' : (s.propagateLiteral none true (s.asg.trail.get! i)).1.trailL = s.trailL ++ ext := hext
+    show s.trailL.length ≤ _; rw [hext']; simp
+  vars := fun s lit => propagateLiteral_vars s none true lit
+  ticks := fun s ⟨Φ, hS, hinv⟩ =>
+    ⟨Φ, Same.sinv (t := { ({ s with ticks := 0 } : Solver) with propagate := s.trailL.length })
+      (s := { s with propagate := s.trailL.length })
+      ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ hS, fun c hc => hinv c hc⟩
+
+/-- A decision, possibly with the propagation pointer behind the end of the trail, keeps the
+  invariants of the state with the pointer at the end of the trail. -/
+theorem decideOn_beyond {Φ : (Nat → Bool) → Prop} {s W : Solver} (hs : SInv Φ s)
+    (hinv : ∀ c, s.InDB c → s.InvSAt 0 c) (hact : ActInv s) (hS : SFr W { s with level := s.level + 1 })
+    (idx : UInt32)
+    (hg : idx.toNat < s.vars.toNat ∧ s.asg.values.get! (LIT idx).toNat = 0 ∧
+      nvF s.flags s.asg idx.toNat = false) :
+    SInv Φ { W.decideOn idx with propagate := (W.decideOn idx).trailL.length } ∧
+    (∀ c, (W.decideOn idx).InDB c → (W.decideOn idx).InvSAt 0 c) ∧ ActInv (W.decideOn idx) ∧
+    (W.decideOn idx).propagate ≤ (W.decideOn idx).trailL.length := by
+  obtain ⟨hidx', hval', hg⟩ := hg
+  have hD : W.decideOn idx = (W.pushFrame (if W.decidePhase idx then LIT idx else NOT (LIT idx))).assign W.probing
+      W.level false (if W.decidePhase idx then LIT idx else NOT (LIT idx)) DECISION_REASON := rfl
+  rw [hD]
+  have ha : W.asg = s.asg := hS.same.asg
+  have hv : W.vars = s.vars := hS.same.vars
+  have hsmall := hs.ws.varsBound
+  have hvalid : ∀ b : Bool, s.ValidLit (if b then LIT idx else NOT (LIT idx)) := by
+    intro b; unfold ValidLit; cases b
+    · simp only [Bool.false_eq_true, ite_false]; rw [IDX_NOT, IDX_LIT_toNat _ (by omega)]; exact hidx'
+    · simp only [ite_true]; rw [IDX_LIT_toNat _ (by omega)]; exact hidx'
+  have hun := unassigned_of_value hs.core hval' (W.decidePhase idx)
+  have hs' : SInv Φ { s with propagate := s.trailL.length } := hs.setProp hs.levelOK.propLe (Nat.le_refl _)
+  generalize hL : (if W.decidePhase idx then LIT idx else NOT (LIT idx)) = L at hun ⊢
+  have hvL : s.ValidLit L := by rw [← hL]; exact hvalid _
+  obtain ⟨p1, p2, -⟩ := pushAssign_spec (s := { s with propagate := s.trailL.length })
+    (W := { W with propagate := s.trailL.length }) hs' (Nat.zero_le _) hinv rfl ha hS.same.arena hS.same.watches
+    hS.same.delayed hv hS.same.options rfl hS.same.frameTrail hS.same.level hS.same.frameDecision hvL hun W.probing
+    (hfu := hS.same.frameUsed) (hlvs := hS.same.levels)
+  have e : (({ W with propagate := s.trailL.length } : Solver).pushFrame L).assign W.probing
+      ({ W with propagate := s.trailL.length } : Solver).level false L DECISION_REASON =
+      { (W.pushFrame L).assign W.probing W.level false L DECISION_REASON with propagate := s.trailL.length } :=
+    assign_setProp (W.pushFrame L) s.trailL.length W.probing W.level false L DECISION_REASON
+  rw [e] at p1 p2
+  have hle : s.trailL.length ≤ ((W.pushFrame L).assign W.probing W.level false L DECISION_REASON).trailL.length :=
+    p1.levelOK.propLe
+  refine ⟨p1.setProp hle (Nat.le_refl _), fun c hc => p2 c hc, ?_, ?_⟩
+  · have hWf : actF W.flags = actF s.flags := hS.act
+    have hs1 : ActInv ({ s with level := s.level + 1 } : Solver) :=
+      ActInv.of_key (s := s) (actKey_eq rfl rfl rfl rfl rfl rfl rfl rfl (fun _ => Iff.rfl) rfl rfl) hact
+    have hW : ActInv W := hs1.of_dec hS.act hS.same.asg hS.same.vars hS.same.inDB hS.dec hS.fx hS.ukey
+    have hP : ActInv (W.pushFrame L) :=
+      ActInv.of_key (s := W) (actKey_eq rfl rfl rfl rfl rfl rfl rfl rfl (fun _ => Iff.rfl) rfl rfl) hW
+    have hIL : (IDX L).toNat = idx.toNat := by
+      rw [← hL]; split
+      · exact IDX_LIT_toNat _ (by omega)
+      · rw [IDX_NOT]; exact IDX_LIT_toNat _ (by omega)
+    have hPa : (W.pushFrame L).asg = s.asg := ha
+    have hPv : (W.pushFrame L).vars = s.vars := hv
+    have hN : nvF (W.pushFrame L).flags (W.pushFrame L).asg (IDX L).toNat = false := by
+      rw [hIL, hPa]
+      have := hg
+      unfold nvF at this ⊢
+      rw [show (W.pushFrame L).flags = W.flags from rfl, hWf]; exact this
+    exact hP.assign (core_congr hPa hPv hs.core) (by unfold ValidLit; rw [hPv]; exact hvL)
+      ⟨fun e => hun.1 (by unfold IsTrue at e ⊢; rw [hPa] at e; exact e),
+       fun e => hun.2 (by unfold IsFalse at e ⊢; rw [hPa] at e; exact e)⟩ hN _ _ _ _
+  · rw [assign_propagate]
+    show W.propagate ≤ _
+    rw [hS.same.propagate]
+    exact Nat.le_trans hs.levelOK.propLe hle
+
+theorem decide_beyond {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInv Φ s)
+    (hinv : ∀ c, s.InDB c → s.InvSAt 0 c) (hact : ActInv s) (hu : s.asg.unassigned ≠ 0) (hd : DecPre s) :
+    SInv Φ { s.decide hd with propagate := (s.decide hd).trailL.length } ∧
+    (∀ c, (s.decide hd).InDB c → (s.decide hd).InvSAt 0 c) ∧ ActInv (s.decide hd) ∧
+    (s.decide hd).propagate ≤ (s.decide hd).trailL.length := by
+  rw [decide_eq]
+  have hS0 : SFr s.decideStart { s with level := s.level + 1 } := by unfold decideStart; split <;> sf_rfl
+  obtain ⟨d1, d2⟩ := decide_parts hs hact hu hS0 (decPre_decideStart hd)
+  exact decideOn_beyond hs hinv hact d1 _ d2
+
+theorem pbc_warm {Φ : (Nat → Bool) → Prop} {d : Solver} (hc : BeyK d)
+    (h1 : SInv Φ { d with propagate := d.trailL.length }) (h2 : ∀ c, d.InDB c → d.InvSAt 0 c) (h3 : ActInv d)
+    (h4 : d.propagate ≤ d.trailL.length) : WarmW (d.propagateBeyondConflicts beyondHooks hc) := by
+  unfold propagateBeyondConflicts
+  dsimp only
+  have hS0 : SInv Φ { ({ d with ticks := 0 } : Solver) with propagate := d.trailL.length } :=
+    Same.sinv (t := { ({ d with ticks := 0 } : Solver) with propagate := d.trailL.length })
+      (s := { d with propagate := d.trailL.length })
+      ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ h1
+  obtain ⟨l1, l2, l3, l4, l5, l6, l7, l8, l9⟩ := propagateBeyondLoop_spec (Φ := Φ) beyondHooks
+    { d with ticks := 0 } (beyondHooks.ticks d hc) d.propagate hS0 (fun c hc => h2 c hc) h4
+  generalize propagateBeyondLoop beyondHooks { d with ticks := 0 } (beyondHooks.ticks d hc) d.propagate = R
+    at l1 l2 l3 l4 l5 l6 l7 l8 l9 ⊢
+  obtain ⟨r, i⟩ := R
+  dsimp only at l1 l2 l3 l4 l5 l6 l7 l8 l9 ⊢
+  subst l8
+  have h30 : ActInv ({ d with ticks := 0 } : Solver) :=
+    ActInv.of_key (s := d) (actKey_eq rfl rfl rfl rfl rfl rfl rfl rfl (fun _ => Iff.rfl) rfl rfl) h3
+  have hr : ActInv r := h30.of_step l9 l2.vars l4 l2.extend l2.importLit l2.importBits
+  have hW : WarmW { r with propagate := r.trailL.length } :=
+    ⟨Φ, l1, fun c hc => l5 c hc,
+      ActInv.of_key (s := r) (actKey_eq rfl rfl rfl rfl rfl rfl rfl rfl (fun _ => Iff.rfl) rfl rfl) hr⟩
+  exact hW.sfr (by sf_rfl)
+
+theorem warmHooks : WarmHooks BeyK WarmW where
+  beyond := beyondHooks
+  dec := fun s hd ⟨Φ, h1, h2, h3⟩ hu => by
+    obtain ⟨e1, e2, -⟩ := decide_beyond h1 h2 h3 hu hd
+    exact ⟨Φ, e1, e2⟩
+  keep := fun s hd ⟨Φ, h1, h2, h3⟩ hu => by
+    obtain ⟨e1, e2, e3, e4⟩ := decide_beyond h1 h2 h3 hu hd
+    exact pbc_warm _ e1 e2 e3 e4
+  warm := fun s h c => warmKeep beyondHooks s h c
+  start := fun s h => h.sfr (by sf_rfl)
+
+/-- The state after `kissat_backtrack_propagate_and_flush_trail` keeps `SInv`, with the watch
+  invariant at pointer `0` (also after a conflict). -/
+theorem bpft_warm {Φ : (Nat → Bool) → Prop} {s : Solver} (hS : SearchInv Φ s) :
+    WarmW s.backtrackPropagateAndFlushTrail := by
+  unfold backtrackPropagateAndFlushTrail
+  split
+  · rename_i hlv
+    have hl0 : s.level ≠ 0 := by simpa using hlv
+    unfold backtrackInConsistentState
+    have h1 := updateTargetAndBestPhases_sf s
+    have hS1 := h1.searchInv hS
+    have hl1 : s.updateTargetAndBestPhases.level ≠ 0 := by rw [h1.same.level]; exact hl0
+    obtain ⟨b1, -, -⟩ := backtrack0_spec hS1 hl1
+    dsimp only
+    generalize s.updateTargetAndBestPhases.backtrackWithoutUpdatingPhases 0 = b at b1 ⊢
+    have sp := searchPropagate_spec b1.inv b1.invS
+    obtain ⟨_, hn, hc⟩ := searchProp_spec b1
+    have key : WarmW b.searchPropagate.1 := by
+      cases hr : b.searchPropagate.2 with
+      | none =>
+        obtain ⟨a1, -⟩ := hn hr
+        exact ⟨Φ, a1.inv, fun c hc => (a1.invS c hc).anti (Nat.zero_le _), a1.act⟩
+      | some c =>
+        obtain ⟨-, -, -, -, -, a6, -⟩ := hc c hr
+        obtain ⟨-, -, -, -, -⟩ := sp.some c hr
+        exact ⟨Φ, sp.inv, fun d hd => ((sp.some c hr).2.2.2.1 d hd).anti (Nat.zero_le _), a6⟩
+    have key' : WarmW (if b.probing then b.probingPropagate none true else b.searchPropagate).1 := by
+      split
+      · obtain ⟨-, e2, -, -⟩ := probingPropagate_sf b
+        exact key.sfr e2
+      · exact key
+    generalize (if b.probing then b.probingPropagate none true else b.searchPropagate) = R at key' ⊢
+    obtain ⟨t, res⟩ := R
+    split
+    · exact key'.sfr (by sf_rfl)
+    · exact key'
+  · exact ⟨Φ, hS.inv, fun c hc => (hS.invS c hc).anti (Nat.zero_le _), hS.act⟩
+
+/-- The hooks of `kissat_rephase`. -/
+theorem rephaseHooks : RephaseHooks StepInv BeyK WarmW :=
+  ⟨warmHooks, fun s => (TKey.fields (bpft_tk s)).2.1, fun s ⟨⟨⟨_, hS⟩, _, _⟩, _, _⟩ => (bpft_warm hS).sfr (by sf_rfl)⟩
 
 /-- The procedures scheduled by `kissat_search`. -/
 def procedures : Procedures StepInv :=

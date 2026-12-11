@@ -269,7 +269,7 @@ theorem reserved_good {F : CNF Nat} {opts : Options} {k N : Nat} {s : Solver} (h
     by rw [hr.vars, hcnt], fun ht e h1 h2 => hr.all e h1 (by rw [htum (by rw [← hr.options]; exact ht)]; exact h2)⟩,
     fun _ _ => reserved_impBase hr hu0 ho⟩
 
-theorem procedures_hyps {I : Solver → Prop} (hk : RephaseHooks) (hrk : ReduceHooks) (hr : ∀ s, I s → ReducePre s)
+theorem procedures_hyps {I K W : Solver → Prop} (hk : RephaseHooks I K W) (hrk : ReduceHooks) (hr : ∀ s, I s → ReducePre s)
     (hd : ∀ s, I s → s.asg.unassigned ≠ 0 → DecPre s) (ho : ∀ s, I s → ReorderAt s)
     {J0 J : Solver → Prop} {Kb : Solver → Array Lit → Nat → Array Lit → Prop} {Kt : Solver → Prop}
     {KSt : UInt32 → Solver → Prop} (hph : ProbeHooks J0 J Kb Kt KSt) (hp : ∀ s, I s → J0 s.probeStart) :
@@ -277,17 +277,17 @@ theorem procedures_hyps {I : Solver → Prop} (hk : RephaseHooks) (hrk : ReduceH
       Flagged ((mkProcedures hk hrk hr hd ho hph hp).preprocess s).2) :=
   fun _s => ⟨rfl, Or.inr (Or.inr rfl)⟩
 
-theorem procsOK {Φ : (Nat → Bool) → Prop} {I : Solver → Prop} (hk : RephaseHooks) (hrk : ReduceHooks)
+theorem procsOK {Φ : (Nat → Bool) → Prop} {I K W : Solver → Prop} (hk : RephaseHooks I K W) (hrk : ReduceHooks)
     (hr : ∀ s, I s → ReducePre s) (hd : ∀ s, I s → s.asg.unassigned ≠ 0 → DecPre s) (ho : ∀ s, I s → ReorderAt s)
     {J0 J : Solver → Prop} {Kb : Solver → Array Lit → Nat → Array Lit → Prop} {Kt : Solver → Prop}
     {KSt : UInt32 → Solver → Prop} (hph : ProbeHooks J0 J Kb Kt KSt) (hp : ∀ s, I s → J0 s.probeStart)
     (hred : ReduceOK Φ Solver.reduceP)
-    (hreph : ∀ (s : Solver) (hs : s.stable = true), ProcAt Φ s (s.rephase hk hs) rephasing)
+    (hreph : ∀ (s : Solver) (hs : s.stable = true) (hI : I s), ProcAt Φ s (s.rephase hk hs hI) rephasing)
     (hprobe : ∀ s (h : J0 s.probeStart), ProbeAt Φ s (s.probe hph h)) (helim : ProbeOK Φ Solver.eliminate) :
     ProcsOK Φ (mkProcedures hk hrk hr hd ho hph hp) :=
   ⟨fun s h _ => by show ReduceAt Φ s (s.reduce hrk (hr s h)); rw [reduce_eqP]; exact hred s,
     fun s h _ => by show ProcAt Φ s (s.reorder (ho s h)) reordering; rw [reorder_eqP]; exact reorder_ok _ s,
-    fun s _ hr => hreph s (rephasing_stable hr),
+    fun s h hr => hreph s (rephasing_stable hr) h,
     fun s h _ => hprobe s (hp s h), fun s _ _ => helim s⟩
 
 /-- The state handed to `kissat_search` after importing `F`. -/

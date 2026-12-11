@@ -28,7 +28,7 @@ namespace Solver
 
 theorem procedures_ok : ∀ Φ, ProcsOK Φ procedures :=
   fun Φ => procsOK rephaseHooks reduceHooks reducePreStep decPreStep reorderPreStep probeHooks probePreStep
-    (reduce_ok Φ) (rephase_ok rephaseHooks (walk_ok Φ warmKeep) (walk_np warmKeep)) (probe_ok probeHooks Φ)
+    (reduce_ok Φ) (rephase_ok rephaseHooks (walk_ok Φ warmHooks) (walk_np warmHooks)) (probe_ok probeHooks Φ)
     (eliminate_ok Φ)
 
 theorem procedures_prog : ProcsProg procedures :=
@@ -41,7 +41,7 @@ theorem procedures_prog : ProcsProg procedures :=
       show ¬ Flagged (s.reorder (reorderPreStep s h)) → (s.reorder (reorderPreStep s h)).inconsistent = false →
         Prog s (s.reorder (reorderPreStep s h))
       rw [reorder_eqP]; exact reorder_prog s h.1 hr,
-    fun s h hr => rephase_prog rephaseHooks s h.1 (rephasing_stable hr) hr,
+    fun s h hr => rephase_prog rephaseHooks s h.1 (rephasing_stable hr) h hr,
     fun s h hr => probe_prog probeHooks s (probePreStep s h) h.1 hr,
     fun s h hr => eliminate_prog s h.1 hr⟩
 

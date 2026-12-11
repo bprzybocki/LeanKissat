@@ -66,7 +66,7 @@ for all options, assuming `CNF.ValidVars F`.
   hits an active unassigned variable; measure = least such draw, `leastW`; by the full period
   of the generator, `Util/RandomPeriod`), `walkPrevAssigned` (`WalkPre`: the `prev` chain reaches
   a literal of value 0; measure = least such step). Their callers take the preconditions as
-  arguments (`DecPre`, `Procedures (I)` with a `decPre` hook, `RephaseHooks`/`WarmKeep`), proved
+  arguments (`DecPre`, `Procedures (I)` with a `decPre` hook, `RephaseHooks`/`WarmHooks`), proved
   for the search loop in `Exec/Hooks.lean`. The propagation loops of backbone computation and
   transitive reduction stop only at C's `i < trail.size`: they take an erased certificate
   (`BinOK`/`TBinOK`, `Search/ProbeCert.lean`: the binary watches hold literals below `2·vars`,
@@ -74,11 +74,19 @@ for all options, assuming `CNF.ValidVars F`.
   fills a zero of `values` and pushes one trail literal. The backbone rounds, the transitive
   probes and the probing rounds carry the certificate through erased invariants (`BBHooks`,
   `TRHooks`, `ProbeHooks`), proved in `ProbeSpec.lean` (`probeHooks`, from `SearchInv.binOK`);
-  probing is scheduled on propagated states (`StepInv`, `Exec/Loop.lean`). The other
-  propagation loops (search, probing, propagation beyond conflicts, dense propagation) stop at
-  `i < trail.size` or at the trail capacity `vars`; the second guard never fires, since the
-  trail has distinct valid variables (`trail_le`), and their specifications prove the loop
-  exhausts the trail (`pbc_spec`, `densePropagate_spec`). A few loops still have fuel (`minimizeBinary`, `reassignLoop`,
+  probing is scheduled on propagated states (`StepInv`, `Exec/Loop.lean`). The propagation beyond
+  conflicts of the warm-up (`propagateBeyondLoop`) also stops only at `i < trail.size`: it takes
+  `BeyondHooks K` (an invariant capping the trail by `vars`, kept by propagating a trail literal)
+  and recurses on `vars − i`. The warm-up carries `K` through `WarmHooks K W` (loop invariant `W`)
+  and rephasing through `RephaseHooks I K W` (from the procedures' invariant `I`). In `Exec/Hooks.lean`
+  `K` is `SInv` of the state with the propagation pointer at the end of the trail (`BeyK`), since
+  the warm-up also runs after a conflict in `kissat_backtrack_propagate_and_flush_trail` (the
+  `notPorted` path), where a decision is taken with the pointer behind the trail end; propagating
+  a literal and assigning do not read the pointer (`propagateLiteral_setProp`, `assign_setProp`).
+  The other propagation loops (search, probing, dense propagation) stop at `i < trail.size` or
+  at the trail capacity `vars`; the second guard never fires, since the trail has distinct valid
+  variables (`trail_le`), and their specifications prove the loop exhausts the trail
+  (`densePropagate_spec`). A few loops still have fuel (`minimizeBinary`, `reassignLoop`,
   `vivifyDeduceLoop`, `drWork`, `warmupLoop`, `elimLoop`); they are being moved to invariant
   arguments.
 * Search loop (`Exec/Loop.lean`, 2026-12-05): no cap and no step bound. The measure is

@@ -556,34 +556,147 @@ theorem propLitB_step {Φ : (Nat → Bool) → Prop} {s : Solver} {i : Nat} (hs 
   exact ⟨po, po.core, po.levelOK, po.ws, po.layout, po.reasons, po.roots, po.rsizes,
     po.dbrel.dbImplied hs.db, po.binImp⟩
 
-/-- `propagate_literals_beyond_conflicts` above the root level keeps the invariants with the watch
-  invariant at pointer `0` (that is, for the root-level literals only). -/
-theorem propagateBeyondLoop_spec {Φ : (Nat → Bool) → Prop} (bound : Nat) (s : Solver) (i : Nat) :
-    SInv Φ s → bound = s.vars.toNat → (∀ c, s.InDB c → s.InvSAt 0 c) → s.asg.unflushed = 0 →
-    i ≤ s.trailL.length →
-    SInv Φ (propagateBeyondLoop bound s i).1 ∧ Frame (propagateBeyondLoop bound s i).1 s ∧
-    BitsShrink (propagateBeyondLoop bound s i).1.asg s.asg ∧ DBRel s (propagateBeyondLoop bound s i).1 ∧
-    (∀ c, (propagateBeyondLoop bound s i).1.InDB c → (propagateBeyondLoop bound s i).1.InvSAt 0 c) ∧
-    (propagateBeyondLoop bound s i).1.asg.unflushed = 0 ∧ i ≤ (propagateBeyondLoop bound s i).2 ∧
-    (propagateBeyondLoop bound s i).2 = (propagateBeyondLoop bound s i).1.trailL.length ∧
-    ActStep s (propagateBeyondLoop bound s i).1 := by
-  fun_induction propagateBeyondLoop bound s i with
-  | case1 s i hi lit s' res hpl ih =>
-    intro hs hb hinv hu hil
-    obtain ⟨po, hs'⟩ := propLitB_step hs hi.1 hinv
-    simp only [lit, hpl] at po hs'
-    obtain ⟨ext, hext⟩ := po.trail
-    have hlit : s.lvl (s.asg.trail.get! i) ≠ 0 :=
-      trail_lvl_pos hs hu (List.mem_of_getElem? (trailL_getElem? s i hi.1))
-    have hu' : s'.asg.unflushed = 0 := by rw [po.unfl hlit, hu]
-    obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9⟩ := ih hs' (by rw [po.frame.vars]; exact hb) po.invC hu'
-      (by rw [hext]; simp; have := length_trailL s; omega)
-    exact ⟨h1, h2.trans po.frame, po.bits.trans h3, po.dbrel.trans h4, h5, h6, by omega, h8,
-      po.actR.trans_db h9 po.dbrel po.frame.vars⟩
-  | case2 s i hi =>
-    intro hs hb hinv hu hil
-    refine ⟨hs, Frame.refl _, BitsShrink.refl _, DBRel.refl _, hinv, hu, Nat.le_refl _, ?_, ActStep.refl _⟩
-    have := hs.trail_le
+/-! ### Propagating a literal does not read or write the propagation pointer -/
+
+theorem markFixedLiteral_setProp (s : Solver) (P : Nat) (l : Lit) :
+    ({ s with propagate := P } : Solver).markFixedLiteral l = { s.markFixedLiteral l with propagate := P } := by
+  unfold markFixedLiteral deactivateVariable
+  dsimp only [setVarFlag]
+  by_cases h : s.scores.contains (IDX l) = true
+  · simp only [h, ite_true]; rfl
+  · simp only [h, ite_false, Bool.false_eq_true]; rfl
+
+theorem assign_setProp (s : Solver) (P : Nat) (probing : Bool) (k : UInt32) (bb : Bool) (x : Lit) (rr : UInt32) :
+    ({ s with propagate := P } : Solver).assign probing k bb x rr = { s.assign probing k bb x rr with propagate := P } := by
+  rw [assign_eq_withAssign, assign_eq_withAssign]
+  by_cases h : (k == 0) = true
+  · rw [ite_eq_left h, ite_eq_left h, markFixedLiteral_setProp]; rfl
+  · rw [ite_eq_right h, ite_eq_right h]; rfl
+
+/-- The watch-loop result with the propagation pointer of its solver set to `P`. -/
+def PropResult.withProp (r : PropResult) (P : Nat) : PropResult := { r with s := { r.s with propagate := P } }
+
+theorem ite_setProp (c : Prop) [Decidable c] (s : Solver) (P : Nat) (l : Lit) :
+    (if c then ({ s with propagate := P } : Solver).markFixedLiteral l else { s with propagate := P }) =
+      { (if c then s.markFixedLiteral l else s) with propagate := P } := by
+  by_cases h : c
+  · rw [ite_eq_left h, ite_eq_left h, markFixedLiteral_setProp]
+  · rw [ite_eq_right h, ite_eq_right h]
+
+theorem propLoop_setProp (ignore : Option Ref) (beyond probing jump : Bool) (level : UInt32)
+    (notLit : Lit) (ws : WVec) (p q : Nat) (a : Asg) (arena : Arena) (delayed : U32Vec)
+    (s : Solver) (ticks : UInt64) (res : Option CRef) (P : Nat) :
+    (propLoop ignore beyond probing jump level notLit ws p q a arena delayed s ticks res).withProp P =
+      propLoop ignore beyond probing jump level notLit ws p q a arena delayed { s with propagate := P } ticks res := by
+  rw [propLoop.eq_def ignore beyond probing jump level notLit ws p q a arena delayed { s with propagate := P } ticks res,
+    propLoop.eq_def ignore beyond probing jump level notLit ws p q a arena delayed s ticks res]
+  simp only [apply_dite (fun r => PropResult.withProp r P), apply_ite (fun r => PropResult.withProp r P)]
+  repeat' (apply dite_congr rfl <;> intro)
+  all_goals first
+    | rfl
+    | exact propLoop_setProp _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+    | (rw [ite_setProp _ s P]; exact propLoop_setProp _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _)
+termination_by ws.size - p
+decreasing_by all_goals (simp only [WVec.size_set!]; omega)
+
+theorem propagateLiteral_eqG (s : Solver) (ig : Option Ref) (b : Bool) (lit : Lit) :
+    s.propagateLiteral ig b lit =
+      propFinish ((s.watches.set! (NOT lit).toNat WVec.empty)) (NOT lit)
+        (propLoop ig b s.probing (s.options.jumpreasons != 0 && s.classification.bigbig)
+          (s.asg.aLevel.get! (IDX lit).toNat) (NOT lit) (s.watches[(NOT lit).toNat]!) 0 0 s.asg
+          s.arena s.delayed { s with asg := {}, arena := {}, delayed := .empty, watches := #[] }
+          (1 + cacheLines (UInt64.ofNat (s.watches[(NOT lit).toNat]!).size)) none) := rfl
+
+theorem propagateLiteral_setProp (s : Solver) (P : Nat) (ig : Option Ref) (b : Bool) (lit : Lit) :
+    ({ s with propagate := P } : Solver).propagateLiteral ig b lit =
+      ({ (s.propagateLiteral ig b lit).1 with propagate := P }, (s.propagateLiteral ig b lit).2) := by
+  rw [propagateLiteral_eqG, propagateLiteral_eqG]
+  show propFinish ((s.watches.set! (NOT lit).toNat WVec.empty)) (NOT lit)
+        (propLoop ig b s.probing (s.options.jumpreasons != 0 && s.classification.bigbig)
+          (s.asg.aLevel.get! (IDX lit).toNat) (NOT lit) (s.watches[(NOT lit).toNat]!) 0 0 s.asg
+          s.arena s.delayed { ({ s with asg := {}, arena := {}, delayed := .empty, watches := #[] } : Solver) with propagate := P }
+          (1 + cacheLines (UInt64.ofNat (s.watches[(NOT lit).toNat]!).size)) none) = _
+  rw [← propLoop_setProp]
+  generalize propLoop _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ = r
+  obtain ⟨_, _, _, _, _, _, _, _, _⟩ := r
+  rfl
+
+theorem propagateLiteral_propagate (s : Solver) (ig : Option Ref) (b : Bool) (lit : Lit) :
+    (s.propagateLiteral ig b lit).1.propagate = s.propagate :=
+  congrArg (fun x : Solver × Option CRef => x.1.propagate) (propagateLiteral_setProp s s.propagate ig b lit)
+
+theorem Frame.unprop {r s : Solver} {X Y : Nat} (h : Frame { r with propagate := X } { s with propagate := Y })
+    (hp : r.propagate = s.propagate) : Frame r s :=
+  ⟨h.vars, h.level, h.frameTrail, hp, h.importLit, h.options, h.inconsistent, h.clause, h.watching, h.probing,
+    h.importBits, h.overflowed, h.outOfResources, h.notPorted, h.marks, h.lastLearned, h.exportMap,
+    h.frameDecision, h.analyzed, h.extend, h.extended, h.eliminated, h.etrail, h.frameUsed, h.levels,
+    h.shrinkable⟩
+
+theorem DBRel.unprop {r s : Solver} {X Y : Nat} (h : DBRel { s with propagate := X } { r with propagate := Y }) :
+    DBRel s r :=
+  ⟨h.live, h.perm, h.word0, h.bins, h.persist, h.refs⟩
+
+theorem DBRel.setProp (s : Solver) (X : Nat) : DBRel s { s with propagate := X } :=
+  ⟨fun _ => Iff.rfl, fun _ _ => List.Perm.refl _, fun _ _ => rfl, fun _ _ => Iff.rfl, fun _ h => ⟨h, rfl⟩, rfl⟩
+
+theorem PropFalseAt.mono {s : Solver} {Q P : Nat} {w : Lit} {k : Nat} (h : s.PropFalseAt Q w k) (hq : Q ≤ P) :
+    s.PropFalseAt P w k :=
+  ⟨h.1, h.2.imp (fun ⟨p, h1, h2, h3⟩ => ⟨p, h1, by omega, h3⟩) id⟩
+
+/-- The watch invariant is antitone in the pointer. -/
+theorem InvSAt.anti {s : Solver} {P Q : Nat} {c : List Lit} (h : s.InvSAt P c) (hq : Q ≤ P) : s.InvSAt Q c :=
+  ⟨fun w0 w1 rest hc k0 k1 h0 h1 => h.1 w0 w1 rest hc k0 k1 (h0.mono hq) (h1.mono hq),
+    fun w0 w1 rest hc k hk hl => h.2.1 w0 w1 rest hc k (hk.mono hq) hl,
+    fun w0 w1 x rest hc k hk hl => h.2.2 w0 w1 x rest hc k (hk.mono hq) hl⟩
+
+/-- `propagate_literals_beyond_conflicts` keeps the invariants of the state with the propagation
+  pointer moved to the end of the trail, and the watch invariant at pointer `0` (for the root-level
+  literals only). Moving the pointer is needed after a decision taken while the pointer is not at
+  the end of the trail (on the `notPorted` path, after a conflict in
+  `kissat_backtrack_propagate_and_flush_trail`). -/
+theorem propagateBeyondLoop_spec {Φ : (Nat → Bool) → Prop} {K : Solver → Prop} (hb : BeyondHooks K)
+    (s : Solver) (hs : K s) (i : Nat) :
+    SInv Φ { s with propagate := s.trailL.length } → (∀ c, s.InDB c → s.InvSAt 0 c) → i ≤ s.trailL.length →
+    SInv Φ { (propagateBeyondLoop hb s hs i).1 with
+      propagate := (propagateBeyondLoop hb s hs i).1.trailL.length } ∧
+    Frame (propagateBeyondLoop hb s hs i).1 s ∧
+    BitsShrink (propagateBeyondLoop hb s hs i).1.asg s.asg ∧ DBRel s (propagateBeyondLoop hb s hs i).1 ∧
+    (∀ c, (propagateBeyondLoop hb s hs i).1.InDB c → (propagateBeyondLoop hb s hs i).1.InvSAt 0 c) ∧
+    (s.asg.unflushed = 0 → (propagateBeyondLoop hb s hs i).1.asg.unflushed = 0) ∧
+    i ≤ (propagateBeyondLoop hb s hs i).2 ∧
+    (propagateBeyondLoop hb s hs i).2 = (propagateBeyondLoop hb s hs i).1.trailL.length ∧
+    ActStep s (propagateBeyondLoop hb s hs i).1 := by
+  fun_induction propagateBeyondLoop hb s hs i with
+  | case1 s hs i hi lit ih =>
+    intro hS hinv hil
+    obtain ⟨po, hs'⟩ := propLitB_step (s := { s with propagate := s.trailL.length }) hS hi hinv
+    have po' : PropOutB Φ { s with propagate := s.trailL.length } 0 lit
+        (({ s with propagate := s.trailL.length } : Solver).propagateLiteral none true lit).1
+        (({ s with propagate := s.trailL.length } : Solver).propagateLiteral none true lit).2 := po
+    have hs'' : SInv Φ (({ s with propagate := s.trailL.length } : Solver).propagateLiteral none true lit).1 := hs'
+    rw [propagateLiteral_setProp] at po' hs''
+    obtain ⟨ext, hext⟩ := po'.trail
+    have hext' : (s.propagateLiteral none true lit).1.trailL = s.trailL ++ ext := hext
+    have hp := propagateLiteral_propagate s none true lit
+    have hSr : SInv Φ { (s.propagateLiteral none true lit).1 with
+        propagate := (s.propagateLiteral none true lit).1.trailL.length } :=
+      hs''.setProp (by show s.trailL.length ≤ _; rw [hext']; simp) (Nat.le_refl _)
+    have hlen : s.asg.trail.size = s.trailL.length := (length_trailL s).symm
+    obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9⟩ := ih hSr (fun c hc => po'.invC c hc)
+      (by rw [hext']; simp; omega)
+    have hdb : DBRel s (s.propagateLiteral none true lit).1 := DBRel.unprop po'.dbrel
+    have hfr : Frame (s.propagateLiteral none true lit).1 s := Frame.unprop po'.frame hp
+    have hact : ActStep s (s.propagateLiteral none true lit).1 :=
+      (ActStep.of_key (s := s) (t := { s with propagate := s.trailL.length }) rfl).trans_db
+        (po'.actR.key_right (c := (s.propagateLiteral none true lit).1) rfl) (DBRel.setProp s _) rfl
+    refine ⟨h1, h2.trans hfr, (show BitsShrink (s.propagateLiteral none true lit).1.asg s.asg from po'.bits).trans h3, hdb.trans h4, h5,
+      fun hu => h6 ?_, by omega, h8, hact.trans_db h9 hdb hfr.vars⟩
+    have hlit : s.lvl lit ≠ 0 := trail_lvl_pos (s := { s with propagate := s.trailL.length }) hS hu
+      (List.mem_of_getElem? (trailL_getElem? s i hi))
+    exact (po'.unfl hlit).trans hu
+  | case2 s hs i hi =>
+    intro hS hinv hil
+    refine ⟨hS, Frame.refl _, BitsShrink.refl _, DBRel.refl _, hinv, id, Nat.le_refl _, ?_, ActStep.refl _⟩
     have := length_trailL s
     simp only at hi ⊢
     omega

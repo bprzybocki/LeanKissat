@@ -1228,17 +1228,18 @@ theorem probingPropagate_np (s : Solver) : (s.probingPropagate none true).1.notP
   dsimp only
   rw [updateConflictsAndTrail_np]; exact h
 
-theorem propagateBeyondLoop_np (bound : Nat) : ∀ (s : Solver) (i : Nat),
-    (propagateBeyondLoop bound s i).1.notPorted = s.notPorted := by
-  intro s i
-  fun_induction propagateBeyondLoop bound s i with
-  | case1 s i h lit s' res hp ih => rw [ih, ← propagateLiteral_np s none true lit, hp]
-  | case2 s i h => rfl
+theorem propagateBeyondLoop_np {K : Solver → Prop} (hb : BeyondHooks K) : ∀ (s : Solver) (hs : K s) (i : Nat),
+    (propagateBeyondLoop hb s hs i).1.notPorted = s.notPorted := by
+  intro s hs i
+  fun_induction propagateBeyondLoop hb s hs i with
+  | case1 s hs i h lit ih => rw [ih, propagateLiteral_np s none true lit]
+  | case2 s hs i h => rfl
 
-theorem propagateBeyondConflicts_np (s : Solver) : s.propagateBeyondConflicts.notPorted = s.notPorted := by
+theorem propagateBeyondConflicts_np {K : Solver → Prop} (hb : BeyondHooks K) (s : Solver) (hs : K s) :
+    (s.propagateBeyondConflicts hb hs).notPorted = s.notPorted := by
   unfold propagateBeyondConflicts
   dsimp only
-  exact propagateBeyondLoop_np _ _ _
+  exact propagateBeyondLoop_np hb _ _ _
 
 theorem backtrack_np (s : Solver) (L : UInt32) : (s.backtrackWithoutUpdatingPhases L).notPorted = s.notPorted := by
   have := backtrack_anaSide s L
@@ -1278,24 +1279,25 @@ theorem decide_np (s : Solver) (hd : DecPre s) (h : s.notPorted = true) : (s.dec
   rw [(assign_nf _ _ _ _ _ _).2.2]
   exact h1
 
-theorem warmupLoop_np (hk : WarmKeep) : ∀ (fuel : Nat) (s : Solver) (hw : s.warming = true) (hs : s.stable = true),
-    s.notPorted = true → (warmupLoop hk s hw hs fuel).notPorted = true := by
+theorem warmupLoop_np {K W : Solver → Prop} (hk : WarmHooks K W) : ∀ (fuel : Nat) (s : Solver) (hW : W s)
+    (hw : s.warming = true) (hs : s.stable = true),
+    s.notPorted = true → (warmupLoop hk s hW hw hs fuel).notPorted = true := by
   intro fuel
   induction fuel with
-  | zero => intro s _ _ h; exact h
+  | zero => intro s _ _ _ h; exact h
   | succ n ih =>
-    intro s hw hs h
+    intro s hW hw hs h
     unfold warmupLoop
     split
     · exact h
-    · exact ih _ _ _ (by rw [propagateBeyondConflicts_np]; exact decide_np s _ h)
+    · exact ih _ _ _ _ (by rw [propagateBeyondConflicts_np]; exact decide_np s _ h)
 
-theorem warmup_np (hk : WarmKeep) (s : Solver) (hs : s.stable = true) (h : s.notPorted = true) :
-    (s.warmup hk hs).notPorted = true := by
+theorem warmup_np {K W : Solver → Prop} (hk : WarmHooks K W) (s : Solver) (hs : s.stable = true) (hW : W s)
+    (h : s.notPorted = true) : (s.warmup hk hs hW).notPorted = true := by
   unfold warmup
   dsimp only
   rw [backtrack_np]
-  exact warmupLoop_np hk _ _ _ _ h
+  exact warmupLoop_np hk _ _ _ _ _ h
 
 theorem deleteBinary_np (s : Solver) (a b : Lit) : (s.deleteBinary a b).notPorted = s.notPorted := by
   have := congrArg Solver.notPorted (strip_deleteBinary s a b); exact this
@@ -1580,14 +1582,14 @@ theorem watchLargeClauses_fx (s : Solver) : fxS s.watchLargeClauses.flags = fxS 
 
 end FxWalk
 
-theorem walk_np (hk : WarmKeep) (s : Solver) (hs : s.stable = true) (h : s.notPorted = true) :
-    (s.walk hk hs).notPorted = true := by
+theorem walk_np {K W : Solver → Prop} (hk : WarmHooks K W) (s : Solver) (hs : s.stable = true) (hW : W s)
+    (h : s.notPorted = true) : (s.walk hk hs hW).notPorted = true := by
   unfold walk
   split
   · exact h
   · rw [walkingPhase_np]
     split
-    · exact warmup_np hk s hs h
+    · exact warmup_np hk s hs hW h
     · exact h
 
 /-! ### Rebuilding the search invariant after the dense mode -/

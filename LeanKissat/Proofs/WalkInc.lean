@@ -87,25 +87,18 @@ theorem decide_inc (s : Solver) (hd : DecPre s) (h : s.inconsistent = true) : (s
   rw [Flg.inconsistent (flg_of_anaSide (assign_anaSide _ _ _ _ _ _))]
   exact h1
 
-theorem warmupLoop_inc {K W : Solver → Prop} (hk : WarmHooks K W) : ∀ (fuel : Nat) (s : Solver) (hW : W s)
-    (hw : s.warming = true) (hs : s.stable = true),
-    s.inconsistent = true → (warmupLoop hk s hW hw hs fuel).inconsistent = true := by
-  intro fuel
-  induction fuel with
-  | zero => intro s _ _ _ h; exact h
-  | succ n ih =>
-    intro s hW hw hs h
-    unfold warmupLoop
-    split
-    · exact h
-    · exact ih _ _ _ _ (by rw [propagateBeyondConflicts_inc]; exact decide_inc s _ h)
+theorem warmupLoop_inc {K W : Solver → Prop} (hk : WarmHooks K W) (s : Solver) (hW : W s)
+    (hw : s.warming = true) (hs : s.stable = true) (h : s.inconsistent = true) :
+    (warmupLoop hk s hW hw hs).inconsistent = true :=
+  warmupLoop_induct hk (fun t => t.inconsistent = true)
+    (fun s hd _ _ h => by rw [propagateBeyondConflicts_inc]; exact decide_inc s hd h) s hW hw hs h
 
 theorem warmup_inc {K W : Solver → Prop} (hk : WarmHooks K W) (s : Solver) (hs : s.stable = true) (hW : W s)
     (h : s.inconsistent = true) : (s.warmup hk hs hW).inconsistent = true := by
   unfold warmup
   dsimp only
   rw [backtrack_inc]
-  exact warmupLoop_inc hk _ _ _ _ _ h
+  exact warmupLoop_inc hk _ _ _ _ h
 
 theorem deleteBinary_inc (s : Solver) (a b : Lit) : (s.deleteBinary a b).inconsistent = s.inconsistent := by
   have := congrArg Solver.inconsistent (strip_deleteBinary s a b); exact this

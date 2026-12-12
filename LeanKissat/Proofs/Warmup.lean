@@ -152,22 +152,13 @@ theorem pbc_spec {Φ : (Nat → Bool) → Prop} {K : Solver → Prop} (hb : Beyo
       (hw0.x.of_dbrel l4 hlk).congr (s := r) rfl rfl rfl, l2.levels.trans hw0.levels, l2.shrinkable.trans hw0.shrinkable, (congrArg U32Vec.size l2.analyzed).trans hw0.analyzed⟩
   exact ⟨hW.sfr (by sf_rfl), rfl⟩
 
-theorem warmupLoop_spec {Φ : (Nat → Bool) → Prop} {u : Solver} {K W : Solver → Prop} (hk : WarmHooks K W) :
-    ∀ (fuel : Nat) (s : Solver) (hW : W s) (hw : s.warming = true) (hs : s.stable = true), WS Φ u s →
-    s.propagate = s.trailL.length →
-    WS Φ u (warmupLoop hk s hW hw hs fuel) ∧
-      (warmupLoop hk s hW hw hs fuel).propagate = (warmupLoop hk s hW hw hs fuel).trailL.length := by
-  intro fuel
-  induction fuel with
-  | zero => intro s _ _ _ h hp; exact ⟨h, hp⟩
-  | succ n ih =>
-    intro s hW hw hs h hp
-    unfold warmupLoop
-    split
-    · exact ⟨h, hp⟩
-    · rename_i hne
-      obtain ⟨h2, hp2⟩ := pbc_spec hk.beyond _ (decideW_spec h hp (unassigned_ne_of_warm hne) (DecPre.ofWarm hw hs))
-      exact ih _ _ _ _ h2 hp2
+theorem warmupLoop_spec {Φ : (Nat → Bool) → Prop} {u : Solver} {K W : Solver → Prop} (hk : WarmHooks K W)
+    (s : Solver) (hW : W s) (hw : s.warming = true) (hs : s.stable = true) (h : WS Φ u s)
+    (hp : s.propagate = s.trailL.length) :
+    WS Φ u (warmupLoop hk s hW hw hs) ∧
+      (warmupLoop hk s hW hw hs).propagate = (warmupLoop hk s hW hw hs).trailL.length :=
+  warmupLoop_induct hk (fun t => WS Φ u t ∧ t.propagate = t.trailL.length)
+    (fun _ hd _ hu ⟨h, hp⟩ => pbc_spec hk.beyond _ (decideW_spec h hp hu hd)) s hW hw hs ⟨h, hp⟩
 
 theorem WS.searchInv {Φ : (Nat → Bool) → Prop} {u t : Solver} (h : WS Φ u t) (hS : SearchInv Φ u)
     (hinv : ∀ c, t.InDB c → t.InvS c) : SearchInv Φ t :=
@@ -228,9 +219,9 @@ theorem warmup_spec {Φ : (Nat → Bool) → Prop} {u : Solver} {K W : Solver �
       (INC! ({ u with warming := true } : Solver) warmups).trailL.length := by
     rw [hs1.same.propagate, hp]; unfold trailL; rw [hs1.same.asg]; rw [← trailL, ht]; rfl
   obtain ⟨hw, hpw⟩ :=
-    warmupLoop_spec hk _ (INC! ({ u with warming := true } : Solver) warmups) (hk.start u hWc) rfl hst hW1 hp1
-  generalize warmupLoop hk (INC! ({ u with warming := true } : Solver) warmups) (hk.start u hWc) rfl hst
-    ((INC! ({ u with warming := true } : Solver) warmups).asg.unassigned.toNat + 1) = w at hw hpw ⊢
+    warmupLoop_spec hk (INC! ({ u with warming := true } : Solver) warmups) (hk.start u hWc) rfl hst hW1 hp1
+  generalize warmupLoop hk (INC! ({ u with warming := true } : Solver) warmups) (hk.start u hWc) rfl hst = w
+    at hw hpw ⊢
   have hfin : ∀ t : Solver, SearchInv Φ t → IMono u t → t.inconsistent = false → t.level = 0 →
       t.trailL = [] → t.propagate = 0 →
       SearchInv Φ ({ t with warming := false } : Solver) ∧ IMono u ({ t with warming := false } : Solver) ∧

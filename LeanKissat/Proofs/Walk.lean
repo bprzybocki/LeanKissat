@@ -1279,25 +1279,18 @@ theorem decide_np (s : Solver) (hd : DecPre s) (h : s.notPorted = true) : (s.dec
   rw [(assign_nf _ _ _ _ _ _).2.2]
   exact h1
 
-theorem warmupLoop_np {K W : Solver → Prop} (hk : WarmHooks K W) : ∀ (fuel : Nat) (s : Solver) (hW : W s)
-    (hw : s.warming = true) (hs : s.stable = true),
-    s.notPorted = true → (warmupLoop hk s hW hw hs fuel).notPorted = true := by
-  intro fuel
-  induction fuel with
-  | zero => intro s _ _ _ h; exact h
-  | succ n ih =>
-    intro s hW hw hs h
-    unfold warmupLoop
-    split
-    · exact h
-    · exact ih _ _ _ _ (by rw [propagateBeyondConflicts_np]; exact decide_np s _ h)
+theorem warmupLoop_np {K W : Solver → Prop} (hk : WarmHooks K W) (s : Solver) (hW : W s)
+    (hw : s.warming = true) (hs : s.stable = true) (h : s.notPorted = true) :
+    (warmupLoop hk s hW hw hs).notPorted = true :=
+  warmupLoop_induct hk (fun t => t.notPorted = true)
+    (fun s hd _ _ h => by rw [propagateBeyondConflicts_np]; exact decide_np s hd h) s hW hw hs h
 
 theorem warmup_np {K W : Solver → Prop} (hk : WarmHooks K W) (s : Solver) (hs : s.stable = true) (hW : W s)
     (h : s.notPorted = true) : (s.warmup hk hs hW).notPorted = true := by
   unfold warmup
   dsimp only
   rw [backtrack_np]
-  exact warmupLoop_np hk _ _ _ _ _ h
+  exact warmupLoop_np hk _ _ _ _ h
 
 theorem deleteBinary_np (s : Solver) (a b : Lit) : (s.deleteBinary a b).notPorted = s.notPorted := by
   have := congrArg Solver.notPorted (strip_deleteBinary s a b); exact this

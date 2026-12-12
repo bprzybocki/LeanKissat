@@ -112,9 +112,11 @@ for all options, assuming `CNF.ValidVars F`.
   transitive), `Proofs/SubstHooksC.lean`, `Proofs/VivHooksC.lean`. After a root-level conflict
   `kissat_backtrack_propagate_and_flush_trail` leaves an inconsistent state, so the walk
   certificate holds vacuously there (`Proofs/WalkInc.lean`); otherwise the walk runs on an empty
-  trail at the root (`walkingPre_root`). A few loops still have fuel (`minimizeBinary`, `reassignLoop`,
-  `vivifyDeduceLoop`, `drWork`, `warmupLoop`, `elimLoop`); they are being moved to invariant
-  arguments.
+  trail at the root (`walkingPre_root`). The warm-up loop (`warmupLoop`, B30) recurses on the
+  number of unassigned variables: `WarmHooks.lt` (each decision assigns its variable, propagation
+  only assigns; `decide_unasg`, `pbc_unasg` in `Exec/Hooks.lean`); `warmupLoop_induct` is its
+  induction principle. A few loops still have fuel (`minimizeBinary`, `vivifyDeduceLoop`,
+  `drWork`, `elimLoop`); they are being moved to invariant arguments.
 * Search loop (`Exec/Loop.lean`, 2026-12-05): no cap and no step bound. The measure is
   `(2^64 − CONFLICTS, budget, unassigned)`, and the invariants are an erased argument
   (`¬ Flagged s → LoopInv s`). Documented change: the loop stops with `unknown` when

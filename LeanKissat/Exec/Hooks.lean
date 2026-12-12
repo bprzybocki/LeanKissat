@@ -461,6 +461,67 @@ theorem pbc_warm {Φ : (Nat → Bool) → Prop} {d : Solver} (hc : BeyK d)
       ActInv.of_key (s := r) (actKey_eq rfl rfl rfl rfl rfl rfl rfl rfl (fun _ => Iff.rfl) rfl rfl) hr⟩
   exact hW.sfr (by sf_rfl)
 
+/-- A decision assigns its variable. -/
+theorem decide_unasg {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInv Φ s) (hact : ActInv s)
+    (hu : s.asg.unassigned ≠ 0) (hd : DecPre s) : unasg (s.decide hd) < unasg s := by
+  rw [decide_eq]
+  have hS0 : SFr s.decideStart { s with level := s.level + 1 } := by unfold decideStart; split <;> sf_rfl
+  have hg := decide_parts hs hact hu hS0 (decPre_decideStart hd)
+  generalize s.decideStart.nextDecisionVariable (decPre_decideStart hd) = R at hg ⊢
+  obtain ⟨idx, u⟩ := R
+  dsimp only at hg ⊢
+  obtain ⟨d1, hidx, hc2, -⟩ := hg
+  unfold decideOn
+  dsimp only
+  generalize hl : (if u.decidePhase idx then LIT idx else NOT (LIT idx)) = lit
+  unfold assignDecision
+  obtain ⟨a1, a2, -, -, -⟩ := assign_facts (u.pushFrame lit) (u.pushFrame lit).probing
+    (u.pushFrame lit).level false lit DECISION_REASON
+  have hvars : (u.pushFrame lit |>.assign (u.pushFrame lit).probing (u.pushFrame lit).level false lit
+      DECISION_REASON).vars = s.vars := by rw [a2]; exact d1.same.vars
+  have hvb := hs.ws.varsBound
+  have hvs := hs.core.sizes.1
+  have hL : (LIT idx).toNat = 2 * idx.toNat := LIT_toNat' idx (by omega)
+  have hN : (NOT (LIT idx)).toNat = 2 * idx.toNat + 1 := by
+    rw [NOT_toNat_of, hL]; simp
+  have hlit : (lit.toNat = 2 * idx.toNat ∧ (NOT lit).toNat = 2 * idx.toNat + 1) ∨
+      (lit.toNat = 2 * idx.toNat + 1 ∧ (NOT lit).toNat = 2 * idx.toNat) := by
+    rw [← hl]; split
+    · exact Or.inl ⟨hL, hN⟩
+    · right; refine ⟨hN, ?_⟩; rw [NOT_NOT]; exact hL
+  have hval : (u.pushFrame lit).asg = s.asg := d1.same.asg
+  unfold unasg
+  rw [hvars, a1, hval]
+  apply filter_len_lt _ _ _ _ idx.toNat (List.mem_range.mpr hidx) List.nodup_range
+  · simp only [beq_iff_eq]
+    rw [hL] at hc2; exact hc2
+  · simp only [beq_eq_false_iff_ne, ne_eq]
+    unfold Asg.assign; dsimp only
+    rcases hlit with ⟨e1, e2⟩ | ⟨e1, e2⟩
+    · rw [ByteArray.get!_set!_ne _ _ _ _ (by omega), ← e1, ByteArray.get!_set!_self _ _ _ (by omega)]
+      decide
+    · rw [← e2, ByteArray.get!_set!_self _ _ _ (by simp; omega)]; decide
+  · intro x hx
+    simp only [beq_iff_eq] at hx ⊢
+    exact Classical.byContradiction fun hne => Asg.assign_vmono _ _ _ _ _ _ _ hne hx
+
+theorem propagateBeyondLoop_vm {K : Solver → Prop} (hb : BeyondHooks K) (s : Solver) (hs : K s) (i : Nat) :
+    (propagateBeyondLoop hb s hs i).1.vars = s.vars ∧
+      VMono s.asg.values (propagateBeyondLoop hb s hs i).1.asg.values := by
+  fun_induction propagateBeyondLoop hb s hs i with
+  | case1 s hs i hi lit ih => exact ⟨ih.1.trans (hb.vars s lit), (propagateLiteral_vmono s none true lit).trans ih.2⟩
+  | case2 s hs i hi => exact ⟨rfl, VMono.refl _⟩
+
+/-- Propagation beyond conflicts only assigns variables. -/
+theorem pbc_unasg {K : Solver → Prop} (hb : BeyondHooks K) (d : Solver) (hc : K d) :
+    unasg (d.propagateBeyondConflicts hb hc) ≤ unasg d := by
+  unfold propagateBeyondConflicts
+  dsimp only
+  have h := propagateBeyondLoop_vm hb { d with ticks := 0 } (hb.ticks d hc) d.propagate
+  generalize propagateBeyondLoop hb { d with ticks := 0 } (hb.ticks d hc) d.propagate = R at h ⊢
+  obtain ⟨r, i⟩ := R
+  exact unasg_le h.1 h.2
+
 theorem warmHooks : WarmHooks BeyK WarmW where
   beyond := beyondHooks
   dec := fun s hd ⟨Φ, h1, h2, h3⟩ hu => by
@@ -471,6 +532,7 @@ theorem warmHooks : WarmHooks BeyK WarmW where
     exact pbc_warm _ e1 e2 e3 e4
   warm := fun s h c => warmKeep beyondHooks s h c
   start := fun s h => h.sfr (by sf_rfl)
+  lt := fun s hd ⟨_, h1, _, h3⟩ hu => Nat.lt_of_le_of_lt (pbc_unasg beyondHooks _ _) (decide_unasg h1 h3 hu hd)
 
 /-- The state after `kissat_backtrack_propagate_and_flush_trail` keeps `SInv`, with the watch
   invariant at pointer `0` (also after a conflict). -/

@@ -172,26 +172,18 @@ theorem propagateBeyondConflicts_pk {K : Solver → Prop} (hb : BeyondHooks K) (
   dsimp only
   exact propagateBeyondLoop_pk hb _ _ _
 
-theorem warmupLoop_tk {K W : Solver → Prop} (hk : WarmHooks K W) : ∀ (fuel : Nat) (s : Solver) (hW : W s)
-    (hw : s.warming = true) (hs : s.stable = true), TKey (warmupLoop hk s hW hw hs fuel) = TKey s := by
-  intro fuel
-  induction fuel with
-  | zero => intro s _ _ _; rfl
-  | succ n ih =>
-    intro s hW hw hs
-    unfold warmupLoop
-    split
-    · rfl
-    · rw [ih, TKey.of_pk (propagateBeyondConflicts_pk _ _ _), decide_tk]
+theorem warmupLoop_tk {K W : Solver → Prop} (hk : WarmHooks K W) (s : Solver) (hW : W s)
+    (hw : s.warming = true) (hs : s.stable = true) : TKey (warmupLoop hk s hW hw hs) = TKey s :=
+  warmupLoop_induct hk (fun t => TKey t = TKey s)
+    (fun t hd _ _ h => by rw [TKey.of_pk (propagateBeyondConflicts_pk _ _ _), decide_tk]; exact h) s hW hw hs rfl
 
 theorem warmup_tk {K W : Solver → Prop} (hk : WarmHooks K W) (s : Solver) (hs : s.stable = true) (hW : W s) :
     TKey (s.warmup hk hs hW) = TKey s := by
   unfold warmup
   dsimp only
   have := TKey.of_mk (backtrackWithoutUpdatingPhases_mk
-    (warmupLoop hk (INC! ({ s with warming := true } : Solver) warmups) (hk.start s hW) rfl hs
-      ((INC! ({ s with warming := true } : Solver) warmups).asg.unassigned.toNat + 1)) 0)
-  exact this.trans (warmupLoop_tk hk _ _ _ _ _)
+    (warmupLoop hk (INC! ({ s with warming := true } : Solver) warmups) (hk.start s hW) rfl hs) 0)
+  exact this.trans (warmupLoop_tk hk _ _ _ _)
 
 /-! #### The walking phase -/
 

@@ -5,8 +5,9 @@ import LeanKissat.Proofs.SubstTrace
 # The representatives of a substitution round
 
 `determine_representatives` with large watches (the first round, `dr_W`) and with binary watches
-only (`dr_B`): stopped, refuted, or the representatives (`DRes`) of the state before the units of
-the search, which keep the invariants.
+only (`dr_B`): refuted, or the representatives (`DRes`) of the state before the units of the
+search, which keep the invariants. A clash in a component (C's assertion) leaves no consistent
+state after the units (`clash_incons`).
 -/
 
 namespace LeanKissat
@@ -23,16 +24,17 @@ theorem gHyp_of {s : Solver} (hws : s.WatchStruct) (hact : ActF s.flags s.asg s.
   have := hact.bound _ hl; rw [IDX_toNat] at this; omega
 
 theorem drRoots_res {s : Solver} (hG : GHyp s (2 * s.vars.toNat)) (hdb : ∀ x y, s.BinWatched x y → Implied Φ [x, y])
-    (fuel : Nat) :
-    (∀ x ∈ (drRoots s fuel 0 (dInit (2 * s.vars.toNat))).units.toList, UOK Φ s (2 * s.vars.toNat) x) ∧
-    ((drRoots s fuel 0 (dInit (2 * s.vars.toNat))).inconsistent = true → ¬ ∃ β, Φ β) ∧
-    ((drRoots s fuel 0 (dInit (2 * s.vars.toNat))).inconsistent = false →
-      (drRoots s fuel 0 (dInit (2 * s.vars.toNat))).exhausted = false →
-      DRes s (2 * s.vars.toNat) (fun l => (repOf (drRoots s fuel 0 (dInit (2 * s.vars.toNat))))[l.toNat]!)) := by
-  obtain ⟨o1, o2, o3⟩ := drRoots_spec hG hdb fuel 0 (dInit _) (fun _ => 0) 0 dInit_dg (by simp [dInit])
-    (by simp [dInit]) rfl rfl (fun l hl => absurd hl (Nat.not_lt_zero _))
-  refine ⟨o1, o2, fun hc he => ?_⟩
-  obtain ⟨pc, P, hg, hs, hall⟩ := o3 hc he
+    (hA : DRAct s) :
+    (∀ x ∈ (s.drSearch hA).units.toList, UOK Φ s (2 * s.vars.toNat) x) ∧
+    ((s.drSearch hA).inconsistent = true → (¬ ∃ β, Φ β) ∧ Clash s (s.drSearch hA)) ∧
+    ((s.drSearch hA).inconsistent = false →
+      DRes s (2 * s.vars.toNat) (fun l => (repOf (s.drSearch hA))[l.toNat]!)) := by
+  have e : s.drSearch hA = drRoots s hA 0 (dInit (2 * s.vars.toNat)) (dInit_dw s) := rfl
+  rw [e]
+  obtain ⟨o1, o2, o3⟩ := drRoots_spec hG hdb hA 0 (dInit _) (dInit_dw s) (fun _ => 0) 0 dInit_dg (by simp [dInit])
+    (by simp [dInit]) rfl (fun l hl => absurd hl (Nat.not_lt_zero _))
+  refine ⟨o1, o2, fun hc => ?_⟩
+  obtain ⟨pc, P, hg, hs, hall⟩ := o3 hc
   exact dr_res hG hg hs hall
 
 theorem uok_units {s t : Solver} {units : Array Lit} (h : ∀ x ∈ units.toList, UOK Φ s (2 * s.vars.toNat) x)
@@ -46,13 +48,48 @@ theorem uok_units {s t : Solver} {units : Array Lit} (h : ∀ x ∈ units.toList
   · unfold ValidLit; rw [IDX_toNat, hv]; omega
   · unfold nvF; rw [← isActive_actF, ha _ hm, u3]; rfl
 
-theorem dInit_eq (n : Nat) :
-    ({ repr := Array.replicate n INVALID_LIT, mark := Array.replicate n 0
-       reach := Array.replicate n 0, scc := #[], work := #[], units := #[] } : SubstDR) = dInit n := rfl
+/-- Truth propagates along the binary implication graph of `s` in a state `s1` with the same
+  binary clauses in which every binary clause with a false literal has its other literal true. -/
+theorem reach_true {s s1 : Solver} (hbins : ∀ a b, s1.BinWatched a b ↔ s.BinWatched a b)
+    (hsym : ∀ a b, s.BinWatched a b → s.BinWatched b a) (hc1 : s1.Core)
+    (hBC : ∀ a b, s1.BinWatched a b → s1.IsFalse b → s1.IsTrue a) {u v : Lit} (h : Reach s u v)
+    (hu : s1.IsTrue u) : s1.IsTrue v := by
+  induction h with
+  | refl => exact hu
+  | @step x y w e _ ih =>
+    apply ih
+    have hw : s.BinWatched (NOT x) y := (mem_succ.mp e.2).1
+    have hw' : s1.BinWatched y (NOT x) := (hbins _ _).mpr (hsym _ _ hw)
+    have hf : s1.IsFalse (NOT x) := by
+      have := (hc1.valCons x).1.mp hu; exact this
+    exact hBC _ _ hw' hf
+
+/-- C's assertion at a component with both literals of a variable (`determine_representatives`,
+  substitute.c): the propagation of the units of the search, the last of which reaches both, makes
+  the solver inconsistent. A consistent state after the units, closed under the binary clauses,
+  has the last unit true and so both literals true. -/
+theorem clash_incons {s s2 : Solver} {d : SubstDR} (hc : Clash s d) (hS2 : SearchInv Φ s2) (h0 : s2.level = 0)
+    (hp : s2.propagate = s2.trailL.length) (hbins : ∀ a b, s2.BinWatched a b ↔ s.BinWatched a b)
+    (hsym : ∀ a b, s.BinWatched a b → s.BinWatched b a) (hT : ∀ j < d.units.size, s2.RootTrue d.units[j]!) :
+    False := by
+  obtain ⟨U, m, u, hU, h1, h2⟩ := hc
+  have hsz : d.units.size = U.length + 1 := by rw [← Array.length_toList, hU]; simp
+  have e : d.units[U.length]! = m := by
+    rw [getElem!_pos d.units U.length (by omega), ← Array.getElem_toList]; simp [hU]
+  have hm : s2.IsTrue m := by have := (hT U.length (by omega)).1; rwa [e] at this
+  have hBC : ∀ a b, s2.BinWatched a b → s2.IsFalse b → s2.IsTrue a := fun a b hab hf => binComp_of hS2 h0 hp hab hf
+  have hu := reach_true hbins hsym hS2.inv.core hBC h1 hm
+  have hnu := reach_true hbins hsym hS2.inv.core hBC h2 hm
+  have hf : s2.IsFalse (NOT u) := (hS2.inv.core.valCons u).1.mp hu
+  unfold IsTrue at hnu; unfold IsFalse at hf; rw [hnu] at hf; exact absurd hf (by decide)
+
+theorem determineRepresentativesG_eq (s : Solver) (hA : DRAct s) : s.determineRepresentativesG =
+    (repOf (s.drSearch hA),
+      substituteUnitsLoopG (s.drSearch hA).units (s.drSearch hA).units.size (ADD! s substitute_ticks (s.drSearch hA).ticks)) := by
+  unfold determineRepresentativesG; rw [drSearchG_eq s hA]; rfl
 
 /-- `determine_representatives` with large watches. -/
 theorem dr_W {s : Solver} (hS : SearchInv Φ s) (hl : s.level = 0) (hp : s.propagate = s.trailL.length) :
-    s.determineRepresentativesG.2.notPorted = true ∨
     (s.determineRepresentativesG.2.inconsistent = true ∧ (¬ ∃ β, Φ β) ∧ s.determineRepresentativesG.2.level = 0) ∨
     (s.determineRepresentativesG.2.inconsistent = false ∧ s.determineRepresentativesG.2.notPorted = s.notPorted ∧
       DRes s (2 * s.vars.toNat) (rpA s.determineRepresentativesG.1) ∧
@@ -62,21 +99,12 @@ theorem dr_W {s : Solver} (hS : SearchInv Φ s) (hl : s.level = 0) (hp : s.propa
       NSame s.flags s.asg s.determineRepresentativesG.2.flags s.determineRepresentativesG.2.asg s.vars.toNat ∧
       ∀ a b, s.determineRepresentativesG.2.BinWatched a b ↔ s.BinWatched a b) := by
   have hG := gHyp_of hS.inv.ws hS.act.core
+  have hA : DRAct s := ⟨hG.act, hG.small⟩
   have hdb : ∀ x y, s.BinWatched x y → Implied Φ [x, y] := fun x y h => hS.inv.db [x, y] (Or.inr ⟨x, y, h, rfl⟩)
-  obtain ⟨u1, u2, u3⟩ := drRoots_res hG hdb (4 * (2 * s.vars.toNat) + 2 * s.watches.foldl (fun n ws => n + ws.size) 0 + 2)
-  generalize hd : drRoots s (4 * (2 * s.vars.toNat) + 2 * s.watches.foldl (fun n ws => n + ws.size) 0 + 2) 0
-    (dInit (2 * s.vars.toNat)) = d at u1 u2 u3
-  have e : s.determineRepresentativesG =
-      if d.exhausted then (d.repr, { s with notPorted := true }) else
-      if d.inconsistent && !(substituteUnitsG (ADD! s substitute_ticks d.ticks) d.units).inconsistent then
-        (d.repr, { substituteUnitsG (ADD! s substitute_ticks d.ticks) d.units with notPorted := true })
-      else ((d.repr.mapIdx (fun l r => if r == INVALID_LIT then UInt32.ofNat l else r)),
-        substituteUnitsG (ADD! s substitute_ticks d.ticks) d.units) := by
-    unfold determineRepresentativesG; dsimp only; rw [dInit_eq, hd]
-  rw [e]
-  by_cases hex : d.exhausted = true
-  · rw [ite_eq_left hex]; exact Or.inl rfl
-  rw [ite_eq_right hex]
+  obtain ⟨u1, u2, u3⟩ := drRoots_res hG hdb hA
+  rw [determineRepresentativesG_eq s hA]
+  generalize s.drSearch hA = d at u1 u2 u3
+  dsimp only
   generalize hs1 : ADD! s substitute_ticks d.ticks = s1
   have hfr : SFr s1 s := by rw [← hs1]; sf_rfl
   have hS1 : SearchInv Φ s1 := hfr.searchInv hS
@@ -84,21 +112,16 @@ theorem dr_W {s : Solver} (hS : SearchInv Φ s) (hl : s.level = 0) (hp : s.propa
     uok_units u1 (by rw [← hs1]) (fun x _ => by rw [← hs1]; rfl)
   obtain ⟨o1, o2⟩ := substituteUnitsLoop_spec d.units d.units.size s1 hS1 (by rw [← hs1]; exact hl)
     (by rw [← hs1]; exact hp) hU
-  unfold substituteUnitsG
   generalize hs2 : substituteUnitsLoopG d.units d.units.size s1 = s2 at o1 o2
   cases hc2 : s2.inconsistent
-  · cases hdi : d.inconsistent
-    · rw [ite_eq_right (by simp)]
-      dsimp only
-      obtain ⟨w1, w2, w3, w4, w5, w6, w7, w8, -⟩ := o2 hc2
-      have e1 : s1.vars = s.vars := by rw [← hs1]
-      refine Or.inr (Or.inr ⟨hc2, by rw [w6, ← hs1], ?_, w1, w4, w2, (SFr.imono hfr).trans w3, by rw [w5, e1], ?_,
-        fun a b => (w8 a b).trans (by rw [← hs1]; exact Iff.rfl)⟩)
-      · exact u3 hdi (by simpa using hex)
-      · intro v hv; rw [w7 v (by rw [e1]; exact hv)]; rw [← hs1]
-    · rw [ite_eq_left (by simp)]; exact Or.inl rfl
-  · rw [ite_eq_right (by simp)]
-    exact Or.inr (Or.inl ⟨hc2, (o1 hc2).1, (o1 hc2).2⟩)
+  · obtain ⟨w1, w2, w3, w4, w5, w6, w7, w8, w9, -⟩ := o2 hc2
+    have e1 : s1.vars = s.vars := by rw [← hs1]
+    have hbins : ∀ a b, s2.BinWatched a b ↔ s.BinWatched a b := fun a b => (w8 a b).trans (by rw [← hs1]; exact Iff.rfl)
+    cases hdi : d.inconsistent
+    · refine Or.inr ⟨rfl, by rw [w6, ← hs1], u3 hdi, w1, w4, w2, (SFr.imono hfr).trans w3, by rw [w5, e1], ?_, hbins⟩
+      intro v hv; rw [w7 v (by rw [e1]; exact hv)]; rw [← hs1]
+    · exact (clash_incons (u2 hdi).2 w1 w4 w2 hbins hG.sym w9).elim
+  · exact Or.inl ⟨rfl, (o1 hc2).1, (o1 hc2).2⟩
 
 theorem trailV_of {Y : Solver} (hY : SInv Φ Y) : TrailV Y.asg (2 * Y.vars.toNat) := fun l hl =>
   validLit_lt (hY.rsizes.valid (hY.core.trailTrue l hl))
@@ -223,7 +246,6 @@ theorem BSt.mono {s t : Solver} (h : BSt Φ s) (hsh : SearchInv Φ (sh t)) (ha :
 
 /-- `determine_representatives` with binary watches only. -/
 theorem dr_B {s : Solver} (hB : BSt Φ s) :
-    s.determineRepresentativesG.2.notPorted = true ∨
     (s.determineRepresentativesG.2.inconsistent = true ∧ (¬ ∃ β, Φ β) ∧ s.determineRepresentativesG.2.level = 0) ∨
     (s.determineRepresentativesG.2.inconsistent = false ∧ s.determineRepresentativesG.2.notPorted = s.notPorted ∧
       DRes s (2 * s.vars.toNat) (rpA s.determineRepresentativesG.1) ∧ BSt Φ s.determineRepresentativesG.2 ∧
@@ -234,21 +256,12 @@ theorem dr_B {s : Solver} (hB : BSt Φ s) :
   have hY := hB.shd
   have hG' := gHyp_of hY.inv.ws hY.act.core
   have hG : GHyp s (2 * s.vars.toNat) := ⟨hG'.words, hG'.sym, hG'.lt, hG'.act, hG'.small, hG'.even⟩
+  have hA : DRAct s := ⟨hG.act, hG.small⟩
   have hdb : ∀ x y, s.BinWatched x y → Implied Φ [x, y] := fun x y h => hY.inv.db [x, y] (Or.inr ⟨x, y, h, rfl⟩)
-  obtain ⟨u1, u2, u3⟩ := drRoots_res hG hdb (4 * (2 * s.vars.toNat) + 2 * s.watches.foldl (fun n ws => n + ws.size) 0 + 2)
-  generalize hd : drRoots s (4 * (2 * s.vars.toNat) + 2 * s.watches.foldl (fun n ws => n + ws.size) 0 + 2) 0
-    (dInit (2 * s.vars.toNat)) = d at u1 u2 u3
-  have e : s.determineRepresentativesG =
-      if d.exhausted then (d.repr, { s with notPorted := true }) else
-      if d.inconsistent && !(substituteUnitsG (ADD! s substitute_ticks d.ticks) d.units).inconsistent then
-        (d.repr, { substituteUnitsG (ADD! s substitute_ticks d.ticks) d.units with notPorted := true })
-      else ((d.repr.mapIdx (fun l r => if r == INVALID_LIT then UInt32.ofNat l else r)),
-        substituteUnitsG (ADD! s substitute_ticks d.ticks) d.units) := by
-    unfold determineRepresentativesG; dsimp only; rw [dInit_eq, hd]
-  rw [e]
-  by_cases hex : d.exhausted = true
-  · rw [ite_eq_left hex]; exact Or.inl rfl
-  rw [ite_eq_right hex]
+  obtain ⟨u1, u2, u3⟩ := drRoots_res hG hdb hA
+  rw [determineRepresentativesG_eq s hA]
+  generalize s.drSearch hA = d at u1 u2 u3
+  dsimp only
   generalize hs1 : ADD! s substitute_ticks d.ticks = s1
   have hfr : SFr (sh s1) (sh s) := by rw [← hs1]; sf_rfl
   have hS1 : SearchInv Φ (sh s1) := hfr.searchInv hY
@@ -262,30 +275,28 @@ theorem dr_B {s : Solver} (hB : BSt Φ s) :
   have hb1 : AllBin s1 (2 * s1.vars.toNat) := by rw [← hs1]; exact hB.allBin
   obtain ⟨A1, A2, A3, A4, A5, A6⟩ := units_B hS1 hb1 (by rw [← hs1]; exact hB.level) (by rw [← hs1]; exact hB.prop)
     d.units d.units.size hU hk
-  unfold substituteUnitsG
   generalize hs2 : substituteUnitsLoopG d.units d.units.size s1 = s2 at A1 A2 A3 A4 A5 A6
   cases hc2 : s2.inconsistent
-  · cases hdi : d.inconsistent
-    · rw [ite_eq_right (by simp)]
-      dsimp only
-      obtain ⟨w1, w2, w3, w4, w5, w6, w7, w8, -⟩ := A6 hc2
-      have e1 : s1.vars = s.vars := by rw [← hs1]
-      have ea : s1.arena = s.arena := by rw [← hs1]
-      have hT := substituteUnitsLoop_trace d.units (n := 2 * s1.vars.toNat) (by omega) (P := fun x => x.toNat < 2 * s1.vars.toNat)
+  · obtain ⟨w1, w2, w3, w4, w5, w6, w7, w8, w9, -⟩ := A6 hc2
+    have e1 : s1.vars = s.vars := by rw [← hs1]
+    have ea : s1.arena = s.arena := by rw [← hs1]
+    have hbins : ∀ a b, s2.BinWatched a b ↔ s.BinWatched a b := fun a b => (w8 a b).trans (by rw [← hs1]; exact Iff.rfl)
+    cases hdi : d.inconsistent
+    · have hT := substituteUnitsLoop_trace d.units (n := 2 * s1.vars.toNat) (by omega)
+        (P := fun x => x.toNat < 2 * s1.vars.toNat)
         (fun _ h => h) d.units.size s1 hb1 (by rw [← hs1]; exact trailV_of (Y := sh s) hY.inv)
         (by rw [← hs1]; exact hY.inv.ws.delayed) hk (by rw [← hs1]; exact hB.level)
       rw [hs2] at hT
       obtain ⟨-, -, t3⟩ := hT hc2
-      refine Or.inr (Or.inr ⟨hc2, by rw [w6, ← hs1], u3 hdi (by simpa using hex), ?_, by rw [A1, ea],
-        (SFr.imono hfr).trans w3, by rw [w5, e1], ?_, fun a b => (w8 a b).trans (by rw [← hs1]; exact Iff.rfl)⟩)
+      refine Or.inr ⟨rfl, by rw [w6, ← hs1], u3 hdi, ?_, by rw [A1, ea],
+        (SFr.imono hfr).trans w3, by rw [w5, e1], ?_, hbins⟩
       · refine hB.mono w1 (by rw [A1, ea]) (by rw [w5, e1]) w4 w2 (by rw [w5]; exact A2) (fun j hj => ?_) ?_
           (by rw [← hs2, substituteUnitsLoop_lkey, ← hs1])
         · rw [t3 j (by rw [e1]; exact hj)]; rw [← hs1]
         · intro v hv; rw [w7 v (by rw [e1]; exact hv)]; rw [← hs1]
       · intro v hv; rw [w7 v (by rw [e1]; exact hv)]; rw [← hs1]
-    · rw [ite_eq_left (by simp)]; exact Or.inl rfl
-  · rw [ite_eq_right (by simp)]
-    exact Or.inr (Or.inl ⟨hc2, (A5 hc2).1, (A5 hc2).2⟩)
+    · exact (clash_incons (s2 := sh s2) (u2 hdi).2 w1 w4 w2 hbins hG.sym w9).elim
+  · exact Or.inl ⟨rfl, (A5 hc2).1, (A5 hc2).2⟩
 
 end DR
 
@@ -293,22 +304,6 @@ end DR
 
 section Rep
 variable {Φ : (Nat → Bool) → Prop}
-
-/-- Truth propagates along the binary implication graph of `s` in a state `s1` with the same
-  binary clauses in which every binary clause with a false literal has its other literal true. -/
-theorem reach_true {s s1 : Solver} (hbins : ∀ a b, s1.BinWatched a b ↔ s.BinWatched a b)
-    (hsym : ∀ a b, s.BinWatched a b → s.BinWatched b a) (hc1 : s1.Core)
-    (hBC : ∀ a b, s1.BinWatched a b → s1.IsFalse b → s1.IsTrue a) {u v : Lit} (h : Reach s u v)
-    (hu : s1.IsTrue u) : s1.IsTrue v := by
-  induction h with
-  | refl => exact hu
-  | @step x y w e _ ih =>
-    apply ih
-    have hw : s.BinWatched (NOT x) y := (mem_succ.mp e.2).1
-    have hw' : s1.BinWatched y (NOT x) := (hbins _ _).mpr (hsym _ _ hw)
-    have hf : s1.IsFalse (NOT x) := by
-      have := (hc1.valCons x).1.mp hu; exact this
-    exact hBC _ _ hw' hf
 
 /-- The representatives of `determine_representatives` relative to the state after its units. -/
 theorem repOK_of {s s1 : Solver} {repr : Array UInt32} {n : Nat} (hn : n = 2 * s.vars.toNat)

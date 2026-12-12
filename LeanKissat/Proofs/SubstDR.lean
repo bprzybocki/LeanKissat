@@ -1128,6 +1128,11 @@ theorem unsat_of_equiv {Φ : (Nat → Bool) → Prop} {u m : Lit} (h1 : Equiv Φ
 
 /-! ### The loop of `drAssign` -/
 
+/-- The units of an inconsistent search end with a literal reaching both literals of a variable
+  (the representative of a component containing both). -/
+def Clash (s : Solver) (d : SubstDR) : Prop :=
+  ∃ U m u, d.units.toList = U ++ [m] ∧ Reach s m u ∧ Reach s m (NOT u)
+
 /-- The hypotheses of the loop of `drAssign` on the component `K` (the end of `A` from `b`), with
   smallest member `minLit`, before which the state was `d`. -/
 structure AHyp (Φ : (Nat → Bool) → Prop) (s : Solver) (n : Nat) (d : SubstDR) (root : Lit) (markRoot : UInt32) (minLit : Lit)
@@ -1147,6 +1152,8 @@ structure AHyp (Φ : (Nat → Bool) → Prop) (s : Solver) (n : Nat) (d : SubstD
   mact : s.isActive (IDX minLit) = true
   rlt : root.toNat < n
   ract : s.isActive (IDX root) = true
+  rch : ∀ u ∈ A.toList.drop b, Reach s minLit u
+  oldR : ∀ l, Pop d l → Reach s (rpD d l) l
 
 /-- The invariant of the loop of `drAssign` after the members from `b` below `i`. -/
 structure AInv (Φ : (Nat → Bool) → Prop) (s : Solver) (n : Nat) (d : SubstDR) (minLit : Lit) (A : Array UInt32) (b i : Nat)
@@ -1155,7 +1162,6 @@ structure AInv (Φ : (Nat → Bool) → Prop) (s : Solver) (n : Nat) (d : SubstD
   scc : dd.scc = d.scc.shrink b
   work : dd.work = d.work
   reached : dd.reached = d.reached
-  exh : dd.exhausted = d.exhausted
   szr : dd.reach.size = n
   szp : dd.repr.size = n
   rp : ∀ l, rpD dd l = if l ∈ (A.toList.drop b).take (i - b) then minLit else rpD d l
@@ -1204,7 +1210,7 @@ theorem AInv.step {Φ : (Nat → Bool) → Prop} {s : Solver} {n : Nat} {d : Sub
     by_cases hl : l = A[i]!
     · subst hl; rw [ite_eq_left ⟨rfl, by rw [hI.szr]; exact hlt⟩, ite_eq_left rfl]
     · rw [ite_eq_right (fun h => hl (UInt32.toNat_inj.mp h.1)), ite_eq_right hl]
-  refine ⟨fun hnx => ⟨hI.mark, hI.scc, hI.work, hI.reached, hI.exh, by simp [dd', hI.szr], by simp [dd', hI.szp],
+  refine ⟨fun hnx => ⟨hI.mark, hI.scc, hI.work, hI.reached, by simp [dd', hI.szr], by simp [dd', hI.szp],
     fun l => ?_, fun l => ?_, hI.units, ?_, hI.cons⟩, ?_⟩
   · rw [hrp, hI.rp, hK]
     by_cases hl : l = A[i]!
@@ -1228,7 +1234,7 @@ theorem drAssign_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {n : Nat} {d :
     {minLit : Lit} {A : Array UInt32} {b : Nat} (H : AHyp Φ s n d root markRoot minLit A b) (e : Nat) (he : e = A.size) :
     ∀ i dd failed, b ≤ i → i ≤ e → AInv Φ s n d minLit A b i dd →
       let r := drAssign root markRoot minLit A e i dd failed
-      (∀ x ∈ r.1.units.toList, UOK Φ s n x) ∧ (r.1.inconsistent = true → ¬ ∃ β, Φ β) ∧
+      (∀ x ∈ r.1.units.toList, UOK Φ s n x) ∧ (r.1.inconsistent = true → (¬ ∃ β, Φ β) ∧ Clash s r.1) ∧
       (r.1.inconsistent = false → AInv Φ s n d minLit A b e r.1) := by
   intro i dd failed hbi hie hI
   fun_induction drAssign root markRoot minLit A e i dd failed with
@@ -1243,22 +1249,26 @@ theorem drAssign_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {n : Nat} {d :
   | case2 i dd failed hi other dd' notOther reprNotOther hinv hmin =>
     subst he
     obtain ⟨hs1, hs2⟩ := hI.step H hbi hi
-    have hunsat : ¬ ∃ β, Φ β := by
-      have hr : reprNotOther = minLit := by simp only [beq_iff_eq] at hmin; exact hmin.symm
-      have hx := mem_drop_of hbi hi
-      have e1 := H.equiv _ hx
-      have hlt := not_lt_even H.even (H.lt _ hx)
-      have hs2' : reprNotOther = if NOT A[i]! ∈ (A.toList.drop b).take (i - b) then minLit else rpD d (NOT A[i]!) := hs2
+    have hr : reprNotOther = minLit := by simp only [beq_iff_eq] at hmin; exact hmin.symm
+    have hxm := mem_drop_of hbi hi
+    have e1 := H.equiv _ hxm
+    have hlt := not_lt_even H.even (H.lt _ hxm)
+    have hs2' : reprNotOther = if NOT A[i]! ∈ (A.toList.drop b).take (i - b) then minLit else rpD d (NOT A[i]!) := hs2
+    have hboth : (¬ ∃ β, Φ β) ∧ Reach s minLit (NOT A[i]!) := by
       by_cases hin : NOT A[i]! ∈ (A.toList.drop b).take (i - b)
-      · exact unsat_of_equiv e1 (H.equiv _ (List.mem_of_mem_take hin))
+      · exact ⟨unsat_of_equiv e1 (H.equiv _ (List.mem_of_mem_take hin)), H.rch _ (List.mem_of_mem_take hin)⟩
       · rw [ite_eq_right hin, hr] at hs2'
         have hp : Pop d (NOT A[i]!) := by
           apply Classical.byContradiction; intro hn
           rw [H.npop _ hlt hn] at hs2'
           exact invalid_ne_lt H.small H.minlt hs2'
         have e2 := H.old _ hp; rw [← hs2'] at e2
-        exact unsat_of_equiv e1 e2
-    refine ⟨fun x hx => ?_, fun _ => hunsat, fun h => by simp at h⟩
+        have r2 := H.oldR _ hp; rw [← hs2'] at r2
+        exact ⟨unsat_of_equiv e1 e2, r2⟩
+    have hunsat := hboth.1
+    refine ⟨fun x hx => ?_, fun _ => ⟨hunsat, dd.units.toList, minLit, A[i]!,
+      by show (dd.units.push minLit).toList = _; exact Array.toList_push, H.rch _ hxm, hboth.2⟩,
+      fun h => by simp at h⟩
     simp only [Array.toList_push, List.mem_append, List.mem_singleton] at hx
     rcases hx with hx | rfl
     · exact hI.units x hx
@@ -1292,7 +1302,7 @@ theorem drAssign_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {n : Nat} {d :
         have h3 : dd'.mark = d.mark := hI.mark
         unfold mkD; rw [← h3]; exact UInt32.le_iff_toNat_le.mp (UInt32.not_lt.mp this)
       exact Implied.cut h1 (H.rootImp _ hm)
-    refine ih (by omega) (by omega) ⟨hI'.mark, hI'.scc, hI'.work, hI'.reached, hI'.exh, hI'.szr, hI'.szp, hI'.rp,
+    refine ih (by omega) (by omega) ⟨hI'.mark, hI'.scc, hI'.work, hI'.reached, hI'.szr, hI'.szp, hI'.rp,
       hI'.rc, fun x hx' => ?_, hI'.ncomp, hI'.cons⟩
     simp only [Array.toList_push, List.mem_append, List.mem_singleton] at hx'
     rcases hx' with hx' | rfl
@@ -1426,23 +1436,26 @@ theorem pop_ahyp (hG : GHyp s n) (hg : DG Φ s n d pc P) (hl : DFr s n root M d 
   obtain ⟨hmK, -⟩ := pop_min hl
   refine ⟨by rw [← Array.length_toList, hsc]; simp, fun u hu => ?_, fun u hu => ?_, fun l hp => ?_, hg.npop,
     fun v hv => ?_, fun u hu => ?_, hg.szr, hg.szp, hG.even, hG.small, ?_, hg.vact _ (hl.vis (hKS _ hmK)),
-    hG.act _ hl.rootAct, hl.rootAct⟩
+    hG.act _ hl.rootAct, hl.rootAct, fun u hu => ?_, fun l hp => (hg.pop l hp).2.2.1⟩
   · rw [hdrop] at hu; exact vis_lt hg.szm (hl.vis (hKS u hu))
   · rw [hdrop] at hu; exact equiv_of_reach hdb (pop_reach hl hu hmK) (pop_reach hl hmK hu)
   · obtain ⟨-, a2, a3, -, -⟩ := hg.pop l hp; exact equiv_of_reach hdb a2 a3
   · exact (hl.rt v (by rw [← hM]; exact hv)).implied hdb
   · rw [hdrop] at hu; rw [hM]; exact (hl.s3 u (hKS u hu)).1
   · exact vis_lt hg.szm (hl.vis (hKS _ hmK))
+  · rw [hdrop] at hu; exact pop_reach hl hmK hu
 
 theorem sccPop_spec (hG : GHyp s n) (hg : DG Φ s n d pc P) (hl : DFr s n root M d [] (pre0 ++ [(a, [], F)]))
     (hdb : ∀ x y, s.BinWatched x y → Implied Φ [x, y]) {markRoot : UInt32} (hM : markRoot.toNat = M)
-    (heq : lowOf s d a = d.mark[a.toNat]!) (hcons : d.inconsistent = false) (failed : Bool) :
-    let r := drAssign root markRoot (minOf d.scc a (sOf pre0).length) d.scc d.scc.size (sOf pre0).length
-      { repr := d.repr, mark := d.mark, reach := d.reach, scc := d.scc.shrink (sOf pre0).length, work := d.work.pop.pop,
-        units := d.units, reached := d.reached, inconsistent := d.inconsistent, ticks := t, exhausted := d.exhausted } failed
-    (∀ x ∈ r.1.units.toList, UOK Φ s n x) ∧ (r.1.inconsistent = true → ¬ ∃ β, Φ β) ∧
+    (heq : lowOf s d a = d.mark[a.toNat]!) (hcons : d.inconsistent = false) (failed : Bool)
+    {b : Nat} (hb : b = (sOf pre0).length) {m : Lit} (hm : m = minOf d.scc a (sOf pre0).length) :
+    let r := drAssign root markRoot m d.scc d.scc.size b
+      { repr := d.repr, mark := d.mark, reach := d.reach, scc := d.scc.shrink b, work := d.work.pop.pop,
+        units := d.units, reached := d.reached, inconsistent := d.inconsistent, ticks := t } failed
+    (∀ x ∈ r.1.units.toList, UOK Φ s n x) ∧ (r.1.inconsistent = true → (¬ ∃ β, Φ β) ∧ Clash s r.1) ∧
     (r.1.inconsistent = false → DG Φ s n r.1 (fun v => if v ∈ a :: F then P else pc v) (P + 1) ∧
-      DFr s n root M r.1 [] pre0 ∧ r.1.exhausted = d.exhausted ∧ r.1.mark = d.mark) := by
+      DFr s n root M r.1 [] pre0 ∧ r.1.mark = d.mark) := by
+  subst hb hm
   intro r
   have H := pop_ahyp (t := t) hG hg hl hdb hM
   have hsc : d.scc.toList = sOf pre0 ++ a :: F := by rw [hl.sc, sOf_concat]
@@ -1450,8 +1463,8 @@ theorem sccPop_spec (hG : GHyp s n) (hg : DG Φ s n d pc P) (hl : DFr s n root M
   have hdrop : d.scc.toList.drop (sOf pre0).length = a :: F := by rw [hsc]; simp
   have hI0 : AInv Φ s n (dW d t) (minOf d.scc a (sOf pre0).length) d.scc (sOf pre0).length (sOf pre0).length
       { repr := d.repr, mark := d.mark, reach := d.reach, scc := d.scc.shrink (sOf pre0).length, work := d.work.pop.pop,
-        units := d.units, reached := d.reached, inconsistent := d.inconsistent, ticks := t, exhausted := d.exhausted } :=
-    ⟨rfl, rfl, rfl, rfl, rfl, hg.szr, hg.szp, fun l => by simp [rpD, dW], fun l => by simp [rcD, dW],
+        units := d.units, reached := d.reached, inconsistent := d.inconsistent, ticks := t } :=
+    ⟨rfl, rfl, rfl, rfl, hg.szr, hg.szp, fun l => by simp [rpD, dW], fun l => by simp [rcD, dW],
       hg.units, fun u hu => by simp at hu, hcons⟩
   obtain ⟨r1, r2, r3⟩ := drAssign_spec H d.scc.size rfl (sOf pre0).length _ failed (Nat.le_refl _) (by omega) hI0
   refine ⟨r1, r2, fun hc => ?_⟩
@@ -1488,7 +1501,7 @@ theorem sccPop_spec (hG : GHyp s n) (hg : DG Φ s n d pc P) (hl : DFr s n root M
   refine ⟨⟨by rw [hI.mark]; exact hg.szm, hI.szr, hI.szp, by rw [hI.reached, hmk]; exact hg.cnt,
     by rw [hmk, hI.reached]; exact hg.mkle, by rw [hV, hmk]; exact hg.inj, by rw [hV]; exact hg.vact,
     fun l hp => ?_, fun l l' h1 h2 => ?_, fun l l' h1 h2 hpc => ?_, fun l hp y hy => ?_, fun l hp => ?_,
-    fun l hl' hp => ?_, fun l h1 h2 => ?_, hI.units⟩, ?_, by rw [hI.exh]; rfl, hI.mark⟩
+    fun l hl' hp => ?_, fun l h1 h2 => ?_, hI.units⟩, ?_, hI.mark⟩
   · -- pop
     rcases (hPop l).mp hp with hp | hk
     · have hk := hoK l hp
@@ -1612,145 +1625,184 @@ end PopC
 
 /-- The outcome of the search from `root` (started in state `d0`). -/
 def DWOut (Φ : (Nat → Bool) → Prop) (s : Solver) (n : Nat) (root : Lit) (d0 d' : SubstDR) : Prop :=
-  (∀ x ∈ d'.units.toList, UOK Φ s n x) ∧ (d'.inconsistent = true → ¬ ∃ β, Φ β) ∧
-  (d'.inconsistent = false → d'.exhausted = false → ∃ pc P, DG Φ s n d' pc P ∧ d'.work.toList = [] ∧
+  (∀ x ∈ d'.units.toList, UOK Φ s n x) ∧ (d'.inconsistent = true → (¬ ∃ β, Φ β) ∧ Clash s d') ∧
+  (d'.inconsistent = false → ∃ pc P, DG Φ s n d' pc P ∧ d'.work.toList = [] ∧
     d'.scc.toList = [] ∧ Vis d' root ∧ ∀ l, Vis d0 l → Vis d' l)
 
+/-- Visiting an unmarked literal keeps the bound of the work loop. -/
+theorem dwInv_push {s : Solver} {d : SubstDR} {y : Lit} {t : UInt64} (hd : DWInv s d) (hA : DRAct s)
+    (hlt : y.toNat < 2 * s.vars.toNat) (h0 : d.mark[y.toNat]! = 0) : DWInv s (dPush s d y t) := by
+  have hM := hd.mark hA hlt h0
+  refine ⟨by simp only [dPush, Array.size_set!]; exact hd.size, fun x hx => ?_, ?_⟩
+  · rcases drPushOthers_mem s _ _ 0 _ x hx with hx | hx
+    · simp only [Array.toList_push, List.mem_append, List.mem_singleton] at hx
+      rcases hx with hx | hx
+      · exact hd.work x hx
+      · exact Or.inl hx
+    · exact Or.inr (hA.1 x hx)
+  · show (d.reached + 1).toNat + (d.mark.set! y.toNat (d.reached + 1)).count 0 ≤ (d.mark.set! y.toNat (d.reached + 1)).size
+    rw [Array.size_set!]; have := hd.cnt; omega
+
+/-- Assigning the representatives of a component keeps the bound of the work loop. -/
+theorem dwInv_assign {s : Solver} {d : SubstDR} (hd : DWInv s d) (root : Lit) (markRoot m : UInt32) (A : Array UInt32)
+    (e b : Nat) (sc : Array UInt32) (t : UInt64) (failed : Bool) :
+    DWInv s (drAssign root markRoot m A e b
+      { repr := d.repr, mark := d.mark, reach := d.reach, scc := sc, work := d.work.pop.pop, units := d.units,
+        reached := d.reached, inconsistent := d.inconsistent, ticks := t } failed).1 := by
+  have hr := drAssign_keep root markRoot m A e b
+    { repr := d.repr, mark := d.mark, reach := d.reach, scc := sc, work := d.work.pop.pop, units := d.units,
+      reached := d.reached, inconsistent := d.inconsistent, ticks := t } failed
+  exact hd.pop hr.1 hr.2.2 (fun x hx => by rw [hr.2.1] at hx; exact mem_pop_toList (mem_pop_toList hx))
+
+theorem dwOut_if {Φ : (Nat → Bool) → Prop} {s : Solver} {n : Nat} {root : Lit} {d0 : SubstDR} {X Y : SubstDR × Bool}
+    (h1 : X.1.inconsistent = true → DWOut Φ s n root d0 X.1) (h2 : X.1.inconsistent = false → DWOut Φ s n root d0 Y.1) :
+    DWOut Φ s n root d0 (if X.1.inconsistent then X else Y).1 := by
+  cases h : X.1.inconsistent
+  · rw [ite_eq_right (by simp)]; exact h2 h
+  · rw [ite_eq_left rfl]; exact h1 h
+
+/-- The search from `root`, by induction on the unmarked entries and the size of the work stack. -/
 theorem drWork_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {n : Nat} (hG : GHyp s n)
-    (hdb : ∀ x y, s.BinWatched x y → Implied Φ [x, y]) {root : Lit} {markRoot : UInt32} {M : Nat}
-    (hM : markRoot.toNat = M) (d0 : SubstDR) :
-    ∀ fuel d failed Q0 bs pc P, DG Φ s n d pc P → DFr s n root M d Q0 bs → d.inconsistent = false →
-      d.exhausted = false → (∀ l, Vis d0 l → Vis d l) → DWOut Φ s n root d0 (drWork s root markRoot fuel d failed).1 := by
-  intro fuel
-  induction fuel with
-  | zero =>
-    intro d failed Q0 bs pc P hg hl hc he hmono
-    simp only [drWork]
-    exact ⟨hg.units, fun h => by simp [hc] at h, fun _ h => by simp at h⟩
-  | succ fuel ih =>
-    intro d failed Q0 bs pc P hg hl hc he hmono
-    rw [drWork]
-    rw [show (d.inconsistent || d.work.size == 0) = (d.work.size == 0) by simp [hc]]
-    split
-    · rename_i hsz
-      have hw0 : d.work.toList = [] := by
-        apply List.eq_nil_of_length_eq_zero; simp at hsz; simp [hsz]
-      have hw := hl.w; rw [hw0] at hw
-      have hQ0 : Q0 = [] := by unfold wOf at hw; exact (List.append_eq_nil_iff.mp hw.symm).1
-      have hbs : bs = [] := by
-        unfold wOf at hw
-        have := (List.append_eq_nil_iff.mp hw.symm).2
-        rcases bs with _ | ⟨b, bs⟩
-        · rfl
-        · simp at this
-      refine ⟨hg.units, fun h => by rw [hc] at h; simp at h, fun _ _ => ⟨pc, P, hg, hw0, by rw [hl.sc, hbs]; rfl, ?_, hmono⟩⟩
-      rcases hl.q0 with ⟨_, ⟨_, h⟩ | ⟨h, _⟩⟩ | ⟨h, _⟩
+    (hdb : ∀ x y, s.BinWatched x y → Implied Φ [x, y]) {markRoot : UInt32} {M : Nat}
+    (hM : markRoot.toNat = M) (d0 : SubstDR) (hA : DRAct s) :
+    ∀ (k w : Nat) (root : Lit) (d : SubstDR) (failed : Bool) (hd : DWInv s d) (Q0 : List Lit) (bs : List Blk)
+      (pc : Lit → Nat) (P : Nat), d.mark.count 0 = k → d.work.size = w →
+      DG Φ s n d pc P → DFr s n root M d Q0 bs → d.inconsistent = false → (∀ l, Vis d0 l → Vis d l) →
+      DWOut Φ s n root d0 (drWork s root markRoot hA d failed hd).1 := by
+  intro k
+  induction k using Nat.strongRecOn with
+  | _ k ihk =>
+  intro w
+  induction w using Nat.strongRecOn with
+  | _ w ihw =>
+  intro root d failed hd Q0 bs pc P hk hwk hg hl hc hmono
+  rw [drWork]
+  by_cases hsz : d.work.size = 0
+  · rw [dite_eq_left (by simp [hsz])]
+    have hw0 : d.work.toList = [] := by
+      apply List.eq_nil_of_length_eq_zero; simp [hsz]
+    have hw := hl.w; rw [hw0] at hw
+    have hQ0 : Q0 = [] := by unfold wOf at hw; exact (List.append_eq_nil_iff.mp hw.symm).1
+    have hbs : bs = [] := by
+      unfold wOf at hw
+      have := (List.append_eq_nil_iff.mp hw.symm).2
+      rcases bs with _ | ⟨b, bs⟩
+      · rfl
+      · simp at this
+    refine ⟨hg.units, fun h => by rw [hc] at h; simp at h, fun _ => ⟨pc, P, hg, hw0, by rw [hl.sc, hbs]; rfl, ?_, hmono⟩⟩
+    rcases hl.q0 with ⟨_, ⟨_, h⟩ | ⟨h, _⟩⟩ | ⟨h, _⟩
+    · exact h
+    · rw [hQ0] at h; simp at h
+    · exact absurd hbs h
+  rw [dite_eq_right (by simp [hc, hsz])]
+  dsimp only
+  have hne : d.work.toList ≠ [] := by
+    intro h; apply hsz; rw [← Array.length_toList, h]; rfl
+  obtain ⟨Wp, y, hw⟩ : ∃ Wp y, d.work.toList = Wp ++ [y] := by
+    rcases List.eq_nil_or_concat d.work.toList with h | ⟨Wp, y, h⟩
+    · exact absurd h hne
+    · exact ⟨Wp, y, by simpa using h⟩
+  have hback : d.work.back! = y := back!_of_toList hw
+  subst hback
+  have hn := hG.small
+  have hsz1 : d.work.pop.size < w := by simp only [Array.size_pop]; omega
+  have hsz2 : d.work.pop.pop.size < w := by simp only [Array.size_pop]; omega
+  rcases top_cases hl hw with ⟨hbs, hQ, hy, hnv⟩ | ⟨hyI, pre0, a, F, hbs⟩ | ⟨pre, a, Q, F, hbs⟩
+  · -- visiting the root
+    subst hbs hQ hy
+    have hrn : d.work.back!.toNat < n := hG.act _ hl.rootAct
+    rw [dite_eq_right (by simpa using invalid_ne_lt hn hrn)]
+    have hm0 : d.mark[d.work.back!.toNat]! = 0 := by
+      unfold Vis mkD at hnv; exact UInt32.toNat_inj.mp (by simpa using hnv)
+    rw [dite_eq_left (by simpa using hm0)]
+    have hlt := hA.1 _ hl.rootAct
+    have hcnt := (hd.mark hA hlt hm0).2
+    exact ihk _ (by show (d.mark.set! d.work.back!.toNat (d.reached + 1)).count 0 < k; omega) _ _
+      (dPush s d d.work.back! _) failed (dwInv_push hd hA hlt hm0) [] [(d.work.back!, newQ s d d.work.back!, [])] pc P
+      rfl rfl (push_dg hG hg hrn hnv hl.rootAct) (push_dl_root hG hg hl hnv) hc
+      (fun l hl' => (push_vis hg hrn hnv hn l).mpr (Or.inr (hmono l hl')))
+  · -- finishing the active literal of the top frame
+    subst hbs
+    rw [dite_eq_left (by simp [hyI])]
+    have hQ0 : Q0 = [] := by
+      rcases hl.q0 with ⟨h, -⟩ | ⟨-, h⟩
+      · simp at h
       · exact h
-      · rw [hQ0] at h; simp at h
-      · exact absurd hbs h
-    · rename_i hsz
-      have hne : d.work.toList ≠ [] := by
-        intro h; apply hsz; simp only [beq_iff_eq]; rw [← Array.length_toList, h]; rfl
-      obtain ⟨Wp, y, hw⟩ : ∃ Wp y, d.work.toList = Wp ++ [y] := by
-        rcases List.eq_nil_or_concat d.work.toList with h | ⟨Wp, y, h⟩
-        · exact absurd h hne
-        · exact ⟨Wp, y, by simpa using h⟩
-      have hback : d.work.back! = y := back!_of_toList hw
-      rw [hback]
-      have hn := hG.small
-      rcases top_cases hl hw with ⟨hbs, hQ, hy, hnv⟩ | ⟨hyI, pre0, a, F, hbs⟩ | ⟨pre, a, Q, F, hbs⟩
-      · -- visiting the root
-        subst hbs hQ hy
-        have hrn : y.toNat < n := hG.act _ hl.rootAct
-        rw [ite_eq_right (by simpa using invalid_ne_lt hn hrn)]
-        have hm0 : (d.mark[y.toNat]! == 0) = true := by
-          simp only [beq_iff_eq]; unfold Vis mkD at hnv; exact UInt32.toNat_inj.mp (by simpa using hnv)
-        rw [ite_eq_left hm0]
-        exact ih (dPush s d y _) failed [] [(y, newQ s d y, [])] pc P (push_dg hG hg hrn hnv hl.rootAct)
-          (push_dl_root hG hg hl hnv) hc he
-          (fun l hl' => (push_vis hg hrn hnv hn l).mpr (Or.inr (hmono l hl')))
-      · -- finishing the active literal of the top frame
-        subst hbs hyI
-        rw [ite_eq_left (by simp)]
-        have hQ0 : Q0 = [] := by
-          rcases hl.q0 with ⟨h, -⟩ | ⟨-, h⟩
-          · simp at h
-          · exact h
-        subst hQ0
-        have hpop : d.work.pop.back! = a := by
-          apply back!_of_toList (l := wOf [] pre0)
-          rw [Array.toList_pop, hl.w, wOf_concat]
-          rw [show wOf [] pre0 ++ a :: INVALID_LIT :: [] = (wOf [] pre0 ++ [a]) ++ [INVALID_LIT] by simp,
-            List.dropLast_concat]
-        dsimp only
-        rw [hpop]
-        split
-        · rename_i hlow
-          have hne' : lowOf s d a ≠ d.mark[a.toNat]! := by simpa using hlow
-          obtain ⟨pre, a', Q', F', rfl⟩ := low_split hG hg hl hne'
-          have hl' : DFr s n root M d [] (pre ++ [(a', Q', F'), (a, [], F)]) := by simpa using hl
-          exact ih (dLow s d a _) failed [] (pre ++ [(a', Q', F' ++ a :: F)]) pc P (low_dg hg hl)
-            (low_dl hG hg hl' hne') hc he hmono
-        · rename_i hlow
-          have heq : lowOf s d a = d.mark[a.toNat]! := by simpa using hlow
-          have hb := pop_begin hl
-          rw [hb]
-          obtain ⟨r1, r2, r3⟩ := sccPop_spec (t := d.ticks + 1 + cacheLines (UInt64.ofNat (s.watchesOf (NOT a)).size))
-            hG hg hl hdb hM heq hc failed
-          have hmin : (if d.scc.size - (sOf pre0).length > 1 then sccMin d.scc d.scc.size (sOf pre0).length a else a) =
-              minOf d.scc a (sOf pre0).length := rfl
-          rw [hmin]
-          generalize hr : drAssign root markRoot (minOf d.scc a (sOf pre0).length) d.scc d.scc.size
-            (sOf pre0).length
-            { repr := d.repr, mark := d.mark, reach := d.reach, scc := d.scc.shrink (sOf pre0).length,
-              work := d.work.pop.pop, units := d.units, reached := d.reached, inconsistent := d.inconsistent,
-              ticks := d.ticks + 1 + cacheLines (UInt64.ofNat (s.watchesOf (NOT a)).size),
-              exhausted := d.exhausted } failed = R at r1 r2 r3
-          obtain ⟨R1, R2⟩ := R
-          dsimp only at r1 r2 r3 ⊢
-          split
-          · rename_i hci
-            exact ⟨r1, r2, fun h => by rw [hci] at h; simp at h⟩
-          · rename_i hci
-            have hci' : R1.inconsistent = false := by simpa using hci
-            obtain ⟨g1, g2, g3, g4⟩ := r3 hci'
-            exact ih R1 R2 [] pre0 _ _ g1 g2 hci' (by rw [g3]; exact he)
-              (fun l hl' => by unfold Vis mkD; rw [g4]; exact hmono l hl')
-      · -- a pending literal
-        subst hbs
-        have hQ0 : Q0 = [] := by
-          rcases hl.q0 with ⟨h, -⟩ | ⟨-, h⟩
-          · simp at h
-          · exact h
-        subst hQ0
-        have hyS : y ∈ s.succ a := hl.b1 _ (List.mem_append_right _ (List.mem_singleton_self _)) y (by simp)
-        have hyn : y.toNat < n := hG.succ_lt hyS
-        rw [ite_eq_right (by simpa using invalid_ne_lt hn hyn)]
-        split
-        · rename_i hm0
-          have hnv : ¬ Vis d y := by
-            unfold Vis mkD; simp only [beq_iff_eq] at hm0; rw [hm0]; simp
-          exact ih (dPush s d y _) failed [] (pre ++ [(a, Q, F), (y, newQ s d y, [])]) pc P
-            (push_dg hG hg hyn hnv (succ_act hyS)) (push_dl hG hg hl rfl hnv) hc he
-            (fun l hl' => (push_vis hg hyn hnv hn l).mpr (Or.inr (hmono l hl')))
-        · rename_i hm0
-          have hv : Vis d y := by
-            unfold Vis mkD; intro h; apply hm0; simp only [beq_iff_eq]; exact UInt32.toNat_inj.mp (by simpa using h)
-          exact ih { d with work := d.work.pop } failed [] (pre ++ [(a, Q, F)]) pc P
-            (dg_of_reach hg rfl rfl rfl rfl rfl hg.szr (fun _ _ => rfl)) (dl_skip hl hv) hc he hmono
+    subst hQ0
+    have hpop : d.work.pop.back! = a := by
+      apply back!_of_toList (l := wOf [] pre0)
+      rw [Array.toList_pop, hl.w, wOf_concat]
+      rw [show wOf [] pre0 ++ a :: INVALID_LIT :: [] = (wOf [] pre0 ++ [a]) ++ [INVALID_LIT] by simp,
+        List.dropLast_concat]
+    subst hpop
+    split
+    · rename_i hlow
+      have hne' : lowOf s d d.work.pop.back! ≠ d.mark[d.work.pop.back!.toNat]! := by simpa using hlow
+      obtain ⟨pre, a', Q', F', rfl⟩ := low_split hG hg hl hne'
+      have hl' : DFr s n root M d [] (pre ++ [(a', Q', F'), (d.work.pop.back!, [], F)]) := by simpa using hl
+      exact ihw _ hsz2 _ (dLow s d d.work.pop.back! _) failed
+        (hd.pop rfl rfl (fun _ hx => mem_pop_toList (mem_pop_toList hx))) []
+        (pre ++ [(a', Q', F' ++ d.work.pop.back! :: F)]) pc P hk rfl (low_dg hg hl) (low_dl hG hg hl' hne') hc hmono
+    · rename_i hlow
+      have heq : lowOf s d d.work.pop.back! = d.mark[d.work.pop.back!.toNat]! := by simpa using hlow
+      have hb := pop_begin hl
+      obtain ⟨r1, r2, r3⟩ := sccPop_spec
+        (t := d.ticks + 1 + cacheLines (UInt64.ofNat (s.watchesOf (NOT d.work.pop.back!)).size))
+        hG hg hl hdb hM heq hc failed hb
+        (m := if d.scc.size - sccBegin d.scc d.work.pop.back! d.scc.size > 1 then
+          sccMin d.scc d.scc.size (sccBegin d.scc d.work.pop.back! d.scc.size) d.work.pop.back! else d.work.pop.back!)
+        (by rw [hb]; rfl)
+      have hkeep := drAssign_keep root markRoot
+        (if d.scc.size - sccBegin d.scc d.work.pop.back! d.scc.size > 1 then
+          sccMin d.scc d.scc.size (sccBegin d.scc d.work.pop.back! d.scc.size) d.work.pop.back! else d.work.pop.back!)
+        d.scc d.scc.size (sccBegin d.scc d.work.pop.back! d.scc.size)
+        { repr := d.repr, mark := d.mark, reach := d.reach, scc := d.scc.shrink (sccBegin d.scc d.work.pop.back! d.scc.size),
+          work := d.work.pop.pop, units := d.units, reached := d.reached, inconsistent := d.inconsistent,
+          ticks := d.ticks + 1 + cacheLines (UInt64.ofNat (s.watchesOf (NOT d.work.pop.back!)).size) } failed
+      refine dwOut_if (fun hci => ⟨r1, r2, fun h => by rw [hci] at h; simp at h⟩) (fun hci' => ?_)
+      · obtain ⟨g1, g2, g3⟩ := r3 hci'
+        exact ihw _ (by rw [hkeep.2.1]; exact hsz2) _ _ _ (dwInv_assign hd _ _ _ _ _ _ _ _ failed) [] pre0 _ _
+          (by rw [g3]; exact hk) rfl g1 g2 hci' (fun l hl' => by unfold Vis mkD; rw [g3]; exact hmono l hl')
+  · -- a pending literal
+    subst hbs
+    have hQ0 : Q0 = [] := by
+      rcases hl.q0 with ⟨h, -⟩ | ⟨-, h⟩
+      · simp at h
+      · exact h
+    subst hQ0
+    have hyS : d.work.back! ∈ s.succ a := hl.b1 _ (List.mem_append_right _ (List.mem_singleton_self _)) _ (by simp)
+    have hyn : d.work.back!.toNat < n := hG.succ_lt hyS
+    rw [dite_eq_right (by simpa using invalid_ne_lt hn hyn)]
+    by_cases hm0 : d.mark[d.work.back!.toNat]! = 0
+    · rw [dite_eq_left (by simpa using hm0)]
+      have hnv : ¬ Vis d d.work.back! := by
+        unfold Vis mkD; rw [hm0]; simp
+      have hlt := hA.1 _ (succ_act hyS)
+      have hcnt := (hd.mark hA hlt hm0).2
+      exact ihk _ (by show (d.mark.set! d.work.back!.toNat (d.reached + 1)).count 0 < k; omega) _ _
+        (dPush s d d.work.back! _) failed (dwInv_push hd hA hlt hm0) []
+        (pre ++ [(a, Q, F), (d.work.back!, newQ s d d.work.back!, [])]) pc P rfl rfl
+        (push_dg hG hg hyn hnv (succ_act hyS)) (push_dl hG hg hl rfl hnv) hc
+        (fun l hl' => (push_vis hg hyn hnv hn l).mpr (Or.inr (hmono l hl')))
+    · rw [dite_eq_right (by simpa using hm0)]
+      have hv : Vis d d.work.back! := by
+        unfold Vis mkD; intro h; apply hm0; exact UInt32.toNat_inj.mp (by simpa using h)
+      exact ihw _ hsz1 _ { d with work := d.work.pop } failed (hd.pop rfl rfl (fun _ hx => mem_pop_toList hx)) []
+        (pre ++ [(a, Q, F)]) pc P hk rfl
+        (dg_of_reach hg rfl rfl rfl rfl rfl hg.szr (fun _ _ => rfl)) (dl_skip hl hv) hc hmono
 
 /-! ### The search over all roots -/
 
-theorem drRoots_stop (s : Solver) (fuel j : Nat) (d : SubstDR) (h : d.inconsistent = true ∨ d.exhausted = true) :
-    drRoots s fuel j d = d := by
+theorem drRoots_stop (s : Solver) (hA : DRAct s) (j : Nat) (d : SubstDR) (hd : DWInv s d) (h : d.inconsistent = true) :
+    drRoots s hA j d hd = d := by
   rw [drRoots]; split
-  · rw [ite_eq_left (by rcases h with h | h <;> simp [h])]
+  · simp
   · rfl
 
 /-- The outcome of the search over all roots from literal `i` on. -/
 def DROut (Φ : (Nat → Bool) → Prop) (s : Solver) (n : Nat) (d : SubstDR) : Prop :=
-  (∀ x ∈ d.units.toList, UOK Φ s n x) ∧ (d.inconsistent = true → ¬ ∃ β, Φ β) ∧
-  (d.inconsistent = false → d.exhausted = false → ∃ pc P, DG Φ s n d pc P ∧ d.scc.toList = [] ∧
+  (∀ x ∈ d.units.toList, UOK Φ s n x) ∧ (d.inconsistent = true → (¬ ∃ β, Φ β) ∧ Clash s d) ∧
+  (d.inconsistent = false → ∃ pc P, DG Φ s n d pc P ∧ d.scc.toList = [] ∧
     ∀ l : Lit, l.toNat < n → s.isActive (IDX l) = true → Vis d l)
 
 theorem dl_start {Φ : (Nat → Bool) → Prop} {s : Solver} {n : Nat} {d : SubstDR} {pc : Lit → Nat} {P : Nat}
@@ -1764,18 +1816,18 @@ theorem dl_start {Φ : (Nat → Bool) → Prop} {s : Solver} {n : Nat} {d : Subs
   have := hg.mkle v; exact absurd hv (by show ¬ (d.reached.toNat + 1 ≤ mkD d v); omega)
 
 theorem drRoots_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (hG : GHyp s (2 * s.vars.toNat))
-    (hdb : ∀ x y, s.BinWatched x y → Implied Φ [x, y]) (fuel : Nat) :
-    ∀ i d pc P, DG Φ s (2 * s.vars.toNat) d pc P → d.work.toList = [] → d.scc.toList = [] →
-      d.inconsistent = false → d.exhausted = false →
+    (hdb : ∀ x y, s.BinWatched x y → Implied Φ [x, y]) (hA : DRAct s) :
+    ∀ i d (hd : DWInv s d) pc P, DG Φ s (2 * s.vars.toNat) d pc P → d.work.toList = [] → d.scc.toList = [] →
+      d.inconsistent = false →
       (∀ l : Lit, l.toNat < i → l.toNat < 2 * s.vars.toNat → s.isActive (IDX l) = true → Vis d l) →
-      DROut Φ s (2 * s.vars.toNat) (drRoots s fuel i d) := by
-  intro i d pc P hg hw hs hc he hall
-  induction i, d using drRoots.induct s fuel generalizing pc P with
-  | case1 i d hi hie => rw [hc, he] at hie; simp at hie
-  | case2 i d hi hie root hskip ih =>
-    rw [drRoots, ite_eq_left hi, ite_eq_right hie]; dsimp only
+      DROut Φ s (2 * s.vars.toNat) (drRoots s hA i d hd) := by
+  intro i d hd pc P hg hw hs hc hall
+  induction i, d, hd using drRoots.induct s hA generalizing pc P with
+  | case1 i d hd hi hie => rw [hc] at hie; simp at hie
+  | case2 i d hd hi hie root hskip ih =>
+    rw [drRoots, dite_eq_left hi, ite_eq_right hie]; dsimp only
     rw [ite_eq_left hskip]
-    refine ih pc P hg hw hs hc he (fun l hl1 hl2 ha => ?_)
+    refine ih pc P hg hw hs hc (fun l hl1 hl2 ha => ?_)
     by_cases hli : l.toNat = i
     · have hlr : l = root := by
         apply UInt32.toNat_inj.mp; rw [hli]; exact (ofNat_toNat_lit hG.small hi).symm
@@ -1785,8 +1837,8 @@ theorem drRoots_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (hG : GHyp s (2
       · unfold Vis mkD; rw [hli]; intro h'; exact h (UInt32.toNat_inj.mp (by rw [h']; rfl))
       · rw [ha] at h; simp at h
     · exact hall l (by omega) hl2 ha
-  | case3 i d hi hie root hskip ih =>
-    rw [drRoots, ite_eq_left hi, ite_eq_right hie]; dsimp only
+  | case3 i d hd hi hie root hskip hw' ih =>
+    rw [drRoots, dite_eq_left hi, ite_eq_right hie]; dsimp only
     rw [ite_eq_right hskip]
     have hn := hG.small
     have hrt : root.toNat = i := ofNat_toNat_lit hn hi
@@ -1798,27 +1850,21 @@ theorem drRoots_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (hG : GHyp s (2
     have hM : (d.reached + 1).toNat = d.reached.toNat + 1 := by rw [UInt32.toNat_add]; simp; omega
     have hg' : DG Φ s (2 * s.vars.toNat) { d with work := d.work.push root } pc P :=
       dg_of_reach hg rfl rfl rfl rfl rfl hg.szr (fun _ _ => rfl)
-    obtain ⟨o1, o2, o3⟩ := drWork_spec hG hdb hM { d with work := d.work.push root } fuel
-      { d with work := d.work.push root } false [root] [] pc P hg' (dl_start hg hw hs hnv ha) hc he (fun _ h => h)
-    generalize drWork s root (d.reached + 1) fuel { d with work := d.work.push root } false = R at o1 o2 o3 ih ⊢
-    obtain ⟨R1, R2⟩ := R
-    dsimp only at o1 o2 o3 ih ⊢
-    cases hci : R1.inconsistent
-    · cases hex : R1.exhausted
-      · obtain ⟨pc', P', g1, g2, g3, g4, g5⟩ := o3 hci hex
-        refine ih pc' P' g1 g2 g3 hci hex (fun l hl1 hl2 ha' => ?_)
-        by_cases hli : l.toNat = i
-        · have hlr : l = root := by
-            apply UInt32.toNat_inj.mp; rw [hli, hrt]
-          subst hlr; exact g4
-        · exact g5 l (hall l (by omega) hl2 ha')
-      · rw [drRoots_stop s fuel (i + 1) R1 (Or.inr hex)]
-        exact ⟨o1, o2, fun _ h => by rw [hex] at h; simp at h⟩
-    · rw [drRoots_stop s fuel (i + 1) R1 (Or.inl hci)]
+    obtain ⟨o1, o2, o3⟩ := drWork_spec hG hdb hM { d with work := d.work.push root } hA _ _ root
+      { d with work := d.work.push root } false hw' [root] [] pc P rfl rfl hg' (dl_start hg hw hs hnv ha) hc (fun _ h => h)
+    cases hci : (drWork s root (d.reached + 1) hA { d with work := d.work.push root } false hw').1.inconsistent
+    · obtain ⟨pc', P', g1, g2, g3, g4, g5⟩ := o3 hci
+      refine ih pc' P' g1 g2 g3 hci (fun l hl1 hl2 ha' => ?_)
+      by_cases hli : l.toNat = i
+      · have hlr : l = root := by
+          apply UInt32.toNat_inj.mp; rw [hli, hrt]
+        subst hlr; exact g4
+      · exact g5 l (hall l (by omega) hl2 ha')
+    · rw [drRoots_stop s hA (i + 1) _ (drWork_inv s root (d.reached + 1) hA _ false hw') hci]
       exact ⟨o1, o2, fun h => by rw [hci] at h; simp at h⟩
-  | case4 i d hi =>
-    rw [drRoots, ite_eq_right hi]
-    exact ⟨hg.units, fun h => by rw [hc] at h; simp at h, fun _ _ => ⟨pc, P, hg, hs,
+  | case4 i d hd hi =>
+    rw [drRoots, dite_eq_right hi]
+    exact ⟨hg.units, fun h => by rw [hc] at h; simp at h, fun _ => ⟨pc, P, hg, hs,
       fun l hl ha => hall l (by omega) hl ha⟩⟩
 
 /-! ### The representatives -/
@@ -1846,6 +1892,10 @@ theorem dInit_dg {Φ : (Nat → Bool) → Prop} {s : Solver} {n : Nat} : DG Φ s
   · show (0 : UInt32).toNat = _
     simp only [hm]; simp
   · unfold rpD dInit; exact replicate_get _ _ _ hl
+
+/-- The initial search state satisfies the bound of the work loop. -/
+theorem dInit_dw (s : Solver) : DWInv s (dInit (2 * s.vars.toNat)) :=
+  ⟨by simp [dInit], by simp [dInit], by simp [dInit]⟩
 
 /-- The representatives computed from the final search state. -/
 def repOf (d : SubstDR) : Array UInt32 := d.repr.mapIdx (fun l r => if r == INVALID_LIT then UInt32.ofNat l else r)

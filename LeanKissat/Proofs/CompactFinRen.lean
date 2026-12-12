@@ -44,17 +44,11 @@ theorem slEnd_fst (u : Solver) (dst : Ref) (st : SweepState) : (slEnd u dst st).
 
 theorem impK_arena (x : Solver) (A : Arena) : impK { x with arena := A } = impK x := rfl
 
-theorem largeRec_impK (s : Solver) (dst : Ref) (n : Nat) :
-    impK { (if n < 3 then { s with notPorted := true } else s) with
-        arena := largeArena (if n < 3 then { s with notPorted := true } else s).arena dst n } = impK s := by
-  generalize hX : (if n < 3 then { s with notPorted := true } else s) = X
-  have : impK X = impK s := by rw [← hX]; split <;> rfl
-  exact (impK_arena X _).trans this
 
 theorem sweepLarge_impK (s : Solver) (dst src : Ref) (n : Nat) (L : SweepLits) (st : SweepState) :
     impK (s.sweepLarge dst src n L st).1 = impK s := by
   rw [sweepLarge_split, slEnd_fst, slReason_impK]
-  exact largeRec_impK s dst n
+  exact impK_arena s _
 
 theorem scTail_impK (s : Solver) (first : Ref) (st : SweepState) (src : Ref) (r : Bool × SweepLits) :
     impK (scTail s first st src r).1 = impK s := by

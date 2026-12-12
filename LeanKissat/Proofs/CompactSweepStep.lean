@@ -195,9 +195,7 @@ def slEnd (u : Solver) (dst : Ref) (st : SweepState) : Solver × SweepState :=
 
 theorem sweepLarge_split (s : Solver) (dst src : Ref) (newSize : Nat) (L : SweepLits) (st : SweepState) :
     s.sweepLarge dst src newSize L st =
-      slEnd (slReason { (if newSize < 3 then { s with notPorted := true } else s) with
-        arena := largeArena (if newSize < 3 then { s with notPorted := true } else s).arena dst newSize }
-        dst src L.forced) dst st := rfl
+      slEnd (slReason { s with arena := largeArena s.arena dst newSize } dst src L.forced) dst st := rfl
 
 theorem stripC_arena (x : Solver) (A : Arena) : stripC { x with arena := A } = stripC x := rfl
 
@@ -530,13 +528,13 @@ theorem sweepClause_couple {m : Lit → Lit} {mv : Lit → Prop} {N : List Ref} 
       have hab : stripC ({ b with arena := { words := Lb.words } } : Solver) =
           stripC ({ a with arena := { words := La.words } } : Solver) := by
         rw [stripC_arena b, stripC_arena a]; exact hR.strip
-      have hu := npIf_strip hab (ns < 3)
-      obtain ⟨u1, u2⟩ := npIf_fields ({ a with arena := { words := La.words } } : Solver) (ns < 3)
-      obtain ⟨v1, v2⟩ := npIf_fields ({ b with arena := { words := Lb.words } } : Solver) (ns < 3)
-      generalize (if ns < 3 then { ({ a with arena := { words := La.words } } : Solver) with notPorted := true }
-        else ({ a with arena := { words := La.words } } : Solver)) = ua at hu u1 u2 ⊢
-      generalize (if ns < 3 then { ({ b with arena := { words := Lb.words } } : Solver) with notPorted := true }
-        else ({ b with arena := { words := Lb.words } } : Solver)) = ub at hu v1 v2 ⊢
+      have hu := hab
+      have u1 : ({ a with arena := { words := La.words } } : Solver).arena = { words := La.words } := rfl
+      have u2 : ({ a with arena := { words := La.words } } : Solver).watches = a.watches := rfl
+      have v1 : ({ b with arena := { words := Lb.words } } : Solver).arena = { words := Lb.words } := rfl
+      have v2 : ({ b with arena := { words := Lb.words } } : Solver).watches = b.watches := rfl
+      generalize ({ a with arena := { words := La.words } } : Solver) = ua at hu u1 u2 ⊢
+      generalize ({ b with arena := { words := Lb.words } } : Solver) = ub at hu v1 v2 ⊢
       rw [u1, v1]
       have hA4 : 4 * st.dst.toNat + 2 < ({ words := La.words } : Arena).words.size := by
         show _ < La.words.size; rw [hszA]; exact hdst4

@@ -44,17 +44,11 @@ theorem slReason_impQ (u : Solver) (dst src : Ref) (f : Lit) : impQ (slReason u 
   · exact updateLargeReasonFrom_impQ _ _ _ _
   · rfl
 
-theorem largeRec_impQ (s : Solver) (dst : Ref) (n : Nat) :
-    impQ { (if n < 3 then { s with notPorted := true } else s) with
-        arena := largeArena (if n < 3 then { s with notPorted := true } else s).arena dst n } = impQ s := by
-  generalize hX : (if n < 3 then { s with notPorted := true } else s) = X
-  have : impQ X = impQ s := by rw [← hX]; split <;> rfl
-  exact (impQ_arena X _).trans this
 
 theorem sweepLarge_impQ (s : Solver) (dst src : Ref) (n : Nat) (L : SweepLits) (st : SweepState) :
     impQ (s.sweepLarge dst src n L st).1 = impQ s := by
   rw [sweepLarge_split, slEnd_fst, slReason_impQ]
-  exact largeRec_impQ s dst n
+  exact impQ_arena s _
 
 theorem scTail_impQ (s : Solver) (first : Ref) (st : SweepState) (src : Ref) (r : Bool × SweepLits) :
     impQ (scTail s first st src r).1 = impQ s := by
@@ -104,7 +98,7 @@ theorem moveClause_impQ (old : U32Vec) (s : Solver) (p q w : Nat) : impQ (moveCl
   rw [moveClause_split]
   unfold mcTail
   split
-  · exact (updateLargeReasonFrom_impQ _ _ _ _).trans (impQ_arena _ _)
+  · exact (updateLargeReason_impQ _ _ _).trans (impQ_arena _ _)
   · exact impQ_arena _ _
 
 theorem moveIrrLoop_impQ (old : U32Vec) (e : Nat) : ∀ (fuel : Nat) (s : Solver) (li : Option Ref) (reds : Array Nat)

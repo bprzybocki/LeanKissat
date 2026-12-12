@@ -492,6 +492,62 @@ theorem setReason_false_view (a : Arena) (d : Ref) (h : 4 * d.toNat < a.words.si
   refine ⟨by rw [r3]; exact key_clear_reason _, hs, by unfold Arena.searched Arena.base; exact r2 _ (by omega),
     by unfold litsL; rw [hs]; exact List.map_congr_left (fun k _ => hl k), setReason_false_reason a d h, r1, r2⟩
 
+/-- A marked clause copied to `x`: `get_forced` finds the literal whose reason it is (its only true
+  literal), a valid literal with a large reason. -/
+theorem mv_forced {w : Solver} {start : Ref} {Q : List Ref} {t : Solver} {N : List Ref} {ref : Ref} {A : Arena}
+    {N2 : List Ref} (hC : MvCtx w start Q t N ref A N2) {s : Solver} {q : Nat} {pairs : List (Ref × Ref)}
+    (hI : MvI w t ref N2 s q pairs) {o : Ref} (ho : o ∈ N2) (hrA : A.reason o = true)
+    {s1 : Solver} {x : Ref} (hasg : s1.asg = s.asg) (hlits : s1.arena.litsL x = A.litsL o) :
+    ∃ f, s1.getForced x = f ∧ w.IsTrue f ∧ 0 < w.lvl f ∧ t.binOf f = false ∧ t.reasonOf f = o ∧
+      (IDX f).toNat < s.asg.aReason.size ∧
+      (∀ l, w.IsTrue l → 0 < w.lvl l → t.binOf l = false → t.reasonOf l = o → l = f) ∧ w.ValidLit f := by
+  have hp := hC.pre
+  have hO := hC.out
+  have hbd := hO.lay.bound
+  obtain ⟨hro, hoe, _⟩ := hC.n2.mem_bounds o ho
+  have hoN := hC.sub o ho
+  obtain ⟨f, hft, hfl, hfb, hfr⟩ := (hC.mark o ho).mp hrA
+  have hdo : o ≠ DECISION_REASON := by
+    intro e; rw [e] at hoe; simp [DECISION_REASON] at hoe; omega
+  have hso : start ≤ o := by
+    have := hC.sref; rw [UInt32.le_iff_toNat_le] at this ⊢; omega
+  obtain ⟨_, hlo, hwb, hwd⟩ := rs_large (hO.reasons f hft hfl) hfb (by rw [hfr]; exact hdo) (by rw [hfr]; exact hso)
+  rw [hfr] at hlo
+  have huniq : ∀ l, w.IsTrue l → 0 < w.lvl l → t.binOf l = false → t.reasonOf l = o → l = f := by
+    intro l hlt hll hlb hlr
+    obtain ⟨_, hlo', hwb', hwd'⟩ := rs_large (hO.reasons l hlt hll) hlb (by rw [hlr]; exact hdo) (by rw [hlr]; exact hso)
+    rw [hlr, hlo] at hlo'
+    have hm : l ∈ filt w (w.reasonOf f) := by rw [hlo']; exact reason_mem_filt hp.core hp.reasons hlt hll hwb' hwd'
+    exact filt_true_unique hp.core hp.reasons hft hfl hwb hwd hm hlt
+  have hoC : o ∈ t.arena.chain 0 t.arena.sizeWards := by
+    obtain ⟨P, _, _, hRt, _⟩ := hO.chain
+    show o ∈ t.refsL; rw [hRt]; exact List.mem_append_right _ hoN
+  have hAl : A.litsL o = t.arena.litsL o := hC.same.lits o hoC
+  have hvals : s1.asg.values = w.asg.values := by
+    have e1 : s.asg.values = t.asg.values := by rw [hI.asg]
+    have e2 : t.asg.values = w.asg.values := by rw [hO.asg]
+    rw [hasg, e1, e2]
+  have hlits' : s1.arena.litsL x = filt w (w.reasonOf f) := by rw [hlits, hAl, hlo]
+  have hval : ∀ y, s1.value y = w.asg.values.get! y.toNat := by intro y; unfold value; rw [hvals]
+  have hfm0 : f ∈ filt w (w.reasonOf f) := reason_mem_filt hp.core hp.reasons hft hfl hwb hwd
+  have hgf : s1.getForced x = f := by
+    have hfm : f ∈ s1.arena.litsL x := by rw [hlits']; exact hfm0
+    unfold litsL at hfm
+    obtain ⟨k0, hk0, hk0f⟩ := List.mem_map.mp hfm
+    rw [List.mem_range] at hk0
+    unfold getForced
+    refine getForcedLoop_eq s1 x _ f k0 hk0 hk0f
+      (by rw [hval]; exact (isTrue_iff_vTrue w f).mp hft) (fun k hk hv => ?_) 0 (Nat.zero_le _)
+    have hkm : s1.arena.lit x k ∈ filt w (w.reasonOf f) := by
+      rw [← hlits']; unfold litsL; exact List.mem_map.mpr ⟨k, List.mem_range.mpr hk, rfl⟩
+    rw [hval] at hv
+    exact filt_true_unique hp.core hp.reasons hft hfl hwb hwd hkm ((isTrue_iff_vTrue w _).mpr hv)
+  obtain ⟨o', ho'Q, hg', hl', _⟩ := hO.newCl o hoN
+  have hfv : w.ValidLit f := filt_valid hp ho'Q hg' (by rw [← hl', hlo]; exact hfm0)
+  have hsz : (IDX f).toNat < s.asg.aReason.size := by
+    rw [hI.rsz, hO.rsz.1]; have := hp.rsize.1; unfold ValidLit at hfv; omega
+  exact ⟨f, hgf, hft, hfl, hfb, hfr, hsz, huniq, hfv⟩
+
 /-- Moving one clause keeps the move invariant. -/
 theorem move_step {w : Solver} {start : Ref} {Q : List Ref} {t : Solver} {N : List Ref} {ref : Ref} {A : Arena}
     {N2 : List Ref} (hC : MvCtx w start Q t N ref A N2) {s : Solver} {q : Nat} {pairs : List (Ref × Ref)}
@@ -521,7 +577,6 @@ theorem move_step {w : Solver} {start : Ref} {Q : List Ref} {t : Solver} {N : Li
   have hAk : (A.word0 o &&& keyMask) = (t.arena.word0 o &&& keyMask) := hC.same.key o hoC
   have hqlt : q + W < 2 ^ 32 := by omega
   have hqr : (UInt32.ofNat q).toNat = q := UInt32.toNat_ofNat_of_lt' (by simp [UInt32.size]; omega)
-  have hor : UInt32.ofNat o.toNat = o := UInt32.ofNat_toNat
   have hwsz : s.arena.words.size = 4 * t.arena.sizeWards := by rw [hI.wsize, hm4]
   have hvars : t.vars = w.vars := by have := congrArg Solver.vars hO.frame; exact this
   have hvals : s.asg.values = w.asg.values := by
@@ -531,7 +586,6 @@ theorem move_step {w : Solver} {start : Ref} {Q : List Ref} {t : Solver} {N : Li
   -- the copy
   unfold moveClause
   dsimp only
-  rw [hor]
   obtain ⟨c1, c2⟩ := copyClauseWords_spec s.arena A.words (4 * o.toNat) (4 * q) (4 * W)
   generalize copyClauseWords s.arena A.words (4 * o.toNat) (4 * q) (4 * W) = B at c1 c2 ⊢
   have hcopy : ∀ k < 4 * W, B.words.get! (4 * (UInt32.ofNat q).toNat + k) = A.words.get! (4 * o.toNat + k) := by
@@ -546,82 +600,42 @@ theorem move_step {w : Solver} {start : Ref} {Q : List Ref} {t : Solver} {N : Li
   have hno : o ∈ (pairs ++ [(UInt32.ofNat q, o)]).map Prod.snd := by simp
   by_cases hrA : A.reason o = true
   · -- a reason clause: the forced literal is updated
-    obtain ⟨f, hft, hfl, hfb, hfr⟩ := (hC.mark o ho).mp hrA
-    have hdo : o ≠ DECISION_REASON := by
-      intro e; rw [e] at hoe; simp [DECISION_REASON] at hoe; omega
-    have hso : start ≤ o := by
-      have := hC.sref; rw [UInt32.le_iff_toNat_le] at this ⊢; omega
-    obtain ⟨_, hlo, hwb, hwd⟩ := rs_large (hO.reasons f hft hfl) hfb (by rw [hfr]; exact hdo) (by rw [hfr]; exact hso)
-    rw [hfr] at hlo
-    -- uniqueness of the true literal of the clause
-    have huniq : ∀ l, w.IsTrue l → 0 < w.lvl l → t.binOf l = false → t.reasonOf l = o → l = f := by
-      intro l hlt hll hlb hlr
-      obtain ⟨_, hlo', hwb', hwd'⟩ := rs_large (hO.reasons l hlt hll) hlb (by rw [hlr]; exact hdo) (by rw [hlr]; exact hso)
-      rw [hlr, hlo] at hlo'
-      have hm : l ∈ filt w (w.reasonOf f) := by rw [hlo']; exact reason_mem_filt hp.core hp.reasons hlt hll hwb' hwd'
-      exact filt_true_unique hp.core hp.reasons hft hfl hwb hwd hm hlt
     rw [ite_eq_left (show B.reason (UInt32.ofNat q) = true by rw [hr1]; exact hrA)]
     generalize hs1 : ({ s with arena := B } : Solver) = s1
     have s1a : s1.arena = B := by rw [← hs1]
     have s1asg : s1.asg = s.asg := by rw [← hs1]
     have s1w : s1.watches = s.watches := by rw [← hs1]
     have s1f : stripS s1 = stripS s := by rw [← hs1]; rfl
-    have s1v : s1.vars = s.vars := by rw [← hs1]
     rw [← s1a] at v0 v1 v2 v3 h4q hcopy hout hr1 c1
-    -- the forced literal found in the copy
-    have hlits : s1.arena.litsL (UInt32.ofNat q) = filt w (w.reasonOf f) := by rw [v3, hAl, hlo]
-    have hsz1 : (s1.arena.size (UInt32.ofNat q)).toNat = (t.arena.size o).toNat := by rw [v2, hAsz]
-    have hval : ∀ x, s1.value x = w.asg.values.get! x.toNat := by intro x; unfold value; rw [s1asg, hvals]
-    have hgf : s1.getForced (UInt32.ofNat q) = f := by
-      have hfm : f ∈ s1.arena.litsL (UInt32.ofNat q) := by
-        rw [hlits]; exact reason_mem_filt hp.core hp.reasons hft hfl hwb hwd
-      unfold litsL at hfm
-      obtain ⟨k0, hk0, hk0f⟩ := List.mem_map.mp hfm
-      rw [List.mem_range] at hk0
-      unfold getForced
-      refine getForcedLoop_eq s1 (UInt32.ofNat q) _ f k0 hk0 hk0f
-        (by rw [hval]; exact (isTrue_iff_vTrue w f).mp hft) (fun k hk hv => ?_) 0 (Nat.zero_le _)
-      have hkm : s1.arena.lit (UInt32.ofNat q) k ∈ filt w (w.reasonOf f) := by
-        rw [← hlits]; unfold litsL; exact List.mem_map.mpr ⟨k, List.mem_range.mpr hk, rfl⟩
-      rw [hval] at hv
-      exact filt_true_unique hp.core hp.reasons hft hfl hwb hwd hkm ((isTrue_iff_vTrue w _).mpr hv)
+    obtain ⟨f, hgf, hft, hfl, hfb, hfr, hfv0, huniq, _⟩ := mv_forced hC hI ho hrA s1asg v3
     rw [hgf]
-    unfold updateLargeReasonFrom
-    by_cases hm : s1.reasonMoves f o = true
-    · rw [ite_eq_left hm]
-      right
-      have hfv : (IDX f).toNat < s1.asg.aReason.size := by
-        unfold reasonMoves at hm
-        simp only [Bool.and_eq_true, bne_iff_ne, ne_eq, decide_eq_true_eq] at hm
-        have := UInt32.lt_iff_toNat_lt.mp hm.1.1.2
-        rw [s1v, show s.vars = t.vars by have := congrArg Solver.vars hI.frame; exact this, hvars] at this
-        rw [s1asg, hI.rsz, hO.rsz.1]; have := hp.rsize.1; omega
-      obtain ⟨u1, u2, u3, u4, u5, u6, u7⟩ := updateLargeReason_fields s1 f (UInt32.ofNat q) hfv
-      generalize s1.updateLargeReason f (UInt32.ofNat q) = s' at u1 u2 u3 u4 u5 u6 u7 ⊢
-      obtain ⟨x0, x1, x2, x3, x4, x5, x6⟩ := setReason_false_view s1.arena (UInt32.ofNat q) h4q
-      obtain ⟨a1, a2, a3⟩ := mv_arena (B := s'.arena) (o := o) hI.lo hI.lay hI.cl ho hrq hqlt hW hsh
-        (fun j hj => by rw [u1, x6 j (by rw [hqr]; omega)]; exact hout j hj)
-        (by rw [u1, x0, v0]; exact hAk) (by rw [u1, x1, v2, hAsz]) (by rw [u1, x2, v1, hAs])
-        (by rw [u1, x3, v3, hAl]) (by rw [u1]; exact x4)
-      refine ⟨by rw [u6, s1f]; exact hI.frame, by rw [u7, s1w]; exact hI.wat, ?_, by rw [u3, s1asg]; exact hI.rsz,
-        by rw [u1, x5, c1]; exact hI.wsize, a1, a2, a3, fun l hlt hll => ?_, fun l hlt hll hlb hlm => ?_⟩
-      · rw [u2, s1asg]; conv => lhs; rw [hI.asg]
-      · by_cases hlf : l = f
-        · subst hlf; right; rw [u4, hfr]; exact ⟨hfb, by simp⟩
-        · rw [u5 l (idx_ne_of_true hp.core hlt hft hlf), show s1.reasonOf l = s.reasonOf l from by
-            unfold reasonOf reasonIdx; rw [s1asg]]
-          rcases hI.rs l hlt hll with h | ⟨h1, h2⟩
-          · exact Or.inl h
-          · exact Or.inr ⟨h1, hsub _ h2⟩
-      · by_cases hlf : l = f
-        · subst hlf; rw [u4, hfr]; simp
-        · rw [u5 l (idx_ne_of_true hp.core hlt hft hlf), show s1.reasonOf l = s.reasonOf l from by
-            unfold reasonOf reasonIdx; rw [s1asg]]
-          rw [List.map_append, List.mem_append] at hlm
-          rcases hlm with hlm | hlm
-          · exact hsub _ (hI.rc l hlt hll hlb hlm)
-          · simp at hlm; exact absurd (huniq l hlt hll hlb hlm) hlf
-    · rw [ite_eq_right hm]; left; rfl
+    right
+    have hfv : (IDX f).toNat < s1.asg.aReason.size := by rw [s1asg]; exact hfv0
+    obtain ⟨u1, u2, u3, u4, u5, u6, u7⟩ := updateLargeReason_fields s1 f (UInt32.ofNat q) hfv
+    generalize s1.updateLargeReason f (UInt32.ofNat q) = s' at u1 u2 u3 u4 u5 u6 u7 ⊢
+    obtain ⟨x0, x1, x2, x3, x4, x5, x6⟩ := setReason_false_view s1.arena (UInt32.ofNat q) h4q
+    obtain ⟨a1, a2, a3⟩ := mv_arena (B := s'.arena) (o := o) hI.lo hI.lay hI.cl ho hrq hqlt hW hsh
+      (fun j hj => by rw [u1, x6 j (by rw [hqr]; omega)]; exact hout j hj)
+      (by rw [u1, x0, v0]; exact hAk) (by rw [u1, x1, v2, hAsz]) (by rw [u1, x2, v1, hAs])
+      (by rw [u1, x3, v3, hAl]) (by rw [u1]; exact x4)
+    refine ⟨by rw [u6, s1f]; exact hI.frame, by rw [u7, s1w]; exact hI.wat, ?_, by rw [u3, s1asg]; exact hI.rsz,
+      by rw [u1, x5, c1]; exact hI.wsize, a1, a2, a3, fun l hlt hll => ?_, fun l hlt hll hlb hlm => ?_⟩
+    · rw [u2, s1asg]; conv => lhs; rw [hI.asg]
+    · by_cases hlf : l = f
+      · subst hlf; right; rw [u4, hfr]; exact ⟨hfb, by simp⟩
+      · rw [u5 l (idx_ne_of_true hp.core hlt hft hlf), show s1.reasonOf l = s.reasonOf l from by
+          unfold reasonOf reasonIdx; rw [s1asg]]
+        rcases hI.rs l hlt hll with h | ⟨h1, h2⟩
+        · exact Or.inl h
+        · exact Or.inr ⟨h1, hsub _ h2⟩
+    · by_cases hlf : l = f
+      · subst hlf; rw [u4, hfr]; simp
+      · rw [u5 l (idx_ne_of_true hp.core hlt hft hlf), show s1.reasonOf l = s.reasonOf l from by
+          unfold reasonOf reasonIdx; rw [s1asg]]
+        rw [List.map_append, List.mem_append] at hlm
+        rcases hlm with hlm | hlm
+        · exact hsub _ (hI.rc l hlt hll hlb hlm)
+        · simp at hlm; exact absurd (huniq l hlt hll hlb hlm) hlf
   · -- not a reason clause
     rw [ite_eq_right (show ¬ B.reason (UInt32.ofNat q) = true by rw [hr1]; exact hrA)]
     right
@@ -654,7 +668,7 @@ theorem move_step {w : Solver} {start : Ref} {Q : List Ref} {t : Solver} {N : Li
 
 theorem moveClause_np (old : U32Vec) (s : Solver) (p q w : Nat) (h : s.notPorted = true) :
     (moveClause old s p q w).notPorted = true := by
-  unfold moveClause updateLargeReasonFrom updateLargeReason
+  unfold moveClause updateLargeReason
   dsimp only
   repeat' split
   all_goals first | exact h | rfl

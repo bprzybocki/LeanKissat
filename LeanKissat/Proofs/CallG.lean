@@ -104,6 +104,9 @@ def rephaseG {I K W : Solver → Prop} (hk : RephaseHooksG I K W) (s : Solver) (
 
 /-! ### Models of `Search/Substitute.lean` -/
 
+-- `drSearchG` decides its certificate classically; these models are never executed.
+noncomputable section
+
 def substituteUnitsLoopG (units : Array Lit) : Nat → Solver → Solver
   | 0, s => s
   | i + 1, s =>
@@ -119,18 +122,20 @@ def substituteUnitsLoopG (units : Array Lit) : Nat → Solver → Solver
 def substituteUnitsG (s : Solver) (units : Array Lit) : Solver :=
   substituteUnitsLoopG units units.size s
 
+open Classical in
+/-- The search of `determine_representatives`: the certified search where its certificate holds
+  (always, on the states of the proofs). -/
+def drSearchG (s : Solver) : SubstDR :=
+  if h : DRAct s then s.drSearch h
+  else { repr := #[], mark := #[], reach := #[], scc := #[], work := #[], units := #[] }
+
+theorem drSearchG_eq (s : Solver) (h : DRAct s) : s.drSearchG = s.drSearch h := by
+  unfold drSearchG; rw [dite_eq_left h]
+
 def determineRepresentativesG (s : Solver) : Array UInt32 × Solver :=
-  let lits := 2 * s.vars.toNat
-  let words := s.watches.foldl (fun n ws => n + ws.size) 0
-  let d : SubstDR := { repr := Array.replicate lits INVALID_LIT, mark := Array.replicate lits 0, reach := Array.replicate lits 0, scc := #[], work := #[], units := #[] }
-  let d := drRoots s (4 * lits + 2 * words + 2) 0 d
-  -- running out of fuel is a failed check
-  if d.exhausted then (d.repr, { s with notPorted := true }) else
+  let d := s.drSearchG
   let s := ADD! s substitute_ticks d.ticks
   let s := s.substituteUnitsG d.units
-  -- C asserts that a component with both literals of a variable makes the solver inconsistent
-  -- (checked)
-  if d.inconsistent && !s.inconsistent then (d.repr, { s with notPorted := true }) else
   (d.repr.mapIdx (fun l r => if r == INVALID_LIT then UInt32.ofNat l else r), s)
 
 def substituteBinariesG (s : Solver) (repr : Array UInt32) : Solver :=
@@ -148,7 +153,6 @@ def substituteClausesG (s : Solver) (repr : Array UInt32) : Solver :=
 def substituteRoundG (s : Solver) : Bool × Solver :=
   let active := s.active
   let (repr, s) := s.determineRepresentativesG
-  if s.notPorted then (false, s) else
   let eliminate := s.substituteEliminate repr
   let s := s.substituteBinariesG repr
   let s := s.substituteClausesG repr
@@ -172,7 +176,7 @@ termination_by maxRounds + 1 - round
 def substituteRoundsG (s : Solver) (complete : Bool) : Solver :=
   -- substitutions: STATISTIC
   let s := substituteRoundsLoopG complete 1 s.options.substituterounds s
-  if s.inconsistent || s.notPorted then s else
+  if s.inconsistent then s else
   let s := s.watchLargeClauses
   let s := { s with largeClausesWatchedAfterBinaryClauses := true, propagate := 0 }
   (s.probingPropagateG none true).1
@@ -615,6 +619,8 @@ def resumeSparseModeElimG (s : Solver) : Solver :=
   let s := s.resumeWatchingAfterElim
   let s := { s with propagate := 0 }
   if s.probing then (s.probingPropagateG none true).1 else s.searchPropagateG.1
+
+end
 
 end Solver
 end LeanKissat

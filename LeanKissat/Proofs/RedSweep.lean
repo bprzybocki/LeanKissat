@@ -33,6 +33,9 @@ structure SwPre (w : Solver) (start : Ref) (Q : List Ref) : Prop where
   pre : ∃ P, LayoutTo w.arena 0 start.toNat P ∧ w.refsL = P ++ Q
   /-- the trail is flushed: no literal on it is fixed -/
   upos : ∀ l ∈ w.trailL, 0 < w.lvl l
+  /-- a live clause is satisfied at the root level or keeps both watches (C asserts `2 < new_size`
+    for the swept clauses that stay large) -/
+  two : ∀ r ∈ Q, w.arena.garbage r = false → SatW w r ∨ 2 ≤ (filt w r).length
 
 /-- Status of the reason of a true literal `l` during the sweep. -/
 def RS (w : Solver) (start : Ref) (s : Solver) (rest N : List Ref) (l : Lit) : Prop :=
@@ -918,48 +921,35 @@ def largeArena (a : Arena) (dst : Ref) (newSize : Nat) : Arena :=
   ((a.setSize dst (UInt32.ofNat newSize)).setShrunken dst false).setSearched dst 2
 
 theorem sweepLarge_shape (s : Solver) (dst src : Ref) (newSize : Nat) (L : SweepLits) (st : SweepState) :
-    (s.sweepLarge dst src newSize L st).1.notPorted = true ∨
-    (3 ≤ newSize ∧ (s.sweepLarge dst src newSize L st).2.dst =
-        (s.sweepLarge dst src newSize L st).1.arena.nextClause dst ∧
+    (s.sweepLarge dst src newSize L st).2.dst = (s.sweepLarge dst src newSize L st).1.arena.nextClause dst ∧
       (((((largeArena s.arena dst newSize).reason dst = false ∧
         (s.sweepLarge dst src newSize L st).1 = { s with arena := largeArena s.arena dst newSize }) ∨
        ((largeArena s.arena dst newSize).reason dst = true ∧ s.reasonMoves L.forced src = true ∧
         (s.sweepLarge dst src newSize L st).1 = { s with arena := (largeArena s.arena dst newSize).setReason dst false, asg := if s.reasonIdx (IDX L.forced) != dst then moveAsg s L.forced dst false else s.asg }))) ∨
-       (s.sweepLarge dst src newSize L st).1.notPorted = true)) := by
+       (s.sweepLarge dst src newSize L st).1.notPorted = true) := by
   unfold sweepLarge
-  by_cases h3 : newSize < 3
-  · left
-    rw [ite_eq_left h3]
-    dsimp only
-    split
-    · unfold updateLargeReasonFrom; split
-      · unfold updateLargeReason; dsimp only; split <;> rfl
-      · rfl
-    · rfl
-  · rw [ite_eq_right h3]
-    dsimp only
-    right
-    refine And.intro (by omega) (And.intro ?_ ?_)
-    · split <;> rfl
-    · show _ ∨ _
-      unfold largeArena
-      generalize ((s.arena.setSize dst (UInt32.ofNat newSize)).setShrunken dst false).setSearched dst 2 = A1
-      have hrm : ({ s with arena := A1 } : Solver).reasonMoves L.forced src = s.reasonMoves L.forced src := rfl
-      by_cases hr : A1.reason dst = true
-      · rw [ite_eq_left hr]
-        unfold updateLargeReasonFrom
-        rw [hrm]
-        by_cases hg : s.reasonMoves L.forced src = true
-        · rw [ite_eq_left hg]
-          refine Or.inl (Or.inr ⟨hr, hg, ?_⟩)
-          unfold updateLargeReason moveAsg
-          have hri : ({ s with arena := A1 } : Solver).reasonIdx (IDX L.forced) = s.reasonIdx (IDX L.forced) := rfl
-          dsimp only
-          rw [hri]
-          split <;> rfl
-        · rw [ite_eq_right hg]; exact Or.inr rfl
-      · rw [ite_eq_right hr]
-        exact Or.inl (Or.inl ⟨by simpa using hr, rfl⟩)
+  dsimp only
+  refine And.intro ?_ ?_
+  · split <;> rfl
+  · show _ ∨ _
+    unfold largeArena
+    generalize ((s.arena.setSize dst (UInt32.ofNat newSize)).setShrunken dst false).setSearched dst 2 = A1
+    have hrm : ({ s with arena := A1 } : Solver).reasonMoves L.forced src = s.reasonMoves L.forced src := rfl
+    by_cases hr : A1.reason dst = true
+    · rw [ite_eq_left hr]
+      unfold updateLargeReasonFrom
+      rw [hrm]
+      by_cases hg : s.reasonMoves L.forced src = true
+      · rw [ite_eq_left hg]
+        refine Or.inl (Or.inr ⟨hr, hg, ?_⟩)
+        unfold updateLargeReason moveAsg
+        have hri : ({ s with arena := A1 } : Solver).reasonIdx (IDX L.forced) = s.reasonIdx (IDX L.forced) := rfl
+        dsimp only
+        rw [hri]
+        split <;> rfl
+      · rw [ite_eq_right hg]; exact Or.inr rfl
+    · rw [ite_eq_right hr]
+      exact Or.inl (Or.inl ⟨by simpa using hr, rfl⟩)
 
 theorem largeArena_reads (a : Arena) (dst : Ref) (ns : Nat) (h : 4 * dst.toNat + 2 < a.words.size) :
     (largeArena a dst ns).words.size = a.words.size ∧
@@ -1295,8 +1285,12 @@ theorem sweepClause_spec {w : Solver} {start : Ref} {Q : List Ref} {m : Lit → 
       obtain ⟨hS0a, hS0b⟩ := hS0
       subst hS0a
       dsimp only at hshape ⊢
-      rcases hshape with e | ⟨h3, hst, hcases⟩
-      · exact Or.inl e
+      obtain ⟨hst, hcases⟩ := hshape
+      -- a clause that is not satisfied keeps both watches
+      have h3 : 3 ≤ (filt w src).length := by
+        rcases hp.two src hsrcQ hgA with ⟨x, hx, hxt⟩ | h2'
+        · have := q1 x hx; rw [this] at hxt; simp at hxt
+        · omega
       obtain ⟨l1, l2, l3, l4, l5⟩ := largeArena_reads ⟨L.words⟩ st.dst (filt w src).length hdq
       have hKlt : (filt w src).length < 2 ^ 32 := by
         have : (filt w src).length ≤ (w.arena.size src).toNat := by
@@ -1444,9 +1438,8 @@ theorem sweepClause_np (s : Solver) (m : Lit → Lit) (first : Ref) (st : SweepS
       · rw [e, c6]; exact h
       · rw [e]; exact c6.trans h
       · exact e
-    · rcases sweepLarge_shape ({ s with arena := { words := L.words } } : Solver) st.dst src
-        (L.qpos - litPos st.dst 0) L st with e | ⟨_, _, (⟨_, e⟩ | ⟨_, _, e⟩) | e⟩
-      · exact e
+    · rcases (sweepLarge_shape ({ s with arena := { words := L.words } } : Solver) st.dst src
+        (L.qpos - litPos st.dst 0) L st).2 with (⟨_, e⟩ | ⟨_, _, e⟩) | e
       · rw [e]; exact h
       · rw [e]; exact h
       · exact e

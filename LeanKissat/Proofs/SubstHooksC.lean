@@ -205,21 +205,14 @@ end Units
 section Round
 variable {Φ : (Nat → Bool) → Prop}
 
-theorem drSearch_eq (s : Solver) : s.drSearch = drRoots s (4 * (2 * s.vars.toNat) +
-    2 * s.watches.foldl (fun n ws => n + ws.size) 0 + 2) 0 (dInit (2 * s.vars.toNat)) := by
-  unfold drSearch; dsimp only; rw [dInit_eq]
-
 /-- The certificate of `determine_representatives` with large watches (as `dr_W`). -/
 theorem drPre_W {s : Solver} (hS : SearchInv Φ s) (hl : s.level = 0) (hp : s.propagate = s.trailL.length) :
     DRPre s := by
   have hG := gHyp_of hS.inv.ws hS.act.core
   have hdb : ∀ x y, s.BinWatched x y → Implied Φ [x, y] := fun x y h => hS.inv.db [x, y] (Or.inr ⟨x, y, h, rfl⟩)
-  obtain ⟨u1, -, -⟩ := drRoots_res hG hdb (4 * (2 * s.vars.toNat) + 2 * s.watches.foldl (fun n ws => n + ws.size) 0 + 2)
-  unfold DRPre
-  rw [drSearch_eq]
-  generalize drRoots s (4 * (2 * s.vars.toNat) + 2 * s.watches.foldl (fun n ws => n + ws.size) 0 + 2) 0
-    (dInit (2 * s.vars.toNat)) = d at u1 ⊢
-  intro _
+  refine ⟨⟨hG.act, hG.small⟩, fun hA => ?_⟩
+  obtain ⟨u1, -, -⟩ := drRoots_res hG hdb hA
+  generalize s.drSearch hA = d at u1 ⊢
   have hfr : SFr (ADD! s substitute_ticks d.ticks) s := by sf_rfl
   exact unitsPre_of_sinv (hfr.searchInv hS) hl hp (uok_units u1 rfl (fun _ _ => rfl))
 
@@ -229,12 +222,9 @@ theorem drPre_B {s : Solver} (hB : BSt Φ s) : DRPre s := by
   have hG' := gHyp_of hY.inv.ws hY.act.core
   have hG : GHyp s (2 * s.vars.toNat) := ⟨hG'.words, hG'.sym, hG'.lt, hG'.act, hG'.small, hG'.even⟩
   have hdb : ∀ x y, s.BinWatched x y → Implied Φ [x, y] := fun x y h => hY.inv.db [x, y] (Or.inr ⟨x, y, h, rfl⟩)
-  obtain ⟨u1, -, -⟩ := drRoots_res hG hdb (4 * (2 * s.vars.toNat) + 2 * s.watches.foldl (fun n ws => n + ws.size) 0 + 2)
-  unfold DRPre
-  rw [drSearch_eq]
-  generalize drRoots s (4 * (2 * s.vars.toNat) + 2 * s.watches.foldl (fun n ws => n + ws.size) 0 + 2) 0
-    (dInit (2 * s.vars.toNat)) = d at u1 ⊢
-  intro _
+  refine ⟨⟨hG.act, hG.small⟩, fun hA => ?_⟩
+  obtain ⟨u1, -, -⟩ := drRoots_res hG hdb hA
+  generalize s.drSearch hA = d at u1 ⊢
   have hfr : SFr (sh (ADD! s substitute_ticks d.ticks)) (sh s) := by sf_rfl
   have hS1 : SearchInv Φ (sh (ADD! s substitute_ticks d.ticks)) := hfr.searchInv hY
   have hU : UnitsOK' Φ (sh (ADD! s substitute_ticks d.ticks)) d.units d.units.size :=
@@ -372,16 +362,15 @@ theorem incons_pre {s1 : Solver} {repr : Array UInt32} (h : s1.inconsistent = tr
 /-- The certificates of the first round (with large watches, as `round_W`). -/
 theorem roundPre_W {s : Solver} (hS : SearchInv Φ s) (hl : s.level = 0) (hp : s.propagate = s.trailL.length) :
     RoundPre s := by
-  refine ⟨drPre_W hS hl hp, fun h1 hnp => ?_⟩
-  rw [determineRepresentatives_eqG] at hnp ⊢
+  refine ⟨drPre_W hS hl hp, fun h1 => ?_⟩
+  rw [determineRepresentatives_eqG]
   have D := dr_W hS hl hp
   have hdb : ∀ a b, s.BinWatched a b → Implied Φ [a, b] := fun a b h => hS.inv.db [a, b] (Or.inr ⟨a, b, h, rfl⟩)
   have hsym : ∀ a b, s.BinWatched a b → s.BinWatched b a := fun a b h => (hS.inv.ws.bin a b h).1
-  generalize s.determineRepresentativesG = DR at D hnp ⊢
+  generalize s.determineRepresentativesG = DR at D ⊢
   obtain ⟨repr, s1⟩ := DR
-  dsimp only at D hnp ⊢
-  rcases D with D | ⟨d1, -, -⟩ | ⟨-, -, d3, d4, d5, d6, -, d8, d9, d10⟩
-  · rw [hnp] at D; cases D
+  dsimp only at D ⊢
+  rcases D with ⟨d1, -, -⟩ | ⟨-, -, d3, d4, d5, d6, -, d8, d9, d10⟩
   · exact incons_pre d1
   · have hP : S1Pre Φ s1 s1.arena :=
       ⟨by rw [upd_arena_self rfl]; exact d4, rfl, d4.inv.layout, d5, d6, searchInv_hi d4, LargeOK.of_searchInv d4⟩
@@ -389,16 +378,15 @@ theorem roundPre_W {s : Solver} (hS : SearchInv Φ s) (hl : s.level = 0) (hp : s
 
 /-- The certificates of the later rounds (binary watches only, as `round_B`). -/
 theorem roundPre_B {s : Solver} (hB : BSt Φ s) : RoundPre s := by
-  refine ⟨drPre_B hB, fun h1 hnp => ?_⟩
-  rw [determineRepresentatives_eqG] at hnp ⊢
+  refine ⟨drPre_B hB, fun h1 => ?_⟩
+  rw [determineRepresentatives_eqG]
   have D := dr_B hB
   have hdb : ∀ a b, s.BinWatched a b → Implied Φ [a, b] := fun a b h => hB.shd.inv.db [a, b] (Or.inr ⟨a, b, h, rfl⟩)
   have hsym : ∀ a b, s.BinWatched a b → s.BinWatched b a := fun a b h => (hB.shd.inv.ws.bin a b h).1
-  generalize s.determineRepresentativesG = DR at D hnp ⊢
+  generalize s.determineRepresentativesG = DR at D ⊢
   obtain ⟨repr, s1⟩ := DR
-  dsimp only at D hnp ⊢
-  rcases D with D | ⟨d1, -, -⟩ | ⟨-, -, d3, d4, -, -, d7, d8, d9⟩
-  · rw [hnp] at D; cases D
+  dsimp only at D ⊢
+  rcases D with ⟨d1, -, -⟩ | ⟨-, -, d3, d4, -, -, d7, d8, d9⟩
   · exact incons_pre d1
   · have hP : S1Pre Φ s1 (gAll s1.arena) :=
       ⟨d4.shd, sh_refsL d4.lay, d4.lay, d4.level, d4.prop, fun l b r hm _ => d4.large l b r hm, LargeOK.of_bst d4⟩
@@ -418,8 +406,8 @@ def KrB (s : Solver) : Prop := ∃ Φ, s.notPorted = false ∧ BSt Φ s ∧ NoFF
 /-- The invariant at the start of a round. -/
 def KrC (s : Solver) : Prop := KrW s ∨ KrB s
 
-/-- The invariant when the rounds end: stopped, refuted, or binary watches only (`SLOut`). -/
-def KeC (s : Solver) : Prop := s.notPorted = true ∨ s.inconsistent = true ∨ ∃ Φ, BSt Φ s ∧ NoFF s
+/-- The invariant when the rounds end: refuted, or binary watches only (`SLOut`). -/
+def KeC (s : Solver) : Prop := s.inconsistent = true ∨ ∃ Φ, BSt Φ s ∧ NoFF s
 
 /-- The invariant at the start of `kissat_substitute` (the facts used by `substitute_ok'`). -/
 def KsC (s : Solver) : Prop :=
@@ -445,23 +433,20 @@ theorem krC_next (s : Solver) (h : RoundPre s) (hk : KrC s) (hm : (s.substituteR
     KrC (s.substituteRound h).2 := by
   rw [substituteRound_eqG] at hm ⊢
   obtain ⟨Φ, RO⟩ := krC_out s hk
-  rcases RO with ⟨-, h1⟩ | ⟨h1, -, -⟩ | ⟨-, h2, h3, h4, -⟩
-  · rw [hm] at h1; cases h1
+  rcases RO with ⟨h1, -, -⟩ | ⟨-, h2, h3, h4, -⟩
   · rw [substituteRound_more s hm] at h1; cases h1
   · exact Or.inr ⟨Φ, h2, h3, h4⟩
 
 theorem krC_last (s : Solver) (h : RoundPre s) (hk : KrC s) : KeC (s.substituteRound h).2 := by
   rw [substituteRound_eqG]
   obtain ⟨Φ, RO⟩ := krC_out s hk
-  rcases RO with ⟨h1, -⟩ | ⟨h1, -, -⟩ | ⟨-, -, h3, h4, -⟩
+  rcases RO with ⟨h1, -, -⟩ | ⟨-, -, h3, h4, -⟩
   · exact Or.inl h1
-  · exact Or.inr (Or.inl h1)
-  · exact Or.inr (Or.inr ⟨Φ, h3, h4⟩)
+  · exact Or.inr ⟨Φ, h3, h4⟩
 
-theorem keC_fin (s : Solver) (h : KeC s) (hi : s.inconsistent = false) (hn : s.notPorted = false) :
+theorem keC_fin (s : Solver) (h : KeC s) (hi : s.inconsistent = false) :
     PropPre none s.substPropState := by
-  rcases h with h | h | ⟨Φ, hB, hN⟩
-  · rw [hn] at h; cases h
+  rcases h with h | ⟨Φ, hB, hN⟩
   · rw [hi] at h; cases h
   · have hF := bst_final hB hN
     unfold substPropState

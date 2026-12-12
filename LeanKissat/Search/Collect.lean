@@ -176,11 +176,9 @@ def sweepBinary (s : Solver) (dst src : Ref) (L : SweepLits) : Solver :=
     else { s with notPorted := true }
   else s
 
-/-- A swept clause that stays large (collect.c). -/
+/-- A swept clause that stays large (collect.c; it has at least three literals, as C asserts). -/
 def sweepLarge (s : Solver) (dst src : Ref) (newSize : Nat) (L : SweepLits) (st : SweepState) :
     Solver × SweepState :=
-  -- C: `assert (2 < new_size)`
-  let s := if newSize < 3 then { s with notPorted := true } else s
   let s := { s with arena := ((s.arena.setSize dst (UInt32.ofNat newSize)).setShrunken dst false).setSearched dst 2 }
   let s := if s.arena.reason dst then s.updateLargeReasonFrom L.forced src dst else s
   let nextDst := s.arena.nextClause dst
@@ -260,11 +258,12 @@ termination_by n - i
 def copyClauseWords (a : Arena) (srcWords : U32Vec) (srcBase q n : Nat) : Arena :=
   { words := copyWordsLoop srcWords srcBase q n a.words 0 }
 
-/-- Copy the clause at ward `p` of `old` to ward `q` and update its reason. -/
+/-- Copy the clause at ward `p` of `old` to ward `q` and update its reason
+  (`get_forced_and_update_large_reason`: a marked clause is the reason of its only true literal). -/
 def moveClause (old : U32Vec) (s : Solver) (p q wards : Nat) : Solver :=
   let s := { s with arena := copyClauseWords s.arena old (4 * p) (4 * q) (4 * wards) }
   let qr := UInt32.ofNat q
-  if s.arena.reason qr then s.updateLargeReasonFrom (s.getForced qr) (UInt32.ofNat p) qr else s
+  if s.arena.reason qr then s.updateLargeReason (s.getForced qr) qr else s
 
 /-- First loop of `move_redundant_clauses_to_the_end` (collect.c), `while (p != end)`: irredundant
   clauses are moved down to `q`, redundant ones collected. -/

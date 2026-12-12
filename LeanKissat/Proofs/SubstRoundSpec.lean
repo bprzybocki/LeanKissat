@@ -387,14 +387,14 @@ end After
 section Rounds
 variable {Φ : (Nat → Bool) → Prop}
 
-/-- The result of a substitution round from `S`: stopped (without more rounds), refuted, or a state
-  with binary watches only that keeps the coverage of `S`. -/
+/-- The result of a substitution round from `S`: refuted, or a state with binary watches only that
+  keeps the coverage of `S`. -/
 def RoundOut (Φ : (Nat → Bool) → Prop) (S : Solver) (R : Bool × Solver) : Prop :=
-  (R.2.notPorted = true ∧ R.1 = false) ∨ (R.2.inconsistent = true ∧ (¬ ∃ β, Φ β) ∧ R.2.level = 0) ∨
+  (R.2.inconsistent = true ∧ (¬ ∃ β, Φ β) ∧ R.2.level = 0) ∨
   (R.2.inconsistent = false ∧ R.2.notPorted = false ∧ BSt Φ R.2 ∧ NoFF R.2 ∧ CovRel S R.2)
 
 theorem substituteRound_eq (S : Solver) :
-    S.substituteRoundG = if S.determineRepresentativesG.2.notPorted then (false, S.determineRepresentativesG.2) else
+    S.substituteRoundG =
       (!(roundTail S.determineRepresentativesG.2 S.determineRepresentativesG.1).inconsistent &&
         S.active - (roundTail S.determineRepresentativesG.2 S.determineRepresentativesG.1).active != 0,
         roundTail S.determineRepresentativesG.2 S.determineRepresentativesG.1) := by
@@ -406,11 +406,8 @@ theorem substituteRound_eq (S : Solver) :
 theorem substituteRound_more (S : Solver) (h : S.substituteRoundG.1 = true) :
     S.substituteRoundG.2.inconsistent = false := by
   rw [substituteRound_eq] at h ⊢
-  by_cases hn : S.determineRepresentativesG.2.notPorted = true
-  · rw [ite_eq_left hn] at h; simp at h
-  · rw [ite_eq_right hn] at h ⊢
-    simp only [Bool.and_eq_true, Bool.not_eq_true'] at h
-    exact h.1
+  simp only [Bool.and_eq_true, Bool.not_eq_true'] at h
+  exact h.1
 
 theorem sb_incons (s : Solver) (repr : Array UInt32) (h : s.inconsistent = true) :
     s.substituteBinariesG repr = s := by
@@ -445,17 +442,13 @@ theorem round_W {S : Solver} (hS : SearchInv Φ S) (hl : S.level = 0) (hp : S.pr
   generalize S.determineRepresentativesG = DR at D
   obtain ⟨repr, s1⟩ := DR
   dsimp only at D ⊢
-  by_cases hn1 : s1.notPorted = true
-  · rw [ite_eq_left hn1]; exact Or.inl ⟨hn1, rfl⟩
-  rw [ite_eq_right hn1]
-  rcases D with D | ⟨d1, d2, d3⟩ | ⟨d1, d2, d3, d4, d5, d6, d7, d8, d9, d10⟩
-  · exact absurd D hn1
-  · rw [roundTail_incons _ _ d1]; exact Or.inr (Or.inl ⟨d1, d2, d3⟩)
+  rcases D with ⟨d1, d2, d3⟩ | ⟨d1, d2, d3, d4, d5, d6, d7, d8, d9, d10⟩
+  · rw [roundTail_incons _ _ d1]; exact Or.inl ⟨d1, d2, d3⟩
   · have hP : S1Pre Φ s1 s1.arena :=
       ⟨by rw [upd_arena_self rfl]; exact d4, rfl, d4.inv.layout, d5, d6, searchInv_hi d4, LargeOK.of_searchInv d4⟩
     rcases round_after hP d3 d8 hdb hsym d10 d9 d1 (by rw [d2, hnp]) with h | ⟨h1, h2, h3, h4, h5⟩
-    · exact Or.inr (Or.inl h)
-    · exact Or.inr (Or.inr ⟨h1, h2, h3, h4, (d7.cov d4.inv.core).trans h5⟩)
+    · exact Or.inl h
+    · exact Or.inr ⟨h1, h2, h3, h4, (d7.cov d4.inv.core).trans h5⟩
 
 /-- The later rounds, with binary watches only. -/
 theorem round_B {S : Solver} (hB : BSt Φ S) (hnp : S.notPorted = false) : RoundOut Φ S S.substituteRoundG := by
@@ -466,28 +459,23 @@ theorem round_B {S : Solver} (hB : BSt Φ S) (hnp : S.notPorted = false) : Round
   generalize S.determineRepresentativesG = DR at D
   obtain ⟨repr, s1⟩ := DR
   dsimp only at D ⊢
-  by_cases hn1 : s1.notPorted = true
-  · rw [ite_eq_left hn1]; exact Or.inl ⟨hn1, rfl⟩
-  rw [ite_eq_right hn1]
-  rcases D with D | ⟨d1, d2, d3⟩ | ⟨d1, d2, d3, d4, d5, d6, d7, d8, d9⟩
-  · exact absurd D hn1
-  · rw [roundTail_incons _ _ d1]; exact Or.inr (Or.inl ⟨d1, d2, d3⟩)
+  rcases D with ⟨d1, d2, d3⟩ | ⟨d1, d2, d3, d4, d5, d6, d7, d8, d9⟩
+  · rw [roundTail_incons _ _ d1]; exact Or.inl ⟨d1, d2, d3⟩
   · have hP : S1Pre Φ s1 (gAll s1.arena) :=
       ⟨d4.shd, sh_refsL d4.lay, d4.lay, d4.level, d4.prop, fun l b r hm _ => d4.large l b r hm, LargeOK.of_bst d4⟩
     rcases round_after hP d3 d7 hdb hsym d9 d8 d1 (by rw [d2, hnp]) with h | ⟨h1, h2, h3, h4, h5⟩
-    · exact Or.inr (Or.inl h)
-    · exact Or.inr (Or.inr ⟨h1, h2, h3, h4, (cov_of_sh d4.lay d5 d6).trans h5⟩)
+    · exact Or.inl h
+    · exact Or.inr ⟨h1, h2, h3, h4, (cov_of_sh d4.lay d5 d6).trans h5⟩
 
 /-- The state after the rounds. -/
 def SLOut (Φ : (Nat → Bool) → Prop) (S0 t : Solver) : Prop :=
-  t.notPorted = true ∨ (t.inconsistent = true ∧ (¬ ∃ β, Φ β) ∧ t.level = 0) ∨
+  (t.inconsistent = true ∧ (¬ ∃ β, Φ β) ∧ t.level = 0) ∨
   (t.inconsistent = false ∧ t.notPorted = false ∧ BSt Φ t ∧ NoFF t ∧ CovRel S0 t)
 
 theorem RoundOut.lout {S0 S : Solver} {R : Bool × Solver} (h : RoundOut Φ S R) (hc : CovRel S0 S) : SLOut Φ S0 R.2 := by
-  rcases h with h | h | ⟨h1, h2, h3, h4, h5⟩
-  · exact Or.inl h.1
-  · exact Or.inr (Or.inl h)
-  · exact Or.inr (Or.inr ⟨h1, h2, h3, h4, hc.trans h5⟩)
+  rcases h with h | ⟨h1, h2, h3, h4, h5⟩
+  · exact Or.inl h
+  · exact Or.inr ⟨h1, h2, h3, h4, hc.trans h5⟩
 
 /-- A step of the rounds loop. -/
 theorem loop_step {S0 s : Solver} {complete : Bool} {round maxRounds : Nat} (hr : round ≤ maxRounds)
@@ -506,8 +494,7 @@ theorem loop_step {S0 s : Solver} {complete : Bool} {round maxRounds : Nat} (hr 
   · simp only [Bool.not_true, Bool.false_eq_true, ite_false]
     split
     · exact RO.lout hc
-    · rcases RO with h | h | ⟨h1, h2, h3, h4, h5⟩
-      · simp at h
+    · rcases RO with h | ⟨h1, h2, h3, h4, h5⟩
       · rw [hmore rfl] at h; simp at h
       · exact ih s' h1 h2 h3 h4 (hc.trans h5)
 
@@ -519,13 +506,13 @@ theorem roundsLoop_spec {S0 : Solver} (complete : Bool) (maxRounds : Nat) :
   | zero =>
     intro round s hk h1 h2 h3 h4 h5
     rw [substituteRoundsLoopG, ite_eq_right (by omega)]
-    exact Or.inr (Or.inr ⟨h1, h2, h3, h4, h5⟩)
+    exact Or.inr ⟨h1, h2, h3, h4, h5⟩
   | succ k ih =>
     intro round s hk h1 h2 h3 h4 h5
     by_cases hr : round ≤ maxRounds
     · exact loop_step hr h5 (round_B h3 h2) (fun t t1 t2 t3 t4 t5 => ih (round + 1) t (by omega) t1 t2 t3 t4 t5)
     · rw [substituteRoundsLoopG, ite_eq_right hr]
-      exact Or.inr (Or.inr ⟨h1, h2, h3, h4, h5⟩)
+      exact Or.inr ⟨h1, h2, h3, h4, h5⟩
 
 /-- The rounds from a search state. -/
 theorem roundsTop {S : Solver} (complete : Bool) (hS : SearchInv Φ S) (hl : S.level = 0)
@@ -581,10 +568,9 @@ theorem substitute_ok' (Φ : (Nat → Bool) → Prop) (s0 : Solver) : PStepOK Φ
   unfold substituteRoundsG
   dsimp only
   generalize substituteRoundsLoopG false 1 u.options.substituterounds u = L at LO
-  rcases LO with h1 | ⟨h1, h2, h3⟩ | ⟨h1, h2, h3, h4, h5⟩
-  · rw [ite_eq_left (by simp [h1])]; exact Or.inl h1
+  rcases LO with ⟨h1, h2, h3⟩ | ⟨h1, h2, h3, h4, h5⟩
   · rw [ite_eq_left (by simp [h1])]; exact Or.inr ⟨fun _ => ⟨h2, h3⟩, fun e => by rw [h1] at e; simp at e⟩
-  rw [ite_eq_right (by simp [h1, h2])]
+  rw [ite_eq_right (by simp [h1])]
   have hF := bst_final h3 h4
   have hCF := cov_final h3
   obtain ⟨W, A, hWA⟩ := wlc_frame h3

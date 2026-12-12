@@ -115,8 +115,11 @@ for all options, assuming `CNF.ValidVars F`.
   trail at the root (`walkingPre_root`). The warm-up loop (`warmupLoop`, B30) recurses on the
   number of unassigned variables: `WarmHooks.lt` (each decision assigns its variable, propagation
   only assigns; `decide_unasg`, `pbc_unasg` in `Exec/Hooks.lean`); `warmupLoop_induct` is its
-  induction principle. A few loops still have fuel (`minimizeBinary`, `vivifyDeduceLoop`,
-  `drWork`, `elimLoop`); they are being moved to invariant arguments.
+  induction principle. The Tarjan search of substitution (`drWork`, B27) recurses on
+  `(unmarked literals, work stack size)` with the erased certificate `DRAct` (the active literals
+  are below `2 * vars < 2^31`) and the local invariant `DWInv`. A few loops still have fuel
+  (`minimizeBinary`, `vivifyDeduceLoop`, `elimLoop`); they are being moved to invariant
+  arguments.
 * Search loop (`Exec/Loop.lean`, 2026-12-05): no cap and no step bound. The measure is
   `(2^64 − CONFLICTS, budget, unassigned)`, and the invariants are an erased argument
   (`¬ Flagged s → LoopInv s`). Documented change: the loop stops with `unknown` when
@@ -545,11 +548,13 @@ Code changes for provability (behavior-preserving, difftested `--plain`, `--basi
     Substitution port (`Core/Extend.lean`, `Search/Substitute.lean`): the extension stack
     (`weaken_binary`, `weaken_unit`, `kissat_extend_solution`; `Solver.solve` extends the model
     after the search, C extends it lazily in `kissat_value`, which is not observable), the
-    representatives with a fuel bound on the Tarjan search (running out is a failed check), and
+    representatives (the Tarjan search without fuel, as above), and
     `remove_representative_equivalences` over the variables chosen before `substitute_binaries`
-    (equivalent: substituted variables stay unassigned). Port check (C assert): a component
-    containing both literals of a variable has made the solver inconsistent. C's bound on the
-    positions of eliminated variables is proven (`ExtS.bnd`), not checked. Options are clamped to
+    (equivalent: substituted variables stay unassigned). C's assert that a component containing
+    both literals of a variable has made the solver inconsistent is proven (A44, `clash_incons`:
+    the last unit reaches both literals, and the propagated root state is closed under the binary
+    clauses), not checked. C's bound on the positions of eliminated variables is proven
+    (`ExtS.bnd`), not checked. Options are clamped to
     their ranges as by `kissat_set_option` (`Options.clamp` in `solveCNF`, invariant `OptsOK`):
     with `substituterounds = 0`, outside C's range 1..100, `substitute_rounds` would watch the
     already watched large clauses again. Difftested with `--plain --simplify=1 --eliminate=0

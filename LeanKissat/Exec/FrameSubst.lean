@@ -49,11 +49,7 @@ theorem substituteUnits_sk (s : Solver) (units : Array Lit) : SKey (s.substitute
 theorem determineRepresentatives_sk (s : Solver) : SKey s.determineRepresentativesG.2 = SKey s := by
   unfold determineRepresentativesG
   dsimp only
-  split
-  · rfl
-  split
-  · exact substituteUnits_sk _ _
-  · exact substituteUnits_sk _ _
+  exact substituteUnits_sk _ _
 
 /-! ### `substitute_binaries` -/
 
@@ -160,10 +156,7 @@ theorem substituteRound_sk (s : Solver) : SKey s.substituteRoundG.2 = SKey s := 
   generalize s.determineRepresentativesG = R at h ⊢
   obtain ⟨repr, u⟩ := R
   dsimp only at h ⊢
-  split
-  · exact h
-  · dsimp only
-    rw [removeRepresentativeEquivalences_sk, substituteClauses_sk, substituteBinaries_sk, h]
+  rw [removeRepresentativeEquivalences_sk, substituteClauses_sk, substituteBinaries_sk, h]
 
 theorem substituteRoundsLoop_sk (complete : Bool) (maxRounds : Nat) : ∀ (round : Nat) (s : Solver),
     SKey (substituteRoundsLoopG complete round maxRounds s) = SKey s := by

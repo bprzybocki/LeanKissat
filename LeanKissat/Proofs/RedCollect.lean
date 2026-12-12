@@ -122,6 +122,48 @@ theorem stripW_fields {s t : Solver} (h : stripW t = stripW s) : t.arena = s.are
   · have := congrArg Solver.delayed h; exact this
   · have := congrArg Solver.options h; exact this
 
+theorem rootT_iff {u : Solver} (x : Lit) : u.rootT x = true ↔ u.IsTrue x ∧ u.lvl x = 0 := by
+  unfold rootT lvl level'
+  rw [isTrue_iff_vTrue]
+  simp only [Bool.and_eq_true, beq_iff_eq, value]
+  constructor
+  · rintro ⟨h1, h2⟩; exact ⟨h1, by rw [h2]; rfl⟩
+  · rintro ⟨h1, h2⟩; exact ⟨h1, UInt32.toNat_inj.mp (by simpa using h2)⟩
+
+theorem exists_three {α : Type} : ∀ (L : List α), 3 ≤ L.length → ∃ a b c R, L = a :: b :: c :: R
+  | [], h => by simp at h
+  | [_], h => by simp at h
+  | [_, _], h => by simp at h
+  | a :: b :: c :: R, _ => ⟨a, b, c, R, rfl⟩
+
+/-- A large clause satisfying the watch invariant on a flushed trail is satisfied at the root level
+  or keeps both watches: a watch false at the root is propagated, so the root closure (`rootWatch`)
+  gives a literal true at the root. -/
+theorem two_of_watch {u : Solver} (hc : u.Core) (hupos : ∀ l ∈ u.trailL, 0 < u.lvl l) {r : Ref}
+    (h3 : 3 ≤ (u.arena.size r).toNat) (hI : u.InvS (u.clauseL r)) :
+    SatW u r ∨ 2 ≤ (filt u r).length := by
+  have hlen : (u.clauseL r).length = (u.arena.size r).toNat := by unfold clauseL; simp
+  obtain ⟨w0, w1, x, rest, hcl⟩ := exists_three (u.clauseL r) (by rw [hlen]; exact h3)
+  have hroot : ∀ w, (w = w0 ∨ w = w1) → u.rootF w = true → SatW u r := by
+    intro w hw hrf
+    obtain ⟨hwf, hwl⟩ := (rootF_iff w).mp hrf
+    have hnt : NOT w ∉ u.trailL := by
+      intro hm; have := hupos _ hm; rw [hc.lvlVar] at this; omega
+    have hPF : u.PropFalseAt u.propagate w 0 := ⟨hwf, Or.inr ⟨hnt, hwl, rfl⟩⟩
+    obtain ⟨t, ht, htt, htl⟩ := InvSAt.rootWatch hI hcl hw hPF hwl
+    exact ⟨t, ht, (rootT_iff t).mpr ⟨htt, by omega⟩⟩
+  by_cases h0 : u.rootF w0 = true
+  · exact Or.inl (hroot w0 (Or.inl rfl) h0)
+  by_cases h1 : u.rootF w1 = true
+  · exact Or.inl (hroot w1 (Or.inr rfl) h1)
+  right
+  have h0' : u.rootF w0 = false := by simpa using h0
+  have h1' : u.rootF w1 = false := by simpa using h1
+  have hf : (w0 :: w1 :: x :: rest).filter (fun x => !u.rootF x) =
+      w0 :: w1 :: (x :: rest).filter (fun x => !u.rootF x) := by
+    simp [List.filter_cons, h0', h1']
+  unfold filt; rw [hcl, hf]; simp only [List.length_cons]; omega
+
 theorem swPre_of {Φ : (Nat → Bool) → Prop} {u : Solver} {start : Ref} {P Q : List Ref} (h : ColPre Φ u start P Q) :
     SwPre (u.flushAllWatchedClauses start) start Q := by
   have hW := h.sinv.ws
@@ -139,7 +181,8 @@ theorem swPre_of {Φ : (Nat → Bool) → Prop} {u : Solver} {start : Ref} {P Q 
     fun l ht hl hb hd hs => ?_, core_congr e2 e3 h.sinv.core, f3, by rw [f2, e3]; exact hW.watchesSize,
     by rw [e3]; exact hW.varsBound, by rw [e3, e2]; exact ⟨hRS.1, hRS.2.1⟩,
     ⟨P, by rw [e1]; exact h.lp, by unfold refsL; rw [e1]; exact h.refs⟩,
-    fun l hl => by rw [hL]; exact flushed_lvl_pos hRS h.uf l (by simpa [trailL, e2] using hl)⟩
+    fun l hl => by rw [hL]; exact flushed_lvl_pos hRS h.uf l (by simpa [trailL, e2] using hl),
+    fun r hr hg => ?_⟩
   · rw [e1] at hg
     have hl : u.LiveRef r := ⟨by rw [h.refs]; simp [hr], hg⟩
     obtain ⟨_, hnd, _, _, _, _, hv⟩ := hW.live r hl
@@ -157,6 +200,15 @@ theorem swPre_of {Φ : (Nat → Bool) → Prop} {u : Solver} {start : Ref} {P Q 
         tight_congr e2 (fun x hx => by rw [hcl]; exact hx) h6⟩)
   · rw [hT] at ht; rw [hL] at hl; rw [hBo] at hb; rw [hRo] at hd hs ⊢; rw [e1]
     exact h.rb l ht hl hb hd hs
+  · rw [e1] at hg
+    have hl : u.LiveRef r := ⟨by rw [h.refs]; simp [hr], hg⟩
+    obtain ⟨h3, _⟩ := hW.live r hl
+    have hrF : ∀ x, w.rootF x = u.rootF x := by intro x; simp only [rootF, value, level', e2]
+    have hrT : ∀ x, w.rootT x = u.rootT x := by intro x; simp only [rootT, value, level', e2]
+    rcases two_of_watch h.sinv.core (flushed_lvl_pos hRS h.uf) h3 (h.invS _ (Or.inl ⟨r, hl, rfl⟩)) with hs | hs
+    · obtain ⟨x, hx, hxt⟩ := hs
+      exact Or.inl ⟨x, by rw [hcl]; exact hx, by rw [hrT]; exact hxt⟩
+    · right; unfold filt; rw [hcl]; simp only [hrF]; exact hs
 
 /-! ### The state after the collection -/
 
@@ -947,14 +999,6 @@ theorem CollOut.dbMem (hC : CollOut u start P Q N f) (h : ColPre Φ u start P Q)
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
     rcases hf with e | e <;> rw [e] <;> rcases hx with rfl | rfl <;> simp
 
-theorem rootT_iff {u : Solver} (x : Lit) : u.rootT x = true ↔ u.IsTrue x ∧ u.lvl x = 0 := by
-  unfold rootT lvl level'
-  rw [isTrue_iff_vTrue]
-  simp only [Bool.and_eq_true, beq_iff_eq, value]
-  constructor
-  · rintro ⟨h1, h2⟩; exact ⟨h1, by rw [h2]; rfl⟩
-  · rintro ⟨h1, h2⟩; exact ⟨h1, UInt32.toNat_inj.mp (by simpa using h2)⟩
-
 theorem rootTrue_of_fixed {u : Solver} {x : Lit} (h : vTrue (u.fixedValue x) = true) : u.RootTrue x := by
   unfold fixedValue at h
   dsimp only at h
@@ -1223,7 +1267,7 @@ theorem sweepFinal_incons (r1 : Solver) (dst : Ref) (fr li : Option Ref) :
 
 theorem moveClause_incons (old : U32Vec) (s : Solver) (p q w : Nat) :
     (moveClause old s p q w).inconsistent = s.inconsistent := by
-  unfold moveClause updateLargeReasonFrom updateLargeReason
+  unfold moveClause updateLargeReason
   dsimp only
   repeat' split
   all_goals rfl

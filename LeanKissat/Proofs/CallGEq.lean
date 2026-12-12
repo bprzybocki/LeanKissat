@@ -94,19 +94,8 @@ theorem substituteUnits_eqG (s : Solver) (units : Array Lit) (h : UnitsPre units
 
 theorem determineRepresentatives_eqG (s : Solver) (h : DRPre s) :
     s.determineRepresentatives h = s.determineRepresentativesG := by
-  unfold determineRepresentatives
-  dsimp only
-  by_cases hx : s.drSearch.exhausted = true
-  · rw [dite_eq_left_of_eq_true (eq_true hx)]
-    unfold determineRepresentativesG
-    unfold drSearch at hx ⊢
-    dsimp only at hx ⊢
-    rw [ite_eq_left_of_eq_true _ _ (eq_true hx)]
-  · rw [dite_eq_right_of_eq_false (eq_false hx), substituteUnits_eqG]
-    unfold determineRepresentativesG
-    unfold drSearch at hx ⊢
-    dsimp only at hx ⊢
-    rw [ite_eq_right_of_eq_false _ _ (eq_false hx)]
+  unfold determineRepresentatives determineRepresentativesG
+  simp only [drSearchG_eq s h.1, substituteUnits_eqG]
 
 theorem substituteBinaries_eqG (s : Solver) (repr : Array UInt32) (h : SBPre s repr) :
     s.substituteBinaries repr h = s.substituteBinariesG repr := by
@@ -120,7 +109,7 @@ theorem substituteClauses_eqG (s : Solver) (repr : Array UInt32) (h : SCPre s re
 
 theorem substituteRound_eqG (s : Solver) (h : RoundPre s) : s.substituteRound h = s.substituteRoundG := by
   unfold substituteRound substituteRoundG
-  simp only [determineRepresentatives_eqG, substituteBinaries_eqG, substituteClauses_eqG, dite_eq_ite]
+  simp only [determineRepresentatives_eqG, substituteBinaries_eqG, substituteClauses_eqG]
 
 theorem substituteRoundsLoop_eqG {Ks Kr Ke : Solver → Prop} (hk : SubstHooks Ks Kr Ke) (complete : Bool)
     (round maxRounds : Nat) (s : Solver) (h : Kr s ∧ (¬ round ≤ maxRounds → Ke s)) :

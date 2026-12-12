@@ -67,8 +67,6 @@ structure SubstDR where
   reached : UInt32 := 0
   inconsistent : Bool := false
   ticks : UInt64 := 0
-  /-- the fuel of the search ran out (a failed check) -/
-  exhausted : Bool := false
 
 /-- The smallest `reach` of the active literals in the binary watches `ws` from position `j`. -/
 def drMinReach (s : Solver) (reach : Array UInt32) (ws : WVec) (j : Nat) (r : UInt32) : UInt32 :=
@@ -94,6 +92,24 @@ def drPushOthers (s : Solver) (mark : Array UInt32) (ws : WVec) (j : Nat) (work 
     else drPushOthers s mark ws (j + 2) work
   else work
 termination_by ws.size - j
+
+/-- The pushed literals are active. -/
+theorem drPushOthers_mem (s : Solver) (mark : Array UInt32) (ws : WVec) (j : Nat) (work : Array UInt32) (x : UInt32)
+    (hx : x ∈ (drPushOthers s mark ws j work).toList) : x ∈ work.toList ∨ s.isActive (IDX x) = true := by
+  fun_induction drPushOthers s mark ws j work with
+  | case1 j work h w hb other work' ih =>
+    rcases ih hx with h1 | h1
+    · simp only [work'] at h1
+      split at h1
+      · rename_i hc
+        simp only [Array.toList_push, List.mem_append, List.mem_singleton] at h1
+        rcases h1 with h1 | rfl
+        · exact Or.inl h1
+        · simp only [Bool.and_eq_true] at hc; exact Or.inr hc.1
+      · exact Or.inl h1
+    · exact Or.inr h1
+  | case2 j work h w hb ih => exact ih hx
+  | case3 j work h => exact Or.inl hx
 
 /-- The position of the last occurrence of `lit` in `scc` below `e` (`0` if there is none). -/
 def sccBegin (scc : Array UInt32) (lit : UInt32) : Nat → Nat
@@ -124,74 +140,168 @@ def drAssign (root : Lit) (markRoot minLit : UInt32) (scc : Array UInt32) (e : N
   else (d, failed)
 termination_by e - i
 
+/-- Assigning the representatives keeps the marks, the work stack and the mark counter. -/
+theorem drAssign_keep (root : Lit) (markRoot minLit : UInt32) (scc : Array UInt32) (e i : Nat) (d : SubstDR)
+    (failed : Bool) :
+    (drAssign root markRoot minLit scc e i d failed).1.mark = d.mark ∧
+    (drAssign root markRoot minLit scc e i d failed).1.work = d.work ∧
+    (drAssign root markRoot minLit scc e i d failed).1.reached = d.reached := by
+  fun_induction drAssign root markRoot minLit scc e i d failed with
+  | case1 => assumption
+  | case2 => exact ⟨rfl, rfl, rfl⟩
+  | case3 => assumption
+  | case4 => assumption
+  | case5 => assumption
+  | case6 => exact ⟨rfl, rfl, rfl⟩
+
+/-- The erased precondition of `determine_representatives`: the active literals are below
+  `2 * vars`, which is below `2 ^ 31`. -/
+def DRAct (s : Solver) : Prop :=
+  (∀ l : Lit, s.isActive (IDX l) = true → l.toNat < 2 * s.vars.toNat) ∧ 2 * s.vars.toNat < 2 ^ 31
+
+/-- The invariant of the search state of `determine_representatives` that bounds its work loop:
+  the marks cover the literals, the work stack holds literals or `INVALID_LIT`, and the counter of
+  marked literals plus the unmarked entries fit the marks (so the next mark is positive). -/
+structure DWInv (s : Solver) (d : SubstDR) : Prop where
+  size : d.mark.size = 2 * s.vars.toNat
+  work : ∀ x ∈ d.work.toList, x = INVALID_LIT ∨ x.toNat < 2 * s.vars.toNat
+  cnt : d.reached.toNat + d.mark.count 0 ≤ d.mark.size
+
+theorem DWInv.pop {s : Solver} {d : SubstDR} (h : DWInv s d) {d' : SubstDR} (hm : d'.mark = d.mark)
+    (hr : d'.reached = d.reached) (hw : ∀ x ∈ d'.work.toList, x ∈ d.work.toList) : DWInv s d' :=
+  ⟨by rw [hm]; exact h.size, fun x hx => h.work x (hw x hx), by rw [hm, hr]; exact h.cnt⟩
+
+theorem mem_pop_toList {a : Array UInt32} {x : UInt32} (h : x ∈ a.pop.toList) : x ∈ a.toList := by
+  rw [Array.toList_pop] at h; exact List.dropLast_subset _ h
+
+theorem back_mem_toList {a : Array UInt32} (h : a.size ≠ 0) : a.back! ∈ a.toList := by
+  rw [Array.back!_eq_back?, Array.back?, getElem?_pos a (a.size - 1) (by omega)]
+  exact Array.getElem_mem_toList _
+
+/-- Marking an unmarked literal: one unmarked entry less, the counter one more. -/
+theorem DWInv.mark {s : Solver} {d : SubstDR} (h : DWInv s d) (hA : DRAct s) {lit : UInt32}
+    (hlt : lit.toNat < 2 * s.vars.toNat) (h0 : d.mark[lit.toNat]! = 0) :
+    (d.reached + 1).toNat = d.reached.toNat + 1 ∧
+    (d.mark.set! lit.toNat (d.reached + 1)).count 0 + 1 = d.mark.count 0 := by
+  have hls : lit.toNat < d.mark.size := by rw [h.size]; exact hlt
+  have h0' : d.mark[lit.toNat] = 0 := by rw [← getElem!_pos d.mark lit.toNat hls]; exact h0
+  have hpos := Array.boole_getElem_le_count (a := (0 : UInt32)) hls
+  rw [h0'] at hpos; simp only [BEq.rfl, ite_true] at hpos
+  have hc := h.cnt
+  have hs := h.size
+  have hR : d.reached.toNat + 1 < 2 ^ 32 := by have := hA.2; omega
+  have e1 : (d.reached + 1).toNat = d.reached.toNat + 1 := by
+    rw [UInt32.toNat_add]; simp only [UInt32.toNat_one]; omega
+  refine ⟨e1, ?_⟩
+  have hne : (d.reached + 1 == 0) = false := by
+    simp only [beq_eq_false_iff_ne, ne_eq]; intro e; have := congrArg UInt32.toNat e; rw [e1] at this; simp at this
+  rw [Array.set!_eq_setIfInBounds, Array.setIfInBounds, dite_eq_left hls, Array.count_set hls, h0', hne]
+  simp only [BEq.rfl, ite_true, Bool.false_eq_true, ite_false]
+  omega
+
+theorem drLex_right {m w m' w' w'' : Nat} (hm : m' = m) (he : w' = w'') (hw : w'' < w) :
+    Prod.Lex (· < ·) (· < ·) (m', w') (m, w) := by
+  subst hm he; exact Prod.Lex.right _ hw
+
 /-- The work loop of `determine_representatives` (substitute.c) from `root` (Tarjan's algorithm
   with an explicit work stack; `INVALID_LIT` on the work stack marks a literal whose successors were
-  pushed).
-  -- FUEL: every iteration pops a work entry or marks a literal (pushing at most its binary watches
-  and the marker), so `fuel = 4 * LITS + 2 * (watch words) + 2` suffices; running out of fuel is a
-  failed check. -/
-def drWork (s : Solver) (root : Lit) (markRoot : UInt32) : Nat → SubstDR → Bool → SubstDR × Bool
-  | 0, d, failed => ({ d with exhausted := true }, failed)
-  | fuel + 1, d, failed =>
-    if d.inconsistent || d.work.size == 0 then (d, failed) else
-    let lit := d.work.back!
-    if lit == INVALID_LIT then
-      let work := d.work.pop
-      let lit := work.back!
-      let work := work.pop
-      let ws := s.watchesOf (NOT lit)
-      let d := { d with work := work, ticks := d.ticks + 1 + cacheLines (UInt64.ofNat ws.size) }
-      let reachLit := drMinReach s d.reach ws 0 d.reach[lit.toNat]!
-      if reachLit != d.mark[lit.toNat]! then
-        drWork s root markRoot fuel { d with reach := d.reach.set! lit.toNat reachLit } failed
-      else
-        let e := d.scc.size
-        let b := sccBegin d.scc lit e
-        let minLit := if e - b > 1 then sccMin d.scc e b lit else lit
-        let scc := d.scc
-        let (d, failed) := drAssign root markRoot minLit scc e b { d with scc := d.scc.shrink b } failed
-        if d.inconsistent then (d, failed) else drWork s root markRoot fuel d failed
-    else if d.mark[lit.toNat]! == 0 then
-      let reached := d.reached + 1
-      let ws := s.watchesOf (NOT lit)
-      let mark := d.mark.set! lit.toNat reached
-      let work := drPushOthers s mark ws 0 (d.work.push INVALID_LIT)
-      let ticks := d.ticks + 1 + cacheLines (UInt64.ofNat ws.size)
-      drWork s root markRoot fuel { d with work := work, scc := d.scc.push lit, reached := reached, mark := mark, reach := d.reach.set! lit.toNat reached, ticks := ticks } failed
-    else drWork s root markRoot fuel { d with work := d.work.pop } failed
+  pushed). Every iteration pops a work entry or marks an unmarked literal (`DWInv`), so the loop
+  recurses on the number of unmarked entries and the size of the work stack. -/
+def drWork (s : Solver) (root : Lit) (markRoot : UInt32) (hA : DRAct s) (d : SubstDR) (failed : Bool)
+    (hd : DWInv s d) : SubstDR × Bool :=
+  if hw : d.inconsistent || d.work.size == 0 then (d, failed) else
+  have hw0 : d.work.size ≠ 0 := by simp only [Bool.or_eq_true, beq_iff_eq, not_or] at hw; exact hw.2
+  let lit := d.work.back!
+  if hl : lit == INVALID_LIT then
+    let work := d.work.pop
+    let lit := work.back!
+    let work := work.pop
+    let ws := s.watchesOf (NOT lit)
+    let d' := { d with work := work, ticks := d.ticks + 1 + cacheLines (UInt64.ofNat ws.size) }
+    have hd' : DWInv s d' := hd.pop rfl rfl (fun _ hx => mem_pop_toList (mem_pop_toList hx))
+    let reachLit := drMinReach s d'.reach ws 0 d'.reach[lit.toNat]!
+    if reachLit != d'.mark[lit.toNat]! then
+      drWork s root markRoot hA { d' with reach := d'.reach.set! lit.toNat reachLit } failed (hd'.pop rfl rfl (fun _ hx => hx))
+    else
+      let e := d'.scc.size
+      let b := sccBegin d'.scc lit e
+      let minLit := if e - b > 1 then sccMin d'.scc e b lit else lit
+      let r := drAssign root markRoot minLit d'.scc e b { d' with scc := d'.scc.shrink b } failed
+      have hr := drAssign_keep root markRoot minLit d'.scc e b { d' with scc := d'.scc.shrink b } failed
+      have hr1 : DWInv s r.1 := hd'.pop hr.1 hr.2.2 (fun x hx => by rw [hr.2.1] at hx; exact hx)
+      if r.1.inconsistent then r else drWork s root markRoot hA r.1 r.2 hr1
+  else if hm : d.mark[lit.toNat]! == 0 then
+    have hlt : lit.toNat < 2 * s.vars.toNat := by
+      rcases hd.work lit (back_mem_toList hw0) with e | e
+      · simp only [e, BEq.rfl, not_true_eq_false] at hl
+      · exact e
+    have hM := hd.mark hA hlt (by simpa using hm)
+    let reached := d.reached + 1
+    let ws := s.watchesOf (NOT lit)
+    let mark := d.mark.set! lit.toNat reached
+    let work := drPushOthers s mark ws 0 (d.work.push INVALID_LIT)
+    let ticks := d.ticks + 1 + cacheLines (UInt64.ofNat ws.size)
+    drWork s root markRoot hA { d with work := work, scc := d.scc.push lit, reached := reached, mark := mark, reach := d.reach.set! lit.toNat reached, ticks := ticks } failed
+      ⟨by simp only [mark, Array.size_set!]; exact hd.size, fun x hx => by
+        rcases drPushOthers_mem s mark ws 0 _ x hx with hx | hx
+        · simp only [Array.toList_push, List.mem_append, List.mem_singleton] at hx
+          rcases hx with hx | hx
+          · exact hd.work x hx
+          · exact Or.inl hx
+        · exact Or.inr (hA.1 x hx), by
+        simp only [mark, reached, Array.size_set!]; have := hd.cnt; omega⟩
+  else drWork s root markRoot hA { d with work := d.work.pop } failed (hd.pop rfl rfl (fun _ hx => mem_pop_toList hx))
+termination_by (d.mark.count 0, d.work.size)
+decreasing_by
+  · exact Prod.Lex.right _ (by simp only [Array.size_pop]; omega)
+  · exact drLex_right (congrArg (Array.count 0) hr.1) (congrArg Array.size hr.2.1)
+      (by show d.work.pop.pop.size < d.work.size; simp only [Array.size_pop]; omega)
+  · exact Prod.Lex.left _ _ (Nat.lt_of_succ_le (Nat.le_of_eq hM.2))
+  · exact Prod.Lex.right _ (by simp only [Array.size_pop]; omega)
+
+/-- The search from a root keeps `DWInv`. -/
+theorem drWork_inv (s : Solver) (root : Lit) (markRoot : UInt32) (hA : DRAct s) (d : SubstDR) (failed : Bool)
+    (hd : DWInv s d) : DWInv s (drWork s root markRoot hA d failed hd).1 := by
+  fun_induction drWork s root markRoot hA d failed hd <;> assumption
 
 /-- The loop of `determine_representatives` (substitute.c) over the roots from literal `i` on. -/
-def drRoots (s : Solver) (fuel : Nat) (i : Nat) (d : SubstDR) : SubstDR :=
-  if i < 2 * s.vars.toNat then
-    if d.inconsistent || d.exhausted then d else
+def drRoots (s : Solver) (hA : DRAct s) (i : Nat) (d : SubstDR) (hd : DWInv s d) : SubstDR :=
+  if hi : i < 2 * s.vars.toNat then
+    if d.inconsistent then d else
     let root := UInt32.ofNat i
-    if d.mark[i]! != 0 || !s.isActive (IDX root) then drRoots s fuel (i + 1) d
-    else drRoots s fuel (i + 1) (drWork s root (d.reached + 1) fuel { d with work := d.work.push root } false).1
+    if d.mark[i]! != 0 || !s.isActive (IDX root) then drRoots s hA (i + 1) d hd
+    else
+      have hw : DWInv s { d with work := d.work.push root } :=
+        ⟨hd.size, fun x hx => by
+          simp only [Array.toList_push, List.mem_append, List.mem_singleton] at hx
+          rcases hx with hx | rfl
+          · exact hd.work x hx
+          · right; simp only [root, UInt32.toNat_ofNat']; exact Nat.lt_of_le_of_lt (Nat.mod_le _ _) hi, hd.cnt⟩
+      drRoots s hA (i + 1) (drWork s root (d.reached + 1) hA { d with work := d.work.push root } false hw).1
+        (drWork_inv s root (d.reached + 1) hA _ false hw)
   else d
 termination_by 2 * s.vars.toNat - i
 
 /-- The depth-first search of `determine_representatives` (substitute.c). -/
-def drSearch (s : Solver) : SubstDR :=
+def drSearch (s : Solver) (hA : DRAct s) : SubstDR :=
   let lits := 2 * s.vars.toNat
-  let words := s.watches.foldl (fun n ws => n + ws.size) 0
   let d : SubstDR := { repr := Array.replicate lits INVALID_LIT, mark := Array.replicate lits 0, reach := Array.replicate lits 0, scc := #[], work := #[], units := #[] }
-  drRoots s (4 * lits + 2 * words + 2) 0 d
+  drRoots s hA 0 d ⟨by simp [d, lits], by simp [d], by simp [d, lits]⟩
 
-/-- The certificate of `determine_representatives` (erased): the propagation of its units. -/
+/-- The certificates of `determine_representatives` (erased): the search terminates (`DRAct`), and
+  the propagations of its units. -/
 abbrev DRPre (s : Solver) : Prop :=
-  s.drSearch.exhausted = false →
-    UnitsPre s.drSearch.units s.drSearch.units.size (ADD! s substitute_ticks s.drSearch.ticks)
+  DRAct s ∧ ∀ h : DRAct s,
+    UnitsPre (s.drSearch h).units (s.drSearch h).units.size (ADD! s substitute_ticks (s.drSearch h).ticks)
 
-/-- Port of `determine_representatives` (substitute.c). -/
+/-- Port of `determine_representatives` (substitute.c). C asserts that a component with both
+  literals of a variable has made the solver inconsistent: the last unit is then the
+  representative of the component, which reaches both literals, so propagating it at the root
+  fails (`clash_incons`). -/
 def determineRepresentatives (s : Solver) (h : DRPre s) : Array UInt32 × Solver :=
-  let d := s.drSearch
-  -- running out of fuel is a failed check
-  if hx : d.exhausted then (d.repr, { s with notPorted := true }) else
+  let d := s.drSearch h.1
   let s := ADD! s substitute_ticks d.ticks
-  let s := s.substituteUnits d.units (h (by simpa using hx))
-  -- C asserts that a component with both literals of a variable makes the solver inconsistent
-  -- (checked)
-  if d.inconsistent && !s.inconsistent then (d.repr, { s with notPorted := true }) else
+  let s := s.substituteUnits d.units (h.2 h.1)
   (d.repr.mapIdx (fun l r => if r == INVALID_LIT then UInt32.ofNat l else r), s)
 
 /-! ### `substitute_binaries` -/
@@ -364,7 +474,7 @@ def removeRepresentativeEquivalences (s : Solver) (repr : Array UInt32) (elimina
 /-- The certificates of a round of `substitute_round` (erased): the propagations of the units of
   determining the representatives, of substituting binaries and of substituting clauses. -/
 abbrev RoundPre (s : Solver) : Prop :=
-  DRPre s ∧ ∀ h1 : DRPre s, (s.determineRepresentatives h1).2.notPorted = false →
+  DRPre s ∧ ∀ h1 : DRPre s,
     SBPre (s.determineRepresentatives h1).2 (s.determineRepresentatives h1).1 ∧
     ∀ h2, SCPre ((s.determineRepresentatives h1).2.substituteBinaries (s.determineRepresentatives h1).1 h2)
       (s.determineRepresentatives h1).1
@@ -375,8 +485,7 @@ def substituteRound (s : Solver) (h : RoundPre s) : Bool × Solver :=
   let r := s.determineRepresentatives h.1
   let repr := r.1
   let s := r.2
-  if hn : s.notPorted then (false, s) else
-  have h2 := h.2 h.1 (by simpa using hn)
+  have h2 := h.2 h.1
   let eliminate := s.substituteEliminate repr
   let s := s.substituteBinaries repr h2.1
   let s := s.substituteClauses repr (h2.2 h2.1)
@@ -396,7 +505,7 @@ structure SubstHooks (Ks Kr Ke : Solver → Prop) : Prop where
   pre : ∀ s : Solver, Kr s → RoundPre s
   next : ∀ (s : Solver) (h : RoundPre s), Kr s → (s.substituteRound h).1 = true → Kr (s.substituteRound h).2
   last : ∀ (s : Solver) (h : RoundPre s), Kr s → Ke (s.substituteRound h).2
-  fin : ∀ s : Solver, Ke s → s.inconsistent = false → s.notPorted = false → PropPre none s.substPropState
+  fin : ∀ s : Solver, Ke s → s.inconsistent = false → PropPre none s.substPropState
   start : ∀ s : Solver, Ks s → s.inconsistent = false →
     Kr { s with largeClausesWatchedAfterBinaryClauses := false } ∧ 1 ≤ s.options.substituterounds
 
@@ -439,10 +548,10 @@ def substituteRounds {Ks Kr Ke : Solver → Prop} (hk : SubstHooks Ks Kr Ke) (s 
     (h : Kr s ∧ (¬ 1 ≤ s.options.substituterounds → Ke s)) : Solver :=
   -- substitutions: STATISTIC
   let s' := substituteRoundsLoop hk complete 1 s.options.substituterounds s h
-  if hc : s'.inconsistent || s'.notPorted then s' else
+  if hc : s'.inconsistent then s' else
   let t := s'.substPropState
   (t.probingPropagate none true (hk.fin s' (substituteRoundsLoop_Ke hk complete 1 _ s h)
-    (by simp_all) (by simp_all))).1
+    (by simpa using hc))).1
 
 /-- Port of `kissat_substitute` (substitute.c). -/
 def substitute {Ks Kr Ke : Solver → Prop} (hk : SubstHooks Ks Kr Ke) (complete : Bool) (s : Solver)

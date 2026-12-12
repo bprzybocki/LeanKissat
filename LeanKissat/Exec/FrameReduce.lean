@@ -115,7 +115,7 @@ theorem markReasonClauses_sk (s : Solver) (st : Ref) (mk : Bool) : SKey (s.markR
   unfold markReasonClauses; exact markReasonLoop_sk _ _ _ _ _
 
 theorem moveClause_sk (old : U32Vec) (s : Solver) (p q w : Nat) : SKey (moveClause old s p q w) = SKey s := by
-  unfold moveClause updateLargeReasonFrom updateLargeReason
+  unfold moveClause updateLargeReason
   dsimp only
   repeat' split
   all_goals rfl

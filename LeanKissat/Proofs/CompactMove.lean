@@ -364,9 +364,9 @@ theorem updateLargeReason_couple {R : RenMap} {a b : Solver} (hX : RenX R a b) {
     exact ⟨hX.arena _ _, rfl, rfl⟩
 
 /-- The part of `moveClause` after the copy. -/
-def mcTail (s1 : Solver) (p q : Nat) : Solver :=
+def mcTail (s1 : Solver) (_p q : Nat) : Solver :=
   if s1.arena.reason (UInt32.ofNat q) then
-    s1.updateLargeReasonFrom (s1.getForced (UInt32.ofNat q)) (UInt32.ofNat p) (UInt32.ofNat q) else s1
+    s1.updateLargeReason (s1.getForced (UInt32.ofNat q)) (UInt32.ofNat q) else s1
 
 theorem moveClause_split (old : U32Vec) (s : Solver) (p q W : Nat) :
     moveClause old s p q W = mcTail { s with arena := copyClauseWords s.arena old (4 * p) (4 * q) (4 * W) } p q := rfl
@@ -404,7 +404,6 @@ theorem moveClause_couple {R : RenMap} {w : Solver} {start : Ref} {Q : List Ref}
   have hAsz : A.size o = t.arena.size o := hC.same.size o hoC
   have hqlt : q + W < 2 ^ 32 := by omega
   have hqr : (UInt32.ofNat q).toNat = q := UInt32.toNat_ofNat_of_lt' (by simp [UInt32.size]; omega)
-  have hor : UInt32.ofNat o.toNat = o := UInt32.ofNat_toNat
   have hwsz : sa.arena.words.size = 4 * t.arena.sizeWards := by rw [hI.wsize, hm4]
   have hwszb : sb.arena.words.size = 4 * t.arena.sizeWards := by rw [hM.wsize, hwsz]
   have hvt : sa.vars = t.vars := by have := congrArg Solver.vars hI.frame; exact this
@@ -448,56 +447,52 @@ theorem moveClause_couple {R : RenMap} {w : Solver} {start : Ref} {Q : List Ref}
   have s1asg : s1.asg = sa.asg := by rw [← hs1]
   have s1v : s1.vars = sa.vars := by rw [← hs1]
   unfold mcTail
-  rw [hor, s1a, s2a, hr]
+  rw [s1a, s2a, hr]
   by_cases hrA : Ba.reason (UInt32.ofNat q) = true
   · rw [ite_eq_left hrA, ite_eq_left hrA]
+    have hrAo : A.reason o = true := by
+      have e : Ba.reason (UInt32.ofNat q) = A.reason o := by unfold Arena.reason Arena.flag; rw [v0]
+      rw [← e]; exact hrA
+    obtain ⟨f, hgf, _, _, hfb, _, hfv0, _, hfv⟩ := mv_forced hC hI ho hrAo s1asg (by rw [s1a]; exact v3)
     have gf := getForcedLoop_couple hX1 (UInt32.ofNat q) (UInt32.ofNat q) (Ba.size (UInt32.ofNat q)).toNat
       (fun k hk => by rw [s1a, s2a]; exact k3 k hk) 0
-    unfold getForced
+    unfold getForced at hgf ⊢
+    rw [s1a] at hgf
     rw [s1a, s2a, k2]
     rcases gf with g1 | ⟨k, hk, g1, g2⟩
-    · left
-      rw [g1.1, g1.2]; unfold updateLargeReasonFrom
-      rw [ite_eq_right (by simp [reasonMoves]), ite_eq_right (by simp [reasonMoves])]; exact ⟨rfl, rfl⟩
+    · exact absurd (hgf.symm.trans g1.1) (validLit_ne_invalid hp.varsBound hfv)
     rw [g1, g2, s1a]
+    have hkf : Ba.lit (UInt32.ofNat q) k = f := by
+      have := g1.symm.trans hgf; rw [s1a] at this; exact this
     have hK := (k3 k hk).2
-    unfold updateLargeReasonFrom
-    rw [reasonMoves_couple hX1 hK]
-    by_cases hm : s1.reasonMoves (Ba.lit (UInt32.ofNat q) k) o = true
-    · rw [ite_eq_left hm, ite_eq_left hm]
-      right
-      have hm' := hm
-      unfold reasonMoves at hm'
-      simp only [Bool.and_eq_true, bne_iff_ne, ne_eq, decide_eq_true_eq, Bool.not_eq_eq_eq_not, Bool.not_true] at hm'
-      have hbin : (s1.asg.aBits.get! (IDX (Ba.lit (UInt32.ofNat q) k)).toNat &&& ABits.binary != 0) = false :=
-        hm'.1.2
-      have hsz : (IDX (Ba.lit (UInt32.ofNat q) k)).toNat < s1.asg.aReason.size := by
-        have := UInt32.lt_iff_toNat_lt.mp hm'.1.1.2
-        rw [s1v, hvt, hvars] at this
-        rw [s1asg, hI.rsz, hO.rsz.1]; have := hp.rsize.1; omega
-      obtain ⟨r1, r2, r3⟩ := updateLargeReason_couple hX1 hK hbin hsz (UInt32.ofNat q)
-      refine ⟨r1, ?_⟩
-      rw [r2, r3, s1a, s2a]
-      obtain ⟨x1, x2, x3⟩ := setReason_reads Ba (UInt32.ofNat q) h4q
-      obtain ⟨y1, y2, y3⟩ := setReason_reads Bb (UInt32.ofNat q) h4qb
-      have hs2 : (Ba.setReason (UInt32.ofNat q) false).size (UInt32.ofNat q) = Ba.size (UInt32.ofNat q) := by
-        unfold Arena.size Arena.base; exact x2 _ (by omega)
-      refine hM.step hlay hrq (by rw [x1, y1, hsz'])
-        (fun j hj => by rw [x2 j (by rw [hqr]; omega)]; exact hoA' j hj)
-        (fun j hj => by rw [y2 j (by rw [hqr]; omega)]; exact hoB' j hj) ?_ ?_ ?_ ?_
-      · rw [x3, y3, k0]
-      · show (Bb.setReason (UInt32.ofNat q) false).words.get! (4 * (UInt32.ofNat q).toNat + 1) =
-          (Ba.setReason (UInt32.ofNat q) false).words.get! (4 * (UInt32.ofNat q).toNat + 1)
-        rw [x2 _ (by omega), y2 _ (by omega)]; exact k1
-      · show (Bb.setReason (UInt32.ofNat q) false).words.get! (4 * (UInt32.ofNat q).toNat + 2) =
-          (Ba.setReason (UInt32.ofNat q) false).words.get! (4 * (UInt32.ofNat q).toNat + 2)
-        rw [x2 _ (by omega), y2 _ (by omega)]; exact k2
-      · intro i hi
-        rw [hs2] at hi
-        show (Bb.setReason (UInt32.ofNat q) false).words.get! (4 * (UInt32.ofNat q).toNat + 3 + i) =
-          R.rL ((Ba.setReason (UInt32.ofNat q) false).words.get! (4 * (UInt32.ofNat q).toNat + 3 + i))
-        rw [x2 _ (by omega), y2 _ (by omega)]; exact (k3 i hi).1
-    · rw [ite_eq_right hm, ite_eq_right hm]; left; exact ⟨rfl, rfl⟩
+    right
+    have hbin : (s1.asg.aBits.get! (IDX (Ba.lit (UInt32.ofNat q) k)).toNat &&& ABits.binary != 0) = false := by
+      have hbits : s1.asg.aBits = t.asg.aBits := by
+        rw [s1asg]; have := congrArg Asg.aBits hI.asg; exact this
+      rw [hkf, hbits]; unfold binOf isBinaryReason abit abits at hfb; exact hfb
+    have hsz : (IDX (Ba.lit (UInt32.ofNat q) k)).toNat < s1.asg.aReason.size := by rw [hkf, s1asg]; exact hfv0
+    obtain ⟨r1, r2, r3⟩ := updateLargeReason_couple hX1 hK hbin hsz (UInt32.ofNat q)
+    refine ⟨r1, ?_⟩
+    rw [r2, r3, s1a, s2a]
+    obtain ⟨x1, x2, x3⟩ := setReason_reads Ba (UInt32.ofNat q) h4q
+    obtain ⟨y1, y2, y3⟩ := setReason_reads Bb (UInt32.ofNat q) h4qb
+    have hs2 : (Ba.setReason (UInt32.ofNat q) false).size (UInt32.ofNat q) = Ba.size (UInt32.ofNat q) := by
+      unfold Arena.size Arena.base; exact x2 _ (by omega)
+    refine hM.step hlay hrq (by rw [x1, y1, hsz'])
+      (fun j hj => by rw [x2 j (by rw [hqr]; omega)]; exact hoA' j hj)
+      (fun j hj => by rw [y2 j (by rw [hqr]; omega)]; exact hoB' j hj) ?_ ?_ ?_ ?_
+    · rw [x3, y3, k0]
+    · show (Bb.setReason (UInt32.ofNat q) false).words.get! (4 * (UInt32.ofNat q).toNat + 1) =
+        (Ba.setReason (UInt32.ofNat q) false).words.get! (4 * (UInt32.ofNat q).toNat + 1)
+      rw [x2 _ (by omega), y2 _ (by omega)]; exact k1
+    · show (Bb.setReason (UInt32.ofNat q) false).words.get! (4 * (UInt32.ofNat q).toNat + 2) =
+        (Ba.setReason (UInt32.ofNat q) false).words.get! (4 * (UInt32.ofNat q).toNat + 2)
+      rw [x2 _ (by omega), y2 _ (by omega)]; exact k2
+    · intro i hi
+      rw [hs2] at hi
+      show (Bb.setReason (UInt32.ofNat q) false).words.get! (4 * (UInt32.ofNat q).toNat + 3 + i) =
+        R.rL ((Ba.setReason (UInt32.ofNat q) false).words.get! (4 * (UInt32.ofNat q).toNat + 3 + i))
+      rw [x2 _ (by omega), y2 _ (by omega)]; exact (k3 i hi).1
   · rw [ite_eq_right hrA, ite_eq_right hrA]
     right
     rw [s1a, s2a]

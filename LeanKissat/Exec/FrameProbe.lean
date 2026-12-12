@@ -216,7 +216,7 @@ theorem computeBackbone_sk {K : Solver → Array Lit → Nat → Array Lit → P
   unfold computeBackboneG
   dsimp only
   have h1 := backboneRounds_sk hK (s.effortLimit s.stats.backbone_ticks s.options.backboneeffort)
-    (min (s.options.backbonerounds * s.stats.backbone_computations.toNat) s.options.backbonemaxrounds) 0
+    (min (UInt64.ofNat s.options.backbonerounds * s.stats.backbone_computations).toNat s.options.backbonemaxrounds) 0
     s.scheduleBackboneCandidates 0 #[] s h
   generalize backboneRoundsG _ _ _ _ _ _ _ _ _ = R at h1 ⊢
   obtain ⟨u, cs, inc⟩ := R
@@ -267,7 +267,7 @@ theorem transitiveWatchLoop_sk (src dst notLit : Lit) (pi : Nat) (ws : WVec) : �
     | rfl
     | (rename_i ih; exact ih)
 
-theorem transitivePropLoop_sk (src dst : Lit) (pi : Nat) (i : Nat) (ticks : UInt64) (s : Solver)
+theorem transitivePropLoop_sk (src dst : Lit) (pi : Nat) (i : Nat) (ticks : UInt32) (s : Solver)
     (h : TBinOK src s) : SKey (transitivePropLoop src dst pi i ticks s h).1 = SKey s := by
   rw [transitivePropLoop]
   split

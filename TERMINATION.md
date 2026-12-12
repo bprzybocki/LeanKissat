@@ -158,3 +158,19 @@ hook and passes the trigger proofs to the procedures; `mkProcedures` also takes 
 `ReduceHooks`. Rephasing passes `WarmKeep` (warm-up
 decisions and propagations keep `warming` and `stable`) down to the walk and the warm-up.
 `Exec/Hooks.lean` proves the hooks for the search loop.
+
+## Further loops without fuel (2026-12-12)
+* `warmupLoop` (audit B30): on the number of unassigned variables (`WarmHooks.lt`: a decision
+  assigns its variable and propagation only assigns).
+* `quickSort` (audit A29): `L < I ≤ R` is proved (`quickSortStep_range`), so the C assertion is
+  no longer a runtime test. `scanDown` (B45) takes `L ≤ J` as an erased argument and recurses
+  on `J − L`.
+* `readLoop` (parser, audit B48): every chunk read is non-empty, so the loop recurses on
+  `2^64 − bytes`. Documented change: it stops with "input too large" once `2^64` bytes have
+  been read, where C's `uint64_t bytes` counter wraps; C reads until end-of-file (forever on an
+  infinite input).
+* `walkRound` (audit B33): every step adds at least two to `walk_steps`, so `st < steps`
+  fails exactly at the 64-bit wrap. Documented change: the round stops there; C keeps walking
+  with the wrapped counter (with `limit = 2^64 − 1` it never reaches the limit).
+* `waitUntil` (`--time`, audit B47): a timer task (`sleepMs`, on the remaining milliseconds)
+  and `IO.waitAny` replace the polling loop with its 10^9-poll fuel.

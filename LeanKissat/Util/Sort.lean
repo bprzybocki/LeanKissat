@@ -141,59 +141,97 @@ termination_by bound - k
 
 /-- Downward scan of `PARTITION` (sort.h):
   `while (LESS (PIVOT, A[--J])) if (J == L) break;`, called with the already
-  decremented `j`. -/
-@[specialize] def scanDown (less : α → α → Bool) (b : β) (pivot : α) (lp : Nat) :
-    (j : Nat) → {k : Nat // k ≤ j}
-  | 0 => ⟨0, Nat.le_refl _⟩ -- `j = 0` implies `j = lp`: the scan stops here
-  | j + 1 =>
-    if less pivot (get b (j + 1)) then
-      if j + 1 == lp then ⟨j + 1, Nat.le_refl _⟩
-      else
-        let ⟨k, hk⟩ := scanDown less b pivot lp j
-        ⟨k, by omega⟩
-    else ⟨j + 1, Nat.le_refl _⟩
+  decremented `j`, which stays at least `L` (`lp ≤ j`, erased). -/
+@[specialize] def scanDown (less : α → α → Bool) (b : β) (pivot : α) (lp j : Nat) (h : lp ≤ j) :
+    {k : Nat // lp ≤ k ∧ k ≤ j} :=
+  if less pivot (get b j) then
+    if hj : j = lp then ⟨j, h, Nat.le_refl _⟩
+    else
+      let ⟨k, hk⟩ := scanDown less b pivot lp (j - 1) (by omega)
+      ⟨k, hk.1, by omega⟩
+  else ⟨j, h, Nat.le_refl _⟩
+termination_by j - lp
+
+/-- `scanUp` stays below its bound. -/
+theorem scanUp_le (less : α → α → Bool) (b : β) (pivot : α) (bound k : Nat) (hk : k ≤ bound) :
+    (scanUp less b pivot bound k).1 ≤ bound := by
+  fun_induction scanUp less b pivot bound k with
+  | case1 k h hl k' hk' hr ih => have := ih (by omega); rw [hr] at this; exact this
+  | case2 => exact hk
+  | case3 => exact hk
 
 /-- The `for (;;)` loop of `PARTITION` (sort.h). `i`, `j` are the values of
-  `I_QUICK_SORT` and `J_PARTITION` before `++`/`--`. Returns the final buffer and
-  `I_QUICK_SORT`. -/
+  `I_QUICK_SORT` and `J_PARTITION` before `++`/`--`; `lp` is `L_PARTITION`, with
+  `lp ≤ i + 1` and `lp < j` (erased; `J_PARTITION` stays above `L_PARTITION`). Returns the
+  final buffer and `I_QUICK_SORT`. -/
 @[specialize] def partitionLoop (less : α → α → Bool) (pivot : α) (lp bound : Nat) (b : β)
-    (i j : Nat) : β × Nat :=
+    (i j : Nat) (h : lp ≤ i + 1 ∧ lp < j) : β × Nat :=
   let r1 := scanUp less b pivot bound (i + 1)
-  let r2 := scanDown less b pivot lp (j - 1)
-  if r1.1 ≥ r2.1 then (b, r1.1)
+  let r2 := scanDown less b pivot lp (j - 1) (by omega)
+  if hr : r1.1 ≥ r2.1 then (b, r1.1)
   else partitionLoop less pivot lp bound (swap b r1.1 r2.1) r1.1 r2.1
+    (by have := r1.2; omega)
 termination_by j - i
 decreasing_by have := r1.2; have := r2.2; simp only [r1, r2] at *; omega
+
+/-- The result of `partitionLoop` lies in `[i + 1, bound]`. -/
+theorem partitionLoop_range (less : α → α → Bool) (pivot : α) (lp bound : Nat) (b : β) (i j : Nat)
+    (h : lp ≤ i + 1 ∧ lp < j) (hib : i + 1 ≤ bound) (hjb : j ≤ bound + 1) :
+    i + 1 ≤ (partitionLoop less pivot lp bound b i j h).2 ∧
+      (partitionLoop less pivot lp bound b i j h).2 ≤ bound := by
+  rw [partitionLoop]
+  have h1 := (scanUp less b pivot bound (i + 1)).2
+  have h2 := (scanDown less b pivot lp (j - 1) (by omega)).2
+  have h3 := scanUp_le less b pivot bound (i + 1) hib
+  split
+  · exact ⟨h1, h3⟩
+  · rename_i hr
+    have := partitionLoop_range less pivot lp bound
+      (swap b (scanUp less b pivot bound (i + 1)).1 (scanDown less b pivot lp (j - 1) (by omega)).1)
+      (scanUp less b pivot bound (i + 1)).1 (scanDown less b pivot lp (j - 1) (by omega)).1
+      (by omega) (by omega) (by omega)
+    omega
+termination_by j - i
+decreasing_by
+  have := (scanUp less b pivot bound (i + 1)).2
+  have := (scanDown less b pivot lp (j - 1) (by omega)).2
+  omega
 
 /-- One iteration of the `for (;;)` loop of `QUICK_SORT` (sort.h) on `[l, r]`
   (`r - l > QUICK_SORT_LIMIT`): median-of-three, `PARTITION (TYPE, L + 1, R - 1, A,
   LESS)` and the final pivot swap. Returns the buffer and `I_QUICK_SORT`. -/
-@[specialize] def quickSortStep (less : α → α → Bool) (b : β) (l r : Nat) : β × Nat :=
+@[specialize] def quickSortStep (less : α → α → Bool) (b : β) (l r : Nat) (h : l + 2 < r) : β × Nat :=
   let m := l + (r - l) / 2
   let b := swap b m (r - 1)
   let b := greaterSwap less b l (r - 1)
   let b := greaterSwap less b l r
   let b := greaterSwap less b (r - 1) r
   let pivot := get b (r - 1)
-  let p := partitionLoop less pivot (l + 1) r b l (r - 1)
+  let p := partitionLoop less pivot (l + 1) r b l (r - 1) (by omega)
   (swap p.1 p.2 (r - 1), p.2)
+
+/-- `L < I <= R` after an iteration of `QUICK_SORT` (C asserts it). -/
+theorem quickSortStep_range (less : α → α → Bool) (b : β) (l r : Nat) (h : l + 2 < r) :
+    l + 1 ≤ (quickSortStep less b l r h).2 ∧ (quickSortStep less b l r h).2 ≤ r :=
+  partitionLoop_range less _ (l + 1) r _ l (r - 1) _ (by omega) (by omega)
 
 /-- Port of `QUICK_SORT` (sort.h) on the inclusive range `[l, r]`; ranges of at most
   `QUICK_SORT_LIMIT + 1` elements are left for insertion sort. -/
 @[specialize] def quickSort (less : α → α → Bool) (b : β) (l r : Nat) : β :=
-  if r - l ≤ QUICK_SORT_LIMIT then b
+  if hlr : r - l ≤ QUICK_SORT_LIMIT then b
   else
-    match quickSortStep less b l r with
-    | (b, i) =>
-      -- `L < I <= R` always holds (C asserts it); the test is needed for termination.
-      if h : l < i ∧ i ≤ r then
-        if i - l < r - i then
-          let b := quickSort less b l (i - 1)
-          quickSort less b (i + 1) r
-        else
-          let b := quickSort less b (i + 1) r
-          quickSort less b l (i - 1)
-      else b
+    have h2 : l + 2 < r := by unfold QUICK_SORT_LIMIT at hlr; omega
+    match hs : quickSortStep less b l r h2 with
+    | (b', i) =>
+      -- `L < I <= R` (`quickSortStep_range`)
+      have hi : l < i ∧ i ≤ r := by
+        have := quickSortStep_range less b l r h2; rw [hs] at this; exact ⟨by omega, this.2⟩
+      if i - l < r - i then
+        let b' := quickSort less b' l (i - 1)
+        quickSort less b' (i + 1) r
+      else
+        let b' := quickSort less b' (i + 1) r
+        quickSort less b' l (i - 1)
 termination_by r - l
 decreasing_by all_goals omega
 
@@ -274,21 +312,21 @@ theorem greaterSwap_perm (b : β) (p q : Nat) : (L (greaterSwap less b p q)).Per
   · exact swap_perm ..
   · exact .refl _
 
-theorem partitionLoop_perm (pivot : α) (lp bound : Nat) (b : β) (i j : Nat) :
-    (L (partitionLoop less pivot lp bound b i j).1).Perm (L b) := by
+theorem partitionLoop_perm (pivot : α) (lp bound : Nat) (b : β) (i j : Nat) (h : lp ≤ i + 1 ∧ lp < j) :
+    (L (partitionLoop less pivot lp bound b i j h).1).Perm (L b) := by
   rw [partitionLoop]
   split
   · exact .refl _
-  · rename_i h
-    exact (partitionLoop_perm pivot lp bound _ _ _).trans (swap_perm ..)
+  · rename_i hr
+    exact (partitionLoop_perm pivot lp bound _ _ _ _).trans (swap_perm ..)
 termination_by j - i
 decreasing_by
   have := (scanUp less b pivot bound (i + 1)).2
-  have := (scanDown less b pivot lp (j - 1)).2
+  have := (scanDown less b pivot lp (j - 1) (by omega)).2
   omega
 
-theorem quickSortStep_perm (b : β) (l r : Nat) :
-    (L (quickSortStep less b l r).1).Perm (L b) := by
+theorem quickSortStep_perm (b : β) (l r : Nat) (h : l + 2 < r) :
+    (L (quickSortStep less b l r h).1).Perm (L b) := by
   unfold quickSortStep
   exact (swap_perm ..).trans <| (partitionLoop_perm ..).trans <| (greaterSwap_perm ..).trans <|
     (greaterSwap_perm ..).trans <| (greaterSwap_perm ..).trans (swap_perm ..)
@@ -297,16 +335,15 @@ theorem quickSort_perm (b : β) (l r : Nat) : (L (quickSort less b l r)).Perm (L
   rw [quickSort]
   split
   · exact .refl _
-  · split
-    rename_i b' i hstep
-    have hs : (L b').Perm (L b) := by
-      have := quickSortStep_perm less b l r; rw [hstep] at this; exact this
+  · rename_i hlr
+    dsimp only
+    have h2 : l + 2 < r := by unfold QUICK_SORT_LIMIT at hlr; omega
+    have hs := quickSortStep_perm less b l r h2
+    have hi := quickSortStep_range less b l r h2
+    generalize quickSortStep less b l r _ = q at hs hi ⊢
     split
-    · rename_i h
-      split
-      · exact (quickSort_perm _ _ _).trans ((quickSort_perm _ _ _).trans hs)
-      · exact (quickSort_perm _ _ _).trans ((quickSort_perm _ _ _).trans hs)
-    · exact hs
+    · exact (quickSort_perm _ _ _).trans ((quickSort_perm _ _ _).trans hs)
+    · exact (quickSort_perm _ _ _).trans ((quickSort_perm _ _ _).trans hs)
 termination_by r - l
 decreasing_by all_goals omega
 

@@ -66,7 +66,7 @@ theorem startRandomSequence_inc (s : Solver) : s.startRandomSequence.inconsisten
   dsimp only
   split
   · rfl
-  · unfold conflictsPlus; dsimp only; split <;> rfl
+  · rfl
 
 theorem nextDecisionVariable_inc (s : Solver) (h : DecPre s) :
     (s.nextDecisionVariable h).2.inconsistent = s.inconsistent :=

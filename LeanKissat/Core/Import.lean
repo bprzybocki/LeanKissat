@@ -386,21 +386,6 @@ def markEliminatedVariable (s : Solver) (idx : UInt32) : Solver :=
     eliminated := s.eliminated.push 0
     asg := { s.asg with unassigned := s.asg.unassigned - 1 } }
 
-/-- The precondition of `kissat_fresh_literal`: activation of the imported literal. -/
-abbrev FreshPre (s : Solver) : Prop :=
-  s.importLit.size < EXTERNAL_MAX_VAR →
-    ActPre (s.importLiteralAux s.importLit.size true).2 ∧
-    (IDX (s.importLiteralAux s.importLit.size true).1).toNat < (s.importLiteralAux s.importLit.size true).2.vars.toNat
-
-/-- Port of `kissat_fresh_literal` (import.c). `INVALID_LIT` if no external
-  variable is left. -/
-def freshLiteral (s : Solver) (h : FreshPre s) : Lit × Solver :=
-  let imported := s.importLit.size
-  if hi : imported ≥ EXTERNAL_MAX_VAR then (INVALID_LIT, s) else
-  let r := s.importLiteralAux imported true
-  -- `INC (fresh)` is a STATISTIC (ignored in the default build)
-  (r.1, r.2.activateLiteral r.1 (h (by omega)).1 (h (by omega)).2)
-
 /-- The import loop of `kissat_reserve` (internal.c). -/
 def reserveImport (s : Solver) (idx n : Nat) : Solver :=
   if idx ≤ n then reserveImport (s.importLiteral idx).2 (idx + 1) n else s

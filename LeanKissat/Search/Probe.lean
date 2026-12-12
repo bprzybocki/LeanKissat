@@ -506,7 +506,9 @@ def computeBackbone {K : Solver → Array Lit → Nat → Array Lit → Prop} (h
     (h : BBStart K s) : Solver :=
   let cands := s.scheduleBackboneCandidates
   let ticksLimit := s.effortLimit s.stats.backbone_ticks s.options.backboneeffort
-  let roundLimit := min (s.options.backbonerounds * s.stats.backbone_computations.toNat)
+  -- C: `size_t round_limit = backbonerounds; round_limit *= backbone_computations;`
+  -- (a 64-bit product that wraps like the UInt64 one here).
+  let roundLimit := min (UInt64.ofNat s.options.backbonerounds * s.stats.backbone_computations).toNat
     s.options.backbonemaxrounds
   match hR : backboneRounds hK ticksLimit roundLimit 0 cands 0 #[] s h with
   | (t, rest, inconsistent) =>
@@ -653,13 +655,14 @@ termination_by ws.size - j
 /-- The propagation loop of `transitive_reduce` (transitive.c) from trail position `i`; returns the
   outcome, the next trail position and the inner ticks. It stops because every assignment fills a
   free slot of `values` (`TBinOK`, `transitiveWatchLoop_meas`). -/
-def transitivePropLoop (src dst : Lit) (pi : Nat) (i : Nat) (ticks : UInt64) (s : Solver)
-    (h : TBinOK src s) : Solver × TStop × Nat × UInt64 :=
+def transitivePropLoop (src dst : Lit) (pi : Nat) (i : Nat) (ticks : UInt32) (s : Solver)
+    (h : TBinOK src s) : Solver × TStop × Nat × UInt32 :=
   if hi : i < s.asg.trail.size then
     let lit := s.asg.trail.get! i
     let notLit := NOT lit
     let ws := s.watchesOf notLit
-    let ticks := ticks + 1 + cacheLines (UInt64.ofNat ws.size)
+    -- C: `unsigned inner_ticks; inner_ticks += 1 + kissat_cache_lines (...)` (32-bit wrap)
+    let ticks := ticks + (1 + cacheLines (UInt64.ofNat ws.size)).toUInt32
     let r := transitiveWatchLoop src dst notLit pi ws 0 s
     if r.2 == .none then
       transitivePropLoop src dst pi (i + 1) ticks r.1
@@ -673,7 +676,7 @@ decreasing_by
   unfold PMeas at this
   omega
 
-theorem transitivePropLoop_frame (src dst : Lit) (pi i : Nat) (ticks : UInt64) (s : Solver) (h : TBinOK src s) :
+theorem transitivePropLoop_frame (src dst : Lit) (pi i : Nat) (ticks : UInt32) (s : Solver) (h : TBinOK src s) :
     WFrame s (transitivePropLoop src dst pi i ticks s h).1 := by
   rw [transitivePropLoop]
   split
@@ -706,12 +709,12 @@ theorem transitiveProbeStart_frame (src : Lit) (s : Solver) : WFrame s (transiti
 
 /-- The end of a probe of `transitive_reduce` (transitive.c): counting the propagations and
   ticks of the propagation result `R`, and backtracking to the saved trail position. -/
-def transitiveProbeEnd (saved : Nat) (R : Solver × TStop × Nat × UInt64) : Solver × TStop :=
+def transitiveProbeEnd (saved : Nat) (R : Solver × TStop × Nat × UInt32) : Solver × TStop :=
   let (s, r, i, innerTicks) := R
   -- transitive_propagations, probing_propagations: METRIC
   let s := ADD! s propagations (UInt64.ofNat (i - saved))
-  let s := ADD! s transitive_ticks innerTicks
-  let s := ADD! s probing_ticks innerTicks
+  let s := ADD! s transitive_ticks innerTicks.toUInt64
+  let s := ADD! s probing_ticks innerTicks.toUInt64
   -- ticks: STATISTIC
   (s.transitiveBacktrack saved, r)
 
@@ -829,7 +832,8 @@ def dropIllegalWatches (ws : WVec) : WVec := ⟨dropLoop ws 0 #[]⟩
 
 /-- The ticks of the watches of `src` at the start of `transitive_reduce` (transitive.c). -/
 def transitiveReduceTicks (s : Solver) (src : Lit) : Solver :=
-  let srcTicks := 1 + cacheLines (UInt64.ofNat (s.watchesOf src).size)
+  -- C: `const unsigned src_ticks = 1 + kissat_cache_lines (...)` (32-bit truncation)
+  let srcTicks := (1 + cacheLines (UInt64.ofNat (s.watchesOf src).size)).toUInt32.toUInt64
   let s := ADD! s transitive_ticks srcTicks
   ADD! s probing_ticks srcTicks
   -- ticks: STATISTIC; transitive_probes: METRIC

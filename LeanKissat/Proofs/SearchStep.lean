@@ -310,7 +310,7 @@ theorem updateModeLimit_sf (s : Solver) (d : UInt64) : SFr (s.updateModeLimit d)
   refine SFr.trans (b := (if s.initAverages.limits.modeCount &&& 1 != 0 then _ else _)) (by sf_rfl) ?_
   refine SFr.trans ?_ (initAverages_sf s)
   split
-  · dsimp only; split <;> sf_rfl
+  · dsimp only; sf_rfl
   · dsimp only; sf_fields
 
 theorem updateModeLimit_q (s : Solver) (d : UInt64) :
@@ -324,7 +324,7 @@ theorem updateModeLimit_q (s : Solver) (d : UInt64) :
     rw [← hI]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
   dsimp only
   split
-  · dsimp only; split <;> exact hu
+  · exact hu
   · dsimp only
     simp only [conflictsPlus_queue, conflictsPlus_scores, conflictsPlus_flags, conflictsPlus_asg, conflictsPlus_vars,
       conflictsPlus_stable]

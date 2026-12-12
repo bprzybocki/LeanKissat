@@ -753,7 +753,7 @@ theorem tPropLoop_spec {x : Solver} {src dst : Lit} {pi : Nat} (hvc : x.ValCons)
     (hval : ∀ l o, WEntry.bin o ∈ x.entries l → o ≠ ILLEGAL_LIT → x.ValidLit o)
     (hill : ∀ l, l ≠ src → ∀ o, WEntry.bin o ∈ x.entries l → o ≠ ILLEGAL_LIT)
     (hpi : ∃ h : pi < (x.watchesOf src).data.toList.length, watchIsBinary (x.watchesOf src).data.toList[pi] = true)
-    (i : Nat) (ticks : UInt64) (z : Solver) (hzb : TBinOK src z) (hz : TT x z src pi)
+    (i : Nat) (ticks : UInt32) (z : Solver) (hzb : TBinOK src z) (hz : TT x z src pi)
     (hi : i ≤ z.trailL.length) :
       TT x (transitivePropLoop src dst pi i ticks z hzb).1 src pi ∧
       (∃ U, (transitivePropLoop src dst pi i ticks z hzb).1.trailL = z.trailL ++ U) ∧
@@ -778,7 +778,7 @@ theorem tPropLoop_spec {x : Solver} {src dst : Lit} {pi : Nat} (hvc : x.ValCons)
       ((z.watchesOf (NOT (z.asg.trail.get! i))).size + 1) 0 z (by omega) hz hl (fun q hq => absurd hq (Nat.not_lt_zero _))
     have hm := transitiveWatchLoop_meas src dst (NOT (z.asg.trail.get! i)) pi
       (z.watchesOf (NOT (z.asg.trail.get! i))) 0 z (hzb.watch _) hzb.vsize
-    generalize ticks + 1 + cacheLines (UInt64.ofNat (z.watchesOf (NOT (z.asg.trail.get! i))).size) = tk
+    generalize ticks + (1 + cacheLines (UInt64.ofNat (z.watchesOf (NOT (z.asg.trail.get! i))).size)).toUInt32 = tk
     -- the result of the watch loop is named in the facts only: the certificate in the goal mentions it
     obtain ⟨z', hz'⟩ : ∃ z', (transitiveWatchLoop src dst (NOT (z.asg.trail.get! i)) pi
         (z.watchesOf (NOT (z.asg.trail.get! i))) 0 z).1 = z' := ⟨_, rfl⟩
@@ -1364,7 +1364,7 @@ theorem TL.binS {S x : Solver} {src : Lit} {pi : Nat} {Del : List Lit} (h : TL S
   apply List.count_pos_iff.mp
   omega
 
-theorem probeEnd_frame (saved : Nat) (R : Solver × TStop × Nat × UInt64) :
+theorem probeEnd_frame (saved : Nat) (R : Solver × TStop × Nat × UInt32) :
     (transitiveProbeEnd saved R).2 = R.2.1 ∧ ∃ z', z'.asg = R.1.asg ∧ stripTR z' = stripTR R.1 ∧
       z'.watches = R.1.watches ∧ z'.flags = R.1.flags ∧ (transitiveProbeEnd saved R).1 = z'.transitiveBacktrack saved := by
   obtain ⟨z, r, i, tk⟩ := R

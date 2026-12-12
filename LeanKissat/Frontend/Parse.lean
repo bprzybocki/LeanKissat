@@ -415,10 +415,6 @@ def finishBody (cfg : PConfig) (st : PState) (acc : α) : Step α :=
 /-- Size of read chunks (C: `size_buffer = 1 << 20`). -/
 def chunkSize : Nat := 1 <<< 20
 
-/-- Upper bound on the number of chunks read; only there to make the read loop
-  structurally recursive (2^44 chunks = 16 EiB, never reached). -/
-def maxChunks : Nat := 1 <<< 44
-
 /-- Turn a final `Step` into a `ParseOutcome`. -/
 def Step.toOutcome (r : Step α) (bytes : Nat) : ParseOutcome α :=
   match r with
@@ -429,29 +425,35 @@ def Step.toOutcome (r : Step α) (bytes : Nat) : ParseOutcome α :=
           parsed := fin.parsed, lineno := fin.lineno, bytes, sink := res }
 
 /-- Read loop: read a chunk, feed it, recurse; at end-of-file run `atEOF`. Written as
-  explicit (structural, fuel-bounded) recursion rather than a `for` loop with mutable
-  variables: in the latter the early `return` keeps the previous accumulator alive
-  across `feed`, which made every chunk copy the whole accumulator. -/
+  explicit recursion rather than a `for` loop with mutable variables: in the latter the early
+  `return` keeps the previous accumulator alive across `feed`, which made every chunk copy the
+  whole accumulator. Every chunk read is non-empty, so the loop recurses on `2^64 - bytes`.
+  Documented change: C reads until end-of-file (on an infinite input it never stops) and its
+  `uint64_t bytes` counter (file.h) wraps around past `2^64`; here the parser stops with
+  "input too large" once `2^64` bytes have been read. -/
 @[specialize] def readLoop (stream : IO.FS.Stream) (cfg : PConfig)
-    (header : α → UInt32 → UInt64 → α) (add : α → Int32 → α) :
-    (fuel : Nat) → PState → α → Nat → IO (ParseOutcome α)
-  | 0, _, _, bytes => pure (.error (.plain "input too large") none bytes)
-  | fuel+1, st, acc, bytes => do
-    -- C (`fread`) treats read errors (e.g. reading a directory) as end-of-file
-    let buf ← try stream.read chunkSize.toUSize catch _ => pure .empty
-    if buf.size == 0 then
-      return (atEOF cfg add st acc).toOutcome bytes
-    let bytes := bytes + buf.size
-    match feed cfg header add buf 0 st acc with
-    | .cont st acc => readLoop stream cfg header add fuel st acc bytes
-    | r => return r.toOutcome bytes
+    (header : α → UInt32 → UInt64 → α) (add : α → Int32 → α) (st : PState) (acc : α) (bytes : Nat) :
+    IO (ParseOutcome α) := do
+  -- C (`fread`) treats read errors (e.g. reading a directory) as end-of-file
+  let buf ← try stream.read chunkSize.toUSize catch _ => pure .empty
+  if h0 : buf.size = 0 then
+    return (atEOF cfg add st acc).toOutcome bytes
+  else
+  let bytes' := bytes + buf.size
+  if hb : 2 ^ 64 ≤ bytes' then return .error (.plain "input too large") none bytes'
+  else
+  match feed cfg header add buf 0 st acc with
+  | .cont st acc => readLoop stream cfg header add st acc bytes'
+  | r => return r.toOutcome bytes'
+termination_by 2 ^ 64 - bytes
+decreasing_by omega
 
 /-- Port of `kissat_parse_dimacs` / `parse_dimacs` (parse.c): parse DIMACS from a stream,
   reading it in 1 MiB chunks, feeding the header to `header` and literals to `add`. -/
 @[specialize] def parseStreamWith (stream : IO.FS.Stream) (strict : Strictness)
     (header : α → UInt32 → UInt64 → α) (add : α → Int32 → α) (init : α) : IO (ParseOutcome α) :=
   let cfg : PConfig := { pedantic := strict == .pedantic, relaxed := strict == .relaxed }
-  readLoop stream cfg header add maxChunks {} init 0
+  readLoop stream cfg header add {} init 0
 
 /-- Parse a pure byte array (e.g. for tests); same semantics as `parseStream`. -/
 @[specialize] def parseBytesWith (bytes : ByteArray) (strict : Strictness)

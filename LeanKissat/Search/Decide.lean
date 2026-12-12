@@ -44,8 +44,8 @@ def startRandomSequence (s : Solver) : Solver :=
     -- UPDATE_CONFLICT_LIMIT (randec, random_sequences, LOGN, false)
     if s.inconsistent then s else
     let delta := s.updateConflictLimitDelta s.options.randecint count kLogn false 0
-    let (lim, s) := s.conflictsPlus delta
-    { s with limits := { s.limits with randecConflicts := lim } }
+    -- `CONFLICTS + SCALED` wraps as in C (random decisions are only a heuristic)
+    { s with limits := { s.limits with randecConflicts := s.nConflicts + delta } }
 
 /-- One draw of the random number generator. -/
 def randomDraw (s : Solver) : UInt32 × Solver :=
@@ -105,11 +105,9 @@ theorem conflictsPlus_rkey (s : Solver) (d : UInt64) : RKey (s.conflictsPlus d).
 theorem startRandomSequence_rkey (s : Solver) : RKey s.startRandomSequence = RKey s := by
   unfold startRandomSequence
   repeat' split
-  all_goals first
-    | rfl
-    | (dsimp only; split
-       · rfl
-       · exact conflictsPlus_rkey _ _)
+  all_goals (try dsimp only)
+  all_goals (try split)
+  all_goals rfl
 
 theorem randomStart_rkey {s t : Solver} (h : s.randomStart = some t) : RKey t = RKey s := by
   unfold randomStart at h
@@ -172,11 +170,9 @@ theorem conflictsPlus_nkey (s : Solver) (d : UInt64) : NKey (s.conflictsPlus d).
 theorem startRandomSequence_nkey (s : Solver) : NKey s.startRandomSequence = NKey s := by
   unfold startRandomSequence
   repeat' split
-  all_goals first
-    | rfl
-    | (dsimp only; split
-       · rfl
-       · exact conflictsPlus_nkey _ _)
+  all_goals (try dsimp only)
+  all_goals (try split)
+  all_goals rfl
 
 theorem randomStart_nkey {s t : Solver} (h : s.randomStart = some t) : NKey t = NKey s := by
   unfold randomStart at h

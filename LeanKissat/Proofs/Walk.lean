@@ -1258,7 +1258,7 @@ theorem startRandomSequence_np (s : Solver) : s.startRandomSequence.notPorted = 
   dsimp only
   split
   · rfl
-  · exact (conflictsPlus_fm _ _).2.2
+  · rfl
 
 theorem nextDecisionVariable_np (s : Solver) (h : DecPre s) :
     (s.nextDecisionVariable h).2.notPorted = s.notPorted :=

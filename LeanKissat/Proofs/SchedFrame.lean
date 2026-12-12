@@ -42,7 +42,7 @@ theorem startRandomSequence_sk (s : Solver) : SKey s.startRandomSequence = SKey 
   dsimp only
   split
   · rfl
-  · exact conflictsPlus_sk _ _
+  · rfl
 
 theorem largestScoreLoop_sk (s : Solver) : SKey s.largestScoreLoop.2 = SKey s := by
   rw [largestScoreLoop_eq]; rfl
@@ -195,10 +195,7 @@ theorem startRandomSequence_dk (s : Solver) :
   dsimp only
   split
   · exact Or.inl rfl
-  · unfold conflictsPlus; dsimp only
-    split
-    · exact Or.inr rfl
-    · exact Or.inl rfl
+  · exact Or.inl rfl
 
 theorem dk_random (t : Solver) (g : Generator) : DKey { t with random := g } = DKey t := by simp only [DKey]
 
@@ -284,7 +281,7 @@ theorem startRandomSequence_ik (s : Solver) : IKey s.startRandomSequence = IKey 
   dsimp only
   split
   · rfl
-  · exact conflictsPlus_ik _ _
+  · rfl
 
 theorem largestScoreLoop_ik (s : Solver) : IKey s.largestScoreLoop.2 = IKey s := by
   rw [largestScoreLoop_eq]; rfl

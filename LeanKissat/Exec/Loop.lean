@@ -390,7 +390,7 @@ theorem updateModeLimit_facts (s : Solver) (δ : UInt64) :
   split
   · dsimp only
     refine ⟨?_, ?_, ?_, ?_, ?_, ?_, fun h => by rename_i hh; simp [hh] at h⟩
-    all_goals first | (split <;> rfl) | (intro hf; split <;> first | exact hf | exact Or.inl rfl)
+    all_goals first | rfl | (intro hf; exact hf)
   · rename_i hm
     dsimp only
     generalize hd : max _ (1 : UInt64) = d
@@ -429,7 +429,7 @@ theorem startRandomSequence_flagUp (s : Solver) : FUp s s.startRandomSequence :=
   dsimp only
   split
   · exact h
-  · exact conflictsPlus_flagUp _ _ h
+  · exact h
 
 theorem updateScoresLoop_flags (n : Nat) : ∀ (s : Solver) (i : Nat), FUp s (updateScoresLoop n s i) := by
   intro s i

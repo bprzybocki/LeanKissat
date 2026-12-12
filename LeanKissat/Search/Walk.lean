@@ -398,9 +398,12 @@ def walkStep (ctx : WalkCtx) (w : Walker) : Walker :=
 
 /-- The loop of `local_search_round` (walk.c). `TERMINATED (walk_terminated_1)` only
   reads `termination.flagged`, which cannot change inside the pure core (checked
-  once by the caller). Every step adds at least one to `walk_steps` (both
-  `make_clauses` and `break_clauses` start with `steps = 1`); the runtime check
-  `st < w.steps` is therefore always true and only serves the termination proof. -/
+  once by the caller). Every step adds at least two to `walk_steps` (both
+  `make_clauses` and `break_clauses` start with `steps = 1`), so the test `st < w.steps`
+  fails exactly when the 64-bit counter wraps around. Documented change: the round stops
+  there. C keeps walking with the wrapped counter and need not terminate (for example with
+  `limit = 2^64 − 1`, even increments never reach the limit), like the search loop at the
+  `CONFLICTS` wrap. -/
 def walkRound (ctx : WalkCtx) (limit : UInt64) (w : Walker) : Walker :=
   if _hl : w.steps < limit then
     if w.minimum != 0 then

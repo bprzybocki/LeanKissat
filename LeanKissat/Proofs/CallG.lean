@@ -442,7 +442,7 @@ def computeBackboneG {K : Solver → Array Lit → Nat → Array Lit → Prop} (
     (h : BBStart K s) : Solver :=
   let cands := s.scheduleBackboneCandidates
   let ticksLimit := s.effortLimit s.stats.backbone_ticks s.options.backboneeffort
-  let roundLimit := min (s.options.backbonerounds * s.stats.backbone_computations.toNat)
+  let roundLimit := min (UInt64.ofNat s.options.backbonerounds * s.stats.backbone_computations).toNat
     s.options.backbonemaxrounds
   let (s, cands, inconsistent) := backboneRoundsG hK ticksLimit roundLimit 0 cands 0 #[] s h
   if s.notPorted then s else

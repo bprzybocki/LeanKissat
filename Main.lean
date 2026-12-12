@@ -16,15 +16,27 @@ open LeanKissat LeanKissat.Frontend
 def elapsed (start : Nat) : IO Float := do
   return ((← IO.monoNanosNow) - start).toFloat / 1.0e9
 
-/-- Wait for `t` until the monotonic clock passes `deadline` (polling every 10 ms); `none` on timeout.
-  Fuel bounds the loop: 10^9 polls of 10 ms are about 116 days. -/
-def waitUntil {α} (t : Task (Except IO.Error α)) (deadline : Nat) : Nat → IO (Option α)
-  | 0 => pure none
-  | fuel + 1 => do
-    if ← IO.hasFinished t then return some (← IO.ofExcept t.get)
-    if (← IO.monoNanosNow) ≥ deadline then return none
-    IO.sleep 10
-    waitUntil t deadline fuel
+/-- Sleep `ms` milliseconds, in chunks that fit `IO.sleep`'s `UInt32` argument. -/
+def sleepMs (ms : Nat) : BaseIO Unit :=
+  if h : ms ≤ 2 ^ 31 then IO.sleep ms.toUInt32
+  else do
+    IO.sleep (2 ^ 31 : Nat).toUInt32
+    sleepMs (ms - 2 ^ 31)
+termination_by ms
+decreasing_by omega
+
+/-- Wait for `t` until the monotonic clock passes `deadline`; `none` on timeout. A timer task
+  sleeps until the deadline (C: `alarm`) and the main thread waits for whichever of the two
+  tasks finishes first. -/
+def waitUntil {α} (t : Task (Except IO.Error α)) (deadline : Nat) : IO (Option α) := do
+  let now ← IO.monoNanosNow
+  -- remaining time in milliseconds, rounded up
+  let ms := (deadline - now + 999999) / 1000000
+  let timer ← BaseIO.asTask (sleepMs ms) .dedicated
+  let r ← IO.waitAny [t.map (fun r => some r), timer.map (fun _ => none)]
+  match r with
+  | some r => return some (← IO.ofExcept r)
+  | none => return none
 
 /-- Port of `run_application` (application.c). Returns the exit code. Specialised for
   the concrete solver so that `SolverInterface.add` is inlined into the parser loop. -/
@@ -90,7 +102,7 @@ def waitUntil {α} (t : Task (Except IO.Error α)) (deadline : Nat) : Nat → IO
     | some secs => do
       let solveTask ← IO.asTask (SolverInterface.solve r.sink limits) .dedicated
       let deadline := start + secs * 1000000000
-      waitUntil solveTask deadline 1000000000)
+      waitUntil solveTask deadline)
     | do
       p.section "result"
       out.putStr (statusLine .unknown ++ "\n")

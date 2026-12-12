@@ -752,7 +752,7 @@ theorem computeBackbone_spec {K : Solver → Array Lit → Nat → Array Lit →
   dsimp only
   have hR1 : RStart Φ s0 s ∧ CandOK s cands := ⟨hR, hC⟩
   generalize s = s1 at hR1 h ⊢
-  have hRR := backboneRounds_spec hK tl (min (s1.options.backbonerounds * s1.stats.backbone_computations.toNat)
+  have hRR := backboneRounds_spec hK tl (min (UInt64.ofNat s1.options.backbonerounds * s1.stats.backbone_computations).toNat
     s1.options.backbonemaxrounds) _ 0 cands 0 #[] s1 h (Nat.lt_succ_self _) hR1.1 hR1.2 (by simp) rfl
   generalize backboneRoundsG hK tl _ 0 cands 0 #[] s1 h = res at hRR
   obtain ⟨s2, cands2, inc⟩ := res

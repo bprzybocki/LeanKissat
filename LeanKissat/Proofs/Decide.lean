@@ -659,7 +659,7 @@ theorem startRandomSequence_sf (s : Solver) : SFr s.startRandomSequence s := by
   dsimp only
   split
   · sf_rfl
-  · sf_fields
+  · sf_rfl
 
 theorem random_sf (s : Solver) (g : Generator) : SFr { s with random := g } s := by sf_rfl
 

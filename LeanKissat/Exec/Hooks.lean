@@ -81,7 +81,7 @@ theorem startRandomSequence_wk (s : Solver) : WKey s.startRandomSequence = WKey 
   dsimp only
   split
   · rfl
-  · exact conflictsPlus_wk _ _
+  · rfl
 
 theorem largestScoreLoop_wk (s : Solver) : WKey s.largestScoreLoop.2 = WKey s := by
   rw [largestScoreLoop_eq]; rfl

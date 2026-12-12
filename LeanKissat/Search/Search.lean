@@ -148,9 +148,8 @@ def updateModeLimit (s : Solver) (deltaTicks : UInt64) : Solver :=
   let s := s.initAverages
   let s :=
     if s.limits.modeCount &&& 1 != 0 then
-      let (t, o) := addOverflow s.stats.search_ticks deltaTicks
-      let s := if o then { s with overflowed := true } else s
-      { s with limits := { s.limits with modeTicks := t } }
+      -- `SEARCH_TICKS + delta_ticks` wraps as in C (the stable phase then ends at once)
+      { s with limits := { s.limits with modeTicks := s.stats.search_ticks + deltaTicks } }
     else
       let interval := UInt64.ofNat s.options.modeint
       let count := (s.stats.switched + 1) / 2

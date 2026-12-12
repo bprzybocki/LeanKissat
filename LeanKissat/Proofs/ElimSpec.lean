@@ -36,13 +36,13 @@ theorem flushLargeWatches_allBin {E : Solver} (hS : SearchInv Φ E) : AllBinW E.
 /-- The dense part of `eliminate` from a propagated root-level state `E`. -/
 theorem elimDense_spec {E : Solver} (hS : SearchInv Φ E) (hl : E.level = 0) (hp : E.propagate = E.trailL.length)
     (hu : E.asg.unflushed = 0) (hc : E.inconsistent = false) :
-    (({ E.flushLargeWatches with watching := false } : Solver).eliminateVariablesG.resumeSparseModeElim.inconsistent
+    (({ E.flushLargeWatches with watching := false } : Solver).eliminateVariablesG.resumeSparseModeElimG.inconsistent
         = true → ¬ ∃ β, Φ β) ∧
-    (({ E.flushLargeWatches with watching := false } : Solver).eliminateVariablesG.resumeSparseModeElim.inconsistent
+    (({ E.flushLargeWatches with watching := false } : Solver).eliminateVariablesG.resumeSparseModeElimG.inconsistent
         = false →
-      Flagged ({ E.flushLargeWatches with watching := false } : Solver).eliminateVariablesG.resumeSparseModeElim ∨
-      (SearchInv Φ ({ E.flushLargeWatches with watching := false } : Solver).eliminateVariablesG.resumeSparseModeElim ∧
-        CovRel E ({ E.flushLargeWatches with watching := false } : Solver).eliminateVariablesG.resumeSparseModeElim)) := by
+      Flagged ({ E.flushLargeWatches with watching := false } : Solver).eliminateVariablesG.resumeSparseModeElimG ∨
+      (SearchInv Φ ({ E.flushLargeWatches with watching := false } : Solver).eliminateVariablesG.resumeSparseModeElimG ∧
+        CovRel E ({ E.flushLargeWatches with watching := false } : Solver).eliminateVariablesG.resumeSparseModeElimG)) := by
   obtain ⟨D0, -, -⟩ := di_entry hS hl hp hu hc hS.x
   obtain ⟨F0, -⟩ := flushLargeWatches_spec hS.inv hS.marks
   have hB := flushLargeWatches_allBin hS
@@ -69,7 +69,7 @@ theorem elimDense_spec {E : Solver} (hS : SearchInv Φ E) (hl : E.level = 0) (hp
   have R := eliminateVariables_spec hocc hsub d hdc hRI
   generalize d.eliminateVariablesG = t at R
   by_cases hti : t.inconsistent = true
-  · have e : t.resumeSparseModeElim = t := by unfold resumeSparseModeElim; rw [ite_eq_left hti]
+  · have e : t.resumeSparseModeElimG = t := by unfold resumeSparseModeElimG; rw [ite_eq_left hti]
     rw [e]
     exact ⟨R.unsat, fun h => by rw [hti] at h; exact absurd h (by simp)⟩
   have htc : t.inconsistent = false := by simpa using hti
@@ -84,8 +84,8 @@ theorem elimDense_spec {E : Solver} (hS : SearchInv Φ E) (hl : E.level = 0) (hp
 /-- After `backtrack_propagate_and_flush_trail` a consistent state stays consistent unless the port
   stopped. -/
 theorem bpft_consistent {s : Solver} (hS : SearchInv Φ s) (hc : s.inconsistent = false) :
-    s.backtrackPropagateAndFlushTrail.notPorted = true ∨ s.backtrackPropagateAndFlushTrail.inconsistent = false := by
-  unfold backtrackPropagateAndFlushTrail
+    s.backtrackPropagateAndFlushTrailG.notPorted = true ∨ s.backtrackPropagateAndFlushTrailG.inconsistent = false := by
+  unfold backtrackPropagateAndFlushTrailG
   split
   · rename_i hlv
     have hl0 : s.level ≠ 0 := by simpa using hlv
@@ -99,14 +99,14 @@ theorem bpft_consistent {s : Solver} (hS : SearchInv Φ s) (hc : s.inconsistent 
     dsimp only
     generalize s.updateTargetAndBestPhases.backtrackWithoutUpdatingPhases 0 = b at b1 hfb ⊢
     have hbc : b.inconsistent = false := by rw [Flg.inconsistent hfb]; exact hc
-    have key : (if b.probing then b.probingPropagate none true else b.searchPropagate).2 = none →
-        (if b.probing then b.probingPropagate none true else b.searchPropagate).1.inconsistent = false := by
+    have key : (if b.probing then b.probingPropagateG none true else b.searchPropagateG).2 = none →
+        (if b.probing then b.probingPropagateG none true else b.searchPropagateG).1.inconsistent = false := by
       have hsd := searchPropagate_side b1.inv b1.invS
       split
       · obtain ⟨e1, e2, -⟩ := probingPropagate_sf b
         intro h; rw [Flg.inconsistent e2.flg]; rw [e1] at h; rw [hsd.2.2.2.2.1 h]; exact hbc
       · intro h; rw [hsd.2.2.2.2.1 h]; exact hbc
-    generalize (if b.probing then b.probingPropagate none true else b.searchPropagate) = R at key ⊢
+    generalize (if b.probing then b.probingPropagateG none true else b.searchPropagateG) = R at key ⊢
     obtain ⟨t, res⟩ := R
     cases res with
     | none => right; simp only [Option.isSome_none, Bool.false_eq_true, ite_false]; exact key rfl
@@ -192,7 +192,7 @@ theorem elimCore_end {Φ : (Nat → Bool) → Prop} {s : Solver} (hS : SearchInv
   obtain ⟨b1, b2⟩ := bpft_spec hT1 hp1
   have bu := bpft_unflushed s1 hu1
   have bc := bpft_consistent hT1 hc1
-  generalize s1.backtrackPropagateAndFlushTrail = b at b1 b2 bu bc
+  generalize s1.backtrackPropagateAndFlushTrailG = b at b1 b2 bu bc
   by_cases hn : b.notPorted = true
   · rw [ite_eq_left hn]
     exact ⟨b1, fun _ => Or.inl (Or.inr (Or.inr hn))⟩

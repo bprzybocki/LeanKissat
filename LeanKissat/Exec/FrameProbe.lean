@@ -20,7 +20,7 @@ theorem learnedUnit_sk (s : Solver) (l : Lit) : SKey (s.learnedUnit l) = SKey s 
 theorem setVarFlag_sk (s : Solver) (i b : UInt32) (on : Bool) : SKey (s.setVarFlag i b on) = SKey s := rfl
 
 theorem probingPropagate_sk (s : Solver) (ig : Option Ref) (f : Bool) :
-    SKey (s.probingPropagate ig f).1 = SKey s := PKey.sk (probingPropagate_pk s ig f)
+    SKey (s.probingPropagateG ig f).1 = SKey s := PKey.sk (probingPropagate_pk s ig f)
 
 theorem clearBitsUp_sk (v : U32Vec) (b : UInt8) (n : Nat) : ∀ (s : Solver) (i : Nat),
     SKey (s.clearBitsUp v b i n) = SKey s := by
@@ -160,8 +160,8 @@ theorem learnBackboneUnits_sk (units : Array Lit) (n : Nat) : ∀ (s : Solver) (
   | case1 s i h ih => rw [ih, learnedUnit_sk]
   | case2 => rfl
 
-theorem backboneRoundEnd_sk (failed : Nat) (r : BBRound) : SKey (backboneRoundEnd failed r).1 = SKey r.s := by
-  unfold backboneRoundEnd
+theorem backboneRoundEnd_sk (failed : Nat) (r : BBRound) : SKey (backboneRoundEndG failed r).1 = SKey r.s := by
+  unfold backboneRoundEndG
   have h2 : SKey (if r.inconsistent == INVALID_LIT then flushBackboneCandidates r.s r.cands
       else (r.s, r.cands)).1 = SKey r.s := by
     split
@@ -180,10 +180,10 @@ theorem backboneRoundEnd_sk (failed : Nat) (r : BBRound) : SKey (backboneRoundEn
   all_goals first
     | (simp only [probingPropagate_sk, learnBackboneUnits_sk, h3]; done)
 
-theorem backboneRounds_sk {K : Solver → Array Lit → Nat → Array Lit → Prop} (hK : BBHooks K) (tl : UInt64)
+theorem backboneRounds_sk {K : Solver → Array Lit → Nat → Array Lit → Prop} (hK : BBHooksG K) (tl : UInt64)
     (rl : Nat) (round : Nat) (cands : Array Lit) (failed : Nat) (units : Array Lit) (s : Solver)
-    (h : K s cands failed units) : SKey (backboneRounds hK tl rl round cands failed units s h).1 = SKey s := by
-  rw [backboneRounds]
+    (h : K s cands failed units) : SKey (backboneRoundsG hK tl rl round cands failed units s h).1 = SKey s := by
+  rw [backboneRoundsG]
   by_cases c1 : round ≥ rl
   · rw [ite_eq_left c1]
   rw [ite_eq_right c1]
@@ -199,45 +199,45 @@ theorem backboneRounds_sk {K : Solver → Array Lit → Nat → Array Lit → Pr
   by_cases hn : (backboneCandLoop cands tl 0 #[] failed units s (hK.bin h)).s.notPorted = true
   · rw [dite_eq_left hn]; exact h1
   rw [dite_eq_right hn]
-  by_cases hs : (backboneRoundEnd failed (backboneCandLoop cands tl 0 #[] failed units s (hK.bin h))).2.2 = true
+  by_cases hs : (backboneRoundEndG failed (backboneCandLoop cands tl 0 #[] failed units s (hK.bin h))).2.2 = true
   · rw [dite_eq_left hs]; exact hE
   rw [dite_eq_right hs]
   by_cases hi : ((backboneCandLoop cands tl 0 #[] failed units s (hK.bin h)).inconsistent != INVALID_LIT) = true
   · rw [dite_eq_left hi]; exact hE
   rw [dite_eq_right hi]
-  by_cases he : (backboneRoundEnd failed (backboneCandLoop cands tl 0 #[] failed units s (hK.bin h))).2.1.isEmpty = true
+  by_cases he : (backboneRoundEndG failed (backboneCandLoop cands tl 0 #[] failed units s (hK.bin h))).2.1.isEmpty = true
   · rw [ite_eq_left he]; exact hE
   rw [ite_eq_right he]
   exact (backboneRounds_sk hK tl rl _ _ _ _ _ _).trans hE
 termination_by rl - round
 
-theorem computeBackbone_sk {K : Solver → Array Lit → Nat → Array Lit → Prop} (hK : BBHooks K) (s : Solver)
-    (h : BBStart K s) : SKey (computeBackbone hK s h) = SKey s := by
-  unfold computeBackbone
+theorem computeBackbone_sk {K : Solver → Array Lit → Nat → Array Lit → Prop} (hK : BBHooksG K) (s : Solver)
+    (h : BBStart K s) : SKey (computeBackboneG hK s h) = SKey s := by
+  unfold computeBackboneG
   dsimp only
   have h1 := backboneRounds_sk hK (s.effortLimit s.stats.backbone_ticks s.options.backboneeffort)
     (min (s.options.backbonerounds * s.stats.backbone_computations.toNat) s.options.backbonemaxrounds) 0
     s.scheduleBackboneCandidates 0 #[] s h
-  generalize backboneRounds _ _ _ _ _ _ _ _ _ = R at h1 ⊢
+  generalize backboneRoundsG _ _ _ _ _ _ _ _ _ = R at h1 ⊢
   obtain ⟨u, cs, inc⟩ := R
   dsimp only at h1 ⊢
   split
   · exact h1
   have h2 : SKey (if inc != INVALID_LIT && !u.inconsistent then
-      ((u.learnedUnit inc).probingPropagate none true).1 else u) = SKey s := by
+      ((u.learnedUnit inc).probingPropagateG none true).1 else u) = SKey s := by
     split
     · rw [probingPropagate_sk, learnedUnit_sk]; exact h1
     · exact h1
   generalize (if inc != INVALID_LIT && !u.inconsistent then
-      ((u.learnedUnit inc).probingPropagate none true).1 else u) = v at h2 ⊢
+      ((u.learnedUnit inc).probingPropagateG none true).1 else u) = v at h2 ⊢
   split
   · exact h2
   · rw [keepBackboneCandidates_sk]; exact h2
 
-theorem binaryClausesBackbone_sk {K : Solver → Array Lit → Nat → Array Lit → Prop} (hK : BBHooks K) (s : Solver)
+theorem binaryClausesBackbone_sk {K : Solver → Array Lit → Nat → Array Lit → Prop} (hK : BBHooksG K) (s : Solver)
     (h : s.inconsistent = false → BBStart K (INC! s backbone_computations)) :
-    SKey (binaryClausesBackbone hK s h) = SKey s := by
-  unfold binaryClausesBackbone
+    SKey (binaryClausesBackboneG hK s h) = SKey s := by
+  unfold binaryClausesBackboneG
   split
   · rfl
   split
@@ -246,10 +246,10 @@ theorem binaryClausesBackbone_sk {K : Solver → Array Lit → Nat → Array Lit
   · rfl
   · exact computeBackbone_sk hK _ _
 
-theorem bbStep_sk {K : Solver → Array Lit → Nat → Array Lit → Prop} (hK : BBHooks K) (s : Solver)
+theorem bbStep_sk {K : Solver → Array Lit → Nat → Array Lit → Prop} (hK : BBHooksG K) (s : Solver)
     (h : s.notPorted = false → s.inconsistent = false → BBStart K (INC! s backbone_computations)) :
-    SKey (bbStep hK s h) = SKey s := by
-  unfold bbStep
+    SKey (bbStepG hK s h) = SKey s := by
+  unfold bbStepG
   split
   · rfl
   · exact binaryClausesBackbone_sk hK _ _
@@ -328,8 +328,8 @@ theorem transitiveSrcLoop_sk (src : Lit) (limit : UInt64) (n : Nat) (pi reduced 
 termination_by n - pi
 
 theorem transitiveReduce_sk (s : Solver) (src : Lit) (limit : UInt64) (h : BinOK s) :
-    SKey (s.transitiveReduce src limit h).1 = SKey s := by
-  unfold transitiveReduce
+    SKey (s.transitiveReduceG src limit h).1 = SKey s := by
+  unfold transitiveReduceG
   dsimp only
   have hk := transitiveSrcLoop_sk src limit ((transitiveReduceTicks s src).watchesOf src).size 0 0
     (transitiveReduceTicks s src) ((BinOK.of_frame (t := transitiveReduceTicks s src) h ⟨rfl, rfl, rfl⟩).tbin src)
@@ -341,10 +341,10 @@ theorem transitiveReduce_sk (s : Solver) (src : Lit) (limit : UInt64) (h : BinOK
   · dsimp only; rw [probingPropagate_sk, learnedUnit_sk]; exact h2
   · exact h2
 
-theorem transitiveSign_sk {K : Solver → Prop} {KS : UInt32 → Solver → Prop} (hT : TRHooks K KS)
+theorem transitiveSign_sk {K : Solver → Prop} {KS : UInt32 → Solver → Prop} (hT : TRHooksG K KS)
     (limit : UInt64) (idx : UInt32) (sign : Nat) (s : Solver) (h : KS idx s) :
-    SKey (transitiveProbeLoop.transitiveSign hT limit idx sign s h).1 = SKey s := by
-  rw [transitiveProbeLoop.transitiveSign]
+    SKey (transitiveProbeLoopG.transitiveSign hT limit idx sign s h).1 = SKey s := by
+  rw [transitiveProbeLoopG.transitiveSign]
   split
   · dsimp only
     split
@@ -356,10 +356,10 @@ theorem transitiveSign_sk {K : Solver → Prop} {KS : UInt32 → Solver → Prop
   · rfl
 termination_by 2 - sign
 
-theorem transitiveProbeLoop_sk {K : Solver → Prop} {KS : UInt32 → Solver → Prop} (hT : TRHooks K KS)
+theorem transitiveProbeLoop_sk {K : Solver → Prop} {KS : UInt32 → Solver → Prop} (hT : TRHooksG K KS)
     (limit : UInt64) (probes : Array UInt32) (s : Solver) (h : K s) :
-    SKey (transitiveProbeLoop hT limit probes s h).1 = SKey s := by
-  rw [transitiveProbeLoop]
+    SKey (transitiveProbeLoopG hT limit probes s h).1 = SKey s := by
+  rw [transitiveProbeLoopG]
   split
   · rfl
   dsimp only
@@ -371,9 +371,9 @@ theorem transitiveProbeLoop_sk {K : Solver → Prop} {KS : UInt32 → Solver →
 termination_by probes.size
 decreasing_by all_goals (simp [Array.size_pop]; omega)
 
-theorem transitiveReduction_sk {K : Solver → Prop} {KS : UInt32 → Solver → Prop} (hT : TRHooks K KS) (s : Solver)
-    (h : s.inconsistent = false → K s.prioritizeBinaries) : SKey (transitiveReduction hT s h) = SKey s := by
-  unfold transitiveReduction
+theorem transitiveReduction_sk {K : Solver → Prop} {KS : UInt32 → Solver → Prop} (hT : TRHooksG K KS) (s : Solver)
+    (h : s.inconsistent = false → K s.prioritizeBinaries) : SKey (transitiveReductionG hT s h) = SKey s := by
+  unfold transitiveReductionG
   split
   · rfl
   split
@@ -386,7 +386,7 @@ theorem transitiveReduction_sk {K : Solver → Prop} {KS : UInt32 → Solver →
     s.prioritizeBinaries.options.transitiveeffort) s.prioritizeBinaries.scheduleTransitive s.prioritizeBinaries
     (h (by simpa using hinc))
   rw [prioritizeBinaries_sk] at hk
-  generalize transitiveProbeLoop _ _ _ _ _ = R at hk ⊢
+  generalize transitiveProbeLoopG _ _ _ _ _ = R at hk ⊢
   obtain ⟨u, ps⟩ := R
   dsimp only at hk ⊢
   split
@@ -395,10 +395,10 @@ theorem transitiveReduction_sk {K : Solver → Prop} {KS : UInt32 → Solver →
     apply forIn_array_inv (fun t => SKey t = SKey s) _ ?_ _ _ hk
     intro a b hb; exact hb
 
-theorem trStep_sk {K : Solver → Prop} {KS : UInt32 → Solver → Prop} (hT : TRHooks K KS) (s : Solver)
+theorem trStep_sk {K : Solver → Prop} {KS : UInt32 → Solver → Prop} (hT : TRHooksG K KS) (s : Solver)
     (h : s.notPorted = false → s.inconsistent = false → K s.prioritizeBinaries) :
-    SKey (trStep hT s h) = SKey s := by
-  unfold trStep
+    SKey (trStepG hT s h) = SKey s := by
+  unfold trStepG
   split
   · rfl
   · exact transitiveReduction_sk hT _ _
@@ -429,16 +429,16 @@ theorem unlessNP_sk {f : Solver → Solver} (hf : ∀ t, SKey (f t) = SKey t) (s
 variable {J0 J : Solver → Prop} {Kb : Solver → Array Lit → Nat → Array Lit → Prop} {Kt : Solver → Prop}
   {KSt : UInt32 → Solver → Prop}
 
-theorem probeRound_sk (H : ProbeHooks J0 J Kb Kt KSt) (s : Solver) (h : J0 s) :
-    SKey (probeRound H s h) = SKey s := by
-  unfold probeRound
+theorem probeRound_sk (H : ProbeHooksG J0 J Kb Kt KSt) (s : Solver) (h : J0 s) :
+    SKey (probeRoundG H s h) = SKey s := by
+  unfold probeRoundG
   simp only [unlessNP_sk (fun t => congrArg Prod.fst (bpft_tk t)), unlessNP_sk congruenceEntry_sk,
     unlessNP_sk (substitute_sk false), bbStep_sk, unlessNP_sk vivify_sk,
     unlessNP_sk sweepEntry_sk, trStep_sk, unlessNP_sk factorEntry_sk]
 
-theorem probeRounds_sk (H : ProbeHooks J0 J Kb Kt KSt) (mr : Nat) (s : Solver) (h : J0 s) (round : Nat) :
-    SKey (probeRounds H s h round mr) = SKey s := by
-  rw [probeRounds]
+theorem probeRounds_sk (H : ProbeHooksG J0 J Kb Kt KSt) (mr : Nat) (s : Solver) (h : J0 s) (round : Nat) :
+    SKey (probeRoundsG H s h round mr) = SKey s := by
+  rw [probeRoundsG]
   split
   · dsimp only
     split
@@ -449,9 +449,9 @@ termination_by mr - round
 
 /-! ### Progress of `probe` -/
 
-theorem probe_prog (H : ProbeHooks J0 J Kb Kt KSt) (s : Solver) (hj : J0 s.probeStart) (h : LoopInv s)
-    (hr : s.probingP = true) (_h0 : (s.probe H hj).1 = 0) (hf : ¬ Flagged (s.probe H hj).2)
-    (hc : (s.probe H hj).2.inconsistent = false) : Prog s (s.probe H hj).2 := by
+theorem probe_prog (H : ProbeHooksG J0 J Kb Kt KSt) (s : Solver) (hj : J0 s.probeStart) (h : LoopInv s)
+    (hr : s.probingP = true) (_h0 : (s.probeG H hj).1 = 0) (hf : ¬ Flagged (s.probeG H hj).2)
+    (hc : (s.probeG H hj).2.inconsistent = false) : Prog s (s.probeG H hj).2 := by
   obtain ⟨_, _, o, ho⟩ := h
   have hlt : s.limits.probeConflicts < s.nConflicts := by
     unfold probingP at hr
@@ -460,10 +460,10 @@ theorem probe_prog (H : ProbeHooks J0 J Kb Kt KSt) (s : Solver) (hj : J0 s.probe
     split at hr
     · simp at hr
     simpa using hr
-  unfold probe at hf hc ⊢
-  have h2 : SKey (probeRounds H s.probeStart hj 0 s.options.proberounds) = SKey s :=
+  unfold probeG at hf hc ⊢
+  have h2 : SKey (probeRoundsG H s.probeStart hj 0 s.options.proberounds) = SKey s :=
     (probeRounds_sk H _ _ _ _).trans rfl
-  generalize probeRounds H s.probeStart hj 0 s.options.proberounds = s2 at h2 hf hc ⊢
+  generalize probeRoundsG H s.probeStart hj 0 s.options.proberounds = s2 at h2 hf hc ⊢
   have h3 : SKey s2.classify = SKey s := by unfold classify; dsimp only; split <;> exact h2
   unfold probeFinish at hf hc ⊢
   generalize s2.classify = s3 at h3 hf hc ⊢

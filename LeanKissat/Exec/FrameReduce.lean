@@ -265,13 +265,13 @@ theorem markGarbageLoop_sk (reds : Array Reducible) (n : Nat) : ∀ (s : Solver)
   | case2 => rfl
 
 theorem reduceFrom_sk (s : Solver) (c : Bool) (st : Ref) : SKey (s.reduceFromP c st) = SKey s := by
-  unfold reduceFromP flushAndMarkReasonClauses
-  have h1 : SKey (if s.asg.unflushed != 0 then (true, s.backtrackPropagateAndFlushTrail)
+  unfold reduceFromP flushAndMarkReasonClausesG
+  have h1 : SKey (if s.asg.unflushed != 0 then (true, s.backtrackPropagateAndFlushTrailG)
       else (true, s.markReasonClauses st true)).2 = SKey s := by
     split
     · have := bpft_tk s; simp only [TKey, Prod.mk.injEq] at this; exact this.1
     · exact markReasonClauses_sk _ _ _
-  generalize (if s.asg.unflushed != 0 then (true, s.backtrackPropagateAndFlushTrail)
+  generalize (if s.asg.unflushed != 0 then (true, s.backtrackPropagateAndFlushTrailG)
       else (true, s.markReasonClauses st true)) = R at h1 ⊢
   obtain ⟨b, u⟩ := R
   dsimp only at h1 ⊢

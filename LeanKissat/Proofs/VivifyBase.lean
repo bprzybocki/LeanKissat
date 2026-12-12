@@ -376,10 +376,10 @@ theorem VB.top {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (h : VB Φ s0 t) :
   exact h.inv.levelOK.pushLevel_cur (by omega)
 
 theorem VB.propagate {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (h : VB Φ s0 t) (cand : Ref) (hl : t.level ≠ 0) :
-    VB Φ s0 (t.probingPropagate (some cand) true).1 ∧
-    PR t (t.probingPropagate (some cand) true).1 cand (t.probingPropagate (some cand) true).2 := by
+    VB Φ s0 (t.probingPropagateG (some cand) true).1 ∧
+    PR t (t.probingPropagateG (some cand) true).1 cand (t.probingPropagateG (some cand) true).2 := by
   have P := probingPropI_spec (Φ := Φ) cand h.inv h.r0 h.unfl h.bok hl h.top
-  generalize hR : t.probingPropagate (some cand) true = R at P ⊢
+  generalize hR : t.probingPropagateG (some cand) true = R at P ⊢
   obtain ⟨u, c⟩ := R
   simp only at P ⊢
   have hLs := h.inv.levelOK

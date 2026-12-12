@@ -38,8 +38,8 @@ theorem clearClauseMarks_sz : ∀ (s : Solver) (i : Nat), SzMono (s.clearClauseM
 
 theorem searchPropagateLoop_sz {Φ : (Nat → Bool) → Prop} (bound : Nat) (s : Solver) (i : Nat) :
     SInv Φ s → bound = s.vars.toNat → s.propagate ≤ i → i ≤ s.trailL.length →
-    (∀ c, s.InDB c → s.InvSAt i c) → SzMono (searchPropagateLoop bound s i).1 s := by
-  fun_induction searchPropagateLoop bound s i with
+    (∀ c, s.InDB c → s.InvSAt i c) → SzMono (searchPropagateLoopG bound s i).1 s := by
+  fun_induction searchPropagateLoopG bound s i with
   | case1 s i hi lit s' res hpl hres =>
     intro hs hb hp hil hinv
     obtain ⟨po, _⟩ := propLit_step hs hi.1 hp hinv
@@ -61,14 +61,14 @@ theorem spTail_sz (saved : Nat) (c : Option CRef) (s : Solver) : SzMono (spTail 
   all_goals sz_rfl
 
 theorem searchPropagate_sz {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInv Φ s)
-    (hinv : ∀ c, s.InDB c → s.InvS c) : SzMono s.searchPropagate.1 s := by
+    (hinv : ∀ c, s.InDB c → s.InvS c) : SzMono s.searchPropagateG.1 s := by
   rw [searchPropagate_eq]
   have hs1 : SInv Φ { s with ticks := 0 } :=
     Same.sinv (t := { s with ticks := 0 }) (s := s) ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ hs
   have L := searchPropagateLoop_sz (Φ := Φ) s.vars.toNat { s with ticks := 0 } s.propagate hs1 rfl
     (Nat.le_refl _) hs.levelOK.propLe hinv
   have hT : SzMono ({ s with ticks := 0 } : Solver) s := by sz_rfl
-  generalize searchPropagateLoop s.vars.toNat { s with ticks := 0 } s.propagate = r at L ⊢
+  generalize searchPropagateLoopG s.vars.toNat { s with ticks := 0 } s.propagate = r at L ⊢
   obtain ⟨s2, conflict, i⟩ := r
   rw [searchPropFinish_eq]
   refine (spTail_sz _ _ _).trans (SzMono.trans (b := s2) ?_ (L.trans hT))

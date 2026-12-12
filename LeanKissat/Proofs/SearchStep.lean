@@ -51,9 +51,9 @@ theorem propagateLiteral_li (s : Solver) (ig : Option Ref) (b : Bool) (lit : Lit
   exact propLoop_li _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
 
 theorem searchPropagateLoop_li (bound : Nat) : ∀ (s : Solver) (i : Nat),
-    LKey (searchPropagateLoop bound s i).1 = LKey s := by
+    LKey (searchPropagateLoopG bound s i).1 = LKey s := by
   intro s i
-  fun_induction searchPropagateLoop bound s i with
+  fun_induction searchPropagateLoopG bound s i with
   | case1 s i h lit s' res hp hr => rw [← propagateLiteral_li s none false lit, hp]
   | case2 s i h lit s' res hp hr ih => rw [ih, ← propagateLiteral_li s none false lit, hp]
   | case3 s i h => rfl
@@ -65,10 +65,10 @@ theorem updateConflictsAndTrail_li (s : Solver) (c : Option CRef) (f cc : Bool) 
   · dsimp only; split <;> (try split) <;> (try split) <;> rfl
   · split <;> rfl
 
-theorem searchPropagate_li (s : Solver) : LKey s.searchPropagate.1 = LKey s := by
+theorem searchPropagate_li (s : Solver) : LKey s.searchPropagateG.1 = LKey s := by
   rw [searchPropagate_eq]
   have h := searchPropagateLoop_li s.vars.toNat { s with ticks := 0 } s.propagate
-  generalize searchPropagateLoop s.vars.toNat { s with ticks := 0 } s.propagate = R at h
+  generalize searchPropagateLoopG s.vars.toNat { s with ticks := 0 } s.propagate = R at h
   obtain ⟨u, c, i⟩ := R
   rw [searchPropFinish_eq]
   unfold spTail
@@ -80,30 +80,30 @@ theorem searchPropagate_li (s : Solver) : LKey s.searchPropagate.1 = LKey s := b
   · exact e.trans h
 
 theorem probingPropagate_li (s : Solver) :
-    LKey (s.probingPropagate none true).1 = LKey s := by
-  unfold probingPropagate
+    LKey (s.probingPropagateG none true).1 = LKey s := by
+  unfold probingPropagateG
   dsimp only
-  rw [propagateTrailLoop_none]
+  rw [propagateTrailLoopG_none]
   have h := searchPropagateLoop_li s.vars.toNat { s with ticks := 0 } s.propagate
-  generalize searchPropagateLoop s.vars.toNat { s with ticks := 0 } s.propagate = R at h ⊢
+  generalize searchPropagateLoopG s.vars.toNat { s with ticks := 0 } s.propagate = R at h ⊢
   obtain ⟨u, c, i⟩ := R
   dsimp only
   rw [updateConflictsAndTrail_li]; exact h
 
 theorem propagateTrailLoop_lkey (bound : Nat) (ignore : Option Ref) : ∀ (s : Solver) (i : Nat),
-    LKey (propagateTrailLoop bound ignore s i).1 = LKey s := by
+    LKey (propagateTrailLoopG bound ignore s i).1 = LKey s := by
   intro s i
-  fun_induction propagateTrailLoop bound ignore s i with
+  fun_induction propagateTrailLoopG bound ignore s i with
   | case1 s i hi lit s' res hpl hs => rw [← propagateLiteral_li s ignore false lit, hpl]
   | case2 s i hi lit s' res hpl hs ih => rw [ih, ← propagateLiteral_li s ignore false lit, hpl]
   | case3 => rfl
 
 theorem probingPropagate_lkey (s : Solver) (ignore : Option Ref) (flush : Bool) :
-    LKey (s.probingPropagate ignore flush).1 = LKey s := by
-  unfold probingPropagate
+    LKey (s.probingPropagateG ignore flush).1 = LKey s := by
+  unfold probingPropagateG
   dsimp only
   have h := propagateTrailLoop_lkey s.vars.toNat ignore { s with ticks := 0 } s.propagate
-  generalize propagateTrailLoop s.vars.toNat ignore { s with ticks := 0 } s.propagate = R at h ⊢
+  generalize propagateTrailLoopG s.vars.toNat ignore { s with ticks := 0 } s.propagate = R at h ⊢
   obtain ⟨u, c, i⟩ := R
   dsimp only
   rw [updateConflictsAndTrail_li]; exact h
@@ -553,13 +553,13 @@ namespace Solver
 def Flagged (t : Solver) : Prop := t.overflowed = true ∨ t.outOfResources = true ∨ t.notPorted = true
 
 theorem searchProp_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (h : SearchInv Φ s) :
-    IMono s s.searchPropagate.1 ∧
-    (s.searchPropagate.2 = none → SearchInv Φ s.searchPropagate.1 ∧
-      s.searchPropagate.1.propagate = s.searchPropagate.1.trailL.length) ∧
-    (∀ c, s.searchPropagate.2 = some c → AStepPre Φ s.searchPropagate.1 c ∧
-      (s.searchPropagate.1.inconsistent = true → ¬ ∃ β, Φ β) ∧
-      ImportOK s.searchPropagate.1 ∧ MarksClean s.searchPropagate.1 ∧ LLOK s.searchPropagate.1 ∧
-      ActInv s.searchPropagate.1 ∧ XInv s.searchPropagate.1) := by
+    IMono s s.searchPropagateG.1 ∧
+    (s.searchPropagateG.2 = none → SearchInv Φ s.searchPropagateG.1 ∧
+      s.searchPropagateG.1.propagate = s.searchPropagateG.1.trailL.length) ∧
+    (∀ c, s.searchPropagateG.2 = some c → AStepPre Φ s.searchPropagateG.1 c ∧
+      (s.searchPropagateG.1.inconsistent = true → ¬ ∃ β, Φ β) ∧
+      ImportOK s.searchPropagateG.1 ∧ MarksClean s.searchPropagateG.1 ∧ LLOK s.searchPropagateG.1 ∧
+      ActInv s.searchPropagateG.1 ∧ XInv s.searchPropagateG.1) := by
   have sp := searchPropagate_spec h.inv h.invS
   have hli := searchPropagate_li s
   have hib := searchPropagate_importBits h.inv h.invS
@@ -571,7 +571,7 @@ theorem searchProp_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (h : SearchI
   have hlvs := searchPropagate_levels h.inv h.invS
   have hshv := searchPropagate_shrinkable h.inv h.invS
   have hanv := searchPropagate_analyzed h.inv h.invS
-  generalize s.searchPropagate = R at sp q1 q2 q3 q4 q5 q6 hib hex hxt hx1 hx2 hx3 nf1 nf2 nf3 hli hlvs hshv hanv ⊢
+  generalize s.searchPropagateG = R at sp q1 q2 q3 q4 q5 q6 hib hex hxt hx1 hx2 hx3 nf1 nf2 nf3 hli hlvs hshv hanv ⊢
   obtain ⟨t, res⟩ := R
   dsimp only at sp q1 q2 q3 q4 q5 q6 hib hex hxt hx1 hx2 hx3 nf1 nf2 nf3 hli hlvs hshv hanv ⊢
   have hX : XInv t := h.x.of_dbrel sp.db hli
@@ -602,7 +602,7 @@ theorem analyze_cons (s : Solver) (c : CRef) (h : (s.analyzeP c).1 = 0) : s.inco
   · rw [ite_eq_left hs] at h; simp at h
 
 theorem searchProp_incons {Φ : (Nat → Bool) → Prop} {s : Solver} (h : SearchInv Φ s)
-    (hn : s.searchPropagate.2 = none) : s.searchPropagate.1.inconsistent = s.inconsistent := by
+    (hn : s.searchPropagateG.2 = none) : s.searchPropagateG.1.inconsistent = s.inconsistent := by
   obtain ⟨_, _, _, _, q5, _⟩ := searchPropagate_side h.inv h.invS
   exact q5 hn
 
@@ -840,11 +840,11 @@ theorem updateConflictsAndTrail_level (s : Solver) (c : Option CRef) (f cc : Boo
   · split <;> rfl
 
 /-- After a conflict-free search propagation at the root level the trail is flushed. -/
-theorem searchPropagate_unflushed (s : Solver) (hn : s.searchPropagate.2 = none)
-    (hl : s.searchPropagate.1.level = 0) : s.searchPropagate.1.asg.unflushed = 0 := by
-  unfold searchPropagate at *
+theorem searchPropagate_unflushed (s : Solver) (hn : s.searchPropagateG.2 = none)
+    (hl : s.searchPropagateG.1.level = 0) : s.searchPropagateG.1.asg.unflushed = 0 := by
+  unfold searchPropagateG at *
   dsimp only at *
-  generalize searchPropagateLoop _ _ _ = R at hn hl ⊢
+  generalize searchPropagateLoopG _ _ _ = R at hn hl ⊢
   obtain ⟨u, c, i⟩ := R
   dsimp only at hn hl ⊢
   subst hn
@@ -864,11 +864,11 @@ theorem trail_nil_of_unflushed {Φ : (Nat → Bool) → Prop} {s : Solver} (hs :
   rw [this] at hc
   exact List.eq_nil_of_length_eq_zero hc
 
-theorem probingPropagate_unflushed (s : Solver) (ig : Option Ref) (hn : (s.probingPropagate ig true).2 = none)
-    (hl : (s.probingPropagate ig true).1.level = 0) : (s.probingPropagate ig true).1.asg.unflushed = 0 := by
-  unfold probingPropagate at *
+theorem probingPropagate_unflushed (s : Solver) (ig : Option Ref) (hn : (s.probingPropagateG ig true).2 = none)
+    (hl : (s.probingPropagateG ig true).1.level = 0) : (s.probingPropagateG ig true).1.asg.unflushed = 0 := by
+  unfold probingPropagateG at *
   dsimp only at *
-  generalize propagateTrailLoop _ _ _ _ = R at hn hl ⊢
+  generalize propagateTrailLoopG _ _ _ _ = R at hn hl ⊢
   obtain ⟨u, c, i⟩ := R
   dsimp only at hn hl ⊢
   subst hn
@@ -877,23 +877,23 @@ theorem probingPropagate_unflushed (s : Solver) (ig : Option Ref) (hn : (s.probi
 
 /-- `kissat_backtrack_propagate_and_flush_trail` flushes the trail (unless it flags a conflict). -/
 theorem bpft_unflushed (s : Solver) (hu : s.level = 0 → s.asg.unflushed = 0) :
-    s.backtrackPropagateAndFlushTrail.notPorted = true ∨
-    (s.backtrackPropagateAndFlushTrail.level = 0 → s.backtrackPropagateAndFlushTrail.asg.unflushed = 0) := by
-  unfold backtrackPropagateAndFlushTrail
+    s.backtrackPropagateAndFlushTrailG.notPorted = true ∨
+    (s.backtrackPropagateAndFlushTrailG.level = 0 → s.backtrackPropagateAndFlushTrailG.asg.unflushed = 0) := by
+  unfold backtrackPropagateAndFlushTrailG
   split
   · dsimp only
     split
     · rename_i hp
-      by_cases hc : ((s.backtrackInConsistentState 0).probingPropagate none true).2.isSome = true
+      by_cases hc : ((s.backtrackInConsistentState 0).probingPropagateG none true).2.isSome = true
       · exact Or.inl (by rw [ite_eq_left hc])
       · rw [ite_eq_right hc]
-        have hn : ((s.backtrackInConsistentState 0).probingPropagate none true).2 = none := by
+        have hn : ((s.backtrackInConsistentState 0).probingPropagateG none true).2 = none := by
           simpa using hc
         exact Or.inr (probingPropagate_unflushed _ none hn)
-    · by_cases hc : (s.backtrackInConsistentState 0).searchPropagate.2.isSome = true
+    · by_cases hc : (s.backtrackInConsistentState 0).searchPropagateG.2.isSome = true
       · exact Or.inl (by rw [ite_eq_left hc])
       · rw [ite_eq_right hc]
-        have hn : (s.backtrackInConsistentState 0).searchPropagate.2 = none := by simpa using hc
+        have hn : (s.backtrackInConsistentState 0).searchPropagateG.2 = none := by simpa using hc
         exact Or.inr (searchPropagate_unflushed _ hn)
   · exact Or.inr hu
 
@@ -1091,7 +1091,7 @@ theorem StepOut.trans_left {Φ : (Nat → Bool) → Prop} {s t : Solver} {r : Op
 
 /-- A search step with a propagation conflict: the analysis. -/
 theorem stepSome_spec {Φ : (Nat → Bool) → Prop} {s t : Solver} {c : CRef} (h : SearchInv Φ s)
-    (hp : s.searchPropagate = (t, some c)) :
+    (hp : s.searchPropagateG = (t, some c)) :
     StepOut Φ s (if ((t.analyzeP c).fst != 0) = true then (some (t.analyzeP c).fst, (t.analyzeP c).snd)
       else (none, (t.analyzeP c).snd)) := by
   obtain ⟨m, _, hc⟩ := searchProp_spec h
@@ -1112,7 +1112,7 @@ theorem stepSome_spec {Φ : (Nat → Bool) → Prop} {s t : Solver} {c : CRef} (
 
 /-- A search step without a propagation conflict. -/
 theorem stepNone_spec {Φ : (Nat → Bool) → Prop} {I : Solver → Prop} {P : Procedures I} (hP : ProcsOK Φ P)
-    {s t : Solver} (h : SearchInv Φ s) (hi : s.inconsistent = false) (hp : s.searchPropagate = (t, none))
+    {s t : Solver} (h : SearchInv Φ s) (hi : s.inconsistent = false) (hp : s.searchPropagateG = (t, none))
     (ht : I t) : StepOut Φ s (searchStepNone P t ht) := by
   obtain ⟨m, hn, _⟩ := searchProp_spec h
   have huf := searchPropagate_unflushed s
@@ -1172,14 +1172,14 @@ theorem uct_c01 (x : Solver) (c : Option CRef) (f cc : Bool) :
 /-- Probing propagation (no ignored clause, flushing) agrees with search propagation up to
   statistics. -/
 theorem probingPropagate_sf (s : Solver) :
-    (s.probingPropagate none true).2 = s.searchPropagate.2 ∧
-    SFr (s.probingPropagate none true).1 s.searchPropagate.1 ∧
-    (s.probingPropagate none true).1.conflictLit0 = s.searchPropagate.1.conflictLit0 ∧
-    (s.probingPropagate none true).1.conflictLit1 = s.searchPropagate.1.conflictLit1 := by
-  unfold probingPropagate searchPropagate
+    (s.probingPropagateG none true).2 = s.searchPropagateG.2 ∧
+    SFr (s.probingPropagateG none true).1 s.searchPropagateG.1 ∧
+    (s.probingPropagateG none true).1.conflictLit0 = s.searchPropagateG.1.conflictLit0 ∧
+    (s.probingPropagateG none true).1.conflictLit1 = s.searchPropagateG.1.conflictLit1 := by
+  unfold probingPropagateG searchPropagateG
   dsimp only
-  rw [propagateTrailLoop_none]
-  generalize searchPropagateLoop s.vars.toNat { s with ticks := 0 } s.propagate = R
+  rw [propagateTrailLoopG_none]
+  generalize searchPropagateLoopG s.vars.toNat { s with ticks := 0 } s.propagate = R
   obtain ⟨t, c, i⟩ := R
   dsimp only
   have hr : ∀ (b : Bool) (u : Solver), SFr u (if b then { u with randec := u.randec - 1 } else u) := by
@@ -1227,14 +1227,14 @@ theorem SFr.astepPre {Φ : (Nat → Bool) → Prop} {s t : Solver} {c : CRef} (h
   · rw [invSAt_congr hS.asg hS.frameTrail]; exact hPinv d ((hS.inDB d).mp hd)
 
 theorem probingProp_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (h : SearchInv Φ s) :
-    IMono s (s.probingPropagate none true).1 ∧
-    ((s.probingPropagate none true).2 = none → SearchInv Φ (s.probingPropagate none true).1 ∧
-      (s.probingPropagate none true).1.propagate = (s.probingPropagate none true).1.trailL.length) ∧
-    (∀ c, (s.probingPropagate none true).2 = some c → AStepPre Φ (s.probingPropagate none true).1 c ∧
-      ((s.probingPropagate none true).1.inconsistent = true → ¬ ∃ β, Φ β) ∧
-      ImportOK (s.probingPropagate none true).1 ∧
-      MarksClean (s.probingPropagate none true).1 ∧ LLOK (s.probingPropagate none true).1 ∧
-      ActInv (s.probingPropagate none true).1 ∧ XInv (s.probingPropagate none true).1) := by
+    IMono s (s.probingPropagateG none true).1 ∧
+    ((s.probingPropagateG none true).2 = none → SearchInv Φ (s.probingPropagateG none true).1 ∧
+      (s.probingPropagateG none true).1.propagate = (s.probingPropagateG none true).1.trailL.length) ∧
+    (∀ c, (s.probingPropagateG none true).2 = some c → AStepPre Φ (s.probingPropagateG none true).1 c ∧
+      ((s.probingPropagateG none true).1.inconsistent = true → ¬ ∃ β, Φ β) ∧
+      ImportOK (s.probingPropagateG none true).1 ∧
+      MarksClean (s.probingPropagateG none true).1 ∧ LLOK (s.probingPropagateG none true).1 ∧
+      ActInv (s.probingPropagateG none true).1 ∧ XInv (s.probingPropagateG none true).1) := by
   obtain ⟨e1, e2, e3, e4⟩ := probingPropagate_sf s
   obtain ⟨m, hn, hc⟩ := searchProp_spec h
   rw [e1]

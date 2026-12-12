@@ -794,18 +794,6 @@ theorem sort_np (s : Solver) (v : Vivifier) : (s.sortVivificationCandidates v).1
   unfold sortVivificationCandidates
   split <;> rfl
 
-/-- The setup of a vivification round: the large watches are flushed, the candidates scheduled
-  and sorted, and the large clauses watched again. -/
-def roundSetup (s : Solver) (v : Vivifier) : Solver × Vivifier :=
-  let s := s.flushLargeWatches
-  let (s, v) := s.scheduleVivificationCandidates v
-  let (s, v) := if s.options.vivifysort != 0 then
-      if v.tier != 0 || s.stats.clauses_irredundant / 10 ≤ s.stats.clauses_redundant then
-        s.sortVivificationCandidates v
-      else (s, v)
-    else (s, v)
-  (s.watchLargeClauses, v)
-
 theorem SchedI.sort {Φ : (Nat → Bool) → Prop} {S : Solver} {R0 : List Ref} {s : Solver} {v : Vivifier}
     (h : SchedI Φ S R0 s v.schedule) :
     SchedI Φ S R0 (s.sortVivificationCandidates v).1 (s.sortVivificationCandidates v).2.schedule := by

@@ -315,7 +315,11 @@ theorem Stage.bodyPre {base s : Solver} {P : List (Literal Nat)} (hst : Stage No
   intro _ _ _ _
   obtain ⟨-, hv, -, -, -, -⟩ := hP.eqs
   have ha : ActInv s := hP.act hb.search.act
-  refine ⟨⟨⟨ha.dec.ql, ha.core.bound⟩, by rw [hv]; have := hs.vars_le; omega, ha.core.fsize⟩, fun x hx => ?_⟩
+  refine ⟨⟨⟨ha.dec.ql, ha.core.bound⟩, by rw [hv]; have := hs.vars_le; omega, ha.core.fsize⟩, fun x hx => ?_,
+    fun ha' hc h1 _ => ?_⟩
+  rotate_left
+  · rw [activateLiterals_eqP] at h1 ⊢
+    exact activated_unit_pre hb hs.as hP (implied_noModel _) h1
   have hx' : x ∈ s.clause.view := by
     rw [← U32Vec.toList_eq_view]; unfold U32Vec.toList; exact Array.mem_toList_iff.mpr hx
   obtain ⟨l, hl, rfl⟩ := hP.buf x hx'

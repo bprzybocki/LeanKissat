@@ -67,12 +67,12 @@ theorem fastBinaryAssign_sk (s : Solver) (p : Bool) (k : UInt32) (l o : Lit) :
 theorem assignReference_sk (s : Solver) (l : Lit) (r : Ref) : SKey (s.assignReference l r) = SKey s := by
   unfold assignReference; exact assign_sk _ _ _ _ _ _
 
-theorem searchPropagate_skx (s : Solver) : SKey s.searchPropagate.1 = SKey s := PKey.sk (searchPropagate_pk s)
+theorem searchPropagate_skx (s : Solver) : SKey s.searchPropagateG.1 = SKey s := PKey.sk (searchPropagate_pk s)
 
 theorem probingPropagate_skx (s : Solver) (ig : Option Ref) (f : Bool) :
-    SKey (s.probingPropagate ig f).1 = SKey s := PKey.sk (probingPropagate_pk s ig f)
+    SKey (s.probingPropagateG ig f).1 = SKey s := PKey.sk (probingPropagate_pk s ig f)
 
-theorem bpft_sk (s : Solver) : SKey s.backtrackPropagateAndFlushTrail = SKey s := congrArg Prod.fst (bpft_tk s)
+theorem bpft_sk (s : Solver) : SKey s.backtrackPropagateAndFlushTrailG = SKey s := congrArg Prod.fst (bpft_tk s)
 
 theorem flushLargeConnected_sk (s : Solver) : SKey s.flushLargeConnected = SKey s :=
   congrArg Prod.fst (flushLargeConnected_tk s)
@@ -247,8 +247,8 @@ theorem resumeWatchingAfterElim_sk (s : Solver) : SKey s.resumeWatchingAfterElim
   unfold resumeWatchingAfterElim
   exact sk_foldl_array _ resumeWatchStep_sk _ _
 
-theorem resumeSparseModeElim_sk (s : Solver) : SKey s.resumeSparseModeElim = SKey s := by
-  unfold resumeSparseModeElim
+theorem resumeSparseModeElim_sk (s : Solver) : SKey s.resumeSparseModeElimG = SKey s := by
+  unfold resumeSparseModeElimG
   split
   · rfl
   dsimp only
@@ -1050,7 +1050,7 @@ theorem eliminateVariables_sk (s : Solver) : SKey s.eliminateVariablesG = SKey s
 theorem eliminateCore_sk (s : Solver) : SKey s.eliminateCoreG = SKey s := by
   unfold eliminateCoreG
   have h1 := bpft_sk s
-  generalize s.backtrackPropagateAndFlushTrail = t at h1 ⊢
+  generalize s.backtrackPropagateAndFlushTrailG = t at h1 ⊢
   dsimp only
   split
   · exact h1

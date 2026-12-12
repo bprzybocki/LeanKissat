@@ -1,5 +1,6 @@
 import LeanKissat.Proofs.ElimSpec
 import LeanKissat.Proofs.ElimGEq
+import LeanKissat.Proofs.BpftCert
 
 /-!
 # The hooks of elimination (B34)
@@ -567,23 +568,51 @@ theorem elimDense_start {Φ : (Nat → Bool) → Prop} {E : Solver} (hS : Search
   have hsub : d.options.subsumeocclim < MAX_SIZE_T := by rw [hdE]; exact hO.subsumeocclim
   exact ⟨Φ, E, d, hocc, hsub, hdc, hRI⟩
 
+theorem elimBpre (s : Solver) (h : PE s) : BpftPre s := by
+  obtain ⟨Φ, hS, -⟩ := h
+  exact bpftPre_of hS
+
+theorem elimCore_preG (s : Solver) (h : PE s) (hn : ¬ s.backtrackPropagateAndFlushTrailG.notPorted = true) :
+    RE { s.backtrackPropagateAndFlushTrailG.flushLargeWatches with watching := false } := by
+  obtain ⟨Φ, hT1, hc1, hp1, hu1⟩ := h
+  obtain ⟨-, b2⟩ := bpft_spec hT1 hp1
+  have bu := bpft_unflushed s hu1
+  have bc := bpft_consistent hT1 hc1
+  generalize s.backtrackPropagateAndFlushTrailG = b at b2 bu bc hn ⊢
+  rcases b2 with h | ⟨bS, -, bp, bl⟩
+  · exact absurd h hn
+  rcases bu with h | bu
+  · exact absurd h hn
+  have hbc : b.inconsistent = false := by
+    rcases bc with h | h
+    · exact absurd h hn
+    · exact h
+  exact elimDense_start bS bl bp (bu bl) hbc
+
+/-- The certificate of resuming sparse mode after the elimination rounds. -/
+theorem resumeElimPre_of_RE {t : Solver} (hd : RE t) : ResumeElimPre t.eliminateVariablesG := by
+  obtain ⟨Φ, S0, s0, hocc, hsub, hdc, hRI⟩ := hd
+  have R := eliminateVariables_spec hocc hsub t hdc hRI
+  generalize t.eliminateVariablesG = u at R
+  intro htc
+  have D := R.di htc
+  have hB := R.bin htc
+  have hv : u.vars.toNat < 2 ^ 30 := D.shd.inv.ws.varsBound
+  unfold resumeElimState
+  rw [flushLargeConnected_allBin u hB hv]
+  obtain ⟨hS, -⟩ := resume_inv D (R.prop htc) hB (R.clean htc) (resume_rk D hB)
+  exact propPre_of_sinv hS.inv hS.invS
+
 theorem elimHooks : ElimHooks KD CF LC AFw DF AFw WW VE LE RE PE PE where
   round := roundHooks
+  bpre := elimBpre
   core s h hn := by
-    obtain ⟨Φ, hT1, hc1, hp1, hu1⟩ := h
-    obtain ⟨-, b2⟩ := bpft_spec hT1 hp1
-    have bu := bpft_unflushed s hu1
-    have bc := bpft_consistent hT1 hc1
-    generalize s.backtrackPropagateAndFlushTrail = b at b2 bu bc hn ⊢
-    rcases b2 with h | ⟨bS, -, bp, bl⟩
-    · exact absurd h hn
-    rcases bu with h | bu
-    · exact absurd h hn
-    have hbc : b.inconsistent = false := by
-      rcases bc with h | h
-      · exact absurd h hn
-      · exact h
-    exact elimDense_start bS bl bp (bu bl) hbc
+    rw [backtrackPropagateAndFlushTrail_eqG] at hn ⊢
+    exact elimCore_preG s h hn
+  resume s h hn := by
+    rw [eliminateVariables_eqG]
+    simp only [backtrackPropagateAndFlushTrail_eqG]
+    exact resumeElimPre_of_RE (elimCore_preG s h (by rwa [backtrackPropagateAndFlushTrail_eqG] at hn))
   elim s h _ := by
     obtain ⟨Φ, hS, hc, hp, hu0⟩ := h
     have hS1 : SFr (INC! s eliminations) s := by sf_rfl

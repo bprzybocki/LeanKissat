@@ -400,31 +400,46 @@ termination_by n - i
   result `r` (`previous` failed probes before the round): the flush of the satisfied candidates,
   the backtrack to the root, and the learned units with their propagation. Returns the solver, the
   remaining candidates and whether the propagation of the units failed. -/
-def backboneRoundEnd (previous : Nat) (r : BBRound) : Solver × Array Lit × Bool :=
-  let (s, cands) := if r.inconsistent == INVALID_LIT then flushBackboneCandidates r.s r.cands
-    else (r.s, r.cands)
-  let s := if s.asg.trail.size != 0 then s.backboneBacktrack 0 0 else s
-  let failed := r.failed
-  let units := r.units
-  let (stop, s) :=
-    if r.inconsistent == INVALID_LIT && previous < failed then
-      let s := learnBackboneUnits units s previous failed
-      let (s, c) := s.probingPropagate none true
-      (c.isSome, s)
-    else (false, s)
-  (s, cands, stop)
+def bbFlush (r : BBRound) : Solver × Array Lit :=
+  if r.inconsistent == INVALID_LIT then flushBackboneCandidates r.s r.cands else (r.s, r.cands)
+
+/-- The backtrack to the root at the end of a backbone round (backbone.c). -/
+def bbEndBt (s : Solver) : Solver := if s.asg.trail.size != 0 then s.backboneBacktrack 0 0 else s
+
+/-- The certificate of the end of a backbone round (erased): the propagation of the learned units
+  stays within the trail capacity. -/
+abbrev BBEndPre (previous : Nat) (r : BBRound) : Prop :=
+  r.inconsistent = INVALID_LIT → previous < r.failed →
+    PropPre none (learnBackboneUnits r.units (bbEndBt (bbFlush r).1) previous r.failed)
+
+def backboneRoundEnd (previous : Nat) (r : BBRound) (h : BBEndPre previous r) : Solver × Array Lit × Bool :=
+  let fc := bbFlush r
+  let s := bbEndBt fc.1
+  if hc : r.inconsistent == INVALID_LIT && previous < r.failed then
+    let s := learnBackboneUnits r.units s previous r.failed
+    let p := s.probingPropagate none true (by exact h (by simp_all) (by simp_all))
+    (p.1, fc.2, p.2.isSome)
+  else (s, fc.2, false)
 
 /-- The invariant `K s cands failed units` at the start of the backbone rounds (erased): it gives
   `BinOK` and is kept by a round that continues. -/
 structure BBHooks (K : Solver → Array Lit → Nat → Array Lit → Prop) : Prop where
   bin : ∀ {s c f u}, K s c f u → BinOK s
-  round : ∀ s c f u tl (hb : BinOK s), K s c f u →
-    (backboneCandLoop c tl 0 #[] f u s hb).s.notPorted = false →
-    (backboneRoundEnd f (backboneCandLoop c tl 0 #[] f u s hb)).2.2 = false →
+  endPre : ∀ s c f u tl (hb : BinOK s), K s c f u →
+    (backboneCandLoop c tl 0 #[] f u s hb).s.notPorted = false → BBEndPre f (backboneCandLoop c tl 0 #[] f u s hb)
+  round : ∀ s c f u tl (hb : BinOK s) (hk : K s c f u) (hn : (backboneCandLoop c tl 0 #[] f u s hb).s.notPorted = false),
+    (backboneRoundEnd f (backboneCandLoop c tl 0 #[] f u s hb) (endPre s c f u tl hb hk hn)).2.2 = false →
     (backboneCandLoop c tl 0 #[] f u s hb).inconsistent = INVALID_LIT →
-    K (backboneRoundEnd f (backboneCandLoop c tl 0 #[] f u s hb)).1
-      (backboneRoundEnd f (backboneCandLoop c tl 0 #[] f u s hb)).2.1
+    K (backboneRoundEnd f (backboneCandLoop c tl 0 #[] f u s hb) (endPre s c f u tl hb hk hn)).1
+      (backboneRoundEnd f (backboneCandLoop c tl 0 #[] f u s hb) (endPre s c f u tl hb hk hn)).2.1
       (backboneCandLoop c tl 0 #[] f u s hb).failed (backboneCandLoop c tl 0 #[] f u s hb).units
+  failed : ∀ s c f u tl (hb : BinOK s) (hk : K s c f u) (hn : (backboneCandLoop c tl 0 #[] f u s hb).s.notPorted = false),
+    (backboneRoundEnd f (backboneCandLoop c tl 0 #[] f u s hb) (endPre s c f u tl hb hk hn)).2.2 = false →
+    (backboneCandLoop c tl 0 #[] f u s hb).inconsistent ≠ INVALID_LIT →
+    (backboneRoundEnd f (backboneCandLoop c tl 0 #[] f u s hb) (endPre s c f u tl hb hk hn)).1.notPorted = false →
+    (backboneRoundEnd f (backboneCandLoop c tl 0 #[] f u s hb) (endPre s c f u tl hb hk hn)).1.inconsistent = false →
+    PropPre none ((backboneRoundEnd f (backboneCandLoop c tl 0 #[] f u s hb) (endPre s c f u tl hb hk hn)).1.learnedUnit
+      (backboneCandLoop c tl 0 #[] f u s hb).inconsistent)
 
 /-- The rounds of `compute_backbone` (backbone.c). Returns the solver, the remaining candidates and
   the literal of a failed forced assignment (or `INVALID_LIT`). -/
@@ -440,7 +455,7 @@ def backboneRounds {K : Solver → Array Lit → Nat → Array Lit → Prop} (hK
     let r := backboneCandLoop cands ticksLimit 0 #[] failed units s (hK.bin h)
     -- after a failed check the computation stops (the search ends with `unknown`)
     if hn : r.s.notPorted then (r.s, r.cands, INVALID_LIT) else
-    let e := backboneRoundEnd previous r
+    let e := backboneRoundEnd previous r (hK.endPre s cands failed units ticksLimit (hK.bin h) h (by simpa using hn))
     -- backbone_implied: METRIC
     if hs : e.2.2 then (e.1, e.2.1, INVALID_LIT)
     else if hi : r.inconsistent != INVALID_LIT then (e.1, e.2.1, r.inconsistent)
@@ -448,6 +463,38 @@ def backboneRounds {K : Solver → Array Lit → Nat → Array Lit → Prop} (hK
     else backboneRounds hK ticksLimit roundLimit (round + 1) e.2.1 r.failed r.units e.1
       (hK.round s cands failed units ticksLimit (hK.bin h) h (by simpa using hn) (by simpa using hs)
         (by simpa using hi))
+termination_by roundLimit - round
+
+theorem backboneRounds_failed {K : Solver → Array Lit → Nat → Array Lit → Prop} (hK : BBHooks K)
+    (ticksLimit : UInt64) (roundLimit : Nat) (round : Nat) (cands : Array Lit)
+    (failed : Nat) (units : Array Lit) (s : Solver) (h : K s cands failed units) :
+    (backboneRounds hK ticksLimit roundLimit round cands failed units s h).1.notPorted = false →
+    (backboneRounds hK ticksLimit roundLimit round cands failed units s h).2.2 ≠ INVALID_LIT →
+    (backboneRounds hK ticksLimit roundLimit round cands failed units s h).1.inconsistent = false →
+    PropPre none ((backboneRounds hK ticksLimit roundLimit round cands failed units s h).1.learnedUnit
+      (backboneRounds hK ticksLimit roundLimit round cands failed units s h).2.2) := by
+  rw [backboneRounds]
+  split
+  · intro _ e; exact absurd rfl e
+  split
+  · intro _ e; exact absurd rfl e
+  split
+  · intro _ e; exact absurd rfl e
+  dsimp only
+  split
+  · intro _ e; exact absurd rfl e
+  rename_i hn
+  split
+  · intro _ e; exact absurd rfl e
+  rename_i hs
+  split
+  · rename_i hi
+    intro h1 _ h3
+    exact hK.failed s cands failed units ticksLimit (hK.bin h) h (by simpa using hn) (by simpa using hs)
+      (by simpa using hi) h1 h3
+  split
+  · intro _ e; exact absurd rfl e
+  · exact backboneRounds_failed hK ticksLimit roundLimit (round + 1) _ _ _ _ _
 termination_by roundLimit - round
 
 /-- The invariant at the start of `compute_backbone`. -/
@@ -461,13 +508,18 @@ def computeBackbone {K : Solver → Array Lit → Nat → Array Lit → Prop} (h
   let ticksLimit := s.effortLimit s.stats.backbone_ticks s.options.backboneeffort
   let roundLimit := min (s.options.backbonerounds * s.stats.backbone_computations.toNat)
     s.options.backbonemaxrounds
-  let (s, cands, inconsistent) := backboneRounds hK ticksLimit roundLimit 0 cands 0 #[] s h
-  if s.notPorted then s else
-  let s :=
-    if inconsistent != INVALID_LIT && !s.inconsistent then
-      (s.learnedUnit inconsistent).probingPropagate none true |>.1
-    else s
-  if s.inconsistent then s else s.keepBackboneCandidates cands
+  match hR : backboneRounds hK ticksLimit roundLimit 0 cands 0 #[] s h with
+  | (t, rest, inconsistent) =>
+  if hn : t.notPorted then t else
+  let t' :=
+    if hc : inconsistent != INVALID_LIT && !t.inconsistent then
+      (t.learnedUnit inconsistent).probingPropagate none true (by
+        have hf := backboneRounds_failed hK ticksLimit roundLimit 0 cands 0 #[] s h
+        rw [hR] at hf
+        have hc' := Bool.and_eq_true_iff.mp hc
+        exact hf (Bool.eq_false_iff.mpr hn) (bne_iff_ne.mp hc'.1) (by simpa using hc'.2)) |>.1
+    else t
+  if t'.inconsistent then t' else t'.keepBackboneCandidates rest
 
 /-- Port of `kissat_binary_clauses_backbone` (backbone.c). -/
 def binaryClausesBackbone {K : Solver → Array Lit → Nat → Array Lit → Prop} (hK : BBHooks K) (s : Solver)
@@ -782,15 +834,28 @@ def transitiveReduceTicks (s : Solver) (src : Lit) : Solver :=
   ADD! s probing_ticks srcTicks
   -- ticks: STATISTIC; transitive_probes: METRIC
 
-/-- Port of `transitive_reduce` (transitive.c). Returns the solver and whether it succeeded. -/
-def transitiveReduce (s : Solver) (src : Lit) (limit : UInt64) (h : BinOK s) : Solver × Bool :=
+/-- The loop of `transitive_reduce` (transitive.c) after the start ticks. -/
+def trLoop (s : Solver) (src : Lit) (limit : UInt64) (h : BinOK s) : TReduce :=
   let s := transitiveReduceTicks s src
-  let r := transitiveSrcLoop src limit (s.watchesOf src).size 0 0 s ((BinOK.of_frame (t := s) h ⟨rfl, rfl, rfl⟩).tbin src)
-  let s := r.s
-  let s := if r.reduced != 0 then s.modifyWatches src dropIllegalWatches else s
-  if r.failed then
+  transitiveSrcLoop src limit (s.watchesOf src).size 0 0 s ((BinOK.of_frame (t := s) h ⟨rfl, rfl, rfl⟩).tbin src)
+
+/-- The compaction of the watches of `src` after the loop of `transitive_reduce` (transitive.c). -/
+def trDrop (r : TReduce) (src : Lit) : Solver :=
+  if r.reduced != 0 then r.s.modifyWatches src dropIllegalWatches else r.s
+
+/-- The certificate of `transitive_reduce` (erased): the propagation of a failed literal stays
+  within the trail capacity. -/
+abbrev TRPre (s : Solver) (src : Lit) (limit : UInt64) (h : BinOK s) : Prop :=
+  (trLoop s src limit h).failed = true → PropPre none ((trDrop (trLoop s src limit h) src).learnedUnit src)
+
+/-- Port of `transitive_reduce` (transitive.c). Returns the solver and whether it succeeded. -/
+def transitiveReduce (s : Solver) (src : Lit) (limit : UInt64) (h : BinOK s) (h2 : TRPre s src limit h) :
+    Solver × Bool :=
+  let r := trLoop s src limit h
+  let s := trDrop r src
+  if hf : r.failed then
     -- transitive_units: METRIC
-    let s := (s.learnedUnit src).probingPropagate none true |>.1
+    let s := (s.learnedUnit src).probingPropagate none true (h2 hf) |>.1
     (s, true)
   else (s, r.reduced != 0)
 
@@ -835,10 +900,12 @@ structure TRHooks (K : Solver → Prop) (KS : UInt32 → Solver → Prop) : Prop
   flag : ∀ s idx, K s → K (s.setVarFlag idx VarFlags.transitive false)
   start : ∀ s idx, K s → s.isActive idx = true → KS idx s
   bin : ∀ idx s, KS idx s → BinOK s
-  step : ∀ idx sign s limit (hb : BinOK s), KS idx s → sign < 2 →
-    s.value (2 * idx + UInt32.ofNat sign) = 0 →
-    (s.transitiveReduce (2 * idx + UInt32.ofNat sign) limit hb).1.inconsistent = false →
-    KS idx (s.transitiveReduce (2 * idx + UInt32.ofNat sign) limit hb).1
+  pre : ∀ idx sign s limit (hb : BinOK s), KS idx s → sign < 2 →
+    s.value (2 * idx + UInt32.ofNat sign) = 0 → TRPre s (2 * idx + UInt32.ofNat sign) limit hb
+  step : ∀ idx sign s limit (hb : BinOK s) (hk : KS idx s) (hs : sign < 2)
+    (hv : s.value (2 * idx + UInt32.ofNat sign) = 0),
+    (s.transitiveReduce (2 * idx + UInt32.ofNat sign) limit hb (pre idx sign s limit hb hk hs hv)).1.inconsistent = false →
+    KS idx (s.transitiveReduce (2 * idx + UInt32.ofNat sign) limit hb (pre idx sign s limit hb hk hs hv)).1
   back : ∀ idx s, KS idx s → K s
 
 /-- Both signs of `idx` in the probing loop of `kissat_transitive_reduction` (transitive.c);
@@ -849,7 +916,8 @@ def transitiveProbeLoop.transitiveSign {K : Solver → Prop} {KS : UInt32 → So
     let lit := 2 * idx + UInt32.ofNat sign
     if hv : s.value lit != 0 then transitiveProbeLoop.transitiveSign hT limit idx (sign + 1) s h
     else
-      let s' := (s.transitiveReduce lit limit (hT.bin idx s h)).1
+      let s' := (s.transitiveReduce lit limit (hT.bin idx s h)
+        (hT.pre idx sign s limit (hT.bin idx s h) h hs (by simpa using hv))).1
       if hc : s'.inconsistent || s'.stats.transitive_ticks > limit || s'.terminationFlagged then (s', true)
       else transitiveProbeLoop.transitiveSign hT limit idx (sign + 1) s'
         (hT.step idx sign s limit _ h hs (by simpa using hv) (Bool.or3_left hc))
@@ -924,15 +992,36 @@ def trStep {K : Solver → Prop} {KS : UInt32 → Solver → Prop} (hT : TRHooks
     (h : s.notPorted = false → s.inconsistent = false → K s.prioritizeBinaries) : Solver :=
   if hn : s.notPorted then s else transitiveReduction hT s (h (by simpa using hn))
 
+/-- `backtrackPropagateAndFlushTrail` unless stopped (`unlessNP`). -/
+def bpftStep (s : Solver) (h : s.notPorted = false → BpftPre s) : Solver :=
+  if hn : s.notPorted then s else s.backtrackPropagateAndFlushTrail (h (by simpa using hn))
+
+/-- `substitute false` unless stopped (`unlessNP`). -/
+def substStep {Ks Kr Ke : Solver → Prop} (hk : SubstHooks Ks Kr Ke) (s : Solver) (h : s.notPorted = false → Ks s) :
+    Solver :=
+  if hn : s.notPorted then s else substitute hk false s (h (by simpa using hn))
+
+/-- `vivify` unless stopped (`unlessNP`). -/
+def vivStep {Kv : Solver → Prop} {Kl : Array Ref → Solver → Prop} {Kc : Ref → Solver → Prop}
+    (hk : VivHooks Kv Kl Kc) (s : Solver) (h : s.notPorted = false → Kv s) : Solver :=
+  if hn : s.notPorted then s else vivify hk s ⟨h (by simpa using hn), by simpa using hn⟩
+
 /-- The invariants of the probing rounds (erased): `J0` at the start of a round, `J` between the
-  techniques. They give the invariants of the backbone computation (`Kb`) and of transitive
-  reduction (`Kt`, `KSt`), and are kept by every technique. -/
+  techniques. They give the invariants of the backtrack (`BpftPre`), of substitution (`Ks`), of
+  vivification (`Kv`), of the backbone computation (`Kb`) and of transitive reduction (`Kt`, `KSt`),
+  and are kept by every technique. -/
 structure ProbeHooks (J0 J : Solver → Prop) (Kb : Solver → Array Lit → Nat → Array Lit → Prop)
-    (Kt : Solver → Prop) (KSt : UInt32 → Solver → Prop) : Prop where
-  first : ∀ t, J0 t → J (unlessNP backtrackPropagateAndFlushTrail t)
+    (Kt : Solver → Prop) (KSt : UInt32 → Solver → Prop) (Ks Kr Ke : Solver → Prop) (Kv : Solver → Prop)
+    (Kl : Array Ref → Solver → Prop) (Kc : Ref → Solver → Prop) : Prop where
+  bpre : ∀ t, J0 t → t.notPorted = false → BpftPre t
+  first : ∀ t (ht : J0 t), J (bpftStep t (bpre t ht))
   cong : ∀ t, J t → J (unlessNP congruenceEntry t)
-  subst : ∀ t, J t → J (unlessNP (substitute false) t)
-  viv : ∀ t, J t → J (unlessNP vivify t)
+  hsub : SubstHooks Ks Kr Ke
+  subPre : ∀ t, J t → t.notPorted = false → Ks t
+  subst : ∀ t (ht : J t), J (substStep hsub t (subPre t ht))
+  hviv : VivHooks Kv Kl Kc
+  vivPre : ∀ t, J t → t.notPorted = false → Kv t
+  viv : ∀ t (ht : J t), J (vivStep hviv t (vivPre t ht))
   sweep : ∀ t, J t → J (unlessNP sweepEntry t)
   factor : ∀ t, J t → J (unlessNP factorEntry t)
   hbb : BBHooks Kb
@@ -944,36 +1033,38 @@ structure ProbeHooks (J0 J : Solver → Prop) (Kb : Solver → Array Lit → Nat
   last : ∀ t, J t → J0 t
 
 variable {J0 J : Solver → Prop} {Kb : Solver → Array Lit → Nat → Array Lit → Prop} {Kt : Solver → Prop}
-  {KSt : UInt32 → Solver → Prop}
+  {KSt : UInt32 → Solver → Prop} {Ks Kr Ke Kv : Solver → Prop} {Kl : Array Ref → Solver → Prop}
+  {Kc : Ref → Solver → Prop}
 
 /-- Port of `probe` (probe.c). -/
-def probeRound (H : ProbeHooks J0 J Kb Kt KSt) (s : Solver) (h : J0 s) : Solver :=
-  let s1 := unlessNP backtrackPropagateAndFlushTrail s
+def probeRound (H : ProbeHooks J0 J Kb Kt KSt Ks Kr Ke Kv Kl Kc) (s : Solver) (h : J0 s) : Solver :=
+  let s1 := bpftStep s (H.bpre s h)
   have h1 := H.first s h
   -- STOP_SEARCH_AND_START_SIMPLIFIER and kissat_phase: profiling and output only
   let s2 := unlessNP congruenceEntry s1
   have h2 := H.cong s1 h1
-  let s3 := unlessNP (substitute false) s2
+  let s3 := substStep H.hsub s2 (H.subPre s2 h2)
   have h3 := H.subst s2 h2
   let s4 := bbStep H.hbb s3 (H.bb s3 h3)
   have h4 := H.bbKeep s3 h3
-  let s5 := unlessNP vivify s4
+  let s5 := vivStep H.hviv s4 (H.vivPre s4 h4)
   have h5 := H.viv s4 h4
   let s6 := unlessNP sweepEntry s5
   have h6 := H.sweep s5 h5
-  let s7 := unlessNP (substitute false) s6
+  let s7 := substStep H.hsub s6 (H.subPre s6 h6)
   have h7 := H.subst s6 h6
   let s8 := trStep H.htr s7 (H.tr s7 h7)
   have h8 := H.trKeep s7 h7
   let s9 := bbStep H.hbb s8 (H.bb s8 h8)
   unlessNP factorEntry s9
 
-theorem probeRound_J (H : ProbeHooks J0 J Kb Kt KSt) (s : Solver) (h : J0 s) : J (probeRound H s h) :=
+theorem probeRound_J (H : ProbeHooks J0 J Kb Kt KSt Ks Kr Ke Kv Kl Kc) (s : Solver) (h : J0 s) :
+    J (probeRound H s h) :=
   H.factor _ (H.bbKeep _ (H.trKeep _ (H.subst _ (H.sweep _ (H.viv _ (H.bbKeep _ (H.subst _ (H.cong _
     (H.first _ h)))))))))
 
 /-- The rounds of `kissat_probe` (probe.c). -/
-def probeRounds (H : ProbeHooks J0 J Kb Kt KSt) (s : Solver) (h : J0 s) (round maxRounds : Nat) : Solver :=
+def probeRounds (H : ProbeHooks J0 J Kb Kt KSt Ks Kr Ke Kv Kl Kc) (s : Solver) (h : J0 s) (round maxRounds : Nat) : Solver :=
   if round < maxRounds then
     let before := s.active
     let s' := probeRound H s h
@@ -1007,7 +1098,7 @@ def probeFinish (s : Solver) : UInt32 × Solver :=
 
 /-- Port of `kissat_probe` (probe.c); `h` is the invariant at the start of the first round
   (erased). -/
-def probe (H : ProbeHooks J0 J Kb Kt KSt) (s : Solver) (h : J0 s.probeStart) : UInt32 × Solver :=
+def probe (H : ProbeHooks J0 J Kb Kt KSt Ks Kr Ke Kv Kl Kc) (s : Solver) (h : J0 s.probeStart) : UInt32 × Solver :=
   probeFinish (probeRounds H s.probeStart h 0 s.options.proberounds)
 
 end Solver

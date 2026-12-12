@@ -168,11 +168,11 @@ theorem propagateLiteral_trace (s : Solver) {n : Nat} {P : Lit → Prop} (hb : A
 theorem propagateTrailLoop_trace (bound : Nat) (ignore : Option Ref) {n : Nat} (hn : n % 2 = 0) {P : Lit → Prop}
     (hP : ∀ x, P x → x.toNat < n) :
     ∀ (s : Solver) (i : Nat), AllBinP s n P → TrailV s.asg n → s.delayed.size = 0 →
-      AllBinP (propagateTrailLoop bound ignore s i).1 n P ∧ TrailV (propagateTrailLoop bound ignore s i).1.asg n ∧
-      (propagateTrailLoop bound ignore s i).1.delayed.size = 0 ∧
-      AsgExt P s.asg (propagateTrailLoop bound ignore s i).1.asg ∧
-      (propagateTrailLoop bound ignore s i).1.level = s.level ∧
-      ∀ j, n ≤ j → (propagateTrailLoop bound ignore s i).1.watches[j]! = s.watches[j]! := by
+      AllBinP (propagateTrailLoopG bound ignore s i).1 n P ∧ TrailV (propagateTrailLoopG bound ignore s i).1.asg n ∧
+      (propagateTrailLoopG bound ignore s i).1.delayed.size = 0 ∧
+      AsgExt P s.asg (propagateTrailLoopG bound ignore s i).1.asg ∧
+      (propagateTrailLoopG bound ignore s i).1.level = s.level ∧
+      ∀ j, n ≤ j → (propagateTrailLoopG bound ignore s i).1.watches[j]! = s.watches[j]! := by
   intro s i hb ht hd
   have htv : ∀ (a a' : Asg), TrailV a n → AsgExt P a a' → TrailV a' n := by
     intro a a' h ⟨ext, he, hp, _⟩ l hl
@@ -180,11 +180,11 @@ theorem propagateTrailLoop_trace (bound : Nat) (ignore : Option Ref) {n : Nat} (
     rcases List.mem_append.mp hl with h' | h'
     · exact h l h'
     · exact hP l (hp l h')
-  induction s, i using propagateTrailLoop.induct bound ignore with
+  induction s, i using propagateTrailLoopG.induct bound ignore with
   | case1 s i hg lit s1 res hp hres =>
     have hl : (NOT lit).toNat < n := not_lt_even hn (trail_get_lt ht hg.1)
     obtain ⟨e1, e2, e3, e5, e6⟩ := propagateLiteral_trace s hb hd ignore false lit hl
-    rw [propagateTrailLoop, dite_eq_left hg]
+    rw [propagateTrailLoopG, dite_eq_left hg]
     dsimp only
     rw [hp] at e1 e2 e3 e5 e6 ⊢
     simp only [hres, ite_true]
@@ -192,7 +192,7 @@ theorem propagateTrailLoop_trace (bound : Nat) (ignore : Option Ref) {n : Nat} (
   | case2 s i hg lit s1 res hp hres ih =>
     have hl : (NOT lit).toNat < n := not_lt_even hn (trail_get_lt ht hg.1)
     obtain ⟨e1, e2, e3, e5, e6⟩ := propagateLiteral_trace s hb hd ignore false lit hl
-    rw [propagateTrailLoop, dite_eq_left hg]
+    rw [propagateTrailLoopG, dite_eq_left hg]
     dsimp only
     rw [hp] at e1 e2 e3 e5 e6 ⊢
     simp only [hres, Bool.false_eq_true, ite_false]
@@ -200,7 +200,7 @@ theorem propagateTrailLoop_trace (bound : Nat) (ignore : Option Ref) {n : Nat} (
     obtain ⟨i1, i2, i3, i4, i5, i6⟩ := ih e1 (htv _ _ ht e3) e2
     exact ⟨i1, i2, i3, e3.trans i4, i5.trans e5, fun j hj => (i6 j hj).trans (e6 j hj)⟩
   | case3 s i hg =>
-    rw [propagateTrailLoop, dite_eq_right hg]
+    rw [propagateTrailLoopG, dite_eq_right hg]
     exact ⟨hb, ht, hd, AsgExt.refl P _, rfl, fun _ _ => rfl⟩
 
 /-- Probing propagation without flushing with binary watches only: without a conflict the
@@ -208,14 +208,14 @@ theorem propagateTrailLoop_trace (bound : Nat) (ignore : Option Ref) {n : Nat} (
   inconsistent. -/
 theorem probingPropagate_trace (s : Solver) {n : Nat} (hn : n % 2 = 0) {P : Lit → Prop}
     (hP : ∀ x, P x → x.toNat < n) (hb : AllBinP s n P) (ht : TrailV s.asg n) (hd : s.delayed.size = 0) :
-    ((s.probingPropagate none false).2 = none → AllBinP (s.probingPropagate none false).1 n P ∧
-      AsgExt P s.asg (s.probingPropagate none false).1.asg ∧ (s.probingPropagate none false).1.level = s.level ∧
-      ∀ j, n ≤ j → (s.probingPropagate none false).1.watches[j]! = s.watches[j]!) ∧
-    ((s.probingPropagate none false).2 ≠ none → s.level = 0 → (s.probingPropagate none false).1.inconsistent = true) := by
+    ((s.probingPropagateG none false).2 = none → AllBinP (s.probingPropagateG none false).1 n P ∧
+      AsgExt P s.asg (s.probingPropagateG none false).1.asg ∧ (s.probingPropagateG none false).1.level = s.level ∧
+      ∀ j, n ≤ j → (s.probingPropagateG none false).1.watches[j]! = s.watches[j]!) ∧
+    ((s.probingPropagateG none false).2 ≠ none → s.level = 0 → (s.probingPropagateG none false).1.inconsistent = true) := by
   rw [pp_eq]
   obtain ⟨e1, -, -, e4, e5, e6⟩ := propagateTrailLoop_trace s.vars.toNat none hn hP { s with ticks := 0 } s.propagate
     hb ht hd
-  generalize propagateTrailLoop s.vars.toNat none { s with ticks := 0 } s.propagate = R at e1 e4 e5 e6
+  generalize propagateTrailLoopG s.vars.toNat none { s with ticks := 0 } s.propagate = R at e1 e4 e5 e6
   obtain ⟨r1, rc, ri⟩ := R
   simp only at e1 e4 e5 e6
   unfold ppTail
@@ -247,9 +247,9 @@ theorem learnedUnit_trace (s : Solver) {n : Nat} {P : Lit → Prop} (hb : AllBin
 theorem substituteUnitsLoop_trace (units : Array Lit) {n : Nat} (hn : n % 2 = 0) {P : Lit → Prop}
     (hP : ∀ x, P x → x.toNat < n) :
     ∀ i (s : Solver), AllBinP s n P → TrailV s.asg n → s.delayed.size = 0 → (∀ j < i, P units[j]!) →
-      s.level = 0 → (substituteUnitsLoop units i s).inconsistent = false →
-      AllBinP (substituteUnitsLoop units i s) n P ∧ AsgExt P s.asg (substituteUnitsLoop units i s).asg ∧
-      ∀ j, n ≤ j → (substituteUnitsLoop units i s).watches[j]! = s.watches[j]! := by
+      s.level = 0 → (substituteUnitsLoopG units i s).inconsistent = false →
+      AllBinP (substituteUnitsLoopG units i s) n P ∧ AsgExt P s.asg (substituteUnitsLoopG units i s).asg ∧
+      ∀ j, n ≤ j → (substituteUnitsLoopG units i s).watches[j]! = s.watches[j]! := by
   have htv : ∀ (a a' : Asg), TrailV a n → AsgExt P a a' → TrailV a' n := by
     intro a a' h ⟨ext, he, hp, _⟩ l hl
     rw [he] at hl
@@ -261,7 +261,7 @@ theorem substituteUnitsLoop_trace (units : Array Lit) {n : Nat} (hn : n % 2 = 0)
   | zero => intro s hb _ _ _ _ _; exact ⟨hb, AsgExt.refl P _, fun _ _ => rfl⟩
   | succ i ih =>
     intro s hb ht hd hu hl0 hinc
-    rw [substituteUnitsLoop] at hinc ⊢
+    rw [substituteUnitsLoopG] at hinc ⊢
     have hu' : ∀ j < i, P units[j]! := fun j hj => hu j (by omega)
     by_cases hi : s.inconsistent = true
     · rw [ite_eq_left hi] at hinc; rw [hinc] at hi; simp at hi
@@ -279,20 +279,20 @@ theorem substituteUnitsLoop_trace (units : Array Lit) {n : Nat} (hn : n % 2 = 0)
         have hd1 : (s.learnedUnit units[i]!).delayed.size = 0 := by rw [l3]; exact hd
         have hl1 : (s.learnedUnit units[i]!).level = 0 := by rw [(learnedUnit_frame (s := s) units[i]!).1, hl0]
         obtain ⟨pn, ps⟩ := probingPropagate_trace _ hn hP l1 (htv _ _ ht l2) hd1
-        by_cases hnone : ((s.learnedUnit units[i]!).probingPropagate none false).2 = none
+        by_cases hnone : ((s.learnedUnit units[i]!).probingPropagateG none false).2 = none
         · obtain ⟨p1, p2, p3, p4⟩ := pn hnone
-          have hd2 : ((s.learnedUnit units[i]!).probingPropagate none false).1.delayed.size = 0 :=
+          have hd2 : ((s.learnedUnit units[i]!).probingPropagateG none false).1.delayed.size = 0 :=
             (probingPropagate_arena _ hn (fun j hj w hw => ⟨(l1 j hj w hw).1, hP _ (l1 j hj w hw).2⟩)
               (htv _ _ ht l2) hd1 none false default).2.2.2.2
           obtain ⟨o1, o2, o3⟩ := ih _ p1 (htv _ _ (htv _ _ ht l2) p2) hd2 hu' (by rw [p3, hl1]) hinc
           exact ⟨o1, l2.trans (p2.trans o2), fun j hj => by rw [o3 j hj, p4 j hj, l4]⟩
         · exfalso
           have hi2 := ps hnone hl1
-          have : substituteUnitsLoop units i ((s.learnedUnit units[i]!).probingPropagate none false).1 =
-              ((s.learnedUnit units[i]!).probingPropagate none false).1 := by
+          have : substituteUnitsLoopG units i ((s.learnedUnit units[i]!).probingPropagateG none false).1 =
+              ((s.learnedUnit units[i]!).probingPropagateG none false).1 := by
             cases i with
             | zero => rfl
-            | succ i => rw [substituteUnitsLoop, ite_eq_left hi2]
+            | succ i => rw [substituteUnitsLoopG, ite_eq_left hi2]
           rw [this, hi2] at hinc; simp at hinc
 
 end Solver

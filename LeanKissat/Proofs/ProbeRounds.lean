@@ -431,14 +431,14 @@ theorem learnBB_spec (units : Array Lit) (n : Nat) : ∀ (s : Solver) (i : Nat),
 
 /-- Probing propagation at the root. -/
 theorem probingProp_root {s : Solver} (hS : SearchInv Φ s) (hl : s.level = 0) :
-    IMono s (s.probingPropagate none true).1 ∧ (s.probingPropagate none true).1.level = 0 ∧
-    (s.probingPropagate none true).1.vars = s.vars ∧
-    NSame s.flags s.asg (s.probingPropagate none true).1.flags (s.probingPropagate none true).1.asg s.vars.toNat ∧
-    ((s.probingPropagate none true).2 = none → SearchInv Φ (s.probingPropagate none true).1 ∧
-      (s.probingPropagate none true).1.propagate = (s.probingPropagate none true).1.trailL.length ∧
-      (s.probingPropagate none true).1.asg.unflushed = 0 ∧
-      (s.probingPropagate none true).1.inconsistent = s.inconsistent) ∧
-    ((s.probingPropagate none true).2 ≠ none → (s.probingPropagate none true).1.inconsistent = true ∧ ¬ ∃ β, Φ β) := by
+    IMono s (s.probingPropagateG none true).1 ∧ (s.probingPropagateG none true).1.level = 0 ∧
+    (s.probingPropagateG none true).1.vars = s.vars ∧
+    NSame s.flags s.asg (s.probingPropagateG none true).1.flags (s.probingPropagateG none true).1.asg s.vars.toNat ∧
+    ((s.probingPropagateG none true).2 = none → SearchInv Φ (s.probingPropagateG none true).1 ∧
+      (s.probingPropagateG none true).1.propagate = (s.probingPropagateG none true).1.trailL.length ∧
+      (s.probingPropagateG none true).1.asg.unflushed = 0 ∧
+      (s.probingPropagateG none true).1.inconsistent = s.inconsistent) ∧
+    ((s.probingPropagateG none true).2 ≠ none → (s.probingPropagateG none true).1.inconsistent = true ∧ ¬ ∃ β, Φ β) := by
   obtain ⟨e1, e2, _, _⟩ := probingPropagate_sf s
   have sp := searchPropagate_spec hS.inv hS.invS
   have sd := searchPropagate_side hS.inv hS.invS
@@ -450,7 +450,7 @@ theorem probingProp_root {s : Solver} (hS : SearchInv Φ s) (hl : s.level = 0) :
   · unfold nvF asgF; rw [e2.act, e2.same.asg]; exact hN v hv
   · rw [Flg.inconsistent e2.flg]; exact sd.2.2.2.2.1 (by rw [← e1]; exact h)
   · obtain ⟨c, hc⟩ := Option.ne_none_iff_exists'.mp h
-    have hi : (s.probingPropagate none true).1.inconsistent = true := by
+    have hi : (s.probingPropagateG none true).1.inconsistent = true := by
       rw [Flg.inconsistent e2.flg]
       exact (sp.some c (by rw [← e1]; exact hc)).2.2.2.2.1 (by rw [sp.level, hl])
     exact ⟨hi, ((pp.2.2 c hc).2.1) hi⟩
@@ -482,21 +482,21 @@ theorem CandOK.of_nsame {s t : Solver} {c : Array Lit} (h : CandOK s c) (hv : t.
 /-- The end of a backbone round (`backboneRoundEnd`) after a candidate loop that did not stop. -/
 theorem roundEnd_spec {s0 s : Solver} (hR : RStart Φ s0 s) (failed : Nat) (r : BBRound)
     (hL : BBCRes Φ s failed r) (hnp : ¬ r.s.notPorted = true) :
-    ((backboneRoundEnd failed r).2.2 = true → (backboneRoundEnd failed r).1.inconsistent = true ∧
-      (¬ ∃ β, Φ β) ∧ (backboneRoundEnd failed r).1.level = 0) ∧
-    ((backboneRoundEnd failed r).2.2 = false → RStart Φ s0 (backboneRoundEnd failed r).1 ∧
-      CandOK (backboneRoundEnd failed r).1 (backboneRoundEnd failed r).2.1 ∧
+    ((backboneRoundEndG failed r).2.2 = true → (backboneRoundEndG failed r).1.inconsistent = true ∧
+      (¬ ∃ β, Φ β) ∧ (backboneRoundEndG failed r).1.level = 0) ∧
+    ((backboneRoundEndG failed r).2.2 = false → RStart Φ s0 (backboneRoundEndG failed r).1 ∧
+      CandOK (backboneRoundEndG failed r).1 (backboneRoundEndG failed r).2.1 ∧
       (∀ u ∈ r.units.toList, Implied Φ [u]) ∧ r.failed = r.units.size ∧
-      (r.inconsistent ≠ INVALID_LIT → (backboneRoundEnd failed r).1.inconsistent = false ∧
-        Implied Φ [r.inconsistent] ∧ (backboneRoundEnd failed r).1.ValidLit r.inconsistent ∧
-        (¬ (backboneRoundEnd failed r).1.IsTrue r.inconsistent ∧
-          ¬ (backboneRoundEnd failed r).1.IsFalse r.inconsistent) ∧
-        nvF (backboneRoundEnd failed r).1.flags (backboneRoundEnd failed r).1.asg (IDX r.inconsistent).toNat
+      (r.inconsistent ≠ INVALID_LIT → (backboneRoundEndG failed r).1.inconsistent = false ∧
+        Implied Φ [r.inconsistent] ∧ (backboneRoundEndG failed r).1.ValidLit r.inconsistent ∧
+        (¬ (backboneRoundEndG failed r).1.IsTrue r.inconsistent ∧
+          ¬ (backboneRoundEndG failed r).1.IsFalse r.inconsistent) ∧
+        nvF (backboneRoundEndG failed r).1.flags (backboneRoundEndG failed r).1.asg (IDX r.inconsistent).toNat
           = false)) := by
   have hS := hR.inv
   have hST := trail_nil_of_unflushed hS.inv hR.level hR.unfl
   have hSp : s.propagate = 0 := by rw [hR.prop, hST]; rfl
-  unfold backboneRoundEnd
+  unfold backboneRoundEndG
   dsimp only
   rcases hL with hL | ⟨l1, l2, l3, l4, l5⟩
   · exact absurd hL hnp
@@ -553,8 +553,8 @@ theorem roundEnd_spec {s0 s : Solver} (hR : RStart Φ s0 s) (failed : Nat) (r : 
       rw [getElem!_pos r.units j hjs, getElem!_pos r.units k hks]
       exact l2.nd j k hjs hks hj1 hk1 hjk
   have hQ : ∀ Q, (if (r.inconsistent == INVALID_LIT && Decidable.decide (failed < r.failed)) = true then
-        (((learnBackboneUnits r.units z2 failed r.failed).probingPropagate none true).snd.isSome,
-          ((learnBackboneUnits r.units z2 failed r.failed).probingPropagate none true).fst)
+        (((learnBackboneUnits r.units z2 failed r.failed).probingPropagateG none true).snd.isSome,
+          ((learnBackboneUnits r.units z2 failed r.failed).probingPropagateG none true).fst)
       else (false, z2)) = Q →
       (Q.1 = true → Q.2.inconsistent = true ∧ (¬ ∃ β, Φ β) ∧ Q.2.level = 0) ∧
       (Q.1 = false → RStart Φ s0 Q.2 ∧ CandOK Q.2 cands1 ∧ (r.inconsistent ≠ INVALID_LIT → Q.2 = z2)) := by
@@ -566,7 +566,7 @@ theorem roundEnd_spec {s0 s : Solver} (hR : RStart Φ s0 s) (failed : Nat) (r : 
       obtain ⟨b1, b2, b3, _, b5, b6, b7⟩ := learnBB_spec r.units r.failed z2 failed w1 hz3 hLU
       generalize learnBackboneUnits r.units z2 failed r.failed = z3 at b1 b2 b3 b5 b6 b7
       obtain ⟨p1, p2, p3, p4, p5, p6⟩ := probingProp_root b1 b3
-      generalize z3.probingPropagate none true = P at p1 p2 p3 p4 p5 p6
+      generalize z3.probingPropagateG none true = P at p1 p2 p3 p4 p5 p6
       obtain ⟨z4, c⟩ := P
       dsimp only at p1 p2 p3 p4 p5 p6 ⊢
       cases c with
@@ -582,8 +582,8 @@ theorem roundEnd_spec {s0 s : Solver} (hR : RStart Φ s0 s) (failed : Nat) (r : 
     · exact ⟨fun h => by simp at h, fun _ => ⟨hR2, q4.of_nsame hV2 hN2, fun _ => rfl⟩⟩
   have hQf := hQ _ rfl
   generalize (if (r.inconsistent == INVALID_LIT && Decidable.decide (failed < r.failed)) = true then
-        (((learnBackboneUnits r.units z2 failed r.failed).probingPropagate none true).snd.isSome,
-          ((learnBackboneUnits r.units z2 failed r.failed).probingPropagate none true).fst)
+        (((learnBackboneUnits r.units z2 failed r.failed).probingPropagateG none true).snd.isSome,
+          ((learnBackboneUnits r.units z2 failed r.failed).probingPropagateG none true).fst)
       else (false, z2)) = Q at hQf ⊢
   obtain ⟨stop, z3⟩ := Q
   dsimp only at hQf ⊢
@@ -598,18 +598,18 @@ theorem roundEnd_spec {s0 s : Solver} (hR : RStart Φ s0 s) (failed : Nat) (r : 
   · rw [e, hT2, hF2]; exact q1.unas _ hm
   · rw [e, hN2 _ (q1.valid _ hm)]; exact q1.nv _ hm
 
-theorem backboneRounds_spec {K : Solver → Array Lit → Nat → Array Lit → Prop} (hK : BBHooks K) {s0 : Solver}
+theorem backboneRounds_spec {K : Solver → Array Lit → Nat → Array Lit → Prop} (hK : BBHooksG K) {s0 : Solver}
     (tl : UInt64) (rl : Nat) : ∀ (n round : Nat) (cands : Array Lit) (failed : Nat) (units : Array Lit)
     (s : Solver) (h : K s cands failed units), rl - round < n → RStart Φ s0 s → CandOK s cands →
     (∀ u ∈ units.toList, Implied Φ [u]) → failed = units.size →
-    BBRRes Φ s0 (backboneRounds hK tl rl round cands failed units s h) := by
+    BBRRes Φ s0 (backboneRoundsG hK tl rl round cands failed units s h) := by
   intro n
   induction n with
   | zero => intro _ _ _ _ _ _ _ h; omega
   | succ n ih =>
   intro round cands failed units s h hn hR hC hu hf
   have stay : BBRRes Φ s0 (s, cands, INVALID_LIT) := Or.inr ⟨hR.pgood, fun h => absurd rfl h⟩
-  rw [backboneRounds]
+  rw [backboneRoundsG]
   by_cases c1 : round ≥ rl
   · rw [ite_eq_left c1]; exact stay
   rw [ite_eq_right c1]
@@ -630,7 +630,7 @@ theorem backboneRounds_spec {K : Solver → Array Lit → Nat → Array Lit → 
   · rw [dite_eq_left hn]; exact Or.inl hn
   rw [dite_eq_right hn]
   obtain ⟨e1, e2⟩ := roundEnd_spec hR failed _ hL hn
-  by_cases hs : (backboneRoundEnd failed (backboneCandLoop cands tl 0 #[] failed units s (hK.bin h))).2.2 = true
+  by_cases hs : (backboneRoundEndG failed (backboneCandLoop cands tl 0 #[] failed units s (hK.bin h))).2.2 = true
   · rw [dite_eq_left hs]
     obtain ⟨i1, i2, i3⟩ := e1 hs
     exact Or.inr ⟨⟨fun _ => ⟨i2, i3⟩, fun e => by rw [i1] at e; simp at e⟩, fun h => absurd rfl h⟩
@@ -640,7 +640,7 @@ theorem backboneRounds_spec {K : Solver → Array Lit → Nat → Array Lit → 
   · rw [dite_eq_left hi]
     exact Or.inr ⟨t1.pgood, fun _ => t5 (by simpa using hi)⟩
   rw [dite_eq_right hi]
-  by_cases he : (backboneRoundEnd failed (backboneCandLoop cands tl 0 #[] failed units s (hK.bin h))).2.1.isEmpty = true
+  by_cases he : (backboneRoundEndG failed (backboneCandLoop cands tl 0 #[] failed units s (hK.bin h))).2.1.isEmpty = true
   · rw [ite_eq_left he]; exact Or.inr ⟨t1.pgood, fun h => absurd rfl h⟩
   rw [ite_eq_right he]
   exact ih (round + 1) _ _ _ _ _ (by omega) t1 t2 t3 t4
@@ -741,11 +741,11 @@ theorem PGood.of_sfr {s0 t t' : Solver} (h : PGood Φ s0 t) (hs : SFr t' t) : PG
       by rw [hs.same.propagate, d]; simp [trailL, hs.same.asg], by rw [hs.same.asg]; exact g⟩
 
 /-- `compute_backbone`. -/
-theorem computeBackbone_spec {K : Solver → Array Lit → Nat → Array Lit → Prop} (hK : BBHooks K) {s0 s : Solver}
-    (h : BBStart K s) (hR : RStart Φ s0 s) : PRes Φ s0 (computeBackbone hK s h) := by
+theorem computeBackbone_spec {K : Solver → Array Lit → Nat → Array Lit → Prop} (hK : BBHooksG K) {s0 s : Solver}
+    (h : BBStart K s) (hR : RStart Φ s0 s) : PRes Φ s0 (computeBackboneG hK s h) := by
   have hsm : s.vars.toNat < 2 ^ 30 := hR.inv.inv.ws.varsBound
   have hC := schedule_candOK hsm
-  unfold computeBackbone
+  unfold computeBackboneG
   unfold BBStart at h
   generalize s.scheduleBackboneCandidates = cands at hC h ⊢
   generalize s.effortLimit s.stats.backbone_ticks s.options.backboneeffort = tl
@@ -754,7 +754,7 @@ theorem computeBackbone_spec {K : Solver → Array Lit → Nat → Array Lit →
   generalize s = s1 at hR1 h ⊢
   have hRR := backboneRounds_spec hK tl (min (s1.options.backbonerounds * s1.stats.backbone_computations.toNat)
     s1.options.backbonemaxrounds) _ 0 cands 0 #[] s1 h (Nat.lt_succ_self _) hR1.1 hR1.2 (by simp) rfl
-  generalize backboneRounds hK tl _ 0 cands 0 #[] s1 h = res at hRR
+  generalize backboneRoundsG hK tl _ 0 cands 0 #[] s1 h = res at hRR
   obtain ⟨s2, cands2, inc⟩ := res
   dsimp only at hRR ⊢
   split
@@ -763,7 +763,7 @@ theorem computeBackbone_spec {K : Solver → Array Lit → Nat → Array Lit →
   rcases hRR with hRR | ⟨hP, hI⟩
   · exact absurd hRR hnp
   have hP3 : PGood Φ s0 (if (inc != INVALID_LIT && !s2.inconsistent) = true then
-      ((s2.learnedUnit inc).probingPropagate none true).1 else s2) := by
+      ((s2.learnedUnit inc).probingPropagateG none true).1 else s2) := by
     split
     · rename_i hc
       simp only [Bool.and_eq_true, bne_iff_ne, ne_eq, Bool.not_eq_true'] at hc
@@ -772,7 +772,7 @@ theorem computeBackbone_spec {K : Solver → Array Lit → Nat → Array Lit →
       obtain ⟨u1, u2⟩ := learnedUnit_spec a i3 i4 i5 i2
       obtain ⟨f1, _, _, f4⟩ := learnedUnit_frame (s := s2) inc
       obtain ⟨p1, p2, _, _, p5, p6⟩ := probingProp_root u1 (by rw [f1, c])
-      generalize (s2.learnedUnit inc).probingPropagate none true = P at p1 p2 p5 p6
+      generalize (s2.learnedUnit inc).probingPropagateG none true = P at p1 p2 p5 p6
       obtain ⟨z, cf⟩ := P
       dsimp only at p1 p2 p5 p6 ⊢
       cases cf with
@@ -784,16 +784,16 @@ theorem computeBackbone_spec {K : Solver → Array Lit → Nat → Array Lit →
         exact ⟨fun _ => ⟨j2, p2⟩, fun e => by rw [j1] at e; simp at e⟩
     · exact hP
   generalize (if (inc != INVALID_LIT && !s2.inconsistent) = true then
-      ((s2.learnedUnit inc).probingPropagate none true).1 else s2) = s3 at hP3
+      ((s2.learnedUnit inc).probingPropagateG none true).1 else s2) = s3 at hP3
   split
   · exact Or.inr hP3
   · exact Or.inr (hP3.of_sfr (keep_sfr s3 cands2))
 
 /-- `kissat_binary_clauses_backbone` keeps the probing invariant. -/
-theorem backbone_ok {K : Solver → Array Lit → Nat → Array Lit → Prop} (hK : BBHooks K) (Φ : (Nat → Bool) → Prop)
+theorem backbone_ok {K : Solver → Array Lit → Nat → Array Lit → Prop} (hK : BBHooksG K) (Φ : (Nat → Bool) → Prop)
     (s0 : Solver) (t : Solver) (hc : t.inconsistent = false → BBStart K (INC! t backbone_computations))
-    (h : PGood Φ s0 t) : PRes Φ s0 (binaryClausesBackbone hK t hc) := by
-  unfold binaryClausesBackbone
+    (h : PGood Φ s0 t) : PRes Φ s0 (binaryClausesBackboneG hK t hc) := by
+  unfold binaryClausesBackboneG
   split
   · exact Or.inr h
   split
@@ -807,10 +807,10 @@ theorem backbone_ok {K : Solver → Array Lit → Nat → Array Lit → Prop} (h
   exact computeBackbone_spec hK _ (hR.of_sfr (by sf_rfl))
 
 /-- `binaryClausesBackbone` unless stopped. -/
-theorem bbStep_res {K : Solver → Array Lit → Nat → Array Lit → Prop} (hK : BBHooks K) {Φ : (Nat → Bool) → Prop}
+theorem bbStep_res {K : Solver → Array Lit → Nat → Array Lit → Prop} (hK : BBHooksG K) {Φ : (Nat → Bool) → Prop}
     {s0 t : Solver} (hc : t.notPorted = false → t.inconsistent = false → BBStart K (INC! t backbone_computations))
-    (h : PRes Φ s0 t) : PRes Φ s0 (bbStep hK t hc) := by
-  unfold bbStep
+    (h : PRes Φ s0 t) : PRes Φ s0 (bbStepG hK t hc) := by
+  unfold bbStepG
   split
   · exact h
   · rename_i hn

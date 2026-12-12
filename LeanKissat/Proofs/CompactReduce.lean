@@ -149,7 +149,7 @@ theorem reduceFrom_compact_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (hS 
   have a4 := fm_unflushed hS hp huf 0
   unfold reduceFromP
   dsimp only
-  generalize s.flushAndMarkReasonClauses 0 = R at a1 a2 a3 a4 ⊢
+  generalize s.flushAndMarkReasonClausesG 0 = R at a1 a2 a3 a4 ⊢
   obtain ⟨ok, x⟩ := R
   dsimp only at a1 a2 a3 a4 ⊢
   subst a1

@@ -92,9 +92,27 @@ for all options, assuming `CNF.ValidVars F`.
   shows the certified code equals them for every certificate, and `Proofs/ElimHooks.lean`
   instantiates the predicates from the specifications (`KD`: `DI` up to the extension stack, since
   `weaken_clauses` flushes after pushing the pivot's entries and before marking it eliminated).
-  The search and probing propagation loops stop at `i < trail.size` or at the trail capacity
-  `vars`; the second guard never fires, since the trail has distinct valid variables
-  (`trail_le`). A few loops still have fuel (`minimizeBinary`, `reassignLoop`,
+  The search and probing propagation loops (`searchPropagateLoop`, its fused fast version,
+  `propagateTrailLoop`) also stop only at `i < trail.size` (B13): they take `PropOK ignore s i`
+  (on every state the loop reaches, `PropReach`, the trail has at most `vars` literals and `vars`
+  is kept) and recurse on `vars − i`; `searchPropagate`/`probingPropagate` take `PropPre`. Every
+  caller passes it: the search loop (`loopPropPre` from `LoopInv`), `BpftPre`
+  (`kissat_backtrack_propagate_and_flush_trail`, so `ReduceStartPre`, `RephaseHooks.bpre/walk`,
+  `ElimHooks.bpre/resume`, `ProbeHooks.bpre`), `ResumePre`/`WalkingPre` (walking and resuming
+  sparse mode), `UnitPre` (imported units), the units of substitution (`UnitsReach`/`UnitsPre`,
+  `DRPre`, `SBPre`, `SCPre`, `RoundPre`, `SubstHooks`), vivification (`AssumeReach`/`AssumePre`,
+  `OutPre`, `ClauseHooks`, `RoundLoopHooks`, `VivHooks`), and the learned units of backbone
+  computation and transitive reduction (`BBHooks.endPre`, `TRHooks.pre`). As for B34, the proofs
+  run on verbatim models of the old code (`Proofs/PropG.lean`, `Proofs/CallG.lean`, suffix `G`),
+  `Proofs/CallGEq.lean` proves certified code = model for every certificate, and the certificates
+  come from `SInv` with the watch invariant of the DB (`propPre_of_sinv`, `Proofs/PropCert.lean`;
+  with an ignored clause `propPreI_of_sinv`, `Proofs/PropCertI.lean`). Instances:
+  `Exec/Hooks.lean` (`rephaseHooksC`, `probeHooksC`, `StepInv` now has `notPorted = false`),
+  `Proofs/BpftCert.lean`, `Proofs/ElimHooks.lean`, `Proofs/ProbeHooksC.lean` (backbone,
+  transitive), `Proofs/SubstHooksC.lean`, `Proofs/VivHooksC.lean`. After a root-level conflict
+  `kissat_backtrack_propagate_and_flush_trail` leaves an inconsistent state, so the walk
+  certificate holds vacuously there (`Proofs/WalkInc.lean`); otherwise the walk runs on an empty
+  trail at the root (`walkingPre_root`). A few loops still have fuel (`minimizeBinary`, `reassignLoop`,
   `vivifyDeduceLoop`, `drWork`, `warmupLoop`, `elimLoop`); they are being moved to invariant
   arguments.
 * Search loop (`Exec/Loop.lean`, 2026-12-05): no cap and no step bound. The measure is

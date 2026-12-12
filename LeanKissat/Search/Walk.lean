@@ -114,17 +114,28 @@ def watchLargeClauses (s : Solver) : Solver := Id.run do
     wss := wss.modify l1.toNat (fun w => (w.push (blockingWatch l0)).push (largeWatch ref))
   return { s with watches := wss, arena := arena }
 
+/-- The state from which `kissat_resume_sparse_mode` propagates the whole trail. -/
+def resumeState (s : Solver) (irr : U32Vec) : Solver :=
+  { ({ s.flushLargeConnected with watching := true }.resumeWatchingIrredundantBinaries irr).watchLargeClauses
+    with propagate := 0 }
+
+/-- The certificate of `kissat_resume_sparse_mode` (erased): the propagation of the whole trail
+  after watching the clauses again. -/
+abbrev ResumePre (s : Solver) (irr : U32Vec) : Prop :=
+  s.inconsistent = false → PropPre none (s.resumeState irr)
+
 /-- Port of `kissat_resume_sparse_mode` (dense.c) for `flush_eliminated = false`
   and saved irredundant binaries. -/
-def resumeSparseMode (s : Solver) (irr : U32Vec) : Solver :=
-  if s.inconsistent then s else
+def resumeSparseMode (s : Solver) (irr : U32Vec) (h : ResumePre s irr) : Solver :=
+  if hi : s.inconsistent then s else
+  have h : PropPre none (s.resumeState irr) := h (by simpa using hi)
   let s := s.flushLargeConnected
   let s := { s with watching := true }
   let s := s.resumeWatchingIrredundantBinaries irr
   let s := s.watchLargeClauses
   -- `kissat_reset_propagate`
   let s := { s with propagate := 0 }
-  if s.probing then (s.probingPropagate none true).1 else s.searchPropagate.1
+  if s.probing then (s.probingPropagate none true h).1 else (s.searchPropagate h).1
 
 /-! ### The walker -/
 
@@ -576,13 +587,18 @@ def walkMid (irr : U32Vec) (s : Solver) : Solver :=
     bc.unsat bc.cref bc.wsize
   walkSearch s' irr clauses random vars values bestValues lc
 
+/-- The certificate of `walking_phase` (erased): the one of resuming sparse mode after the walk. -/
+abbrev WalkingPre (s : Solver) : Prop :=
+  ResumePre (walkMid (INC! s walks).flushLargeWatchesIrredundant.1 (INC! s walks).flushLargeWatchesIrredundant.2)
+    (INC! s walks).flushLargeWatchesIrredundant.1
+
 /-- Port of `walking_phase` (walk.c) with the dense mode switch around `walkMid`. -/
-def walkingPhase (s : Solver) : Solver :=
-  let s := INC! s walks
+def walkingPhase (s : Solver) (h : WalkingPre s) : Solver :=
+  let s1 := INC! s walks
   -- kissat_enter_dense_mode (solver, &irredundant)
-  let (irr, s) := s.flushLargeWatchesIrredundant
+  let r := s1.flushLargeWatchesIrredundant
   -- kissat_resume_sparse_mode (solver, false, &irredundant)
-  (walkMid irr s).resumeSparseMode irr
+  (walkMid r.1 r.2).resumeSparseMode r.1 (by exact h)
 
 /-- Port of `kissat_walking` (walk.c). -/
 def walking (s : Solver) : Bool :=
@@ -591,12 +607,13 @@ def walking (s : Solver) : Bool :=
   if lastIrr > MAX_WALK_REF then false
   else s.binirrClauses ≤ MAX_WALK_REF
 
-/-- Port of `kissat_walk` (walk.c). -/
-def walk {K W : Solver → Prop} (hk : WarmHooks K W) (s : Solver) (hs : s.stable = true) (hW : W s) :
-    Solver :=
+/-- Port of `kissat_walk` (walk.c). The erased certificate `hP` is the one of `walking_phase` on the
+  state after the optional warm-up. -/
+def walk {K W : Solver → Prop} (hk : WarmHooks K W) (s : Solver) (hs : s.stable = true) (hW : W s)
+    (hP : WalkingPre (if s.options.warmup != 0 then s.warmup hk hs hW else s)) : Solver :=
   if !s.walking then s else
-  let s := if s.options.warmup != 0 then s.warmup hk hs hW else s
-  s.walkingPhase
+  let s' := if s.options.warmup != 0 then s.warmup hk hs hW else s
+  s'.walkingPhase hP
 
 end Solver
 end LeanKissat

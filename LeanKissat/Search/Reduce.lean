@@ -7,18 +7,23 @@ Learned clause reduction (`reduce.c`) and `kissat_flush_and_mark_reason_clauses`
 namespace LeanKissat
 namespace Solver
 
+/-- The certificate of `kissat_backtrack_propagate_and_flush_trail` (erased): the propagation after
+  backtracking to the root level. -/
+abbrev BpftPre (s : Solver) : Prop := s.level ≠ 0 → PropPre none (s.backtrackInConsistentState 0)
+
 /-- Port of `kissat_backtrack_propagate_and_flush_trail` (backtrack.c). C asserts that
   propagation does not find a conflict (checked). -/
-def backtrackPropagateAndFlushTrail (s : Solver) : Solver :=
-  if s.level != 0 then
-    let s := s.backtrackInConsistentState 0
-    let r := if s.probing then s.probingPropagate none true else s.searchPropagate
+def backtrackPropagateAndFlushTrail (s : Solver) (h : BpftPre s) : Solver :=
+  if hl : s.level != 0 then
+    let t := s.backtrackInConsistentState 0
+    let r := if t.probing then t.probingPropagate none true (h (by simpa using hl))
+      else t.searchPropagate (h (by simpa using hl))
     if r.2.isSome then { r.1 with notPorted := true } else r.1
   else s
 
 /-- Port of `kissat_flush_and_mark_reason_clauses` (trail.c). -/
-def flushAndMarkReasonClauses (s : Solver) (start : Ref) : Bool × Solver :=
-  if s.asg.unflushed != 0 then (true, s.backtrackPropagateAndFlushTrail)
+def flushAndMarkReasonClauses (s : Solver) (start : Ref) (h : BpftPre s) : Bool × Solver :=
+  if s.asg.unflushed != 0 then (true, s.backtrackPropagateAndFlushTrail h)
   else (true, s.markReasonClauses start true)
 
 /-- A reducible candidate: `rank` and reference. -/
@@ -115,11 +120,11 @@ def reduceCollect (s : Solver) (compact : Bool) (start : Ref) (hk : ReduceHooks)
 
 /-- Body of `kissat_reduce` from `start` (reduce.c). When compacting, the queue after flushing
   is a chain from `first` (for `compact_queue`). -/
-def reduceFrom (s : Solver) (compact : Bool) (start : Ref) (hk : ReduceHooks)
-    (h : compact = true → (s.flushAndMarkReasonClauses start).2.notPorted = false →
-      Queue.ChainPre (s.flushAndMarkReasonClauses start).2.queue.next
-        (s.flushAndMarkReasonClauses start).2.queue.first) : Solver :=
-  let r := s.flushAndMarkReasonClauses start
+def reduceFrom (s : Solver) (compact : Bool) (start : Ref) (hk : ReduceHooks) (hb : BpftPre s)
+    (h : compact = true → (s.flushAndMarkReasonClauses start hb).2.notPorted = false →
+      Queue.ChainPre (s.flushAndMarkReasonClauses start hb).2.queue.next
+        (s.flushAndMarkReasonClauses start hb).2.queue.first) : Solver :=
+  let r := s.flushAndMarkReasonClauses start hb
   let s := r.2
   if !r.1 then s else
   -- a checked condition failed (the solver stops with `unknown`)
@@ -134,27 +139,28 @@ def updateReduceLimit (s : Solver) : Solver :=
   let (lim, s3) := s.conflictsPlus delta
   { s3 with limits := { s3.limits with reduceConflicts := lim } }
 
-/-- When compacting from `t`, the queue after flushing is a chain from `first`. -/
+/-- The precondition of the reduction from `t` (erased): the certificate of flushing, and when
+  compacting, the queue after flushing is a chain from `first`. -/
 def ReduceStartPre (t : Solver) : Prop :=
-  t.compacting = true → (t.flushAndMarkReasonClauses 0).2.notPorted = false →
-    Queue.ChainPre (t.flushAndMarkReasonClauses 0).2.queue.next (t.flushAndMarkReasonClauses 0).2.queue.first
+  BpftPre t ∧ ∀ hb : BpftPre t, t.compacting = true → (t.flushAndMarkReasonClauses 0 hb).2.notPorted = false →
+    Queue.ChainPre (t.flushAndMarkReasonClauses 0 hb).2.queue.next (t.flushAndMarkReasonClauses 0 hb).2.queue.first
 
 theorem reduceStartPre_start {t : Solver} (h : ReduceStartPre t) :
-    t.compacting = true → (t.flushAndMarkReasonClauses (if t.compacting then 0 else t.firstReducible)).2.notPorted = false →
-      Queue.ChainPre (t.flushAndMarkReasonClauses (if t.compacting then 0 else t.firstReducible)).2.queue.next
-        (t.flushAndMarkReasonClauses (if t.compacting then 0 else t.firstReducible)).2.queue.first := by
+    t.compacting = true → (t.flushAndMarkReasonClauses (if t.compacting then 0 else t.firstReducible) h.1).2.notPorted = false →
+      Queue.ChainPre (t.flushAndMarkReasonClauses (if t.compacting then 0 else t.firstReducible) h.1).2.queue.next
+        (t.flushAndMarkReasonClauses (if t.compacting then 0 else t.firstReducible) h.1).2.queue.first := by
   intro hc
   simp only [hc, ite_true]
-  exact h hc
+  exact h.2 h.1 hc
 
 /-- `kissat_reduce` (reduce.c) after the tier limits. -/
 def reduceStart (s : Solver) (hk : ReduceHooks) (h : ReduceStartPre s) : Solver :=
   let compact := s.compacting
   let start := if compact then 0 else s.firstReducible
-  if start != INVALID_REF then s.reduceFrom compact start hk (reduceStartPre_start h) else s
+  if start != INVALID_REF then s.reduceFrom compact start hk h.1 (reduceStartPre_start h) else s
 
-/-- The precondition of `kissat_reduce` (erased): when compacting, the queue after flushing is a
-  chain from `first`. -/
+/-- The precondition of `kissat_reduce` (erased): the certificate of flushing, and when
+  compacting, the queue after flushing is a chain from `first`. -/
 def ReducePre (s : Solver) : Prop := ReduceStartPre (INC! s reductions).computeAndSetTierLimits
 
 /-- Port of `kissat_reduce` (reduce.c). -/

@@ -27,9 +27,9 @@ open Std.Sat
 namespace Solver
 
 theorem procedures_ok : ∀ Φ, ProcsOK Φ procedures :=
-  fun Φ => procsOK rephaseHooks reduceHooks reducePreStep decPreStep reorderPreStep probeHooks probePreStep
-    elimHooks elimPreStep
-    (reduce_ok Φ) (rephase_ok rephaseHooks (walk_ok Φ warmHooks) (walk_np warmHooks)) (probe_ok probeHooks Φ)
+  fun Φ => procsOK rephaseHooksC rephaseHooks reduceHooks reducePreStep decPreStep reorderPreStep probeHooksC
+    probeHooksG' probePreStepC elimHooks elimPreStep
+    (reduce_ok Φ) (rephase_ok rephaseHooks (walk_ok Φ warmHooks) (walk_np warmHooks)) (probe_ok probeHooksG' Φ)
     (fun s h => eliminate_okH Φ s (elimPreStep s h))
 
 theorem procedures_prog : ProcsProg procedures :=
@@ -42,8 +42,16 @@ theorem procedures_prog : ProcsProg procedures :=
       show ¬ Flagged (s.reorder (reorderPreStep s h)) → (s.reorder (reorderPreStep s h)).inconsistent = false →
         Prog s (s.reorder (reorderPreStep s h))
       rw [reorder_eqP]; exact reorder_prog s h.1 hr,
-    fun s h hr => rephase_prog rephaseHooks s h.1 (rephasing_stable hr) h hr,
-    fun s h hr => probe_prog probeHooks s (probePreStep s h) h.1 hr,
+    fun s h hr => by
+      show ¬ Flagged (s.rephase rephaseHooksC (rephasing_stable hr) h) →
+        (s.rephase rephaseHooksC (rephasing_stable hr) h).inconsistent = false →
+          Prog s (s.rephase rephaseHooksC (rephasing_stable hr) h)
+      rw [rephase_eqG rephaseHooksC rephaseHooks]; exact rephase_prog rephaseHooks s h.1 (rephasing_stable hr) h hr,
+    fun s h hr => by
+      show (s.probe probeHooksC (probePreStepC s h)).1 = 0 → ¬ Flagged (s.probe probeHooksC (probePreStepC s h)).2 →
+        (s.probe probeHooksC (probePreStepC s h)).2.inconsistent = false →
+          Prog s (s.probe probeHooksC (probePreStepC s h)).2
+      rw [probe_eqG probeHooksC probeHooksG']; exact probe_prog probeHooksG' s (probePreStepC s h) h.1 hr,
     fun s h hr => by
       show (s.eliminate elimHooks (elimPreStep s h)).1 = 0 → ¬ Flagged (s.eliminate elimHooks (elimPreStep s h)).2 →
         (s.eliminate elimHooks (elimPreStep s h)).2.inconsistent = false → Prog s (s.eliminate elimHooks (elimPreStep s h)).2
@@ -51,7 +59,7 @@ theorem procedures_prog : ProcsProg procedures :=
 
 /-- The default preprocessing hook stops with `notPorted`. -/
 theorem procedures_pre : ∀ s, (procedures.preprocess s).1 = 0 ∧ Flagged (procedures.preprocess s).2 :=
-  procedures_hyps rephaseHooks reduceHooks reducePreStep decPreStep reorderPreStep probeHooks probePreStep
+  procedures_hyps rephaseHooksC reduceHooks reducePreStep decPreStep reorderPreStep probeHooksC probePreStepC
     elimHooks elimPreStep
 
 theorem reach_options {s : Solver} (h : AppReach s) : ∃ o : Options, s.options = o.clamp := by

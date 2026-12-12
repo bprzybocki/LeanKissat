@@ -48,9 +48,9 @@ theorem pop_nodup_ne {α : Type} [Inhabited α] {a : Array α} (h : a.size ≠ 0
 theorem vivifyRoundLoop_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} (limit : UInt64) (counts : Array UInt32) :
     ∀ (schedule : Array Ref) (tried vivified : Nat) (s : Solver), VC Φ s0 s →
     s.notPorted = false → schedule.toList.Nodup → (∀ c ∈ schedule.toList, s.LiveRef c) →
-    RRes Φ s0 (vivifyRoundLoop limit counts schedule tried vivified s).1 := by
+    RRes Φ s0 (vivifyRoundLoopG limit counts schedule tried vivified s).1 := by
   intro schedule tried vivified s
-  fun_induction vivifyRoundLoop limit counts schedule tried vivified s with
+  fun_induction vivifyRoundLoopG limit counts schedule tried vivified s with
   | case1 => intro hC hnp _ _; exact Or.inr (Or.inr ⟨hC, hnp⟩)
   | case2 => intro hC hnp _ _; exact Or.inr (Or.inr ⟨hC, hnp⟩)
   | case3 => intro hC hnp _ _; exact Or.inr (Or.inr ⟨hC, hnp⟩)
@@ -110,17 +110,17 @@ theorem RRes.final {Φ : (Nat → Bool) → Prop} {S s : Solver} (h : RRes Φ S 
 
 
 theorem vivifyRound_eq (s : Solver) (v : Vivifier) (limit : UInt64) :
-    s.vivifyRound v limit =
+    s.vivifyRoundG v limit =
       if v.tier != 0 && s.stats.clauses_redundant == 0 then (s, v) else
-      let r := vivifyRoundLoop limit (roundSetup s v).2.counts (roundSetup s v).2.schedule 0 0 (roundSetup s v).1
+      let r := vivifyRoundLoopG limit (roundSetup s v).2.counts (roundSetup s v).2.schedule 0 0 (roundSetup s v).1
       (if r.1.level != 0 && !r.1.notPorted then r.1.backtrackWithoutUpdatingPhases 0 else r.1,
         { (roundSetup s v).2 with schedule := r.2.1, tried := r.2.2.1, vivified := r.2.2.2 }) := by
-  unfold vivifyRound roundSetup
+  unfold vivifyRoundG roundSetup
   rfl
 
 /-- A vivification round keeps the probing invariants (or stops). -/
 theorem vivifyRound_spec {Φ : (Nat → Bool) → Prop} {S t : Solver} (hP : PGood Φ S t) (hc : t.inconsistent = false)
-    (hnp : t.notPorted = false) (v : Vivifier) (limit : UInt64) : PRes Φ S (t.vivifyRound v limit).1 := by
+    (hnp : t.notPorted = false) (v : Vivifier) (limit : UInt64) : PRes Φ S (t.vivifyRoundG v limit).1 := by
   rw [vivifyRound_eq]
   split
   · exact Or.inr hP
@@ -141,7 +141,7 @@ theorem PGood.sfr {Φ : (Nat → Bool) → Prop} {S t u : Solver} (h : PGood Φ 
 /-- One round of `kissat_vivify`, run if `c`. -/
 theorem round_block {Φ : (Nat → Bool) → Prop} {S s : Solver} (hP : PGood Φ S s) (hnp : s.notPorted = false)
     (c : Bool) (hc : c = true → s.inconsistent = false) (v v' : Vivifier) (limit limit' : UInt64) :
-    PRes Φ S (if c = true then ((s.vivifyRound v' limit').1, (s.vivifyRound v' limit').2, limit') else (s, v, limit)).1 := by
+    PRes Φ S (if c = true then ((s.vivifyRoundG v' limit').1, (s.vivifyRoundG v' limit').2, limit') else (s, v, limit)).1 := by
   split
   · rename_i h; exact vivifyRound_spec hP (hc h) hnp v' limit'
   · exact Or.inr hP
@@ -154,8 +154,8 @@ theorem PRes.good {Φ : (Nat → Bool) → Prop} {S t : Solver} (h : PRes Φ S t
 
 theorem budgetRound_spec {Φ : (Nat → Bool) → Prop} {S s : Solver} (hP : PGood Φ S s) (hnp : s.notPorted = false)
     (v : Vivifier) (limit total : UInt64) (sum b : Float) (run : Bool) (hc : run = true → s.inconsistent = false)
-    (v' : Vivifier) : PRes Φ S (s.vivifyBudgetRound v limit total sum b run v').1 := by
-  unfold vivifyBudgetRound
+    (v' : Vivifier) : PRes Φ S (s.vivifyBudgetRoundG v limit total sum b run v').1 := by
+  unfold vivifyBudgetRoundG
   split
   · rename_i h; exact vivifyRound_spec hP (hc h) hnp v' _
   · exact Or.inr hP
@@ -165,8 +165,8 @@ theorem run_incons {a : Bool} {s : Solver} (h : (a && !s.inconsistent && !s.term
   simp only [Bool.and_eq_true, Bool.not_eq_true'] at h; exact h.1.2
 
 theorem roundsIrr_spec {Φ : (Nat → Bool) → Prop} {S : Solver} {R : Solver × Vivifier × UInt64}
-    (h : PRes Φ S R.1) (total : UInt64) (sum irr : Float) : PRes Φ S (vivifyRoundsIrr R total sum irr) := by
-  unfold vivifyRoundsIrr
+    (h : PRes Φ S R.1) (total : UInt64) (sum irr : Float) : PRes Φ S (vivifyRoundsIrrG R total sum irr) := by
+  unfold vivifyRoundsIrrG
   split
   · exact h
   rename_i hn
@@ -183,8 +183,8 @@ theorem roundsIrr_spec {Φ : (Nat → Bool) → Prop} {S : Solver} {R : Solver �
   · exact Or.inr g
 
 theorem rounds3_spec {Φ : (Nat → Bool) → Prop} {S : Solver} {R : Solver × Vivifier × UInt64}
-    (h : PRes Φ S R.1) (total : UInt64) (sum t3 irr : Float) : PRes Φ S (vivifyRounds3 R total sum t3 irr) := by
-  unfold vivifyRounds3
+    (h : PRes Φ S R.1) (total : UInt64) (sum t3 irr : Float) : PRes Φ S (vivifyRounds3G R total sum t3 irr) := by
+  unfold vivifyRounds3G
   split
   · exact h
   rename_i hn
@@ -192,8 +192,8 @@ theorem rounds3_spec {Φ : (Nat → Bool) → Prop} {S : Solver} {R : Solver × 
   exact roundsIrr_spec (budgetRound_spec (h.good hn') hn' _ _ _ _ _ _ run_incons _) _ _ _
 
 theorem rounds2_spec {Φ : (Nat → Bool) → Prop} {S : Solver} {R : Solver × Vivifier × UInt64}
-    (h : PRes Φ S R.1) (total : UInt64) (sum t2 t3 irr : Float) : PRes Φ S (vivifyRounds2 R total sum t2 t3 irr) := by
-  unfold vivifyRounds2
+    (h : PRes Φ S R.1) (total : UInt64) (sum t2 t3 irr : Float) : PRes Φ S (vivifyRounds2G R total sum t2 t3 irr) := by
+  unfold vivifyRounds2G
   split
   · exact h
   rename_i hn
@@ -203,13 +203,13 @@ theorem rounds2_spec {Φ : (Nat → Bool) → Prop} {S : Solver} {R : Solver × 
 /-- The rounds of `kissat_vivify` keep the probing invariants (or stop). -/
 theorem vivifyRounds_spec {Φ : (Nat → Bool) → Prop} {S t : Solver} (hP : PGood Φ S t) (hnp : t.notPorted = false)
     (hc : t.inconsistent = false) (total limit : UInt64) (sum t1 t2 t3 irr : Float) :
-    PRes Φ S (t.vivifyRounds total limit sum t1 t2 t3 irr) := by
-  unfold vivifyRounds
+    PRes Φ S (t.vivifyRoundsG total limit sum t1 t2 t3 irr) := by
+  unfold vivifyRoundsG
   exact rounds2_spec (budgetRound_spec hP hnp _ _ _ _ _ _ (fun _ => hc) _) _ _ _ _ _
 
-theorem vivify_ok' (Φ : (Nat → Bool) → Prop) (s0 : Solver) : PStepOK Φ s0 vivify := by
+theorem vivify_ok' (Φ : (Nat → Bool) → Prop) (s0 : Solver) : PStepOK Φ s0 vivifyG := by
   intro t hnp hP
-  unfold vivify
+  unfold vivifyG
   split
   · exact Or.inr hP
   split

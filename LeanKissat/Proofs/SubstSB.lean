@@ -160,17 +160,17 @@ theorem sb_spec {s1 : Solver} {A : Arena} {repr : Array UInt32}
     (hG : ∀ l b r, WEntry.large b r ∈ s1.entries l → ¬ l.toNat < 2 * s1.vars.toNat →
       r ∈ s1.refsL ∧ s1.arena.garbage r = true)
     (hL : LargeOK Φ s1) :
-    ((s1.substituteBinaries repr).inconsistent = true → (¬ ∃ β, Φ β) ∧ (s1.substituteBinaries repr).level = 0) ∧
-    ((s1.substituteBinaries repr).inconsistent = false →
-      BSt Φ (s1.substituteBinaries repr) ∧ (s1.substituteBinaries repr).arena = s1.arena ∧
-      (s1.substituteBinaries repr).vars = s1.vars ∧ (s1.substituteBinaries repr).notPorted = s1.notPorted ∧
-      (∀ a b, (s1.substituteBinaries repr).BinWatched a b ↔ a.toNat < 2 * s1.vars.toNat ∧
+    ((s1.substituteBinariesG repr).inconsistent = true → (¬ ∃ β, Φ β) ∧ (s1.substituteBinariesG repr).level = 0) ∧
+    ((s1.substituteBinariesG repr).inconsistent = false →
+      BSt Φ (s1.substituteBinariesG repr) ∧ (s1.substituteBinariesG repr).arena = s1.arena ∧
+      (s1.substituteBinariesG repr).vars = s1.vars ∧ (s1.substituteBinariesG repr).notPorted = s1.notPorted ∧
+      (∀ a b, (s1.substituteBinariesG repr).BinWatched a b ↔ a.toNat < 2 * s1.vars.toNat ∧
         ∃ l o, s1.BinWatched l o ∧ rpA repr l = a ∧ keepO repr l o = some b) ∧
-      (∀ l o, s1.BinWatched l o → rpA repr o = rpA repr l → (s1.substituteBinaries repr).RootTrue (rpA repr l)) ∧
-      (∀ x, s1.RootTrue x → (s1.substituteBinaries repr).RootTrue x) ∧
-      AsgExt (fun x => x.toNat < 2 * s1.vars.toNat ∧ rpA repr x = x) s1.asg (s1.substituteBinaries repr).asg ∧
-      NSame s1.flags s1.asg (s1.substituteBinaries repr).flags (s1.substituteBinaries repr).asg s1.vars.toNat ∧
-      IMap (s1.substituteBinaries repr) s1 ∧ (s1.substituteBinaries repr).exportMap = s1.exportMap) := by
+      (∀ l o, s1.BinWatched l o → rpA repr o = rpA repr l → (s1.substituteBinariesG repr).RootTrue (rpA repr l)) ∧
+      (∀ x, s1.RootTrue x → (s1.substituteBinariesG repr).RootTrue x) ∧
+      AsgExt (fun x => x.toNat < 2 * s1.vars.toNat ∧ rpA repr x = x) s1.asg (s1.substituteBinariesG repr).asg ∧
+      NSame s1.flags s1.asg (s1.substituteBinariesG repr).flags (s1.substituteBinariesG repr).asg s1.vars.toNat ∧
+      IMap (s1.substituteBinariesG repr) s1 ∧ (s1.substituteBinariesG repr).exportMap = s1.exportMap) := by
   have hws := hY.inv.ws
   have hn31 : 2 * s1.vars.toNat < 2 ^ 31 := by have := hws.varsBound; simp only at this; omega
   have hev : (2 * s1.vars.toNat) % 2 = 0 := by omega
@@ -182,7 +182,7 @@ theorem sb_spec {s1 : Solver} {A : Arena} {repr : Array UInt32}
     exact ⟨h1, validLit_lt h2, validLit_lt h3⟩
   have hB : ∀ a b, s1.BinWatched a b → a.toNat < 2 * s1.vars.toNat ∧ b.toNat < 2 * s1.vars.toNat :=
     fun a b h => (hBY a b h).2
-  unfold substituteBinaries
+  unfold substituteBinariesG
   rw [ite_eq_right (by simp [hinc])]
   dsimp only
   obtain ⟨L1, L2, L3, L4⟩ := sbLoop_spec repr (2 * s1.vars.toNat) hn31 s1 hR.lt hR.le hws.watchesSize 0 s1 #[] #[]
@@ -236,9 +236,9 @@ theorem sb_spec {s1 : Solver} {A : Arena} {repr : Array UInt32}
     (fun j hj => by
       have hm : units[j]! ∈ units.toList := by rw [getElem!_pos units j hj]; exact Array.getElem_mem_toList hj
       exact ⟨(hUP _ hm).2.1, (hUP _ hm).2.2.2⟩) hl0
-  unfold substituteUnits
+  unfold substituteUnitsG
   rw [dbFold_eq]
-  generalize hX2 : substituteUnitsLoop units units.size { s1 with watches := W } = X2 at A1 A2 A3 A4 A5 A6 hT
+  generalize hX2 : substituteUnitsLoopG units units.size { s1 with watches := W } = X2 at A1 A2 A3 A4 A5 A6 hT
   have hF := dbFold_sfr deleted.toList X2
   have hnp3 := dbFold_np deleted.toList X2
   have hshF : sh (dbFold deleted.toList X2) = dbFold deleted.toList (sh X2) := by

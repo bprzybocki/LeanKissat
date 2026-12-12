@@ -172,18 +172,6 @@ def updateConflictsAndTrail (s : Solver) (conflict : Option CRef) (flush : Bool)
   | none =>
     if flush && s.level == 0 && s.asg.unflushed != 0 then s.flushTrail else s
 
-/-- `search_propagate` (propsearch.c): propagate trail literals from position `i`.
-  The local `propagate` pointer is the explicit parameter `i` as in C.
-  -- FUEL: `bound` is the trail capacity (`vars`); the invariant
-  `trail.size ≤ vars` guarantees the guard `i < bound` never stops early. -/
-def searchPropagateLoop (bound : Nat) (s : Solver) (i : Nat) : Solver × Option CRef × Nat :=
-  if _h : i < s.asg.trail.size ∧ i < bound then
-    let lit := s.asg.trail.get! i
-    let (s, res) := s.propagateLiteral none false lit
-    if res.isSome then (s, res, i + 1) else searchPropagateLoop bound s (i + 1)
-  else (s, none, i)
-termination_by bound - i
-
 /-- Result of `searchPropagateFused`: the solver (with its propagation buffers detached),
   the buffers, the ticks accumulated by the loop, the conflict and the trail position. -/
 structure FusedResult where
@@ -195,46 +183,6 @@ structure FusedResult where
   ticks : UInt64
   res : Option CRef
   i : Nat
-
-/-- `searchPropagateLoop` with the propagation buffers (assignment, arena, delayed watches,
-  watch lists) taken out of the solver once for the whole loop rather than once per trail
-  literal. The loop body is `propagateLiteral` without the detach and restore. -/
-def searchPropagateFused (bound : Nat) (s : Solver) (a : Asg) (arena : Arena)
-    (delayed : U32Vec) (wss : Array WVec) (ticks : UInt64) (i : Nat) : FusedResult :=
-  if _h : i < a.trail.size ∧ i < bound then
-    let lit := a.trail.get! i
-    let notLit := NOT lit
-    let ws := wss[notLit.toNat]!
-    let wss := wss.set! notLit.toNat WVec.empty
-    let t : UInt64 := 1 + cacheLines (UInt64.ofNat ws.size)
-    let probing := s.probing
-    let jump := s.options.jumpreasons != 0 && s.classification.bigbig
-    let level := a.aLevel.get! (IDX lit).toNat
-    match propLoop none false probing jump level notLit ws 0 0 a arena delayed s t none with
-    | ⟨ws, p, q, a, arena, delayed, s, t, res⟩ =>
-      let (ws, q) := copyRest ws p q
-      let ws := ws.shrink q
-      let wss := wss.set! notLit.toNat ws
-      let wss := watchLargeDelayedLoop delayed wss 0
-      let ticks := ticks + t
-      if res.isSome then ⟨s, a, arena, delayed.clear, wss, ticks, res, i + 1⟩
-      else searchPropagateFused bound s a arena delayed.clear wss ticks (i + 1)
-  else ⟨s, a, arena, delayed, wss, ticks, none, i⟩
-termination_by bound - i
-
-/-- Executable version of `searchPropagateLoop`; see
-  `searchPropagateLoop_eq_searchPropagateLoopFast`. -/
-def searchPropagateLoopFast (bound : Nat) (s : Solver) (i : Nat) : Solver × Option CRef × Nat :=
-  let a := s.asg
-  let arena := s.arena
-  let delayed := s.delayed
-  let wss := s.watches
-  let t0 := s.ticks
-  let s := { s with asg := {}, arena := {}, delayed := .empty, watches := #[] }
-  match searchPropagateFused bound s a arena delayed wss 0 i with
-  | ⟨s, a, arena, delayed, wss, ticks, res, i⟩ =>
-    ({ s with asg := a, arena := arena, delayed := delayed, watches := wss,
-              ticks := t0 + ticks }, res, i)
 
 /-- `propLoop` commutes with any solver update that commutes with the two updates it
   makes (recording a binary conflict, fixing a literal). -/
@@ -330,56 +278,6 @@ private theorem detached_markFixedLiteral (T : UInt64) (x : Solver) (l : Lit) :
   unfold markFixedLiteral deactivateVariable setVarFlag
   by_cases h : x.scores.contains (IDX l) = true <;> simp only [h, detached, ↓reduceIte, Bool.false_eq_true] <;> rfl
 
-/-- `searchPropagateLoop` on a solver whose buffers are `a`, `arena`, `dl`, `wss` and whose
-  ticks are `T + tk` equals the fused loop followed by restoring the buffers. -/
-private theorem searchPropagateLoop_eq_fused (bound : Nat) (s : Solver) (a : Asg) (arena : Arena)
-    (dl : U32Vec) (wss : Array WVec) (T tk : UInt64) (i : Nat) :
-    searchPropagateLoop bound
-        { s with asg := a, arena := arena, delayed := dl, watches := wss, ticks := T + tk } i =
-      let r := searchPropagateFused bound s a arena dl wss tk i
-      ({ r.s with asg := r.a, arena := r.arena, delayed := r.delayed, watches := r.wss,
-                  ticks := T + r.ticks }, r.res, r.i) := by
-  fun_induction searchPropagateFused bound s a arena dl wss tk i
-  case case3 s a ar dl wss tk i hg =>
-    rw [searchPropagateLoop, dite_eq_right hg]
-  case case1 s a ar dl wss tk i hg lit notLit ws wss1 t probing jump level ws2 p q a' ar' dl' s' t'
-      res hpl ws3 q' hcr ws4 wss2 wss3 tk' hres =>
-    have hp := propLoop_map (detached (T + tk)) (fun _ _ _ => rfl) (detached_markFixedLiteral _)
-      probing jump level notLit ws 0 0 a ar dl s t none
-    rw [hpl] at hp
-    rw [searchPropagateLoop, dite_eq_left hg]
-    unfold propagateLiteral
-    dsimp only
-    rw [hp]
-    dsimp only
-    rw [hcr]
-    dsimp only
-    rw [ite_eq_left hres, UInt64.add_assoc]
-  case case2 s a ar dl wss tk i hg lit notLit ws wss1 t probing jump level ws2 p q a' ar' dl' s' t'
-      res hpl ws3 q' hcr ws4 wss2 wss3 tk' hres ih =>
-    have hp := propLoop_map (detached (T + tk)) (fun _ _ _ => rfl) (detached_markFixedLiteral _)
-      probing jump level notLit ws 0 0 a ar dl s t none
-    rw [hpl] at hp
-    rw [searchPropagateLoop, dite_eq_left hg]
-    unfold propagateLiteral
-    dsimp only
-    rw [hp]
-    dsimp only
-    rw [hcr]
-    dsimp only
-    rw [ite_eq_right hres, UInt64.add_assoc]
-    exact ih
-
-/-- The compiler runs `searchPropagateLoopFast`; proofs reason about `searchPropagateLoop`. -/
-@[csimp] theorem searchPropagateLoop_eq_searchPropagateLoopFast :
-    @searchPropagateLoop = @searchPropagateLoopFast := by
-  funext bound s i
-  have h := searchPropagateLoop_eq_fused bound
-    { s with asg := {}, arena := {}, delayed := .empty, watches := #[] } s.asg s.arena s.delayed
-    s.watches s.ticks 0 i
-  rw [UInt64.add_zero] at h
-  exact h
-
 /-- `update_search_propagation_statistics` (propsearch.c). -/
 def updateSearchPropagationStatistics (s : Solver) (savedPropagate : Nat) : Solver :=
   let propagated := UInt64.ofNat (s.propagate - savedPropagate)
@@ -388,68 +286,280 @@ def updateSearchPropagationStatistics (s : Solver) (savedPropagate : Nat) : Solv
   -- ticks, search_propagations, {stable,focused}_{propagations,ticks}: METRIC/STATISTIC
   ADD! s search_ticks t
 
+/-! ### The propagation loops without a bound (B13)
+
+C's propagation loops end because the trail holds at most `vars` literals (each assignment
+pushes an unassigned variable; `kissat_push_trail` writes into an array of `vars` entries). The
+loops below have no bound: they take the certificate `PropOK` (erased at runtime) that the trail
+stays within the variables on the states the loop visits, and recurse on `vars − i`. The guarded
+versions above (suffix `G`) are the proof models (`searchPropagateLoop_eqG`). -/
+
+/-- The states of a propagation loop from trail position `i` until a conflict:
+  `PropReach ignore s i t j` when the loop at `(s, i)` gets to `(t, j)`. -/
+inductive PropReach (ignore : Option Ref) : Solver → Nat → Solver → Nat → Prop
+  | here (s : Solver) (i : Nat) : PropReach ignore s i s i
+  | step {s : Solver} {i : Nat} {t : Solver} {j : Nat} (hi : i < s.asg.trail.size)
+      (hn : (s.propagateLiteral ignore false (s.asg.trail.get! i)).2 = none) :
+      PropReach ignore (s.propagateLiteral ignore false (s.asg.trail.get! i)).1 (i + 1) t j →
+      PropReach ignore s i t j
+
+/-- The certificate of the propagation loops: on the states of the loop the trail has at most
+  `vars` literals and `vars` is kept. -/
+def PropOK (ignore : Option Ref) (s : Solver) (i : Nat) : Prop :=
+  ∀ t j, PropReach ignore s i t j → t.asg.trail.size ≤ t.vars.toNat ∧ t.vars = s.vars
+
+theorem PropOK.cap {ig : Option Ref} {s : Solver} {i : Nat} (h : PropOK ig s i) :
+    s.asg.trail.size ≤ s.vars.toNat := (h s i (.here s i)).1
+
+theorem PropOK.vars {ig : Option Ref} {s : Solver} {i : Nat} (h : PropOK ig s i) (hi : i < s.asg.trail.size)
+    (hn : (s.propagateLiteral ig false (s.asg.trail.get! i)).2 = none) :
+    (s.propagateLiteral ig false (s.asg.trail.get! i)).1.vars = s.vars :=
+  (h _ _ (.step hi hn (.here _ _))).2
+
+theorem PropOK.next {ig : Option Ref} {s : Solver} {i : Nat} (h : PropOK ig s i) (hi : i < s.asg.trail.size)
+    (hn : (s.propagateLiteral ig false (s.asg.trail.get! i)).2 = none) :
+    PropOK ig (s.propagateLiteral ig false (s.asg.trail.get! i)).1 (i + 1) := fun t j r =>
+  ⟨(h t j (.step hi hn r)).1, (h t j (.step hi hn r)).2.trans (h.vars hi hn).symm⟩
+
+/-- `search_propagate` (propsearch.c): propagate trail literals from position `i`.
+  The local `propagate` pointer is the explicit parameter `i` as in C. -/
+def searchPropagateLoop (s : Solver) (i : Nat) (h : PropOK none s i) : Solver × Option CRef × Nat :=
+  if hi : i < s.asg.trail.size then
+    let r := s.propagateLiteral none false (s.asg.trail.get! i)
+    if hr : r.2.isSome then (r.1, r.2, i + 1)
+    else searchPropagateLoop r.1 (i + 1) (h.next hi (by simpa using hr))
+  else (s, none, i)
+termination_by s.vars.toNat - i
+decreasing_by
+  rw [h.vars hi (by simpa using hr)]
+  have := h.cap
+  omega
+
+/-- The solver `s` with the propagation buffers `a`, `arena`, `dl`, `wss` and ticks `T`. -/
+abbrev withBufs (s : Solver) (a : Asg) (arena : Arena) (dl : U32Vec) (wss : Array WVec) (T : UInt64) :
+    Solver :=
+  { s with asg := a, arena := arena, delayed := dl, watches := wss, ticks := T }
+
+/-- One step of the fused loop is `propagateLiteral` on the solver with its buffers. -/
+private theorem fused_step (s : Solver) (a : Asg) (arena : Arena) (dl : U32Vec) (wss : Array WVec)
+    (T : UInt64) (lit : Lit) {ws' : WVec} {p q : Nat} {a' : Asg} {arena' : Arena} {dl' : U32Vec}
+    {s' : Solver} {t' : UInt64} {res : Option CRef} {ws3 : WVec} {q' : Nat}
+    (hpl : propLoop none false s.probing (s.options.jumpreasons != 0 && s.classification.bigbig)
+      (a.aLevel.get! (IDX lit).toNat) (NOT lit) wss[(NOT lit).toNat]! 0 0 a arena dl s
+      (1 + cacheLines (UInt64.ofNat wss[(NOT lit).toNat]!.size)) none =
+        ⟨ws', p, q, a', arena', dl', s', t', res⟩)
+    (hcr : copyRest ws' p q = (ws3, q')) :
+    (withBufs s a arena dl wss T).propagateLiteral none false lit =
+      (withBufs s' a' arena' dl'.clear (watchLargeDelayedLoop dl'
+        ((wss.set! (NOT lit).toNat WVec.empty).set! (NOT lit).toNat (ws3.shrink q')) 0) (T + t'), res) := by
+  have hp := propLoop_map (detached T) (fun _ _ _ => rfl) (detached_markFixedLiteral _)
+    s.probing (s.options.jumpreasons != 0 && s.classification.bigbig) (a.aLevel.get! (IDX lit).toNat)
+    (NOT lit) wss[(NOT lit).toNat]! 0 0 a arena dl s (1 + cacheLines (UInt64.ofNat wss[(NOT lit).toNat]!.size)) none
+  rw [hpl] at hp
+  unfold propagateLiteral
+  dsimp only
+  rw [hp]
+  dsimp only
+  rw [hcr]
+
+/-- The facts the fused loop needs for its recursive call. -/
+private theorem fused_next {s : Solver} {a : Asg} {arena : Arena} {dl : U32Vec} {wss : Array WVec} {i : Nat}
+    (h : ∃ T, PropOK none (withBufs s a arena dl wss T) i) (hi : i < a.trail.size)
+    {ws' : WVec} {p q : Nat} {a' : Asg} {arena' : Arena} {dl' : U32Vec}
+    {s' : Solver} {t' : UInt64} {res : Option CRef} {ws3 : WVec} {q' : Nat}
+    (hpl : propLoop none false s.probing (s.options.jumpreasons != 0 && s.classification.bigbig)
+      (a.aLevel.get! (IDX (a.trail.get! i)).toNat) (NOT (a.trail.get! i)) wss[(NOT (a.trail.get! i)).toNat]! 0 0 a arena dl s
+      (1 + cacheLines (UInt64.ofNat wss[(NOT (a.trail.get! i)).toNat]!.size)) none =
+        ⟨ws', p, q, a', arena', dl', s', t', res⟩)
+    (hcr : copyRest ws' p q = (ws3, q')) (hr : ¬ res.isSome = true) :
+    (∃ T, PropOK none (withBufs s' a' arena' dl'.clear (watchLargeDelayedLoop dl'
+        ((wss.set! (NOT (a.trail.get! i)).toNat WVec.empty).set! (NOT (a.trail.get! i)).toNat (ws3.shrink q')) 0) T)
+        (i + 1)) ∧ s'.vars = s.vars ∧ a.trail.size ≤ s.vars.toNat := by
+  obtain ⟨T, hT⟩ := h
+  have e := fused_step s a arena dl wss T (a.trail.get! i) hpl hcr
+  have hn : ((withBufs s a arena dl wss T).propagateLiteral none false
+      ((withBufs s a arena dl wss T).asg.trail.get! i)).2 = none := by
+    show ((withBufs s a arena dl wss T).propagateLiteral none false (a.trail.get! i)).2 = none
+    rw [e]; simpa using hr
+  have h1 := hT.next hi hn
+  have h2 := hT.vars hi hn
+  have h3 := hT.cap
+  change PropOK none ((withBufs s a arena dl wss T).propagateLiteral none false (a.trail.get! i)).1 (i + 1) at h1
+  change ((withBufs s a arena dl wss T).propagateLiteral none false (a.trail.get! i)).1.vars = s.vars at h2
+  rw [e] at h1 h2
+  exact ⟨⟨_, h1⟩, h2, h3⟩
+
+/-- `searchPropagateLoop` with the propagation buffers (assignment, arena, delayed watches,
+  watch lists) taken out of the solver once for the whole loop rather than once per trail
+  literal. The loop body is `propagateLiteral` without the detach and restore. -/
+def searchPropagateFused (s : Solver) (a : Asg) (arena : Arena) (delayed : U32Vec) (wss : Array WVec)
+    (ticks : UInt64) (i : Nat) (h : ∃ T, PropOK none (withBufs s a arena delayed wss T) i) : FusedResult :=
+  if hi : i < a.trail.size then
+    let lit := a.trail.get! i
+    let notLit := NOT lit
+    let ws := wss[notLit.toNat]!
+    let wss1 := wss.set! notLit.toNat WVec.empty
+    let t : UInt64 := 1 + cacheLines (UInt64.ofNat ws.size)
+    let probing := s.probing
+    let jump := s.options.jumpreasons != 0 && s.classification.bigbig
+    let level := a.aLevel.get! (IDX lit).toNat
+    match hpl : propLoop none false probing jump level notLit ws 0 0 a arena delayed s t none with
+    | ⟨ws', p, q, a', arena', delayed', s', t', res⟩ =>
+      match hcr : copyRest ws' p q with
+      | (ws3, q') =>
+        let ws4 := ws3.shrink q'
+        let wss2 := wss1.set! notLit.toNat ws4
+        let wss3 := watchLargeDelayedLoop delayed' wss2 0
+        let ticks' := ticks + t'
+        if hr : res.isSome then ⟨s', a', arena', delayed'.clear, wss3, ticks', res, i + 1⟩
+        else searchPropagateFused s' a' arena' delayed'.clear wss3 ticks' (i + 1)
+          (fused_next h hi hpl hcr hr).1
+  else ⟨s, a, arena, delayed, wss, ticks, none, i⟩
+termination_by s.vars.toNat - i
+decreasing_by
+  have := fused_next h hi hpl hcr hr
+  rw [this.2.1]
+  have := this.2.2
+  omega
+
+/-- Executable version of `searchPropagateLoop`; see
+  `searchPropagateLoop_eq_searchPropagateLoopFast`. -/
+def searchPropagateLoopFast (s : Solver) (i : Nat) (h : PropOK none s i) : Solver × Option CRef × Nat :=
+  let a := s.asg
+  let arena := s.arena
+  let delayed := s.delayed
+  let wss := s.watches
+  let t0 := s.ticks
+  let s' := { s with asg := {}, arena := {}, delayed := .empty, watches := #[] }
+  match searchPropagateFused s' a arena delayed wss 0 i ⟨t0, h⟩ with
+  | ⟨s, a, arena, delayed, wss, ticks, res, i⟩ =>
+    ({ s with asg := a, arena := arena, delayed := delayed, watches := wss,
+              ticks := t0 + ticks }, res, i)
+
+/-- Restoring the buffers after the fused loop. -/
+private def unfuse (T : UInt64) (r : FusedResult) : Solver × Option CRef × Nat :=
+  ({ r.s with asg := r.a, arena := r.arena, delayed := r.delayed, watches := r.wss, ticks := T + r.ticks },
+    r.res, r.i)
+
+private theorem loop_congr {x y : Solver} (e : x = y) (i : Nat) (hx : PropOK none x i) (hy : PropOK none y i) :
+    searchPropagateLoop x i hx = searchPropagateLoop y i hy := by subst e; rfl
+
+/-- `searchPropagateLoop` on a solver with buffers is the fused loop followed by restoring the
+  buffers. -/
+private theorem searchPropagateLoop_eq_fused (s : Solver) (a : Asg) (arena : Arena) (dl : U32Vec)
+    (wss : Array WVec) (T tk : UInt64) (i : Nat) (hF : ∃ T, PropOK none (withBufs s a arena dl wss T) i)
+    (x : Solver) (hx : PropOK none x i) (ex : x = withBufs s a arena dl wss (T + tk)) :
+    searchPropagateLoop x i hx = unfuse T (searchPropagateFused s a arena dl wss tk i hF) := by
+  subst ex
+  rw [searchPropagateLoop, searchPropagateFused]
+  by_cases hi : i < a.trail.size
+  · rw [dite_eq_left_of_eq_true (eq_true hi), dite_eq_left_of_eq_true (eq_true hi)]
+    dsimp (config := { etaStruct := .none }) only
+    symm
+    split
+    rename_i ws' p q a' arena' dl' s' t' res hpl
+    split
+    rename_i ws3 q' hcr
+    have e := fused_step s a arena dl wss (T + tk) (a.trail.get! i) hpl hcr
+    by_cases hr : res.isSome = true
+    · rw [dite_eq_left_of_eq_true (eq_true hr)]
+      rw [dite_eq_left_of_eq_true (eq_true (show ((withBufs s a arena dl wss (T + tk)).propagateLiteral none false
+        (a.trail.get! i)).2.isSome = true by rw [e]; exact hr))]
+      rw [e]
+      unfold unfuse
+      simp only [UInt64.add_assoc]
+    · rw [dite_eq_right_of_eq_false (eq_false hr)]
+      rw [dite_eq_right_of_eq_false (eq_false (show ¬ ((withBufs s a arena dl wss (T + tk)).propagateLiteral none false
+        (a.trail.get! i)).2.isSome = true by rw [e]; exact hr))]
+      have hdec : s'.vars.toNat - (i + 1) < s.vars.toNat - i := by
+        have := fused_next hF hi hpl hcr hr
+        rw [this.2.1]
+        have := this.2.2
+        omega
+      exact (searchPropagateLoop_eq_fused s' a' arena' dl'.clear _ T (tk + t') (i + 1) _ _ _
+        (by rw [e, UInt64.add_assoc])).symm
+  · rw [dite_eq_right_of_eq_false (eq_false hi), dite_eq_right_of_eq_false (eq_false hi)]
+    rfl
+termination_by s.vars.toNat - i
+decreasing_by all_goals assumption
+
+/-- The compiler runs `searchPropagateLoopFast`; proofs reason about `searchPropagateLoop`. -/
+@[csimp] theorem searchPropagateLoop_eq_searchPropagateLoopFast :
+    @searchPropagateLoop = @searchPropagateLoopFast := by
+  funext s i h
+  exact searchPropagateLoop_eq_fused { s with asg := {}, arena := {}, delayed := .empty, watches := #[] }
+    s.asg s.arena s.delayed s.watches s.ticks 0 i ⟨s.ticks, h⟩ s h (by rw [UInt64.add_zero])
+
+/-- Generic propagation loop over the trail with `ignore` (probing variants). -/
+def propagateTrailLoop (ignore : Option Ref) (s : Solver) (i : Nat) (h : PropOK ignore s i) :
+    Solver × Option CRef × Nat :=
+  if hi : i < s.asg.trail.size then
+    let r := s.propagateLiteral ignore false (s.asg.trail.get! i)
+    if hr : r.2.isSome then (r.1, r.2, i + 1)
+    else propagateTrailLoop ignore r.1 (i + 1) (h.next hi (by simpa using hr))
+  else (s, none, i)
+termination_by s.vars.toNat - i
+decreasing_by
+  rw [h.vars hi (by simpa using hr)]
+  have := h.cap
+  omega
+
+/-- With no ignored clause, the probing propagation loop is the search propagation loop. -/
+theorem propagateTrailLoop_none (s : Solver) (i : Nat) (h : PropOK none s i) :
+    propagateTrailLoop none s i h = searchPropagateLoop s i h := by
+  rw [propagateTrailLoop, searchPropagateLoop]
+  by_cases hi : i < s.asg.trail.size
+  · rw [dite_eq_left_of_eq_true (eq_true hi), dite_eq_left_of_eq_true (eq_true hi)]
+    by_cases hr : (s.propagateLiteral none false (s.asg.trail.get! i)).2.isSome = true
+    · rw [dite_eq_left_of_eq_true (eq_true hr), dite_eq_left_of_eq_true (eq_true hr)]
+    · rw [dite_eq_right_of_eq_false (eq_false hr), dite_eq_right_of_eq_false (eq_false hr)]
+      have hdec : (s.propagateLiteral none false (s.asg.trail.get! i)).1.vars.toNat - (i + 1) <
+          s.vars.toNat - i := by
+        rw [h.vars hi (by simpa using hr)]
+        have := h.cap
+        omega
+      exact propagateTrailLoop_none _ (i + 1) _
+  · rw [dite_eq_right_of_eq_false (eq_false hi), dite_eq_right_of_eq_false (eq_false hi)]
+termination_by s.vars.toNat - i
+decreasing_by all_goals assumption
+
+/-- Executable version of `propagateTrailLoop`; see
+  `propagateTrailLoop_eq_propagateTrailLoopFast`. -/
+def propagateTrailLoopFast (ignore : Option Ref) (s : Solver) (i : Nat) (h : PropOK ignore s i) :
+    Solver × Option CRef × Nat :=
+  match ignore, h with
+  | none, h => searchPropagateLoop s i h
+  | some r, h => propagateTrailLoop (some r) s i h
+
+/-- The compiler runs `propagateTrailLoopFast`; proofs reason about `propagateTrailLoop`. -/
+@[csimp] theorem propagateTrailLoop_eq_propagateTrailLoopFast :
+    @propagateTrailLoop = @propagateTrailLoopFast := by
+  funext ignore s i h
+  cases ignore with
+  | none => exact propagateTrailLoop_none s i h
+  | some _ => rfl
+
+/-- The certificate of `searchPropagate` and `probingPropagate` (erased at runtime): `PropOK`
+  from the propagation pointer. -/
+abbrev PropPre (ignore : Option Ref) (s : Solver) : Prop := PropOK ignore { s with ticks := 0 } s.propagate
+
 /-- Port of `kissat_search_propagate` (propsearch.c). -/
-def searchPropagate (s : Solver) : Solver × Option CRef :=
+def searchPropagate (s : Solver) (h : PropPre none s) : Solver × Option CRef :=
   let s := { s with ticks := 0 }
   let saved := s.propagate
-  let (s, conflict, i) := searchPropagateLoop s.vars.toNat s s.propagate
+  let (s, conflict, i) := searchPropagateLoop s s.propagate h
   let s := { s with propagate := i }
   let s := s.updateSearchPropagationStatistics saved
   let s := s.updateConflictsAndTrail conflict true true
   let s := if conflict.isSome && s.randec != 0 then { s with randec := s.randec - 1 } else s
   (s, conflict)
 
-/-- Generic propagation loop over the trail with `ignore` (probing variants). -/
-def propagateTrailLoop (bound : Nat) (ignore : Option Ref) (s : Solver) (i : Nat) :
-    Solver × Option CRef × Nat :=
-  if _h : i < s.asg.trail.size ∧ i < bound then
-    let lit := s.asg.trail.get! i
-    let (s, res) := s.propagateLiteral ignore false lit
-    if res.isSome then (s, res, i + 1) else propagateTrailLoop bound ignore s (i + 1)
-  else (s, none, i)
-termination_by bound - i
-
-/-- With no ignored clause, the probing propagation loop is the search propagation loop. -/
-theorem propagateTrailLoop_none (bound : Nat) (s : Solver) (i : Nat) :
-    propagateTrailLoop bound none s i = searchPropagateLoop bound s i := by
-  fun_induction propagateTrailLoop bound none s i with
-  | case1 s i hg lit s' res hp hres =>
-    rw [searchPropagateLoop, dite_eq_left hg]
-    dsimp only
-    rw [hp]
-    dsimp only
-    rw [ite_eq_left hres]
-  | case2 s i hg lit s' res hp hres ih =>
-    rw [searchPropagateLoop, dite_eq_left hg]
-    dsimp only
-    rw [hp]
-    dsimp only
-    rw [ite_eq_right hres]
-    exact ih
-  | case3 s i hg =>
-    rw [searchPropagateLoop, dite_eq_right hg]
-
-/-- Executable version of `propagateTrailLoop`; see
-  `propagateTrailLoop_eq_propagateTrailLoopFast`. -/
-def propagateTrailLoopFast (bound : Nat) (ignore : Option Ref) (s : Solver) (i : Nat) :
-    Solver × Option CRef × Nat :=
-  match ignore with
-  | none => searchPropagateLoop bound s i
-  | some _ => propagateTrailLoop bound ignore s i
-
-/-- The compiler runs `propagateTrailLoopFast`; proofs reason about `propagateTrailLoop`. -/
-@[csimp] theorem propagateTrailLoop_eq_propagateTrailLoopFast :
-    @propagateTrailLoop = @propagateTrailLoopFast := by
-  funext bound ignore s i
-  cases ignore with
-  | none => exact propagateTrailLoop_none bound s i
-  | some _ => rfl
-
 /-- Port of `kissat_probing_propagate` (proprobe.c). -/
-def probingPropagate (s : Solver) (ignore : Option Ref) (flush : Bool) : Solver × Option CRef :=
+def probingPropagate (s : Solver) (ignore : Option Ref) (flush : Bool) (h : PropPre ignore s) :
+    Solver × Option CRef :=
   let s := { s with ticks := 0 }
   let saved := s.propagate
-  let (s, conflict, i) := propagateTrailLoop s.vars.toNat ignore s s.propagate
+  let (s, conflict, i) := propagateTrailLoop ignore s s.propagate h
   let propagated := UInt64.ofNat (i - saved)
   let s := { s with propagate := i }
   let t := s.ticks

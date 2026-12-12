@@ -52,27 +52,27 @@ theorem dInit_eq (n : Nat) :
 
 /-- `determine_representatives` with large watches. -/
 theorem dr_W {s : Solver} (hS : SearchInv Φ s) (hl : s.level = 0) (hp : s.propagate = s.trailL.length) :
-    s.determineRepresentatives.2.notPorted = true ∨
-    (s.determineRepresentatives.2.inconsistent = true ∧ (¬ ∃ β, Φ β) ∧ s.determineRepresentatives.2.level = 0) ∨
-    (s.determineRepresentatives.2.inconsistent = false ∧ s.determineRepresentatives.2.notPorted = s.notPorted ∧
-      DRes s (2 * s.vars.toNat) (rpA s.determineRepresentatives.1) ∧
-      SearchInv Φ s.determineRepresentatives.2 ∧ s.determineRepresentatives.2.level = 0 ∧
-      s.determineRepresentatives.2.propagate = s.determineRepresentatives.2.trailL.length ∧
-      IMono s s.determineRepresentatives.2 ∧ s.determineRepresentatives.2.vars = s.vars ∧
-      NSame s.flags s.asg s.determineRepresentatives.2.flags s.determineRepresentatives.2.asg s.vars.toNat ∧
-      ∀ a b, s.determineRepresentatives.2.BinWatched a b ↔ s.BinWatched a b) := by
+    s.determineRepresentativesG.2.notPorted = true ∨
+    (s.determineRepresentativesG.2.inconsistent = true ∧ (¬ ∃ β, Φ β) ∧ s.determineRepresentativesG.2.level = 0) ∨
+    (s.determineRepresentativesG.2.inconsistent = false ∧ s.determineRepresentativesG.2.notPorted = s.notPorted ∧
+      DRes s (2 * s.vars.toNat) (rpA s.determineRepresentativesG.1) ∧
+      SearchInv Φ s.determineRepresentativesG.2 ∧ s.determineRepresentativesG.2.level = 0 ∧
+      s.determineRepresentativesG.2.propagate = s.determineRepresentativesG.2.trailL.length ∧
+      IMono s s.determineRepresentativesG.2 ∧ s.determineRepresentativesG.2.vars = s.vars ∧
+      NSame s.flags s.asg s.determineRepresentativesG.2.flags s.determineRepresentativesG.2.asg s.vars.toNat ∧
+      ∀ a b, s.determineRepresentativesG.2.BinWatched a b ↔ s.BinWatched a b) := by
   have hG := gHyp_of hS.inv.ws hS.act.core
   have hdb : ∀ x y, s.BinWatched x y → Implied Φ [x, y] := fun x y h => hS.inv.db [x, y] (Or.inr ⟨x, y, h, rfl⟩)
   obtain ⟨u1, u2, u3⟩ := drRoots_res hG hdb (4 * (2 * s.vars.toNat) + 2 * s.watches.foldl (fun n ws => n + ws.size) 0 + 2)
   generalize hd : drRoots s (4 * (2 * s.vars.toNat) + 2 * s.watches.foldl (fun n ws => n + ws.size) 0 + 2) 0
     (dInit (2 * s.vars.toNat)) = d at u1 u2 u3
-  have e : s.determineRepresentatives =
+  have e : s.determineRepresentativesG =
       if d.exhausted then (d.repr, { s with notPorted := true }) else
-      if d.inconsistent && !(substituteUnits (ADD! s substitute_ticks d.ticks) d.units).inconsistent then
-        (d.repr, { substituteUnits (ADD! s substitute_ticks d.ticks) d.units with notPorted := true })
+      if d.inconsistent && !(substituteUnitsG (ADD! s substitute_ticks d.ticks) d.units).inconsistent then
+        (d.repr, { substituteUnitsG (ADD! s substitute_ticks d.ticks) d.units with notPorted := true })
       else ((d.repr.mapIdx (fun l r => if r == INVALID_LIT then UInt32.ofNat l else r)),
-        substituteUnits (ADD! s substitute_ticks d.ticks) d.units) := by
-    unfold determineRepresentatives; dsimp only; rw [dInit_eq, hd]
+        substituteUnitsG (ADD! s substitute_ticks d.ticks) d.units) := by
+    unfold determineRepresentativesG; dsimp only; rw [dInit_eq, hd]
   rw [e]
   by_cases hex : d.exhausted = true
   · rw [ite_eq_left hex]; exact Or.inl rfl
@@ -84,8 +84,8 @@ theorem dr_W {s : Solver} (hS : SearchInv Φ s) (hl : s.level = 0) (hp : s.propa
     uok_units u1 (by rw [← hs1]) (fun x _ => by rw [← hs1]; rfl)
   obtain ⟨o1, o2⟩ := substituteUnitsLoop_spec d.units d.units.size s1 hS1 (by rw [← hs1]; exact hl)
     (by rw [← hs1]; exact hp) hU
-  unfold substituteUnits
-  generalize hs2 : substituteUnitsLoop d.units d.units.size s1 = s2 at o1 o2
+  unfold substituteUnitsG
+  generalize hs2 : substituteUnitsLoopG d.units d.units.size s1 = s2 at o1 o2
   cases hc2 : s2.inconsistent
   · cases hdi : d.inconsistent
     · rw [ite_eq_right (by simp)]
@@ -108,28 +108,28 @@ theorem trailV_of {Y : Solver} (hY : SInv Φ Y) : TrailV Y.asg (2 * Y.vars.toNat
 theorem units_B {s : Solver} (hY : SearchInv Φ (sh s)) (hb : AllBin s (2 * s.vars.toNat)) (hl : s.level = 0)
     (hp : s.propagate = s.trailL.length) (units : Array Lit) (k : Nat) (hU : UnitsOK' Φ (sh s) units k)
     (hk : ∀ j < k, units[j]!.toNat < 2 * s.vars.toNat) :
-    (substituteUnitsLoop units k s).arena = s.arena ∧ AllBin (substituteUnitsLoop units k s) (2 * s.vars.toNat) ∧
-    (substituteUnitsLoop units k s).delayed.size = 0 ∧
-    sh (substituteUnitsLoop units k s) = substituteUnitsLoop units k (sh s) ∧
-    ((substituteUnitsLoop units k s).inconsistent = true → (¬ ∃ β, Φ β) ∧ (substituteUnitsLoop units k s).level = 0) ∧
-    ((substituteUnitsLoop units k s).inconsistent = false → SearchInv Φ (sh (substituteUnitsLoop units k s)) ∧
-      (substituteUnitsLoop units k s).propagate = (substituteUnitsLoop units k s).trailL.length ∧
-      IMono (sh s) (sh (substituteUnitsLoop units k s)) ∧ (substituteUnitsLoop units k s).level = 0 ∧
-      (substituteUnitsLoop units k s).vars = s.vars ∧ (substituteUnitsLoop units k s).notPorted = s.notPorted ∧
-      NSame s.flags s.asg (substituteUnitsLoop units k s).flags (substituteUnitsLoop units k s).asg s.vars.toNat ∧
-      (∀ a b, (substituteUnitsLoop units k s).BinWatched a b ↔ s.BinWatched a b) ∧
-      (∀ j < k, (substituteUnitsLoop units k s).RootTrue units[j]!) ∧
-      (substituteUnitsLoop units k s).exportMap = s.exportMap) := by
+    (substituteUnitsLoopG units k s).arena = s.arena ∧ AllBin (substituteUnitsLoopG units k s) (2 * s.vars.toNat) ∧
+    (substituteUnitsLoopG units k s).delayed.size = 0 ∧
+    sh (substituteUnitsLoopG units k s) = substituteUnitsLoopG units k (sh s) ∧
+    ((substituteUnitsLoopG units k s).inconsistent = true → (¬ ∃ β, Φ β) ∧ (substituteUnitsLoopG units k s).level = 0) ∧
+    ((substituteUnitsLoopG units k s).inconsistent = false → SearchInv Φ (sh (substituteUnitsLoopG units k s)) ∧
+      (substituteUnitsLoopG units k s).propagate = (substituteUnitsLoopG units k s).trailL.length ∧
+      IMono (sh s) (sh (substituteUnitsLoopG units k s)) ∧ (substituteUnitsLoopG units k s).level = 0 ∧
+      (substituteUnitsLoopG units k s).vars = s.vars ∧ (substituteUnitsLoopG units k s).notPorted = s.notPorted ∧
+      NSame s.flags s.asg (substituteUnitsLoopG units k s).flags (substituteUnitsLoopG units k s).asg s.vars.toNat ∧
+      (∀ a b, (substituteUnitsLoopG units k s).BinWatched a b ↔ s.BinWatched a b) ∧
+      (∀ j < k, (substituteUnitsLoopG units k s).RootTrue units[j]!) ∧
+      (substituteUnitsLoopG units k s).exportMap = s.exportMap) := by
   have hn : (2 * s.vars.toNat) % 2 = 0 := by omega
   have ht : TrailV s.asg (2 * s.vars.toNat) := trailV_of (Y := sh s) hY.inv
   have hd : s.delayed.size = 0 := hY.inv.ws.delayed
   obtain ⟨A1, A2, A3, A4⟩ := substituteUnitsLoop_arena units hn k s hb ht hd hk (gAll s.arena)
   obtain ⟨B1, -⟩ := substituteUnitsLoop_arena units hn k (sh s) hb ht hd hk (gAll s.arena)
-  have har : (substituteUnitsLoop units k (sh s)).arena = gAll s.arena := by rw [B1]; rfl
-  have hsh : sh (substituteUnitsLoop units k s) = substituteUnitsLoop units k (sh s) := by
+  have har : (substituteUnitsLoopG units k (sh s)).arena = gAll s.arena := by rw [B1]; rfl
+  have hsh : sh (substituteUnitsLoopG units k s) = substituteUnitsLoopG units k (sh s) := by
     rw [A1]; unfold sh; exact upd_arena_self har
   obtain ⟨o1, o2⟩ := substituteUnitsLoop_spec units k (sh s) hY hl hp hU
-  have hr : substituteUnitsLoop units k s = { substituteUnitsLoop units k (sh s) with arena := s.arena } := A1
+  have hr : substituteUnitsLoopG units k s = { substituteUnitsLoopG units k (sh s) with arena := s.arena } := A1
   refine ⟨by rw [hr], A2, A4, hsh, fun hi => ?_, fun hi => ?_⟩
   · rw [hr] at hi ⊢; exact o1 hi
   · rw [hsh]
@@ -164,13 +164,13 @@ theorem XL.xinv {s : Solver} (h : XL s) (hl : s.arena.Layout) (hY : SearchInv Φ
   rw [show (sh s).refsL = s.refsL from sh_refsL hl] at this
   exact this
 
-theorem substituteUnitsLoop_lkey (units : Array Lit) : ∀ i s, LKey (substituteUnitsLoop units i s) = LKey s := by
+theorem substituteUnitsLoop_lkey (units : Array Lit) : ∀ i s, LKey (substituteUnitsLoopG units i s) = LKey s := by
   intro i
   induction i with
   | zero => intro s; rfl
   | succ i ih =>
     intro s
-    rw [substituteUnitsLoop]
+    rw [substituteUnitsLoopG]
     split
     · rfl
     · dsimp only
@@ -223,14 +223,14 @@ theorem BSt.mono {s t : Solver} (h : BSt Φ s) (hsh : SearchInv Φ (sh t)) (ha :
 
 /-- `determine_representatives` with binary watches only. -/
 theorem dr_B {s : Solver} (hB : BSt Φ s) :
-    s.determineRepresentatives.2.notPorted = true ∨
-    (s.determineRepresentatives.2.inconsistent = true ∧ (¬ ∃ β, Φ β) ∧ s.determineRepresentatives.2.level = 0) ∨
-    (s.determineRepresentatives.2.inconsistent = false ∧ s.determineRepresentatives.2.notPorted = s.notPorted ∧
-      DRes s (2 * s.vars.toNat) (rpA s.determineRepresentatives.1) ∧ BSt Φ s.determineRepresentatives.2 ∧
-      s.determineRepresentatives.2.arena = s.arena ∧
-      IMono (sh s) (sh s.determineRepresentatives.2) ∧ s.determineRepresentatives.2.vars = s.vars ∧
-      NSame s.flags s.asg s.determineRepresentatives.2.flags s.determineRepresentatives.2.asg s.vars.toNat ∧
-      ∀ a b, s.determineRepresentatives.2.BinWatched a b ↔ s.BinWatched a b) := by
+    s.determineRepresentativesG.2.notPorted = true ∨
+    (s.determineRepresentativesG.2.inconsistent = true ∧ (¬ ∃ β, Φ β) ∧ s.determineRepresentativesG.2.level = 0) ∨
+    (s.determineRepresentativesG.2.inconsistent = false ∧ s.determineRepresentativesG.2.notPorted = s.notPorted ∧
+      DRes s (2 * s.vars.toNat) (rpA s.determineRepresentativesG.1) ∧ BSt Φ s.determineRepresentativesG.2 ∧
+      s.determineRepresentativesG.2.arena = s.arena ∧
+      IMono (sh s) (sh s.determineRepresentativesG.2) ∧ s.determineRepresentativesG.2.vars = s.vars ∧
+      NSame s.flags s.asg s.determineRepresentativesG.2.flags s.determineRepresentativesG.2.asg s.vars.toNat ∧
+      ∀ a b, s.determineRepresentativesG.2.BinWatched a b ↔ s.BinWatched a b) := by
   have hY := hB.shd
   have hG' := gHyp_of hY.inv.ws hY.act.core
   have hG : GHyp s (2 * s.vars.toNat) := ⟨hG'.words, hG'.sym, hG'.lt, hG'.act, hG'.small, hG'.even⟩
@@ -238,13 +238,13 @@ theorem dr_B {s : Solver} (hB : BSt Φ s) :
   obtain ⟨u1, u2, u3⟩ := drRoots_res hG hdb (4 * (2 * s.vars.toNat) + 2 * s.watches.foldl (fun n ws => n + ws.size) 0 + 2)
   generalize hd : drRoots s (4 * (2 * s.vars.toNat) + 2 * s.watches.foldl (fun n ws => n + ws.size) 0 + 2) 0
     (dInit (2 * s.vars.toNat)) = d at u1 u2 u3
-  have e : s.determineRepresentatives =
+  have e : s.determineRepresentativesG =
       if d.exhausted then (d.repr, { s with notPorted := true }) else
-      if d.inconsistent && !(substituteUnits (ADD! s substitute_ticks d.ticks) d.units).inconsistent then
-        (d.repr, { substituteUnits (ADD! s substitute_ticks d.ticks) d.units with notPorted := true })
+      if d.inconsistent && !(substituteUnitsG (ADD! s substitute_ticks d.ticks) d.units).inconsistent then
+        (d.repr, { substituteUnitsG (ADD! s substitute_ticks d.ticks) d.units with notPorted := true })
       else ((d.repr.mapIdx (fun l r => if r == INVALID_LIT then UInt32.ofNat l else r)),
-        substituteUnits (ADD! s substitute_ticks d.ticks) d.units) := by
-    unfold determineRepresentatives; dsimp only; rw [dInit_eq, hd]
+        substituteUnitsG (ADD! s substitute_ticks d.ticks) d.units) := by
+    unfold determineRepresentativesG; dsimp only; rw [dInit_eq, hd]
   rw [e]
   by_cases hex : d.exhausted = true
   · rw [ite_eq_left hex]; exact Or.inl rfl
@@ -262,8 +262,8 @@ theorem dr_B {s : Solver} (hB : BSt Φ s) :
   have hb1 : AllBin s1 (2 * s1.vars.toNat) := by rw [← hs1]; exact hB.allBin
   obtain ⟨A1, A2, A3, A4, A5, A6⟩ := units_B hS1 hb1 (by rw [← hs1]; exact hB.level) (by rw [← hs1]; exact hB.prop)
     d.units d.units.size hU hk
-  unfold substituteUnits
-  generalize hs2 : substituteUnitsLoop d.units d.units.size s1 = s2 at A1 A2 A3 A4 A5 A6
+  unfold substituteUnitsG
+  generalize hs2 : substituteUnitsLoopG d.units d.units.size s1 = s2 at A1 A2 A3 A4 A5 A6
   cases hc2 : s2.inconsistent
   · cases hdi : d.inconsistent
     · rw [ite_eq_right (by simp)]

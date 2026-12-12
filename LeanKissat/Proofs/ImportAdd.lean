@@ -211,7 +211,7 @@ theorem body_propagate {Φ : (Nat → Bool) → Prop} {base s u : Solver} {c : C
     (hll : u.lastLearned = base.lastLearned) (hact' : ActInv u) (hsz : SzMono u s) (hxu : XInv base → XInv u)
     (hlvu : u.levels.size = 0) (hshu : u.shrinkable.size = 0) (hfrU : u.firstReducible = base.firstReducible)
     (hanu : u.analyzed.size = 0) :
-    BodyOut Φ base s u.searchPropagate.1 c := by
+    BodyOut Φ base s u.searchPropagateG.1 c := by
   have sp := searchPropagate_spec hu hinv
   have hlvs := searchPropagate_levels hu hinv
   have hshv := searchPropagate_shrinkable hu hinv
@@ -224,9 +224,9 @@ theorem body_propagate {Φ : (Nat → Bool) → Prop} {base s u : Solver} {c : C
   have hxt := searchPropagate_extend hu hinv
   obtain ⟨hx1, hx2, hx3⟩ := searchPropagate_ext4 hu hinv
   have hsz' := searchPropagate_sz hu hinv
-  have hcov' : CovC u.searchPropagate.1 c :=
+  have hcov' : CovC u.searchPropagateG.1 c :=
     hcov.mono sp.db.irrMono hu.core sp.inv.core (fun l _ => by rw [cnfLit_congr sp.importLit])
-  generalize hR : u.searchPropagate = R at sp q1 q2 q3 q4 q5 q6 n1 n2 n3 n4 n5 hib hex hxt hx1 hx2 hx3 hcov' hsz' hliP hlvs hshv hanv
+  generalize hR : u.searchPropagateG = R at sp q1 q2 q3 q4 q5 q6 n1 n2 n3 n4 n5 hib hex hxt hx1 hx2 hx3 hcov' hsz' hliP hlvs hshv hanv
   obtain ⟨w, res⟩ := R
   simp only at sp q1 q2 q3 q4 q5 q6 n1 n2 n3 n4 n5 hib hex hxt hx1 hx2 hx3 hcov' hsz' hliP hlvs hshv hanv ⊢
   refine ⟨by rw [q1, hcl], by rw [n4, hmk], by rw [sp.importLit, hil], by rw [hib, hib0], ?_⟩
@@ -250,7 +250,7 @@ theorem body_propagate {Φ : (Nat → Bool) → Prop} {base s u : Solver} {c : C
 theorem body_unit {Φ : (Nat → Bool) → Prop} {base s : Solver} {c : CNF.Clause Nat} (hb : ImpBase Φ base)
     (h : LitPhase base s c.literals.reverse) (himp0 : Implied Φ s.clause.view)
     (hactC : ∀ x ∈ s.clause.view, actF base.flags (IDX x).toNat = true) (h1 : s.clause.size = 1) :
-    BodyOut Φ base s (if (s.originalUnit s.clause.back!).level == 0 then (s.originalUnit s.clause.back!).searchPropagate.1
+    BodyOut Φ base s (if (s.originalUnit s.clause.back!).level == 0 then (s.originalUnit s.clause.back!).searchPropagateG.1
       else s.originalUnit s.clause.back!) c := by
   have hS := h.same
   have hs : SInv Φ s := hS.sinv hb.search.inv
@@ -384,7 +384,7 @@ theorem addTail_unassigned (t : Solver) (isize : Nat) (res : Ref) (h0 : t.value 
 def bodyTail (s : Solver) : Solver :=
   if s.clause.size == 0 then { s with inconsistent := true }
   else if s.clause.size == 1 then
-    if (s.originalUnit s.clause.back!).level == 0 then (s.originalUnit s.clause.back!).searchPropagate.1
+    if (s.originalUnit s.clause.back!).level == 0 then (s.originalUnit s.clause.back!).searchPropagateG.1
     else s.originalUnit s.clause.back!
   else s.newOriginalClause.2.addTail s.clause.size s.newOriginalClause.1
 

@@ -24,13 +24,13 @@ theorem newBinaryClause_sk (s : Solver) (a b : Lit) : SKey (s.newBinaryClause a 
 /-! ### `assign_and_propagate_units` -/
 
 theorem substituteUnitsLoop_sk (units : Array Lit) : ∀ (i : Nat) (s : Solver),
-    SKey (substituteUnitsLoop units i s) = SKey s := by
+    SKey (substituteUnitsLoopG units i s) = SKey s := by
   intro i
   induction i with
   | zero => intro s; rfl
   | succ i ih =>
     intro s
-    unfold substituteUnitsLoop
+    unfold substituteUnitsLoopG
     split
     · rfl
     dsimp only
@@ -41,13 +41,13 @@ theorem substituteUnitsLoop_sk (units : Array Lit) : ∀ (i : Nat) (s : Solver),
     rw [ih]
     exact (PKey.sk (probingPropagate_pk _ _ _)).trans (PKey.sk (assign_pk _ _ _ _ _ _))
 
-theorem substituteUnits_sk (s : Solver) (units : Array Lit) : SKey (s.substituteUnits units) = SKey s :=
+theorem substituteUnits_sk (s : Solver) (units : Array Lit) : SKey (s.substituteUnitsG units) = SKey s :=
   substituteUnitsLoop_sk _ _ _
 
 /-! ### `determine_representatives` -/
 
-theorem determineRepresentatives_sk (s : Solver) : SKey s.determineRepresentatives.2 = SKey s := by
-  unfold determineRepresentatives
+theorem determineRepresentatives_sk (s : Solver) : SKey s.determineRepresentativesG.2 = SKey s := by
+  unfold determineRepresentativesG
   dsimp only
   split
   · rfl
@@ -66,8 +66,8 @@ theorem sbLoop_sk (repr : Array UInt32) (n : Nat) : ∀ (i : Nat) (s : Solver) (
     | (rename_i ih; exact ih.trans (by dsimp (config := {zetaDelta := true}) only; split <;> rfl))
 
 theorem substituteBinaries_sk (s : Solver) (repr : Array UInt32) :
-    SKey (s.substituteBinaries repr) = SKey s := by
-  unfold substituteBinaries
+    SKey (s.substituteBinariesG repr) = SKey s := by
+  unfold substituteBinariesG
   split
   · rfl
   dsimp only
@@ -75,8 +75,8 @@ theorem substituteBinaries_sk (s : Solver) (repr : Array UInt32) :
   generalize sbLoop repr (2 * s.vars.toNat) 0 s #[] #[] = R at h ⊢
   obtain ⟨u, units, deleted⟩ := R
   dsimp only at h ⊢
-  have h1 : SKey (u.substituteUnits units) = SKey s := (substituteUnits_sk _ _).trans h
-  generalize u.substituteUnits units = v at h1 ⊢
+  have h1 : SKey (u.substituteUnitsG units) = SKey s := (substituteUnits_sk _ _).trans h
+  generalize u.substituteUnitsG units = v at h1 ⊢
   rw [← Array.foldl_toList]
   induction deleted.toList generalizing v with
   | nil => exact h1
@@ -111,8 +111,8 @@ theorem scLoop_sk (repr : Array UInt32) : ∀ (L : List Ref) (s : Solver) (units
     rw [hc] at ih; exact ih
 
 theorem substituteClauses_sk (s : Solver) (repr : Array UInt32) :
-    SKey (s.substituteClauses repr) = SKey s := by
-  unfold substituteClauses
+    SKey (s.substituteClausesG repr) = SKey s := by
+  unfold substituteClausesG
   split
   · rfl
   dsimp only
@@ -120,8 +120,8 @@ theorem substituteClauses_sk (s : Solver) (repr : Array UInt32) :
   generalize scLoop repr (s.arena.clauseRefsFrom 0).toList s #[] #[] = R at h ⊢
   obtain ⟨u, units, garbage⟩ := R
   dsimp only at h ⊢
-  have h1 : SKey (u.substituteUnits units) = SKey s := (substituteUnits_sk _ _).trans h
-  generalize u.substituteUnits units = v at h1 ⊢
+  have h1 : SKey (u.substituteUnitsG units) = SKey s := (substituteUnits_sk _ _).trans h
+  generalize u.substituteUnitsG units = v at h1 ⊢
   rw [← Array.foldl_toList]
   induction garbage.toList generalizing v with
   | nil => exact h1
@@ -153,11 +153,11 @@ theorem removeRepresentativeEquivalences_sk (s : Solver) (repr : Array UInt32) (
 
 /-! ### Rounds -/
 
-theorem substituteRound_sk (s : Solver) : SKey s.substituteRound.2 = SKey s := by
-  unfold substituteRound
+theorem substituteRound_sk (s : Solver) : SKey s.substituteRoundG.2 = SKey s := by
+  unfold substituteRoundG
   dsimp only
   have h := determineRepresentatives_sk s
-  generalize s.determineRepresentatives = R at h ⊢
+  generalize s.determineRepresentativesG = R at h ⊢
   obtain ⟨repr, u⟩ := R
   dsimp only at h ⊢
   split
@@ -166,9 +166,9 @@ theorem substituteRound_sk (s : Solver) : SKey s.substituteRound.2 = SKey s := b
     rw [removeRepresentativeEquivalences_sk, substituteClauses_sk, substituteBinaries_sk, h]
 
 theorem substituteRoundsLoop_sk (complete : Bool) (maxRounds : Nat) : ∀ (round : Nat) (s : Solver),
-    SKey (substituteRoundsLoop complete round maxRounds s) = SKey s := by
+    SKey (substituteRoundsLoopG complete round maxRounds s) = SKey s := by
   intro round s
-  fun_induction substituteRoundsLoop complete round maxRounds s with
+  fun_induction substituteRoundsLoopG complete round maxRounds s with
   | case1 _ s _ _ _ hx _ =>
     have h := substituteRound_sk s; rw [hx] at h; exact h
   | case2 _ s _ _ _ _ hx _ _ _ _ =>
@@ -177,11 +177,11 @@ theorem substituteRoundsLoop_sk (complete : Bool) (maxRounds : Nat) : ∀ (round
     have h := substituteRound_sk s; rw [hx] at h; exact ih.trans h
   | case4 => rfl
 
-theorem substituteRounds_sk (s : Solver) (complete : Bool) : SKey (s.substituteRounds complete) = SKey s := by
-  unfold substituteRounds
+theorem substituteRounds_sk (s : Solver) (complete : Bool) : SKey (s.substituteRoundsG complete) = SKey s := by
+  unfold substituteRoundsG
   dsimp only
   have h := substituteRoundsLoop_sk complete s.options.substituterounds 1 s
-  generalize substituteRoundsLoop complete 1 s.options.substituterounds s = u at h ⊢
+  generalize substituteRoundsLoopG complete 1 s.options.substituterounds s = u at h ⊢
   split
   · exact h
   · refine (PKey.sk (probingPropagate_pk _ _ _)).trans ?_
@@ -190,8 +190,8 @@ theorem substituteRounds_sk (s : Solver) (complete : Bool) : SKey (s.substituteR
 
 /-! ### `substitute` -/
 
-theorem substitute_sk (complete : Bool) (s : Solver) : SKey (substitute complete s) = SKey s := by
-  unfold substitute
+theorem substitute_sk (complete : Bool) (s : Solver) : SKey (substituteG complete s) = SKey s := by
+  unfold substituteG
   split
   · rfl
   dsimp only

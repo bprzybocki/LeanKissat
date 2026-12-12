@@ -15,23 +15,44 @@ namespace Solver
 
 /-! ### `assign_and_propagate_units` -/
 
+/-- The states of the loop of `assign_and_propagate_units` below position `i`:
+  `UnitsReach units i s j t` when the loop at `(i, s)` gets to `(j, t)`. -/
+inductive UnitsReach (units : Array Lit) : Nat → Solver → Nat → Solver → Prop
+  | here (i : Nat) (s : Solver) : UnitsReach units i s i s
+  | skip {i : Nat} {s : Solver} {j : Nat} {t : Solver} (hc : s.inconsistent = false)
+      (hv : vPos (s.value units[i]!) = true) :
+      UnitsReach units i s j t → UnitsReach units (i + 1) s j t
+  | prop {i : Nat} {s : Solver} {j : Nat} {t : Solver} (hc : s.inconsistent = false)
+      (hp : vPos (s.value units[i]!) = false) (hn : vNeg (s.value units[i]!) = false)
+      (h : PropPre none (s.learnedUnit units[i]!)) :
+      UnitsReach units i ((s.learnedUnit units[i]!).probingPropagate none false h).1 j t →
+      UnitsReach units (i + 1) s j t
+
+/-- The precondition of `assign_and_propagate_units` (erased): the certificate of every
+  propagation. -/
+abbrev UnitsPre (units : Array Lit) (i : Nat) (s : Solver) : Prop :=
+  ∀ j t, UnitsReach units i s (j + 1) t → t.inconsistent = false → vPos (t.value units[j]!) = false →
+    vNeg (t.value units[j]!) = false → PropPre none (t.learnedUnit units[j]!)
+
 /-- The loop of `assign_and_propagate_units` (substitute.c): the units are popped from the stack
   of units below position `i`. -/
-def substituteUnitsLoop (units : Array Lit) : Nat → Solver → Solver
-  | 0, s => s
-  | i + 1, s =>
-    if s.inconsistent then s else
+def substituteUnitsLoop (units : Array Lit) : (i : Nat) → (s : Solver) → UnitsPre units i s → Solver
+  | 0, s, _ => s
+  | i + 1, s, h =>
+    if hc : s.inconsistent then s else
     let unit := units[i]!
     let v := s.value unit
-    if vPos v then substituteUnitsLoop units i s
-    else if vNeg v then { s with inconsistent := true }
+    if hp : vPos v then substituteUnitsLoop units i s (fun j t r => h j t (.skip (by simpa using hc) hp r))
+    else if hn : vNeg v then { s with inconsistent := true }
     else
+      have hq := h i s (.here _ _) (by simpa using hc) (by simpa using hp) (by simpa using hn)
       -- substitute_units: STATISTIC
-      substituteUnitsLoop units i (s.learnedUnit unit |>.probingPropagate none false).1
+      substituteUnitsLoop units i (s.learnedUnit unit |>.probingPropagate none false hq).1
+        (fun j t r => h j t (.prop (by simpa using hc) (by simpa using hp) (by simpa using hn) hq r))
 
 /-- `assign_and_propagate_units` (substitute.c). -/
-def substituteUnits (s : Solver) (units : Array Lit) : Solver :=
-  substituteUnitsLoop units units.size s
+def substituteUnits (s : Solver) (units : Array Lit) (h : UnitsPre units units.size s) : Solver :=
+  substituteUnitsLoop units units.size s h
 
 /-! ### `determine_representatives` -/
 
@@ -149,16 +170,25 @@ def drRoots (s : Solver) (fuel : Nat) (i : Nat) (d : SubstDR) : SubstDR :=
   else d
 termination_by 2 * s.vars.toNat - i
 
-/-- Port of `determine_representatives` (substitute.c). -/
-def determineRepresentatives (s : Solver) : Array UInt32 × Solver :=
+/-- The depth-first search of `determine_representatives` (substitute.c). -/
+def drSearch (s : Solver) : SubstDR :=
   let lits := 2 * s.vars.toNat
   let words := s.watches.foldl (fun n ws => n + ws.size) 0
   let d : SubstDR := { repr := Array.replicate lits INVALID_LIT, mark := Array.replicate lits 0, reach := Array.replicate lits 0, scc := #[], work := #[], units := #[] }
-  let d := drRoots s (4 * lits + 2 * words + 2) 0 d
+  drRoots s (4 * lits + 2 * words + 2) 0 d
+
+/-- The certificate of `determine_representatives` (erased): the propagation of its units. -/
+abbrev DRPre (s : Solver) : Prop :=
+  s.drSearch.exhausted = false →
+    UnitsPre s.drSearch.units s.drSearch.units.size (ADD! s substitute_ticks s.drSearch.ticks)
+
+/-- Port of `determine_representatives` (substitute.c). -/
+def determineRepresentatives (s : Solver) (h : DRPre s) : Array UInt32 × Solver :=
+  let d := s.drSearch
   -- running out of fuel is a failed check
-  if d.exhausted then (d.repr, { s with notPorted := true }) else
+  if hx : d.exhausted then (d.repr, { s with notPorted := true }) else
   let s := ADD! s substitute_ticks d.ticks
-  let s := s.substituteUnits d.units
+  let s := s.substituteUnits d.units (h (by simpa using hx))
   -- C asserts that a component with both literals of a variable makes the solver inconsistent
   -- (checked)
   if d.inconsistent && !s.inconsistent then (d.repr, { s with notPorted := true }) else
@@ -204,12 +234,18 @@ def sbLoop (repr : Array UInt32) (n i : Nat) (s : Solver) (units : Array Lit) (d
   else (s, units, deleted)
 termination_by n - i
 
+/-- The certificate of `substitute_binaries` (erased): the propagation of its units. -/
+abbrev SBPre (s : Solver) (repr : Array UInt32) : Prop :=
+  s.inconsistent = false →
+    UnitsPre (sbLoop repr (2 * s.vars.toNat) 0 s #[] #[]).2.1 (sbLoop repr (2 * s.vars.toNat) 0 s #[] #[]).2.1.size
+      (sbLoop repr (2 * s.vars.toNat) 0 s #[] #[]).1
+
 /-- Port of `substitute_binaries` (substitute.c). -/
-def substituteBinaries (s : Solver) (repr : Array UInt32) : Solver :=
-  if s.inconsistent then s else
-  let (s, units, deleted) := sbLoop repr (2 * s.vars.toNat) 0 s #[] #[]
-  let s := s.substituteUnits units
-  deleted.foldl (fun s (lit, other) => s.deleteBinary lit other) s
+def substituteBinaries (s : Solver) (repr : Array UInt32) (h : SBPre s repr) : Solver :=
+  if hi : s.inconsistent then s else
+  let r := sbLoop repr (2 * s.vars.toNat) 0 s #[] #[]
+  let s := r.1.substituteUnits r.2.1 (by exact h (by simpa using hi))
+  r.2.2.foldl (fun s (lit, other) => s.deleteBinary lit other) s
 
 /-! ### `substitute_clauses` -/
 
@@ -271,12 +307,19 @@ def scLoop (repr : Array UInt32) : List Ref → Solver → Array Lit → Array R
       else scLoop repr cs (clear (s.scRewrite c r.clause)) units garbage
     else scLoop repr cs (clear s) units garbage
 
+/-- The certificate of `substitute_clauses` (erased): the propagation of its units. -/
+abbrev SCPre (s : Solver) (repr : Array UInt32) : Prop :=
+  s.inconsistent = false →
+    UnitsPre (scLoop repr (s.arena.clauseRefsFrom 0).toList s #[] #[]).2.1
+      (scLoop repr (s.arena.clauseRefsFrom 0).toList s #[] #[]).2.1.size
+      (scLoop repr (s.arena.clauseRefsFrom 0).toList s #[] #[]).1
+
 /-- Port of `substitute_clauses` (substitute.c). -/
-def substituteClauses (s : Solver) (repr : Array UInt32) : Solver :=
-  if s.inconsistent then s else
-  let (s, units, garbage) := scLoop repr (s.arena.clauseRefsFrom 0).toList s #[] #[]
-  let s := s.substituteUnits units
-  garbage.foldl (fun s c => s.markClauseAsGarbage c) s
+def substituteClauses (s : Solver) (repr : Array UInt32) (h : SCPre s repr) : Solver :=
+  if hi : s.inconsistent then s else
+  let r := scLoop repr (s.arena.clauseRefsFrom 0).toList s #[] #[]
+  let s := r.1.substituteUnits r.2.1 (by exact h (by simpa using hi))
+  r.2.2.foldl (fun s c => s.markClauseAsGarbage c) s
 
 /-! ### The equivalences -/
 
@@ -318,48 +361,98 @@ def removeRepresentativeEquivalences (s : Solver) (repr : Array UInt32) (elimina
 
 /-! ### Rounds -/
 
+/-- The certificates of a round of `substitute_round` (erased): the propagations of the units of
+  determining the representatives, of substituting binaries and of substituting clauses. -/
+abbrev RoundPre (s : Solver) : Prop :=
+  DRPre s ∧ ∀ h1 : DRPre s, (s.determineRepresentatives h1).2.notPorted = false →
+    SBPre (s.determineRepresentatives h1).2 (s.determineRepresentatives h1).1 ∧
+    ∀ h2, SCPre ((s.determineRepresentatives h1).2.substituteBinaries (s.determineRepresentatives h1).1 h2)
+      (s.determineRepresentatives h1).1
+
 /-- Port of `substitute_round` (substitute.c): returns whether variables were removed. -/
-def substituteRound (s : Solver) : Bool × Solver :=
+def substituteRound (s : Solver) (h : RoundPre s) : Bool × Solver :=
   let active := s.active
-  let (repr, s) := s.determineRepresentatives
-  if s.notPorted then (false, s) else
+  let r := s.determineRepresentatives h.1
+  let repr := r.1
+  let s := r.2
+  if hn : s.notPorted then (false, s) else
+  have h2 := h.2 h.1 (by simpa using hn)
   let eliminate := s.substituteEliminate repr
-  let s := s.substituteBinaries repr
-  let s := s.substituteClauses repr
+  let s := s.substituteBinaries repr h2.1
+  let s := s.substituteClauses repr (h2.2 h2.1)
   let s := s.removeRepresentativeEquivalences repr eliminate
   (!s.inconsistent && active - s.active != 0, s)
 
-/-- The rounds of `substitute_rounds` (substitute.c) from `round` on. -/
-def substituteRoundsLoop (complete : Bool) (round maxRounds : Nat) (s : Solver) : Solver :=
+/-- The state from which `substitute_rounds` propagates the whole trail at the end. -/
+def substPropState (s : Solver) : Solver :=
+  { s.watchLargeClauses with largeClausesWatchedAfterBinaryClauses := true, propagate := 0 }
+
+/-- The certificates of substitution (erased; proved in `Proofs`): the invariant `Kr` at the
+  start of a round gives the certificates of the round and is kept by a round that removed
+  variables; `Ke` holds when the rounds end and gives the certificate of the final propagation;
+  `Ks` at the start of `kissat_substitute` gives `Kr` and the option bound
+  `substituterounds ≥ 1` (so the first round always runs). -/
+structure SubstHooks (Ks Kr Ke : Solver → Prop) : Prop where
+  pre : ∀ s : Solver, Kr s → RoundPre s
+  next : ∀ (s : Solver) (h : RoundPre s), Kr s → (s.substituteRound h).1 = true → Kr (s.substituteRound h).2
+  last : ∀ (s : Solver) (h : RoundPre s), Kr s → Ke (s.substituteRound h).2
+  fin : ∀ s : Solver, Ke s → s.inconsistent = false → s.notPorted = false → PropPre none s.substPropState
+  start : ∀ s : Solver, Ks s → s.inconsistent = false →
+    Kr { s with largeClausesWatchedAfterBinaryClauses := false } ∧ 1 ≤ s.options.substituterounds
+
+/-- The rounds of `substitute_rounds` (substitute.c) from `round` on; the erased precondition
+  gives `Ke` if no round runs. -/
+def substituteRoundsLoop {Ks Kr Ke : Solver → Prop} (hk : SubstHooks Ks Kr Ke) (complete : Bool)
+    (round maxRounds : Nat) (s : Solver) (h : Kr s ∧ (¬ round ≤ maxRounds → Ke s)) : Solver :=
   if round ≤ maxRounds then
     let before := s.stats.substitute_ticks
-    let (more, s) := s.substituteRound
-    if !more then s else
-    let ticks := s.stats.substitute_ticks - before
+    let r := s.substituteRound (hk.pre s h.1)
+    let more := r.1
+    let s' := r.2
+    if hm : !more then s' else
+    let ticks := s'.stats.substitute_ticks - before
     let stop := !complete &&
-      let reference := s.stats.search_ticks - s.last.ticksProbe
-      let fraction := s.options.substituteeffort.toFloat * 1e-3
+      let reference := s'.stats.search_ticks - s'.last.ticksProbe
+      let fraction := s'.options.substituteeffort.toFloat * 1e-3
       ticks > (fraction * reference.toFloat).toUInt64
-    if stop then s else substituteRoundsLoop complete (round + 1) maxRounds s
+    if stop then s' else substituteRoundsLoop hk complete (round + 1) maxRounds s'
+      ⟨hk.next s _ h.1 (by simpa using hm), fun _ => hk.last s _ h.1⟩
   else s
 termination_by maxRounds + 1 - round
 
+theorem substituteRoundsLoop_Ke {Ks Kr Ke : Solver → Prop} (hk : SubstHooks Ks Kr Ke) (complete : Bool)
+    (round maxRounds : Nat) (s : Solver) (h : Kr s ∧ (¬ round ≤ maxRounds → Ke s)) :
+    Ke (substituteRoundsLoop hk complete round maxRounds s h) := by
+  rw [substituteRoundsLoop]
+  split
+  · dsimp only
+    split
+    · exact hk.last s _ h.1
+    · split
+      · exact hk.last s _ h.1
+      · exact substituteRoundsLoop_Ke hk complete (round + 1) maxRounds _ _
+  · rename_i hr; exact h.2 hr
+termination_by maxRounds + 1 - round
+
 /-- Port of `substitute_rounds` (substitute.c). -/
-def substituteRounds (s : Solver) (complete : Bool) : Solver :=
+def substituteRounds {Ks Kr Ke : Solver → Prop} (hk : SubstHooks Ks Kr Ke) (s : Solver) (complete : Bool)
+    (h : Kr s ∧ (¬ 1 ≤ s.options.substituterounds → Ke s)) : Solver :=
   -- substitutions: STATISTIC
-  let s := substituteRoundsLoop complete 1 s.options.substituterounds s
-  if s.inconsistent || s.notPorted then s else
-  let s := s.watchLargeClauses
-  let s := { s with largeClausesWatchedAfterBinaryClauses := true, propagate := 0 }
-  (s.probingPropagate none true).1
+  let s' := substituteRoundsLoop hk complete 1 s.options.substituterounds s h
+  if hc : s'.inconsistent || s'.notPorted then s' else
+  let t := s'.substPropState
+  (t.probingPropagate none true (hk.fin s' (substituteRoundsLoop_Ke hk complete 1 _ s h)
+    (by simp_all) (by simp_all))).1
 
 /-- Port of `kissat_substitute` (substitute.c). -/
-def substitute (complete : Bool) (s : Solver) : Solver :=
-  if s.inconsistent then s else
+def substitute {Ks Kr Ke : Solver → Prop} (hk : SubstHooks Ks Kr Ke) (complete : Bool) (s : Solver)
+    (h : Ks s) : Solver :=
+  if hi : s.inconsistent then s else
+  have h' := hk.start s h (by simpa using hi)
   let s := { s with largeClausesWatchedAfterBinaryClauses := false }
   if s.options.substitute == 0 then s
   else if s.terminationFlagged then s
-  else s.substituteRounds complete
+  else s.substituteRounds hk complete ⟨h'.1, fun hr => absurd h'.2 hr⟩
 
 end Solver
 end LeanKissat

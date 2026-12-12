@@ -93,19 +93,19 @@ theorem propagateLiteral_nc (s : Solver) (ig : Option Ref) (b : Bool) (lit : Lit
   exact propLoop_nc _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
 
 theorem searchPropagateLoop_nc (bound : Nat) : ∀ (s : Solver) (i : Nat),
-    (searchPropagateLoop bound s i).1.nConflicts = s.nConflicts := by
+    (searchPropagateLoopG bound s i).1.nConflicts = s.nConflicts := by
   intro s i
-  fun_induction searchPropagateLoop bound s i with
+  fun_induction searchPropagateLoopG bound s i with
   | case1 s i h lit s' res hp hr => rw [← propagateLiteral_nc s none false lit, hp]
   | case2 s i h lit s' res hp hr ih => rw [ih, ← propagateLiteral_nc s none false lit, hp]
   | case3 s i h => rfl
 
 /-- `search_propagate` counts a conflict exactly once. -/
 theorem searchPropagate_nc (s : Solver) :
-    s.searchPropagate.1.nConflicts = if s.searchPropagate.2.isSome then s.nConflicts + 1 else s.nConflicts := by
+    s.searchPropagateG.1.nConflicts = if s.searchPropagateG.2.isSome then s.nConflicts + 1 else s.nConflicts := by
   rw [searchPropagate_eq]
   have h := searchPropagateLoop_nc s.vars.toNat { s with ticks := 0 } s.propagate
-  generalize searchPropagateLoop s.vars.toNat { s with ticks := 0 } s.propagate = R at h ⊢
+  generalize searchPropagateLoopG s.vars.toNat { s with ticks := 0 } s.propagate = R at h ⊢
   obtain ⟨u, c, i⟩ := R
   rw [searchPropFinish_eq]
   unfold spTail updateConflictsAndTrail
@@ -155,19 +155,19 @@ theorem propagateLiteral_vmono (s : Solver) (ig : Option Ref) (b : Bool) (lit : 
   exact propLoop_vmono _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
 
 theorem searchPropagateLoop_vmono (bound : Nat) : ∀ (s : Solver) (i : Nat),
-    VMono s.asg.values (searchPropagateLoop bound s i).1.asg.values := by
+    VMono s.asg.values (searchPropagateLoopG bound s i).1.asg.values := by
   intro s i
-  fun_induction searchPropagateLoop bound s i with
+  fun_induction searchPropagateLoopG bound s i with
   | case1 s i h lit s' res hp hr =>
     have := propagateLiteral_vmono s none false lit; rw [hp] at this; exact this
   | case2 s i h lit s' res hp hr ih =>
     have := propagateLiteral_vmono s none false lit; rw [hp] at this; exact this.trans ih
   | case3 s i h => exact VMono.refl _
 
-theorem searchPropagate_vmono (s : Solver) : VMono s.asg.values s.searchPropagate.1.asg.values := by
+theorem searchPropagate_vmono (s : Solver) : VMono s.asg.values s.searchPropagateG.1.asg.values := by
   rw [searchPropagate_eq]
   have h := searchPropagateLoop_vmono s.vars.toNat { s with ticks := 0 } s.propagate
-  generalize searchPropagateLoop s.vars.toNat { s with ticks := 0 } s.propagate = R at h ⊢
+  generalize searchPropagateLoopG s.vars.toNat { s with ticks := 0 } s.propagate = R at h ⊢
   obtain ⟨u, c, i⟩ := R
   rw [searchPropFinish_eq]
   unfold spTail updateConflictsAndTrail updateSearchPropagationStatistics

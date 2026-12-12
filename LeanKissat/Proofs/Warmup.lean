@@ -155,17 +155,16 @@ theorem pbc_spec {Φ : (Nat → Bool) → Prop} {K : Solver → Prop} (hb : Beyo
 theorem warmupLoop_spec {Φ : (Nat → Bool) → Prop} {u : Solver} {K W : Solver → Prop} (hk : WarmHooks K W) :
     ∀ (fuel : Nat) (s : Solver) (hW : W s) (hw : s.warming = true) (hs : s.stable = true), WS Φ u s →
     s.propagate = s.trailL.length →
-    (warmupLoop hk s hW hw hs fuel).notPorted = true ∨
-      (WS Φ u (warmupLoop hk s hW hw hs fuel) ∧
-        (warmupLoop hk s hW hw hs fuel).propagate = (warmupLoop hk s hW hw hs fuel).trailL.length) := by
+    WS Φ u (warmupLoop hk s hW hw hs fuel) ∧
+      (warmupLoop hk s hW hw hs fuel).propagate = (warmupLoop hk s hW hw hs fuel).trailL.length := by
   intro fuel
   induction fuel with
-  | zero => intro s _ _ _ h hp; exact Or.inr ⟨h, hp⟩
+  | zero => intro s _ _ _ h hp; exact ⟨h, hp⟩
   | succ n ih =>
     intro s hW hw hs h hp
     unfold warmupLoop
     split
-    · exact Or.inr ⟨h, hp⟩
+    · exact ⟨h, hp⟩
     · rename_i hne
       obtain ⟨h2, hp2⟩ := pbc_spec hk.beyond _ (decideW_spec h hp (unassigned_ne_of_warm hne) (DecPre.ofWarm hw hs))
       exact ih _ _ _ _ h2 hp2
@@ -210,11 +209,10 @@ theorem frames0_zero {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInv Φ s
 theorem warmup_spec {Φ : (Nat → Bool) → Prop} {u : Solver} {K W : Solver → Prop} (hk : WarmHooks K W)
     (hst : u.stable = true) (hWc : W u)
     (hS : SearchInv Φ u) (hc : u.inconsistent = false) (ht : u.trailL = []) (hp : u.propagate = 0) :
-    (u.warmup hk hst hWc).notPorted = true ∨
-    (SearchInv Φ (u.warmup hk hst hWc) ∧ IMono u (u.warmup hk hst hWc) ∧
+    SearchInv Φ (u.warmup hk hst hWc) ∧ IMono u (u.warmup hk hst hWc) ∧
       (u.warmup hk hst hWc).inconsistent = false ∧
       (u.warmup hk hst hWc).level = 0 ∧ (u.warmup hk hst hWc).trailL = [] ∧
-      (u.warmup hk hst hWc).propagate = 0) := by
+      (u.warmup hk hst hWc).propagate = 0 := by
   have hu0 : u.asg.unflushed = 0 := by
     have hcnt := (ufCount_iff u).mp hS.inv.rsizes.ufc
     rw [ht] at hcnt
@@ -229,14 +227,10 @@ theorem warmup_spec {Φ : (Nat → Bool) → Prop} {u : Solver} {K W : Solver �
   have hp1 : (INC! ({ u with warming := true } : Solver) warmups).propagate =
       (INC! ({ u with warming := true } : Solver) warmups).trailL.length := by
     rw [hs1.same.propagate, hp]; unfold trailL; rw [hs1.same.asg]; rw [← trailL, ht]; rfl
-  rcases warmupLoop_spec hk _ (INC! ({ u with warming := true } : Solver) warmups) (hk.start u hWc) rfl hst hW1 hp1 with
-    np | ⟨hw, hpw⟩
-  · left
-    show (backtrackWithoutUpdatingPhases _ 0).notPorted = true
-    rw [backtrack_np]; exact np
+  obtain ⟨hw, hpw⟩ :=
+    warmupLoop_spec hk _ (INC! ({ u with warming := true } : Solver) warmups) (hk.start u hWc) rfl hst hW1 hp1
   generalize warmupLoop hk (INC! ({ u with warming := true } : Solver) warmups) (hk.start u hWc) rfl hst
     ((INC! ({ u with warming := true } : Solver) warmups).asg.unassigned.toNat + 1) = w at hw hpw ⊢
-  right
   have hfin : ∀ t : Solver, SearchInv Φ t → IMono u t → t.inconsistent = false → t.level = 0 →
       t.trailL = [] → t.propagate = 0 →
       SearchInv Φ ({ t with warming := false } : Solver) ∧ IMono u ({ t with warming := false } : Solver) ∧
@@ -281,14 +275,13 @@ theorem warmup_spec {Φ : (Nat → Bool) → Prop} {u : Solver} {K W : Solver �
 /-- `kissat_walk` (with or without warming up). -/
 theorem walk_ok (Φ : (Nat → Bool) → Prop) {K W : Solver → Prop} (hk : WarmHooks K W) : WalkOK Φ hk := by
   intro t hst hWt hS hc h0 ht hp
-  unfold walk
+  unfold walkG
   split
   · exact Or.inr ⟨hS, IMono.refl _, hc⟩
   · split
-    · rcases warmup_spec hk hst hWt hS hc ht hp with np | ⟨w1, w2, w3, w4, w5, w6⟩
-      · exact Or.inl (Or.inr (Or.inr (by rw [walkingPhase_np]; exact np)))
-      · obtain ⟨a1, a2, a3⟩ := walkingPhase_spec w1 w3 w4 w5 w6
-        exact Or.inr ⟨a1, w2.trans a2, a3⟩
+    · obtain ⟨w1, w2, w3, w4, w5, w6⟩ := warmup_spec hk hst hWt hS hc ht hp
+      obtain ⟨a1, a2, a3⟩ := walkingPhase_spec w1 w3 w4 w5 w6
+      exact Or.inr ⟨a1, w2.trans a2, a3⟩
     · exact Or.inr (walkingPhase_spec hS hc h0 ht hp)
 
 end Solver

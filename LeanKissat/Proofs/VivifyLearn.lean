@@ -52,7 +52,7 @@ theorem OIn.lit_db {Φ : (Nat → Bool) → Prop} {s0 : Solver} {cand : Ref} {so
 theorem vivifyLearnUnit_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {cand : Ref} {sorted : Array Lit}
     {implied : Lit} {conflict : Option CRef} {red : Bool} {u : Solver}
     (hI : OIn Φ s0 cand sorted implied conflict none red u) (hsz : u.clause.size = 1) :
-    OOut Φ s0 cand u.level u (u.vivifyLearnUnit cand, true, conflict) := by
+    OOut Φ s0 cand u.level u (u.vivifyLearnUnitG cand, true, conflict) := by
   have hV := hI.vb
   have hs := hV.inv
   have hla : conflict.isSome = true → u.level ≠ 0 := fun h => (hI.confL h).1
@@ -73,7 +73,7 @@ theorem vivifyLearnUnit_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {cand 
     | some c => exact absurd e.symm (by rw [e] at hla; exact fun h => hla (by simp [hc]) (by rw [h]))))
   have hba := backtrack_anaSide u 0
   simp only [anaSide, Prod.mk.injEq] at hba
-  unfold vivifyLearnUnit
+  unfold vivifyLearnUnitG
   dsimp only
   generalize hb : u.backtrackWithoutUpdatingPhases 0 = b at hVb hB hba
   have hcb : b.clause.get! 0 = u.clause.get! 0 := by rw [hba.1]
@@ -130,19 +130,19 @@ theorem vivifyLearnUnit_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {cand 
   have hanaG := hGk.ana
   simp only [anaSide, Prod.mk.injEq] at hanaG hanaL
   have eMa := eM.2.2; simp only [anaSide, Prod.mk.injEq] at eMa
-  by_cases hc : (g.probingPropagate none true).2 = none
+  by_cases hc : (g.probingPropagateG none true).2 = none
   · obtain ⟨hXW, hpW, huW, hiW⟩ := hnone hc
-    have hinc : (g.probingPropagate none true).1.inconsistent = false := by
+    have hinc : (g.probingPropagateG none true).1.inconsistent = false := by
       rw [hiW, hanaG.2.2.2.2.2.2.2.2.1, eMa.2.2.2.2.2.2.2.2.1, hanaL.2.2.2.2.2.2.2.2.1, hba.2.2.2.2.2.2.2.2.1]
       exact hV.incons
-    have hcont : Cont Φ s0 Φ (g.probingPropagate none true).1 :=
+    have hcont : Cont Φ s0 Φ (g.probingPropagateG none true).1 :=
       ((((hVb.cont.trans (IMono.cont hIL hXL.inv.core)).trans (hSM.imono.cont hXM.inv.core)).trans ⟨id, hcov⟩).trans
         (IMono.cont hIW hXW.inv.core))
-    have hbits : BitsShrink (g.probingPropagate none true).1.asg u.asg := by
+    have hbits : BitsShrink (g.probingPropagateG none true).1.asg u.asg := by
       have e1 : BitsShrink g.asg L.asg := by rw [hGk.asg, eM.1]; exact BitsShrink.refl _
       have e2 : BitsShrink b.asg u.asg := fun j => Or.inl (by rw [hB.bits])
       exact (e2.trans hbitsL).trans e1 |>.trans hbW
-    have hanl : (g.probingPropagate none true).1.analyzed = u.analyzed := by
+    have hanl : (g.probingPropagateG none true).1.analyzed = u.analyzed := by
       rw [hanW, hanaG.2.1, eMa.2.1, hanaL.2.1, hba.2.1]
     refine Or.inr (Or.inr ⟨VB.ofX hXW hlvW hpW huW hinc hcont, hI.ana.shrink hbits hanl, oth_shrink hI.oth hbits,
       hXW.marks, ?_, ?_, Or.inl hpW, ?_⟩)
@@ -389,7 +389,7 @@ theorem vivifyLearn_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {cand : Re
     {conflict : Option CRef} {red : Bool} {u : Solver}
     (hI : OIn Φ s0 cand sorted implied conflict none red u)
     (hshr : u.vivifyShrinkable sorted conflict.isSome = true) :
-    OOut Φ s0 cand u.level u (u.vivifyLearn cand implied, true, conflict) := by
+    OOut Φ s0 cand u.level u (u.vivifyLearnG cand implied, true, conflict) := by
   have hne : u.clause.size ≠ sorted.size := by
     intro e
     unfold vivifyShrinkable at hshr
@@ -397,7 +397,7 @@ theorem vivifyLearn_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {cand : Re
   have hle : u.clause.size ≤ sorted.size := by
     have := List.Nodup.length_le_of_subset (hI.cnd rfl) (fun y hy => hI.csub rfl y hy)
     simpa using this
-  unfold vivifyLearn
+  unfold vivifyLearnG
   by_cases h1 : u.clause.size = 1
   · rw [ite_eq_left (by simp [h1])]; exact vivifyLearnUnit_spec hI h1
   rw [ite_eq_right (by simp [h1])]

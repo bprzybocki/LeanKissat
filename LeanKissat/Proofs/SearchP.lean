@@ -1,4 +1,5 @@
 import LeanKissat.Search.Api
+import LeanKissat.Proofs.CallG
 import LeanKissat.Proofs.QueueVA
 import LeanKissat.Proofs.Loop
 
@@ -122,7 +123,7 @@ noncomputable def addClauseBodyP (s : Solver) : Solver :=
     else if isize == 1 then
       let unit := s.clause.back!
       let s := s.originalUnit unit
-      if s.level == 0 then s.searchPropagate.1 else s
+      if s.level == 0 then s.searchPropagateG.1 else s
     else
       match s.newOriginalClause with
       | (res, s) => s.addTail isize res
@@ -142,7 +143,7 @@ theorem addClauseBody_eqP (s : Solver) (h : BodyPre s) : s.addClauseBody h = s.a
   · rw [dif_pos h4, if_pos h4]
   rw [dif_neg h4, if_neg h4]
   dsimp only
-  rw [activateLiterals_eqP]
+  simp only [activateLiterals_eqP, searchPropagate_eqG, dite_eq_ite]
 
 /-- The clause-end part of `kissat_add` with `addClauseBodyP`. -/
 noncomputable def addClauseEndP (s : Solver) : Solver :=
@@ -390,12 +391,13 @@ theorem analyze_eqP (s : Solver) (c : CRef) (h : AnaPre s c) : s.analyze c h = s
 
 /-- `luckyFailedRoot` with `analyzeP`. -/
 noncomputable def luckyFailedRootP (s : Solver) : Option UInt32 × Solver :=
-  match s.probingPropagate none true with
+  match s.probingPropagateG none true with
   | (s, some d) => (some 20, (s.analyzeP d).2)
   | (s, none) => (none, s)
 
 theorem luckyFailedRoot_eqP (s : Solver) (h : LuckyRootPre s) : s.luckyFailedRoot h = s.luckyFailedRootP := by
   unfold luckyFailedRoot luckyFailedRootP
+  conv => rhs; rw [← probingPropagate_eqG s none true h.1]
   split
   · rename_i t d hp
     conv => rhs; rw [hp]
@@ -425,15 +427,28 @@ theorem luckyFailed_eqP (s : Solver) (c : CRef) (h : LuckyFailedPre s c) :
     · rw [dif_pos hf, if_pos hf]
     · rw [dif_neg hf, if_neg hf, luckyFailedRoot_eqP]
 
+/-- `luckyFlip` with `probingPropagateG`. -/
+def luckyFlipP (s : Solver) (first : Lit) : Option UInt32 × Solver :=
+  let s := s.backtrackWithoutUpdatingPhases (s.level - 1)
+  let s := s.internalAssume (NOT first)
+  match s.probingPropagateG none true with
+  | (s, none) => (none, s)
+  | (s, some _) => (some 0, s.backtrackWithoutUpdatingPhases 0)
+
+theorem luckyFlip_eqP (s : Solver) (first : Lit) (h : FlipPre s first) : s.luckyFlip first h = s.luckyFlipP first := by
+  unfold luckyFlip luckyFlipP
+  simp only [probingPropagate_eqG]
+  rfl
+
 /-- `luckyConflict` with `luckyFailedP`. -/
 noncomputable def luckyConflictP (s : Solver) (first : Lit) (c : CRef) : Option UInt32 × Solver :=
-  if s.level > 1 then s.luckyFlip first else s.luckyFailedP c
+  if s.level > 1 then s.luckyFlipP first else s.luckyFailedP c
 
-theorem luckyConflict_eqP (s : Solver) (first : Lit) (c : CRef) (h : LuckyConflictPre s c) :
+theorem luckyConflict_eqP (s : Solver) (first : Lit) (c : CRef) (h : LuckyConflictPre s first c) :
     s.luckyConflict first c h = s.luckyConflictP first c := by
   unfold luckyConflict luckyConflictP
   by_cases hl : s.level > 1
-  · rw [dif_pos hl, if_pos hl]
+  · rw [dif_pos hl, if_pos hl, luckyFlip_eqP]
   · rw [dif_neg hl, if_neg hl, luckyFailed_eqP]
 
 /-- `luckyStep` with `luckyConflictP`. -/
@@ -449,7 +464,7 @@ noncomputable def luckyStepP (s : Solver) (eidx : Nat) (firstPositive : Bool) : 
   else
   let first := if firstPositive then lit else NOT lit
   let s := s.internalAssume first
-  match s.probingPropagate none true with
+  match s.probingPropagateG none true with
   | (s, none) => (none, s)
   | (s, some c) => s.luckyConflictP first c
 
@@ -469,6 +484,8 @@ theorem luckyStep_eqP (s : Solver) (eidx : Nat) (fp : Bool) (h : LuckyStepPre s 
   by_cases h4 : (s.value (s.importLit.get! eidx) != 0) = true
   · rw [dif_pos h4, if_pos h4]
   rw [dif_neg h4, if_neg h4]
+  conv => rhs; rw [← probingPropagate_eqG _ none true (h (by simpa using h1) (by simpa using h2) (by simpa using h3)
+    (by simpa using h4)).1]
   split
   · rename_i t hp
     conv => rhs; rw [hp]
@@ -559,6 +576,57 @@ theorem luckySatPhases_eqP (s : Solver) (h : PhasesPre s) : s.luckySatPhases h =
     · rename_i t heq; exact absurd heq (hr t)
     · rfl
 
+/-- `luckyAssignLoop` with `probingPropagateG`. -/
+def luckyAssignLoopP (positive : Bool) (n : Nat) (s : Solver) (i : Nat) : Solver :=
+  if i < n then
+    let idx := UInt32.ofNat i
+    if !s.isActive idx then luckyAssignLoopP positive n s (i + 1)
+    else if s.value (LIT idx) != 0 then luckyAssignLoopP positive n s (i + 1)
+    else
+      let s := s.internalAssume (if positive then LIT idx else NOT (LIT idx))
+      luckyAssignLoopP positive n (s.probingPropagateG none true).1 (i + 1)
+  else s
+termination_by n - i
+
+theorem luckyAssignLoop_eqP (positive : Bool) (n : Nat) (s : Solver) (i : Nat) (h : AssignPre positive n s i) :
+    luckyAssignLoop positive n s i h = luckyAssignLoopP positive n s i := by
+  rw [luckyAssignLoop, luckyAssignLoopP]
+  by_cases hi : i < n
+  · rw [dif_pos hi, if_pos hi]
+    dsimp only
+    by_cases ha : (!s.isActive (UInt32.ofNat i)) = true
+    · rw [dif_pos ha, if_pos ha, luckyAssignLoop_eqP]
+    rw [dif_neg ha, if_neg ha]
+    by_cases hv : (s.value (LIT (UInt32.ofNat i)) != 0) = true
+    · rw [dif_pos hv, if_pos hv, luckyAssignLoop_eqP]
+    rw [dif_neg hv, if_neg hv, luckyAssignLoop_eqP, probingPropagate_eqG]
+    rfl
+  · rw [dif_neg hi, if_neg hi]
+termination_by n - i
+
+/-- `luckyAssignAll` with `luckyAssignLoopP`. -/
+def luckyAssignAllP (s : Solver) (positive : Bool) : Solver :=
+  luckyAssignLoopP positive s.vars.toNat s 0
+
+theorem luckyAssignAll_eqP (s : Solver) (positive : Bool) (h : AssignPre positive s.vars.toNat s 0) :
+    s.luckyAssignAll positive h = s.luckyAssignAllP positive := by
+  unfold luckyAssignAll luckyAssignAllP; rw [luckyAssignLoop_eqP]
+
+/-- `luckyAssignPhase` with `luckyAssignAllP`. -/
+def luckyAssignPhaseP (s : Solver) : UInt32 × Solver :=
+  if s.noAllNegativeClauses then (10, s.luckyAssignAllP true)
+  else if s.noAllPositiveClauses then (10, s.luckyAssignAllP false)
+  else (0, s)
+
+theorem luckyAssignPhase_eqP (s : Solver) (h : AssignPhasePre s) : s.luckyAssignPhase h = s.luckyAssignPhaseP := by
+  unfold luckyAssignPhase luckyAssignPhaseP
+  by_cases hn : s.noAllNegativeClauses = true
+  · rw [dif_pos hn, if_pos hn, luckyAssignAll_eqP]
+  rw [dif_neg hn, if_neg hn]
+  by_cases hp : s.noAllPositiveClauses = true
+  · rw [dif_pos hp, if_pos hp, luckyAssignAll_eqP]
+  · rw [dif_neg hp, if_neg hp]
+
 /-- `kissat_lucky` with `luckySatPhasesP`. -/
 noncomputable def luckyP (s : Solver) : UInt32 × Solver :=
   if s.inconsistent then (0, s)
@@ -566,7 +634,7 @@ noncomputable def luckyP (s : Solver) : UInt32 × Solver :=
   else if s.options.lucky == 0 then (0, s)
   else
   let s := { s with probing := true }
-  match s.luckyAssignPhase with
+  match s.luckyAssignPhaseP with
   | (res, s) =>
     match (if res == 0 then s.luckySatPhasesP else (res, s)) with
     | (res, s) => (res, { s with probing := false })
@@ -583,7 +651,8 @@ theorem lucky_eqP (s : Solver) (h : LuckyPre s) : s.lucky h = s.luckyP := by
   · rw [dif_pos h3, if_pos h3]
   rw [dif_neg h3, if_neg h3]
   dsimp only
-  by_cases hr : (({ s with probing := true } : Solver).luckyAssignPhase.1 == 0) = true
+  simp only [luckyAssignPhase_eqP]
+  by_cases hr : (({ s with probing := true } : Solver).luckyAssignPhaseP.1 == 0) = true
   · rw [dif_pos hr, if_pos hr, luckySatPhases_eqP]
   · rw [dif_neg hr, if_neg hr]
 

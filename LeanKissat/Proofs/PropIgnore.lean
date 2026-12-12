@@ -1086,9 +1086,9 @@ theorem binOK_congr {s : Solver} {B B' : Lit → Lit → Prop} (h : BinRsnOK s B
 theorem propagateTrailLoopI_spec {Φ : (Nat → Bool) → Prop} (bound : Nat) (ig : Option Ref) (s : Solver) (i : Nat) :
     SInv Φ s → bound = s.vars.toNat → (∀ c, s.InDB c → s.InvSAt 0 c) → s.asg.unflushed = 0 →
     BinRsnOK s s.BinWatched → i ≤ s.trailL.length → (∀ l ∈ s.trailL.drop i, s.lvl l = s.level.toNat) →
-    TLOut Φ s i ig (propagateTrailLoop bound ig s i).1 (propagateTrailLoop bound ig s i).2.1
-      (propagateTrailLoop bound ig s i).2.2 := by
-  fun_induction propagateTrailLoop bound ig s i with
+    TLOut Φ s i ig (propagateTrailLoopG bound ig s i).1 (propagateTrailLoopG bound ig s i).2.1
+      (propagateTrailLoopG bound ig s i).2.2 := by
+  fun_induction propagateTrailLoopG bound ig s i with
   | case1 s i hi lit s' res hpl hres =>
     intro hs hb hinv hu hbo hil htop
     show TLOut Φ s i ig s' res (i + 1)
@@ -1155,8 +1155,8 @@ theorem propagateTrailLoopI_spec {Φ : (Nat → Bool) → Prop} (bound : Nat) (i
       ⟨ext ++ ext2, by rw [hext2, hext, List.append_assoc]⟩, fun l hl => ?_⟩
     · intro l hl
       rw [← hlv']
-      have hdrop : (propagateTrailLoop bound ig s' (i + 1)).1.trailL.drop i =
-          s.asg.trail.get! i :: (propagateTrailLoop bound ig s' (i + 1)).1.trailL.drop (i + 1) := by
+      have hdrop : (propagateTrailLoopG bound ig s' (i + 1)).1.trailL.drop i =
+          s.asg.trail.get! i :: (propagateTrailLoopG bound ig s' (i + 1)).1.trailL.drop (i + 1) := by
         rw [hext2, hext, List.append_assoc, List.drop_append_of_le_length (by omega),
           List.drop_append_of_le_length (by omega)]
         rw [List.drop_eq_getElem_cons hlen]
@@ -1257,13 +1257,13 @@ structure PPOut (Φ : (Nat → Bool) → Prop) (s : Solver) (cand : Ref) (t : So
 theorem probingPropI_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (cand : Ref) (hs : SInv Φ s)
     (hr0 : ∀ c, s.InDB c → s.InvSAt 0 c) (hu : s.asg.unflushed = 0) (hbo : BinRsnOK s s.BinWatched)
     (hl : s.level ≠ 0) (htop : ∀ l ∈ s.trailL.drop s.propagate, s.lvl l = s.level.toNat) :
-    PPOut Φ s cand (s.probingPropagate (some cand) true).1 (s.probingPropagate (some cand) true).2 := by
-  unfold probingPropagate
+    PPOut Φ s cand (s.probingPropagateG (some cand) true).1 (s.probingPropagateG (some cand) true).2 := by
+  unfold probingPropagateG
   dsimp only
   have hs1 : SFr ({ s with ticks := 0 } : Solver) s := by sf_rfl
   have T := propagateTrailLoopI_spec (Φ := Φ) ({ s with ticks := 0 } : Solver).vars.toNat (some cand)
     { s with ticks := 0 } s.propagate (hs1.same.sinv hs) rfl hr0 hu hbo hs.levelOK.propLe htop
-  generalize propagateTrailLoop _ (some cand) { s with ticks := 0 } s.propagate = R at T ⊢
+  generalize propagateTrailLoopG _ (some cand) { s with ticks := 0 } s.propagate = R at T ⊢
   obtain ⟨s2, c, i⟩ := R
   dsimp only at T ⊢
   have hl2 : s2.level = s.level := T.frame.level

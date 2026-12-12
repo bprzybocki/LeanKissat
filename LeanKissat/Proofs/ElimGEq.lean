@@ -1,4 +1,5 @@
 import LeanKissat.Proofs.ElimG
+import LeanKissat.Proofs.CallGEq
 
 /-!
 # The elimination code equals its models (B34)
@@ -162,7 +163,7 @@ theorem eliminateCore_eqG {K : Solver → Nat → Prop} {C : Solver → Ref → 
     {V : Solver → UInt32 → Prop} {Lp R Pc Pe : Solver → Prop} (hk : ElimHooks K C L A D F W V Lp R Pc Pe)
     (s : Solver) (hs : Pc s) : s.eliminateCore hk hs = s.eliminateCoreG := by
   unfold eliminateCore eliminateCoreG
-  simp only [eliminateVariables_eqG, dite_eq_ite]
+  simp only [eliminateVariables_eqG, backtrackPropagateAndFlushTrail_eqG, resumeSparseModeElim_eqG, dite_eq_ite]
 
 theorem eliminate_eqG {K : Solver → Nat → Prop} {C : Solver → Ref → Prop}
     {L : Array Ref → Nat → Nat → Solver → Prop} {A D F : Solver → Prop} {W : Solver → Lit → Prop}

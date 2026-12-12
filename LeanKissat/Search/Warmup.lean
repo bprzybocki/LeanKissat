@@ -78,6 +78,17 @@ def warmupLoop {K W : Solver → Prop} (hk : WarmHooks K W) (s : Solver) (hW : W
       (hk.keep s _ hW (unassigned_ne_of_warm hc)) (by rw [(hk.warm s _ _).1]; exact hw)
       (by rw [(hk.warm s _ _).2]; exact hs) fuel
 
+/-- The warm-up loop keeps its invariant. -/
+theorem warmupLoop_W {K W : Solver → Prop} (hk : WarmHooks K W) (s : Solver) (hW : W s) (hw : s.warming = true)
+    (hs : s.stable = true) (fuel : Nat) : W (warmupLoop hk s hW hw hs fuel) := by
+  induction fuel generalizing s with
+  | zero => exact hW
+  | succ fuel ih =>
+    unfold warmupLoop
+    split
+    · exact hW
+    · exact ih _ _ _ _
+
 /-- Port of `kissat_warmup` (warmup.c). -/
 def warmup {K W : Solver → Prop} (hk : WarmHooks K W) (s : Solver) (hs : s.stable = true) (hW : W s) :
     Solver :=

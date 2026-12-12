@@ -41,9 +41,9 @@ theorem propagateLiteral_pk (s : Solver) (ig : Option Ref) (b : Bool) (lit : Lit
   exact propLoop_pk _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
 
 theorem searchPropagateLoop_pk (bound : Nat) : ∀ (s : Solver) (i : Nat),
-    PKey (searchPropagateLoop bound s i).1 = PKey s := by
+    PKey (searchPropagateLoopG bound s i).1 = PKey s := by
   intro s i
-  fun_induction searchPropagateLoop bound s i with
+  fun_induction searchPropagateLoopG bound s i with
   | case1 s i h lit s' res hp hr => rw [← propagateLiteral_pk s none false lit, hp]
   | case2 s i h lit s' res hp hr ih => rw [ih, ← propagateLiteral_pk s none false lit, hp]
   | case3 s i h => rfl
@@ -55,10 +55,10 @@ theorem updateConflictsAndTrail_pk (s : Solver) (c : Option CRef) (f cc : Bool) 
   · dsimp only; split <;> (try split) <;> (try split) <;> rfl
   · split <;> rfl
 
-theorem searchPropagate_pk (s : Solver) : PKey s.searchPropagate.1 = PKey s := by
+theorem searchPropagate_pk (s : Solver) : PKey s.searchPropagateG.1 = PKey s := by
   rw [searchPropagate_eq]
   have h := searchPropagateLoop_pk s.vars.toNat { s with ticks := 0 } s.propagate
-  generalize searchPropagateLoop s.vars.toNat { s with ticks := 0 } s.propagate = R at h
+  generalize searchPropagateLoopG s.vars.toNat { s with ticks := 0 } s.propagate = R at h
   obtain ⟨u, c, i⟩ := R
   rw [searchPropFinish_eq]
   unfold spTail
@@ -70,19 +70,19 @@ theorem searchPropagate_pk (s : Solver) : PKey s.searchPropagate.1 = PKey s := b
   · exact e.trans h
 
 theorem propagateTrailLoop_pk (bound : Nat) (ig : Option Ref) : ∀ (s : Solver) (i : Nat),
-    PKey (propagateTrailLoop bound ig s i).1 = PKey s := by
+    PKey (propagateTrailLoopG bound ig s i).1 = PKey s := by
   intro s i
-  fun_induction propagateTrailLoop bound ig s i with
+  fun_induction propagateTrailLoopG bound ig s i with
   | case1 s i h lit s' res hp hr => rw [← propagateLiteral_pk s ig false lit, hp]
   | case2 s i h lit s' res hp hr ih => rw [ih, ← propagateLiteral_pk s ig false lit, hp]
   | case3 s i h => rfl
 
 theorem probingPropagate_pk (s : Solver) (ig : Option Ref) (f : Bool) :
-    PKey (s.probingPropagate ig f).1 = PKey s := by
-  unfold probingPropagate
+    PKey (s.probingPropagateG ig f).1 = PKey s := by
+  unfold probingPropagateG
   dsimp only
   have h := propagateTrailLoop_pk s.vars.toNat ig { s with ticks := 0 } s.propagate
-  generalize propagateTrailLoop s.vars.toNat ig { s with ticks := 0 } s.propagate = R at h ⊢
+  generalize propagateTrailLoopG s.vars.toNat ig { s with ticks := 0 } s.propagate = R at h ⊢
   obtain ⟨u, c, i⟩ := R
   dsimp only at h ⊢
   rw [updateConflictsAndTrail_pk]; exact h

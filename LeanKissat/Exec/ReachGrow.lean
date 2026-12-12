@@ -308,9 +308,9 @@ theorem propagateLiteral_hk (s : Solver) (ig : Option Ref) (b : Bool) (lit : Lit
   exact propLoop_hk _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
 
 theorem searchPropagateLoop_hk (bound : Nat) : ∀ (s : Solver) (i : Nat),
-    HK (searchPropagateLoop bound s i).1 = HK s := by
+    HK (searchPropagateLoopG bound s i).1 = HK s := by
   intro s i
-  fun_induction searchPropagateLoop bound s i with
+  fun_induction searchPropagateLoopG bound s i with
   | case1 s i h lit s' res hp hr => rw [← propagateLiteral_hk s none false lit, hp]
   | case2 s i h lit s' res hp hr ih => rw [ih, ← propagateLiteral_hk s none false lit, hp]
   | case3 s i h => rfl
@@ -322,10 +322,10 @@ theorem updateConflictsAndTrail_hk (s : Solver) (c : Option CRef) (f cc : Bool) 
   · dsimp only; split <;> (try split) <;> (try split) <;> rfl
   · split <;> rfl
 
-theorem searchPropagate_hk (s : Solver) : HK s.searchPropagate.1 = HK s := by
+theorem searchPropagate_hk (s : Solver) : HK s.searchPropagateG.1 = HK s := by
   rw [searchPropagate_eq]
   have h := searchPropagateLoop_hk s.vars.toNat { s with ticks := 0 } s.propagate
-  generalize searchPropagateLoop s.vars.toNat { s with ticks := 0 } s.propagate = R at h
+  generalize searchPropagateLoopG s.vars.toNat { s with ticks := 0 } s.propagate = R at h
   obtain ⟨u, c, i⟩ := R
   rw [searchPropFinish_eq]
   unfold spTail

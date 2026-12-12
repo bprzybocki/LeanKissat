@@ -1698,15 +1698,15 @@ theorem transitiveReduceTicks_sfr (s : Solver) (src : Lit) : SFr (s.transitiveRe
 theorem transitiveReduce_spec {Φ : (Nat → Bool) → Prop} {s0 s : Solver} (hR : RStart Φ s0 s) (hb : BinOK s) {src : Lit}
     (hvs : s.ValidLit src) (hus : ¬ s.IsTrue src ∧ ¬ s.IsFalse src) (hnv : nvF s.flags s.asg (IDX src).toNat = false)
     (limit : UInt64) :
-    ((s.transitiveReduce src limit hb).1.inconsistent = true → (¬ ∃ β, Φ β) ∧ (s.transitiveReduce src limit hb).1.level = 0) ∧
-    ((s.transitiveReduce src limit hb).1.inconsistent = false → RStart Φ s0 (s.transitiveReduce src limit hb).1) ∧
-    (s.transitiveReduce src limit hb).1.vars = s.vars ∧
-    NSame s.flags s.asg (s.transitiveReduce src limit hb).1.flags (s.transitiveReduce src limit hb).1.asg s.vars.toNat := by
+    ((s.transitiveReduceG src limit hb).1.inconsistent = true → (¬ ∃ β, Φ β) ∧ (s.transitiveReduceG src limit hb).1.level = 0) ∧
+    ((s.transitiveReduceG src limit hb).1.inconsistent = false → RStart Φ s0 (s.transitiveReduceG src limit hb).1) ∧
+    (s.transitiveReduceG src limit hb).1.vars = s.vars ∧
+    NSame s.flags s.asg (s.transitiveReduceG src limit hb).1.flags (s.transitiveReduceG src limit hb).1.asg s.vars.toNat := by
   have hF := transitiveReduceTicks_sfr s src
   have hRS : RStart Φ s0 (s.transitiveReduceTicks src) := hR.of_sfr hF
   have hb0 : TBinOK src (s.transitiveReduceTicks src) :=
     (BinOK.of_frame (t := s.transitiveReduceTicks src) hb ⟨rfl, rfl, rfl⟩).tbin src
-  unfold transitiveReduce
+  unfold transitiveReduceG
   dsimp only
   -- `S` is named in the facts only until the loop is generalized: the certificate in the goal mentions it
   obtain ⟨S, hSd⟩ : ∃ S, s.transitiveReduceTicks src = S := ⟨_, rfl⟩
@@ -1778,7 +1778,7 @@ theorem transitiveReduce_spec {Φ : (Nat → Bool) → Prop} {s0 s : Solver} (hR
       (actF_solverAssign hSf.act.core hSf.inv.core hvf huf hnvf f.probing 0 false UNIT_REASON).2
     obtain ⟨p1, p2, p3, p4, p5, p6⟩ := probingProp_root u1 (by rw [f1, hfl])
     dsimp only
-    generalize (f.learnedUnit src).probingPropagate none true = P at p1 p2 p3 p4 p5 p6
+    generalize (f.learnedUnit src).probingPropagateG none true = P at p1 p2 p3 p4 p5 p6
     obtain ⟨z, c⟩ := P
     dsimp only at p1 p2 p3 p4 p5 p6 ⊢
     have hzv : z.vars = s.vars := by rw [p3, f2, hfv]
@@ -1831,22 +1831,22 @@ theorem sfr_setTr (s : Solver) (idx : UInt32) : SFr (s.setVarFlag idx VarFlags.t
   exact ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, hact, hfx, DecStep.of_eq rfl rfl rfl, rfl, rfl⟩
 
 /-- Both signs of an active variable. -/
-theorem transitiveSign_spec {K : Solver → Prop} {KS : UInt32 → Solver → Prop} (hT : TRHooks K KS)
+theorem transitiveSign_spec {K : Solver → Prop} {KS : UInt32 → Solver → Prop} (hT : TRHooksG K KS)
     {Φ : (Nat → Bool) → Prop} {s0 : Solver} (limit : UInt64) (idx : UInt32) :
     ∀ (m sign : Nat) (s : Solver) (h : KS idx s), 2 - sign < m → RStart Φ s0 s → idx.toNat < s.vars.toNat →
       nvF s.flags s.asg idx.toNat = false →
-      ((transitiveProbeLoop.transitiveSign hT limit idx sign s h).1.inconsistent = true → (¬ ∃ β, Φ β) ∧
-        (transitiveProbeLoop.transitiveSign hT limit idx sign s h).1.level = 0) ∧
-      ((transitiveProbeLoop.transitiveSign hT limit idx sign s h).1.inconsistent = false →
-        RStart Φ s0 (transitiveProbeLoop.transitiveSign hT limit idx sign s h).1) ∧
-      ((transitiveProbeLoop.transitiveSign hT limit idx sign s h).2 = false →
-        (transitiveProbeLoop.transitiveSign hT limit idx sign s h).1.inconsistent = false) := by
+      ((transitiveProbeLoopG.transitiveSign hT limit idx sign s h).1.inconsistent = true → (¬ ∃ β, Φ β) ∧
+        (transitiveProbeLoopG.transitiveSign hT limit idx sign s h).1.level = 0) ∧
+      ((transitiveProbeLoopG.transitiveSign hT limit idx sign s h).1.inconsistent = false →
+        RStart Φ s0 (transitiveProbeLoopG.transitiveSign hT limit idx sign s h).1) ∧
+      ((transitiveProbeLoopG.transitiveSign hT limit idx sign s h).2 = false →
+        (transitiveProbeLoopG.transitiveSign hT limit idx sign s h).1.inconsistent = false) := by
   intro m
   induction m with
   | zero => intro sign s h hm; omega
   | succ m ih =>
   intro sign s h hm hR hi hn
-  rw [transitiveProbeLoop.transitiveSign]
+  rw [transitiveProbeLoopG.transitiveSign]
   split
   · rename_i hs
     dsimp only
@@ -1859,7 +1859,7 @@ theorem transitiveSign_spec {K : Solver → Prop} {KS : UInt32 → Solver → Pr
     have hun := unas_of_value (x := s) (l := 2 * idx + UInt32.ofNat sign) (by simpa using hv)
     obtain ⟨r1, r2, r3, r4⟩ := transitiveReduce_spec hR (hT.bin idx s h) hval hun (by rw [hidx]; exact hn) limit
     -- the reduced state is named in the facts only: the certificate in the goal mentions it
-    obtain ⟨s', hs'⟩ : ∃ s', (s.transitiveReduce (2 * idx + UInt32.ofNat sign) limit (hT.bin idx s h)).1 = s' :=
+    obtain ⟨s', hs'⟩ : ∃ s', (s.transitiveReduceG (2 * idx + UInt32.ofNat sign) limit (hT.bin idx s h)).1 = s' :=
       ⟨_, rfl⟩
     rw [hs'] at r1 r2 r3 r4
     by_cases hstop : (s'.inconsistent || s'.stats.transitive_ticks > limit || s'.terminationFlagged) = true
@@ -1873,19 +1873,19 @@ theorem transitiveSign_spec {K : Solver → Prop} {KS : UInt32 → Solver → Pr
   · exact ⟨fun e => by rw [hR.inc] at e; simp at e, fun _ => hR, fun _ => hR.inc⟩
 
 /-- The probing loop of the transitive reduction. -/
-theorem transitiveProbeLoop_spec {K : Solver → Prop} {KS : UInt32 → Solver → Prop} (hT : TRHooks K KS)
+theorem transitiveProbeLoop_spec {K : Solver → Prop} {KS : UInt32 → Solver → Prop} (hT : TRHooksG K KS)
     {Φ : (Nat → Bool) → Prop} {s0 : Solver} (limit : UInt64) :
     ∀ (m : Nat) (probes : Array UInt32) (s : Solver) (h : K s), probes.size < m → RStart Φ s0 s →
-      ((transitiveProbeLoop hT limit probes s h).1.inconsistent = true → (¬ ∃ β, Φ β) ∧
-        (transitiveProbeLoop hT limit probes s h).1.level = 0) ∧
-      ((transitiveProbeLoop hT limit probes s h).1.inconsistent = false →
-        RStart Φ s0 (transitiveProbeLoop hT limit probes s h).1) := by
+      ((transitiveProbeLoopG hT limit probes s h).1.inconsistent = true → (¬ ∃ β, Φ β) ∧
+        (transitiveProbeLoopG hT limit probes s h).1.level = 0) ∧
+      ((transitiveProbeLoopG hT limit probes s h).1.inconsistent = false →
+        RStart Φ s0 (transitiveProbeLoopG hT limit probes s h).1) := by
   intro m
   induction m with
   | zero => intro probes s h hm; omega
   | succ m ih =>
   intro probes s h hm hR
-  rw [transitiveProbeLoop]
+  rw [transitiveProbeLoopG]
   split
   · exact ⟨fun e => by rw [hR.inc] at e; simp at e, fun _ => hR⟩
   rename_i hp
@@ -1905,13 +1905,13 @@ theorem transitiveProbeLoop_spec {K : Solver → Prop} {KS : UInt32 → Solver �
   have hst := hT.start _ probes.back! (hT.flag s probes.back! h) (by simpa using ha)
   obtain ⟨q1, q2, q3⟩ := transitiveSign_spec hT (s0 := s0) limit probes.back! 3 0 _ hst (by omega) hR1 hi hn
   -- the result of the probes is named in the facts only: the certificate in the goal mentions it
-  obtain ⟨s', hs'⟩ : ∃ s', (transitiveProbeLoop.transitiveSign hT limit probes.back! 0 _ hst).1 = s' := ⟨_, rfl⟩
-  obtain ⟨stop, hstop⟩ : ∃ b, (transitiveProbeLoop.transitiveSign hT limit probes.back! 0 _ hst).2 = b := ⟨_, rfl⟩
+  obtain ⟨s', hs'⟩ : ∃ s', (transitiveProbeLoopG.transitiveSign hT limit probes.back! 0 _ hst).1 = s' := ⟨_, rfl⟩
+  obtain ⟨stop, hstop⟩ : ∃ b, (transitiveProbeLoopG.transitiveSign hT limit probes.back! 0 _ hst).2 = b := ⟨_, rfl⟩
   rw [hs'] at q1 q2 q3
   rw [hstop] at q3
   subst hs'
   cases stop
-  · have hnst : ¬ (transitiveProbeLoop.transitiveSign hT limit probes.back! 0 _ hst).2 = true := by
+  · have hnst : ¬ (transitiveProbeLoopG.transitiveSign hT limit probes.back! 0 _ hst).2 = true := by
       rw [hstop]; decide
     rw [dite_eq_right hnst]
     exact ih _ _ _ hsz (q2 (q3 rfl))
@@ -1925,10 +1925,10 @@ theorem setTr_loop_sfr (L : List UInt32) : ∀ s : Solver,
   | cons i L ih => intro s; exact (ih _).trans (sfr_setTr s i)
 
 /-- `kissat_transitive_reduction` keeps the probing invariant. -/
-theorem transitive_ok {K : Solver → Prop} {KS : UInt32 → Solver → Prop} (hT : TRHooks K KS)
+theorem transitive_ok {K : Solver → Prop} {KS : UInt32 → Solver → Prop} (hT : TRHooksG K KS)
     {Φ : (Nat → Bool) → Prop} (s0 t : Solver) (hc : t.inconsistent = false → K t.prioritizeBinaries)
-    (h : PGood Φ s0 t) : PRes Φ s0 (transitiveReduction hT t hc) := by
-  unfold transitiveReduction
+    (h : PGood Φ s0 t) : PRes Φ s0 (transitiveReductionG hT t hc) := by
+  unfold transitiveReductionG
   split
   · exact Or.inr h
   split
@@ -1945,7 +1945,7 @@ theorem transitive_ok {K : Solver → Prop} {KS : UInt32 → Solver → Prop} (h
     t.prioritizeBinaries.options.transitiveeffort = limit
   obtain ⟨p1, p2⟩ := transitiveProbeLoop_spec hT (s0 := s0) limit (t.prioritizeBinaries.scheduleTransitive.size + 1)
     t.prioritizeBinaries.scheduleTransitive t.prioritizeBinaries (hc hinc') (by omega) hR1
-  generalize transitiveProbeLoop hT limit t.prioritizeBinaries.scheduleTransitive t.prioritizeBinaries _ = P
+  generalize transitiveProbeLoopG hT limit t.prioritizeBinaries.scheduleTransitive t.prioritizeBinaries _ = P
     at p1 p2 ⊢
   obtain ⟨t3, probes⟩ := P
   dsimp only at p1 p2 ⊢
@@ -1964,11 +1964,11 @@ theorem transitive_ok {K : Solver → Prop} {KS : UInt32 → Solver → Prop} (h
     exact key _ _ hP3
 
 /-- `transitiveReduction` unless stopped. -/
-theorem trStep_res {K : Solver → Prop} {KS : UInt32 → Solver → Prop} (hT : TRHooks K KS)
+theorem trStep_res {K : Solver → Prop} {KS : UInt32 → Solver → Prop} (hT : TRHooksG K KS)
     {Φ : (Nat → Bool) → Prop} {s0 t : Solver}
     (hc : t.notPorted = false → t.inconsistent = false → K t.prioritizeBinaries)
-    (h : PRes Φ s0 t) : PRes Φ s0 (trStep hT t hc) := by
-  unfold trStep
+    (h : PRes Φ s0 t) : PRes Φ s0 (trStepG hT t hc) := by
+  unfold trStepG
   split
   · exact h
   · rename_i hn

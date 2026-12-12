@@ -508,15 +508,15 @@ theorem flushLargeConnected_allBin (t : Solver) (hB : AllBinW t) (hv : t.vars.to
   rw [hW]
 
 theorem probingPropagate_nf {s : Solver} (hs : SInv Φ s) (hinv : ∀ c, s.InDB c → s.InvS c) :
-    (s.probingPropagate none true).1.overflowed = s.overflowed ∧
-    (s.probingPropagate none true).1.outOfResources = s.outOfResources := by
-  unfold probingPropagate
+    (s.probingPropagateG none true).1.overflowed = s.overflowed ∧
+    (s.probingPropagateG none true).1.outOfResources = s.outOfResources := by
+  unfold probingPropagateG
   dsimp only
-  rw [propagateTrailLoop_none]
+  rw [propagateTrailLoopG_none]
   have L := searchPropagateLoop_spec (Φ := Φ) s.vars.toNat { s with ticks := 0 } s.propagate
     (Same.sinv (t := { s with ticks := 0 }) (s := s) ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ hs) rfl
     (Nat.le_refl _) hs.levelOK.propLe hinv
-  generalize searchPropagateLoop s.vars.toNat { s with ticks := 0 } s.propagate = r at L ⊢
+  generalize searchPropagateLoopG s.vars.toNat { s with ticks := 0 } s.propagate = r at L ⊢
   obtain ⟨s2, conflict, i⟩ := r
   obtain ⟨-, hfr, -⟩ := L
   dsimp only
@@ -528,12 +528,12 @@ theorem probingPropagate_nf {s : Solver} (hs : SInv Φ s) (hinv : ∀ c, s.InDB 
   exact ⟨hfr.overflowed, hfr.outOfResources⟩
 
 /-- The final propagation of `kissat_resume_sparse_mode`. -/
-def propRoot (T : Solver) : Solver := if T.probing then (T.probingPropagate none true).1 else T.searchPropagate.1
+def propRoot (T : Solver) : Solver := if T.probing then (T.probingPropagateG none true).1 else T.searchPropagateG.1
 
 theorem resumeSparseModeElim_eq (t : Solver) (hc : t.inconsistent = false) :
-    t.resumeSparseModeElim =
+    t.resumeSparseModeElimG =
       propRoot { ({ t.flushLargeConnected with watching := true } : Solver).resumeWatchingAfterElim with propagate := 0 } := by
-  unfold resumeSparseModeElim
+  unfold resumeSparseModeElimG
   rw [ite_eq_right (by rw [hc]; simp)]
   rfl
 
@@ -550,27 +550,27 @@ theorem propRoot_spec {T : Solver} (hS : SearchInv Φ T) (hl : T.level = 0) :
   · obtain ⟨m, hn, hc⟩ := probingProp_spec hS
     obtain ⟨e1, e2, -⟩ := probingPropagate_sf T
     obtain ⟨p1, p2⟩ := probingPropagate_nf hS.inv hS.invS
-    have hlev : (T.probingPropagate none true).1.level = 0 := by rw [e2.same.level, hsp.level, hl]
+    have hlev : (T.probingPropagateG none true).1.level = 0 := by rw [e2.same.level, hsp.level, hl]
     refine ⟨?_, fun hi => ?_, hlev, p1, p2, probingPropagate_np T⟩
     · intro hi
-      cases hr : (T.probingPropagate none true).2 with
+      cases hr : (T.probingPropagateG none true).2 with
       | none => exact (hn hr).1.incons hi
       | some c => exact (hc c hr).2.1 hi
-    · cases hr : (T.probingPropagate none true).2 with
+    · cases hr : (T.probingPropagateG none true).2 with
       | none => exact ⟨(hn hr).1, (hn hr).2, m⟩
       | some c =>
         exfalso
-        have hs2 : T.searchPropagate.2 = some c := by rw [← e1]; exact hr
+        have hs2 : T.searchPropagateG.2 = some c := by rw [← e1]; exact hr
         have := (hsp.some c hs2).2.2.2.2.1 (by rw [hsp.level, hl])
         rw [← Flg.inconsistent e2.flg] at this
         rw [hi] at this; exact absurd this (by simp)
   · obtain ⟨m, hn, hc⟩ := searchProp_spec hS
     refine ⟨?_, fun hi => ?_, by rw [hsp.level, hl], n1, n2, n3⟩
     · intro hi
-      cases hr : T.searchPropagate.2 with
+      cases hr : T.searchPropagateG.2 with
       | none => exact (hn hr).1.incons hi
       | some c => exact (hc c hr).2.1 hi
-    · cases hr : T.searchPropagate.2 with
+    · cases hr : T.searchPropagateG.2 with
       | none => exact ⟨(hn hr).1, (hn hr).2, m⟩
       | some c =>
         exfalso
@@ -580,12 +580,12 @@ theorem propRoot_spec {T : Solver} (hS : SearchInv Φ T) (hl : T.level = 0) :
 /-- `kissat_resume_sparse_mode` after the elimination rounds. -/
 theorem resumeSparseModeElim_spec {S : Solver → Prop} {P : Nat} {t : Solver} (D : DI Φ S P false t)
     (hP : P = t.trailL.length) (hB : AllBinW t) (hmk : ∀ j, t.marks.get! j = 0) :
-    (t.resumeSparseModeElim.inconsistent = true → ¬ ∃ β, Φ β) ∧
-    (t.resumeSparseModeElim.inconsistent = false → SearchInv Φ t.resumeSparseModeElim ∧
-      t.resumeSparseModeElim.propagate = t.resumeSparseModeElim.trailL.length ∧
-      CovRel (bv t) t.resumeSparseModeElim) ∧
-    t.resumeSparseModeElim.level = 0 ∧ t.resumeSparseModeElim.overflowed = t.overflowed ∧
-    t.resumeSparseModeElim.outOfResources = t.outOfResources ∧ t.resumeSparseModeElim.notPorted = t.notPorted := by
+    (t.resumeSparseModeElimG.inconsistent = true → ¬ ∃ β, Φ β) ∧
+    (t.resumeSparseModeElimG.inconsistent = false → SearchInv Φ t.resumeSparseModeElimG ∧
+      t.resumeSparseModeElimG.propagate = t.resumeSparseModeElimG.trailL.length ∧
+      CovRel (bv t) t.resumeSparseModeElimG) ∧
+    t.resumeSparseModeElimG.level = 0 ∧ t.resumeSparseModeElimG.overflowed = t.overflowed ∧
+    t.resumeSparseModeElimG.outOfResources = t.outOfResources ∧ t.resumeSparseModeElimG.notPorted = t.notPorted := by
   have hv : t.vars.toNat < 2 ^ 30 := D.shd.inv.ws.varsBound
   rw [resumeSparseModeElim_eq t D.incons, flushLargeConnected_allBin t hB hv]
   have K := resume_rk D hB

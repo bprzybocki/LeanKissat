@@ -126,17 +126,17 @@ theorem budget_of_tk {s t : Solver} (h : TKey t = TKey s) (hc : t.nConflicts = s
   simp only [TKey, Prod.mk.injEq] at h
   exact budget_congr h.1 h.2 hc
 
-theorem bpft_tk (s : Solver) : TKey s.backtrackPropagateAndFlushTrail = TKey s := by
-  unfold backtrackPropagateAndFlushTrail
+theorem bpft_tk (s : Solver) : TKey s.backtrackPropagateAndFlushTrailG = TKey s := by
+  unfold backtrackPropagateAndFlushTrailG
   split
   · dsimp only
     have h0 := TKey.of_mk (backtrackInConsistentState_mk s 0)
     generalize s.backtrackInConsistentState 0 = u at h0
-    have h1 : PKey (if u.probing = true then u.probingPropagate none true else u.searchPropagate).1 = PKey u := by
+    have h1 : PKey (if u.probing = true then u.probingPropagateG none true else u.searchPropagateG).1 = PKey u := by
       split
       · exact probingPropagate_pk _ _ _
       · exact searchPropagate_pk _
-    generalize (if u.probing = true then u.probingPropagate none true else u.searchPropagate) = r at h1
+    generalize (if u.probing = true then u.probingPropagateG none true else u.searchPropagateG) = r at h1
     split
     · exact (TKey.of_pk h1).trans h0
     · exact (TKey.of_pk h1).trans h0
@@ -276,8 +276,8 @@ theorem watchLargeClauses_tk (s : Solver) : TKey s.watchLargeClauses = TKey s :=
   dsimp only [Id.run]
   exact id_bind_inv (Q := fun _ => True) (P := fun r : Solver => TKey r = TKey s) trivial (fun _ _ => rfl)
 
-theorem resumeSparseMode_tk (s : Solver) (irr : U32Vec) : TKey (s.resumeSparseMode irr) = TKey s := by
-  unfold resumeSparseMode
+theorem resumeSparseMode_tk (s : Solver) (irr : U32Vec) : TKey (s.resumeSparseModeG irr) = TKey s := by
+  unfold resumeSparseModeG
   split
   · rfl
   · dsimp only
@@ -290,14 +290,14 @@ theorem resumeSparseMode_tk (s : Solver) (irr : U32Vec) : TKey (s.resumeSparseMo
     · exact (TKey.of_pk (probingPropagate_pk _ _ _)).trans base
     · exact (TKey.of_pk (searchPropagate_pk _)).trans base
 
-theorem walkingPhase_tk (s : Solver) : TKey s.walkingPhase = TKey s := by
-  unfold walkingPhase
+theorem walkingPhase_tk (s : Solver) : TKey s.walkingPhaseG = TKey s := by
+  unfold walkingPhaseG
   dsimp only
   rw [resumeSparseMode_tk, walkMid_tk, flushLargeWatchesIrredundant_tk]; rfl
 
 theorem walk_tk {K W : Solver → Prop} (hk : WarmHooks K W) (s : Solver) (hs : s.stable = true) (hW : W s) :
-    TKey (s.walk hk hs hW) = TKey s := by
-  unfold walk
+    TKey (s.walkG hk hs hW) = TKey s := by
+  unfold walkG
   split
   · rfl
   · rw [walkingPhase_tk]
@@ -406,10 +406,10 @@ theorem rephaseBest_tk (s : Solver) : TKey s.rephaseBest = TKey s := by unfold r
 theorem rephaseConstant_tk (s : Solver) (v : Value) : TKey (s.rephaseConstant v) = TKey s := by
   unfold rephaseConstant; rfl
 
-theorem rephase_prog {I K W : Solver → Prop} (hk : RephaseHooks I K W) (s : Solver) (h : LoopInv s)
+theorem rephase_prog {I K W : Solver → Prop} (hk : RephaseHooksG I K W) (s : Solver) (h : LoopInv s)
     (hs : s.stable = true) (hI : I s)
-    (hr : s.rephasing = true) (hf : ¬ Flagged (s.rephase hk hs hI))
-    (hcons : (s.rephase hk hs hI).inconsistent = false) : Prog s (s.rephase hk hs hI) := by
+    (hr : s.rephasing = true) (hf : ¬ Flagged (s.rephaseG hk hs hI))
+    (hcons : (s.rephaseG hk hs hI).inconsistent = false) : Prog s (s.rephaseG hk hs hI) := by
   obtain ⟨⟨Φ, hS⟩, hi, o, ho⟩ := h
   have hlt : s.limits.rephaseConflicts < s.nConflicts := by
     unfold rephasing at hr; simp only [Bool.and_eq_true, decide_eq_true_eq] at hr; exact hr.2
@@ -421,8 +421,8 @@ theorem rephase_prog {I K W : Solver → Prop} (hk : RephaseHooks I K W) (s : So
       (rpTail X bb).inconsistent = false → Prog s (rpTail X bb) :=
     fun X bb hk' hf' hc' => rpTail_prog X bb hk' (hm1 X (TKey.fields hk').1) hlt hf' hc'
   have main : ∀ (u : Solver) (hsu : u.stable = true) (hWu : W u), TKey u = TKey s →
-      ¬ Flagged (u.resetPhases hk.warm hsu hWu) → (u.resetPhases hk.warm hsu hWu).inconsistent = false →
-      Prog s (u.resetPhases hk.warm hsu hWu) := by
+      ¬ Flagged (u.resetPhasesG hk.warm hsu hWu) → (u.resetPhasesG hk.warm hsu hWu).inconsistent = false →
+      Prog s (u.resetPhasesG hk.warm hsu hWu) := by
     intro u hsu hWu hu hf hcons
     rw [resetPhases_eq] at hf hcons ⊢
     by_cases c1 : ((u.stats.rephased - 1) % 6 == 0 || (u.stats.rephased - 1) % 6 == 3) = true
@@ -435,8 +435,8 @@ theorem rephase_prog {I K W : Solver → Prop} (hk : RephaseHooks I K W) (s : So
     · rw [ite_eq_left c3] at hf hcons ⊢; exact key _ _ ((rephaseConstant_tk u _).trans hu) hf hcons
     rw [ite_eq_right c3] at hf hcons ⊢
     exact key _ _ ((rephaseConstant_tk u _).trans hu) hf hcons
-  unfold rephase at hf hcons ⊢
-  exact main _ _ _ (show TKey (INC! s.backtrackPropagateAndFlushTrail rephased) = TKey s from bpft_tk s) hf hcons
+  unfold rephaseG at hf hcons ⊢
+  exact main _ _ _ (show TKey (INC! s.backtrackPropagateAndFlushTrailG rephased) = TKey s from bpft_tk s) hf hcons
 
 end Solver
 end LeanKissat

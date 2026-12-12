@@ -272,7 +272,8 @@ theorem reserved_good {F : CNF Nat} {opts : Options} {k N : Nat} {s : Solver} (h
 theorem procedures_hyps {I K W : Solver → Prop} (hk : RephaseHooks I K W) (hrk : ReduceHooks) (hr : ∀ s, I s → ReducePre s)
     (hd : ∀ s, I s → s.asg.unassigned ≠ 0 → DecPre s) (ho : ∀ s, I s → ReorderAt s)
     {J0 J : Solver → Prop} {Kb : Solver → Array Lit → Nat → Array Lit → Prop} {Kt : Solver → Prop}
-    {KSt : UInt32 → Solver → Prop} (hph : ProbeHooks J0 J Kb Kt KSt) (hp : ∀ s, I s → J0 s.probeStart)
+    {KSt : UInt32 → Solver → Prop} {Ks Kr Ks' Kv : Solver → Prop} {Kl : Array Ref → Solver → Prop}
+    {Kc : Ref → Solver → Prop} (hph : ProbeHooks J0 J Kb Kt KSt Ks Kr Ks' Kv Kl Kc) (hp : ∀ s, I s → J0 s.probeStart)
     {Ke : Solver → Nat → Prop} {C : Solver → Ref → Prop} {L : Array Ref → Nat → Nat → Solver → Prop}
     {A D F : Solver → Prop} {We : Solver → Lit → Prop} {V : Solver → UInt32 → Prop} {Lp R Pc Pe : Solver → Prop}
     (heh : ElimHooks Ke C L A D F We V Lp R Pc Pe) (he : ∀ s, I s → Pe s) :
@@ -280,21 +281,28 @@ theorem procedures_hyps {I K W : Solver → Prop} (hk : RephaseHooks I K W) (hrk
       Flagged ((mkProcedures hk hrk hr hd ho hph hp heh he).preprocess s).2) :=
   fun _s => ⟨rfl, Or.inr (Or.inr rfl)⟩
 
-theorem procsOK {Φ : (Nat → Bool) → Prop} {I K W : Solver → Prop} (hk : RephaseHooks I K W) (hrk : ReduceHooks)
+theorem procsOK {Φ : (Nat → Bool) → Prop} {I K W : Solver → Prop} (hk : RephaseHooks I K W)
+    (hkG : RephaseHooksG I K W) (hrk : ReduceHooks)
     (hr : ∀ s, I s → ReducePre s) (hd : ∀ s, I s → s.asg.unassigned ≠ 0 → DecPre s) (ho : ∀ s, I s → ReorderAt s)
     {J0 J : Solver → Prop} {Kb : Solver → Array Lit → Nat → Array Lit → Prop} {Kt : Solver → Prop}
-    {KSt : UInt32 → Solver → Prop} (hph : ProbeHooks J0 J Kb Kt KSt) (hp : ∀ s, I s → J0 s.probeStart)
+    {KSt : UInt32 → Solver → Prop} {Ks Kr Ks' Kv : Solver → Prop} {Kl : Array Ref → Solver → Prop}
+    {Kc : Ref → Solver → Prop} (hph : ProbeHooks J0 J Kb Kt KSt Ks Kr Ks' Kv Kl Kc)
+    (hphG : ProbeHooksG J0 J Kb Kt KSt) (hp : ∀ s, I s → J0 s.probeStart)
     {Ke : Solver → Nat → Prop} {C : Solver → Ref → Prop} {L : Array Ref → Nat → Nat → Solver → Prop}
     {A D F : Solver → Prop} {We : Solver → Lit → Prop} {V : Solver → UInt32 → Prop} {Lp R Pc Pe : Solver → Prop}
     (heh : ElimHooks Ke C L A D F We V Lp R Pc Pe) (he : ∀ s, I s → Pe s)
     (hred : ReduceOK Φ Solver.reduceP)
-    (hreph : ∀ (s : Solver) (hs : s.stable = true) (hI : I s), ProcAt Φ s (s.rephase hk hs hI) rephasing)
-    (hprobe : ∀ s (h : J0 s.probeStart), ProbeAt Φ s (s.probe hph h)) (helim : ∀ s (h : I s), ProbeAt Φ s (s.eliminate heh (he s h))) :
+    (hreph : ∀ (s : Solver) (hs : s.stable = true) (hI : I s), ProcAt Φ s (s.rephaseG hkG hs hI) rephasing)
+    (hprobe : ∀ s (h : J0 s.probeStart), ProbeAt Φ s (s.probeG hphG h)) (helim : ∀ s (h : I s), ProbeAt Φ s (s.eliminate heh (he s h))) :
     ProcsOK Φ (mkProcedures hk hrk hr hd ho hph hp heh he) :=
   ⟨fun s h _ => by show ReduceAt Φ s (s.reduce hrk (hr s h)); rw [reduce_eqP]; exact hred s,
     fun s h _ => by show ProcAt Φ s (s.reorder (ho s h)) reordering; rw [reorder_eqP]; exact reorder_ok _ s,
-    fun s h hr => hreph s (rephasing_stable hr) h,
-    fun s h _ => hprobe s (hp s h), fun s h _ => helim s h⟩
+    fun s h hr => by
+      show ProcAt Φ s (s.rephase hk (rephasing_stable hr) h) rephasing
+      rw [rephase_eqG hk hkG]; exact hreph s (rephasing_stable hr) h,
+    fun s h _ => by
+      show ProbeAt Φ s (s.probe hph (hp s h))
+      rw [probe_eqG hph hphG]; exact hprobe s (hp s h), fun s h _ => helim s h⟩
 
 /-- The state handed to `kissat_search` after importing `F`. -/
 theorem import_spec {opts : Options} {F : CNF Nat} (hv : CNF.ValidVars F) :

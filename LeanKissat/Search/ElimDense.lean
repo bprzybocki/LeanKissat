@@ -290,15 +290,21 @@ def resumeWatchStep (s : Solver) (ref : Ref) : Solver :=
 def resumeWatchingAfterElim (s : Solver) : Solver :=
   (s.arena.clauseRefsFrom 0).foldl resumeWatchStep s
 
+/-- The state of `kissat_resume_sparse_mode` (dense.c) before the propagation. -/
+def resumeElimState (s : Solver) : Solver :=
+  { { s.flushLargeConnected with watching := true }.resumeWatchingAfterElim with propagate := 0 }
+
+/-- The certificate of `resumeSparseModeElim` (erased): the propagation after resuming stays
+  within the trail capacity. -/
+abbrev ResumeElimPre (s : Solver) : Prop := s.inconsistent = false → PropPre none s.resumeElimState
+
 /-- Port of `kissat_resume_sparse_mode` (dense.c) for `flush_eliminated = true` and no saved
   irredundant binaries. -/
-def resumeSparseModeElim (s : Solver) : Solver :=
-  if s.inconsistent then s else
-  let s := s.flushLargeConnected
-  let s := { s with watching := true }
-  let s := s.resumeWatchingAfterElim
-  let s := { s with propagate := 0 }
-  if s.probing then (s.probingPropagate none true).1 else s.searchPropagate.1
+def resumeSparseModeElim (s : Solver) (h : ResumeElimPre s) : Solver :=
+  if hi : s.inconsistent then s else
+  let s' := s.resumeElimState
+  have h : PropPre none s' := h (by simpa using hi)
+  if s'.probing then (s'.probingPropagate none true h).1 else (s'.searchPropagate h).1
 
 end Solver
 end LeanKissat

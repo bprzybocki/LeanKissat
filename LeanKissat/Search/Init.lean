@@ -86,11 +86,17 @@ def addTail (s : Solver) (isize : Nat) (res : Ref) : Solver :=
 /-- The literals of the clause buffer are variables below `vars`. -/
 abbrev ClauseVars (s : Solver) : Prop := ∀ x ∈ s.clause.toArray, (IDX x).toNat < s.vars.toNat
 
+/-- The certificate of propagating an original unit (erased). -/
+abbrev UnitPre (t : Solver) : Prop :=
+  t.clause.size = 1 → (t.originalUnit t.clause.back!).level = 0 → PropPre none (t.originalUnit t.clause.back!)
+
 /-- The precondition of the clause-end part of `kissat_add`: activating the clause literals
-  (`kissat_activate_literals`) needs the queue invariant (`ActPre`). -/
+  (`kissat_activate_literals`) needs the queue invariant (`ActPre`), and propagating an original
+  unit on the root level needs the certificate of propagation. -/
 abbrev BodyPre (s : Solver) : Prop :=
   s.inconsistent = false → (s.overflowed || s.outOfResources || s.notPorted) = false →
-    s.clauseSatisfied = false → s.clauseTrivial = false → ActPre s ∧ ClauseVars s
+    s.clauseSatisfied = false → s.clauseTrivial = false →
+    ActPre s ∧ ClauseVars s ∧ ∀ ha hc, UnitPre (s.activateLiterals s.clause.toArray ha hc)
 
 /-- The clause-end part of `kissat_add` before resetting the clause (internal.c). -/
 def addClauseBody (s : Solver) (h : BodyPre s) : Solver :=
@@ -100,15 +106,15 @@ def addClauseBody (s : Solver) (h : BodyPre s) : Solver :=
   else if h3 : s.clauseSatisfied then s
   else if h4 : s.clauseTrivial then s
   else
-    let s := s.activateLiterals s.clause.toArray
-      (h (by simpa using h1) (by simpa using h2) (by simpa using h3) (by simpa using h4)).1
-      (h (by simpa using h1) (by simpa using h2) (by simpa using h3) (by simpa using h4)).2
+    have hb := h (by simpa using h1) (by simpa using h2) (by simpa using h3) (by simpa using h4)
+    let s := s.activateLiterals s.clause.toArray hb.1 hb.2.1
+    have hu := hb.2.2 hb.1 hb.2.1
     let isize := s.clause.size
     if isize == 0 then { s with inconsistent := true }
-    else if isize == 1 then
+    else if h5 : isize == 1 then
       let unit := s.clause.back!
-      let s := s.originalUnit unit
-      if s.level == 0 then s.searchPropagate.1 else s
+      let s' := s.originalUnit unit
+      if h6 : s'.level == 0 then (s'.searchPropagate (hu (by simpa using h5) (by simpa using h6))).1 else s'
     else
       match s.newOriginalClause with
       | (res, s) => s.addTail isize res

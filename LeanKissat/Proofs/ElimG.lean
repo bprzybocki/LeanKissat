@@ -1,4 +1,5 @@
 import LeanKissat.Search.Eliminate
+import LeanKissat.Proofs.CallG
 
 /-!
 # The elimination code without the certificates of B34 (proof-only models)
@@ -15,7 +16,7 @@ namespace LeanKissat
 namespace Solver
 
 /-- The loop of `kissat_dense_propagate` (propdense.c) from trail position `i` (below `bound`,
-  the number of variables, as for `searchPropagateLoop`). -/
+  the number of variables, as for `searchPropagateLoopG`). -/
 def densePropagateLoopG (bound : Nat) (s : Solver) (i : Nat) : Bool × Solver × Nat :=
   if _h : i < s.asg.trail.size ∧ i < bound then
     let lit := s.asg.trail.get! i
@@ -277,7 +278,7 @@ def eliminateVariablesG (s : Solver) : Solver :=
 
 /-- Model of the port of `eliminate` (eliminate.c). -/
 def eliminateCoreG (s : Solver) : Solver :=
-  let s := s.backtrackPropagateAndFlushTrail
+  let s := s.backtrackPropagateAndFlushTrailG
   -- C asserts `!solver->inconsistent`: a conflict of this propagation (impossible in C) stops the
   -- port (`notPorted`), as after the same call in `reduce`
   if s.notPorted then s else
@@ -285,7 +286,7 @@ def eliminateCoreG (s : Solver) : Solver :=
   let s := s.flushLargeWatches
   let s := { s with watching := false }
   let s := s.eliminateVariablesG
-  s.resumeSparseModeElim
+  s.resumeSparseModeElimG
 
 /-- Model of the port of `kissat_eliminate` (eliminate.c). -/
 def eliminateG (s : Solver) : UInt32 × Solver :=

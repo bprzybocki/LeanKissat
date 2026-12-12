@@ -1190,9 +1190,9 @@ theorem propagateLiteral_np (s : Solver) (ig : Option Ref) (b : Bool) (lit : Lit
   exact propLoop_np _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
 
 theorem searchPropagateLoop_np (bound : Nat) : ∀ (s : Solver) (i : Nat),
-    (searchPropagateLoop bound s i).1.notPorted = s.notPorted := by
+    (searchPropagateLoopG bound s i).1.notPorted = s.notPorted := by
   intro s i
-  fun_induction searchPropagateLoop bound s i with
+  fun_induction searchPropagateLoopG bound s i with
   | case1 s i h lit s' res hp hr => rw [← propagateLiteral_np s none false lit, hp]
   | case2 s i h lit s' res hp hr ih => rw [ih, ← propagateLiteral_np s none false lit, hp]
   | case3 s i h => rfl
@@ -1204,10 +1204,10 @@ theorem updateConflictsAndTrail_np (s : Solver) (c : Option CRef) (f cc : Bool) 
   · dsimp only; split <;> (try split) <;> (try split) <;> rfl
   · split <;> rfl
 
-theorem searchPropagate_np (s : Solver) : s.searchPropagate.1.notPorted = s.notPorted := by
+theorem searchPropagate_np (s : Solver) : s.searchPropagateG.1.notPorted = s.notPorted := by
   rw [searchPropagate_eq]
   have h := searchPropagateLoop_np s.vars.toNat { s with ticks := 0 } s.propagate
-  generalize searchPropagateLoop s.vars.toNat { s with ticks := 0 } s.propagate = R at h
+  generalize searchPropagateLoopG s.vars.toNat { s with ticks := 0 } s.propagate = R at h
   obtain ⟨u, c, i⟩ := R
   rw [searchPropFinish_eq]
   unfold spTail
@@ -1218,12 +1218,12 @@ theorem searchPropagate_np (s : Solver) : s.searchPropagate.1.notPorted = s.notP
   · exact e.trans h
   · exact e.trans h
 
-theorem probingPropagate_np (s : Solver) : (s.probingPropagate none true).1.notPorted = s.notPorted := by
-  unfold probingPropagate
+theorem probingPropagate_np (s : Solver) : (s.probingPropagateG none true).1.notPorted = s.notPorted := by
+  unfold probingPropagateG
   dsimp only
-  rw [propagateTrailLoop_none]
+  rw [propagateTrailLoopG_none]
   have h := searchPropagateLoop_np s.vars.toNat { s with ticks := 0 } s.propagate
-  generalize searchPropagateLoop s.vars.toNat { s with ticks := 0 } s.propagate = R at h ⊢
+  generalize searchPropagateLoopG s.vars.toNat { s with ticks := 0 } s.propagate = R at h ⊢
   obtain ⟨u, c, i⟩ := R
   dsimp only
   rw [updateConflictsAndTrail_np]; exact h
@@ -1398,8 +1398,8 @@ theorem watchLargeClauses_np (s : Solver) : s.watchLargeClauses.notPorted = s.no
   exact id_bind_inv (Q := fun _ => True) (P := fun r : Solver => r.notPorted = s.notPorted) trivial
     (fun _ _ => rfl)
 
-theorem resumeSparseMode_np (s : Solver) (irr : U32Vec) : (s.resumeSparseMode irr).notPorted = s.notPorted := by
-  unfold resumeSparseMode
+theorem resumeSparseMode_np (s : Solver) (irr : U32Vec) : (s.resumeSparseModeG irr).notPorted = s.notPorted := by
+  unfold resumeSparseModeG
   split
   · rfl
   · dsimp only
@@ -1415,8 +1415,8 @@ theorem resumeSparseMode_np (s : Solver) (irr : U32Vec) : (s.resumeSparseMode ir
         watchLargeClauses_np, rwb_np]
       exact flushLargeConnected_np s
 
-theorem walkingPhase_np (s : Solver) : s.walkingPhase.notPorted = s.notPorted := by
-  unfold walkingPhase
+theorem walkingPhase_np (s : Solver) : s.walkingPhaseG.notPorted = s.notPorted := by
+  unfold walkingPhaseG
   dsimp only
   rw [resumeSparseMode_np, walkMid_np, flushLargeWatchesIrredundant_np]
 
@@ -1583,8 +1583,8 @@ theorem watchLargeClauses_fx (s : Solver) : fxS s.watchLargeClauses.flags = fxS 
 end FxWalk
 
 theorem walk_np {K W : Solver → Prop} (hk : WarmHooks K W) (s : Solver) (hs : s.stable = true) (hW : W s)
-    (h : s.notPorted = true) : (s.walk hk hs hW).notPorted = true := by
-  unfold walk
+    (h : s.notPorted = true) : (s.walkG hk hs hW).notPorted = true := by
+  unfold walkG
   split
   · exact h
   · rw [walkingPhase_np]
@@ -1968,10 +1968,10 @@ end
 
 
 theorem searchPropagate_empty (s : Solver) (ht : s.asg.trail.size = 0) (hu : s.asg.unflushed = 0) :
-    SFr s.searchPropagate.1 s := by
+    SFr s.searchPropagateG.1 s := by
   rw [searchPropagate_eq]
-  have e : searchPropagateLoop s.vars.toNat { s with ticks := 0 } s.propagate = ({ s with ticks := 0 }, none, s.propagate) := by
-    rw [searchPropagateLoop, dite_eq_right_iff.mpr (fun h => absurd h.1 (by simp [ht]))]
+  have e : searchPropagateLoopG s.vars.toNat { s with ticks := 0 } s.propagate = ({ s with ticks := 0 }, none, s.propagate) := by
+    rw [searchPropagateLoopG, dite_eq_right_iff.mpr (fun h => absurd h.1 (by simp [ht]))]
   rw [e, searchPropFinish_eq]
   unfold spTail updateConflictsAndTrail
   dsimp only
@@ -1981,7 +1981,7 @@ theorem searchPropagate_empty (s : Solver) (ht : s.asg.trail.size = 0) (hu : s.a
   · sf_rfl
 
 theorem probingPropagate_empty (s : Solver) (ht : s.asg.trail.size = 0) (hu : s.asg.unflushed = 0) :
-    SFr (s.probingPropagate none true).1 s := by
+    SFr (s.probingPropagateG none true).1 s := by
   obtain ⟨_, e2, _, _⟩ := probingPropagate_sf s
   exact e2.trans (searchPropagate_empty s ht hu)
 
@@ -2111,8 +2111,8 @@ theorem WLI.arena {t s : Solver} (hI : WLI t s (t.arena.chain 0 t.arena.sizeWard
 theorem resume_spec {Φ : (Nat → Bool) → Prop} {u v : Solver} {irr : U32Vec} (hS : SearchInv Φ u)
     (hc : u.inconsistent = false) (h0 : u.level = 0) (ht : u.trailL = []) (hp : u.propagate = 0)
     (hD : DenseOut u v irr) :
-    SearchInv Φ (v.resumeSparseMode irr) ∧ IMono u (v.resumeSparseMode irr) ∧
-      (v.resumeSparseMode irr).inconsistent = false := by
+    SearchInv Φ (v.resumeSparseModeG irr) ∧ IMono u (v.resumeSparseModeG irr) ∧
+      (v.resumeSparseModeG irr).inconsistent = false := by
   have ev : ∀ {α : Type} (g : Solver → α), (∀ x, g (stripX x) = g x) →
       g v = g ({ stripX u with watching := false, asg := { u.asg with phaseSaved := v.asg.phaseSaved } } : Solver) := by
     intro α g hg; rw [← hg v, hD.sx]
@@ -2122,7 +2122,7 @@ theorem resume_spec {Φ : (Nat → Bool) → Prop} {u v : Solver} {irr : U32Vec}
   have hlu := hS.inv.layout
   have hlv : v.arena.Layout := hD.gset.layout hlu
   have hchv : v.arena.chain 0 v.arena.sizeWards = u.arena.chain 0 u.arena.sizeWards := hD.gset.chain hlu
-  unfold resumeSparseMode
+  unfold resumeSparseModeG
   rw [ite_eq_right (by rw [vinc]; simp)]
   dsimp only
   obtain ⟨W1, e1, w1s, w1l, w1h⟩ := flushLargeConnected_spec v (by rw [vvars]; exact hD.wlow)
@@ -2302,8 +2302,8 @@ theorem resume_spec {Φ : (Nat → Bool) → Prop} {u v : Solver} {irr : U32Vec}
     show u.asg.unflushed = 0
     exact UInt32.toNat_inj.mp (by rw [← hcnt]; rfl)
   have hsf : SFr (if ({ f4 with propagate := 0 } : Solver).probing then
-      (({ f4 with propagate := 0 } : Solver).probingPropagate none true).1
-      else ({ f4 with propagate := 0 } : Solver).searchPropagate.1) ({ f4 with propagate := 0 } : Solver) := by
+      (({ f4 with propagate := 0 } : Solver).probingPropagateG none true).1
+      else ({ f4 with propagate := 0 } : Solver).searchPropagateG.1) ({ f4 with propagate := 0 } : Solver) := by
     split
     · exact probingPropagate_empty _ htr huf
     · exact searchPropagate_empty _ htr huf
@@ -2315,8 +2315,8 @@ theorem resume_spec {Φ : (Nat → Bool) → Prop} {u v : Solver} {irr : U32Vec}
 /-- `walking_phase` (walk.c) at the root level with an empty trail keeps the search invariants. -/
 theorem walkingPhase_spec {Φ : (Nat → Bool) → Prop} {u : Solver} (hS : SearchInv Φ u) (hc : u.inconsistent = false)
     (h0 : u.level = 0) (ht : u.trailL = []) (hp : u.propagate = 0) :
-    SearchInv Φ u.walkingPhase ∧ IMono u u.walkingPhase ∧ u.walkingPhase.inconsistent = false := by
-  unfold walkingPhase
+    SearchInv Φ u.walkingPhaseG ∧ IMono u u.walkingPhaseG ∧ u.walkingPhaseG.inconsistent = false := by
+  unfold walkingPhaseG
   dsimp only
   exact resume_spec hS hc h0 ht hp (dense_spec hS)
 

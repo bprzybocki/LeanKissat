@@ -71,10 +71,13 @@ def noAllPositiveClauses (s : Solver) : Bool :=
 /-- The second polarity after a conflict on a decision level above one. The assumed literal is
   unassigned (C asserts it in `kissat_internal_assume`); lucky assigns in order, so backtracking
   keeps no literal and the trail is propagated (`LuckyI`, `backtrackConflict_luckyI`). -/
-def luckyFlip (s : Solver) (first : Lit) : Option UInt32 × Solver :=
+abbrev FlipPre (s : Solver) (first : Lit) : Prop :=
+  PropPre none ((s.backtrackWithoutUpdatingPhases (s.level - 1)).internalAssume (NOT first))
+
+def luckyFlip (s : Solver) (first : Lit) (h : FlipPre s first) : Option UInt32 × Solver :=
   let s := s.backtrackWithoutUpdatingPhases (s.level - 1)
   let s := s.internalAssume (NOT first)
-  match s.probingPropagate none true with
+  match s.probingPropagate none true h with
   | (s, none) => (none, s)
   | (s, some _) => (some 0, s.backtrackWithoutUpdatingPhases 0)
 
@@ -84,15 +87,16 @@ Lucky runs with `probing` set, so its analyses do not bump (`FinPre`). The code 
 `probing` stays set, so the analysis calls take `AnaPre` like the search loop: the
 preconditions below collect it along the lucky phases (erased at runtime). -/
 
-/-- The precondition of `luckyFailedRoot`: the analysis of a conflict. -/
+/-- The precondition of `luckyFailedRoot`: the certificate of the propagation and the analysis of
+  a conflict. -/
 abbrev LuckyRootPre (s : Solver) : Prop :=
-  ∀ t d, s.probingPropagate none true = (t, some d) → AnaPre t d
+  PropPre none s ∧ ∀ h t d, s.probingPropagate none true h = (t, some d) → AnaPre t d
 
 /-- Propagating the units learned from a failed literal. A conflict is on the root level, so
   analysis finds the state inconsistent (C asserts it; `luckyFailedRoot_spec`). -/
 def luckyFailedRoot (s : Solver) (h : LuckyRootPre s) : Option UInt32 × Solver :=
-  match hp : s.probingPropagate none true with
-  | (s', some d) => (some 20, (s'.analyze d (h s' d hp)).2)
+  match hp : s.probingPropagate none true h.1 with
+  | (s', some d) => (some 20, (s'.analyze d (h.2 h.1 s' d hp)).2)
   | (s', none) => (none, s')
 
 /-- The precondition of `luckyFailed`: the analysis of the failed literal, then `LuckyRootPre`. -/
@@ -113,20 +117,23 @@ def luckyFailed (s : Solver) (c : CRef) (h : LuckyFailedPre s c) : Option UInt32
       have := h.2 h.1; rw [hr] at this; exact this (by simpa using h20) (by simpa using hf))
 
 /-- The precondition of `luckyConflict`. -/
-abbrev LuckyConflictPre (s : Solver) (c : CRef) : Prop := ¬ s.level > 1 → LuckyFailedPre s c
+abbrev LuckyConflictPre (s : Solver) (first : Lit) (c : CRef) : Prop :=
+  (s.level > 1 → FlipPre s first) ∧ (¬ s.level > 1 → LuckyFailedPre s c)
 
 /-- The conflict branch of a lucky step. -/
-def luckyConflict (s : Solver) (first : Lit) (c : CRef) (h : LuckyConflictPre s c) :
+def luckyConflict (s : Solver) (first : Lit) (c : CRef) (h : LuckyConflictPre s first c) :
     Option UInt32 × Solver :=
-  if hl : s.level > 1 then s.luckyFlip first else s.luckyFailed c (h hl)
+  if hl : s.level > 1 then s.luckyFlip first (h.1 hl) else s.luckyFailed c (h.2 hl)
 
 /-- The precondition of `luckyStep`: a conflict after assuming the literal (C's tests first). -/
 abbrev LuckyStepPre (s : Solver) (eidx : Nat) (firstPositive : Bool) : Prop :=
   (s.importBits.get! eidx &&& ImportBits.imported == 0) = false →
   (s.importBits.get! eidx &&& ImportBits.eliminated != 0) = false →
   (!s.isActive (IDX (s.importLit.get! eidx))) = false → (s.value (s.importLit.get! eidx) != 0) = false →
-  ∀ t c, (s.internalAssume (if firstPositive then s.importLit.get! eidx else NOT (s.importLit.get! eidx))).probingPropagate
-    none true = (t, some c) → LuckyConflictPre t c
+  PropPre none (s.internalAssume (if firstPositive then s.importLit.get! eidx else NOT (s.importLit.get! eidx))) ∧
+  ∀ h t c, (s.internalAssume (if firstPositive then s.importLit.get! eidx else NOT (s.importLit.get! eidx))).probingPropagate
+    none true h = (t, some c) →
+    LuckyConflictPre t (if firstPositive then s.importLit.get! eidx else NOT (s.importLit.get! eidx)) c
 
 /-- One step of the four `*_satisfiable` functions for import `eidx`.
   `firstPositive` selects whether `lit` or `NOT lit` is assumed first.
@@ -145,10 +152,10 @@ def luckyStep (s : Solver) (eidx : Nat) (firstPositive : Bool) (h : LuckyStepPre
   let first := if firstPositive then lit else NOT lit
   -- `kissat_internal_assume`: the trail is propagated (`LuckyI`)
   let s' := s.internalAssume first
-  match hp : s'.probingPropagate none true with
+  have hc := h (by simpa using h1) (by simpa using h2) (by simpa using h3) (by simpa using h4)
+  match hp : s'.probingPropagate none true hc.1 with
   | (t, none) => (none, t)
-  | (t, some c) => t.luckyConflict first c
-      (h (by simpa using h1) (by simpa using h2) (by simpa using h3) (by simpa using h4) t c hp)
+  | (t, some c) => t.luckyConflict first c (hc.2 hc.1 t c hp)
 
 /-- The states of the loop of `forward_*_satisfiable` / `backward_*_satisfiable` from `s` at
   position `k`: `SatReach s k t j` when the loop reaches `t` at position `j`. -/
@@ -188,28 +195,60 @@ def luckySatisfiable (s : Solver) (forward firstPositive : Bool) (h : Satisfiabl
     UInt32 × Solver :=
   luckySatLoop forward firstPositive s.importLit.size s 0 h
 
+/-- The literal `luckyAssignLoop` assigns for variable `i`. -/
+@[inline] def luckyLit (positive : Bool) (i : Nat) : Lit :=
+  if positive then LIT (UInt32.ofNat i) else NOT (LIT (UInt32.ofNat i))
+
+/-- The states of `luckyAssignLoop` from position `i`: `AssignReach positive n s i t j` when the
+  loop at `(s, i)` gets to `(t, j)`. -/
+inductive AssignReach (positive : Bool) (n : Nat) : Solver → Nat → Solver → Nat → Prop
+  | here (s : Solver) (i : Nat) : AssignReach positive n s i s i
+  | skip {s : Solver} {i : Nat} {t : Solver} {j : Nat} (hi : i < n)
+      (hs : (!s.isActive (UInt32.ofNat i)) = true ∨ (s.value (LIT (UInt32.ofNat i)) != 0) = true) :
+      AssignReach positive n s (i + 1) t j → AssignReach positive n s i t j
+  | assign {s : Solver} {i : Nat} {t : Solver} {j : Nat} (hi : i < n)
+      (ha : (!s.isActive (UInt32.ofNat i)) = false) (hv : (s.value (LIT (UInt32.ofNat i)) != 0) = false)
+      (h : PropPre none (s.internalAssume (luckyLit positive i))) :
+      AssignReach positive n ((s.internalAssume (luckyLit positive i)).probingPropagate none true h).1 (i + 1) t j →
+      AssignReach positive n s i t j
+
+/-- The precondition of `luckyAssignLoop`: the certificate of every propagation. -/
+abbrev AssignPre (positive : Bool) (n : Nat) (s : Solver) (i : Nat) : Prop :=
+  ∀ t j, AssignReach positive n s i t j → j < n → (!t.isActive (UInt32.ofNat j)) = false →
+    (t.value (LIT (UInt32.ofNat j)) != 0) = false → PropPre none (t.internalAssume (luckyLit positive j))
+
 /-- Assign the active unassigned variables `i, i+1, ..., n-1` to `positive` and propagate. -/
-def luckyAssignLoop (positive : Bool) (n : Nat) (s : Solver) (i : Nat) : Solver :=
-  if i < n then
+def luckyAssignLoop (positive : Bool) (n : Nat) (s : Solver) (i : Nat) (h : AssignPre positive n s i) :
+    Solver :=
+  if hi : i < n then
     let idx := UInt32.ofNat i
-    if !s.isActive idx then luckyAssignLoop positive n s (i + 1)
-    else if s.value (LIT idx) != 0 then luckyAssignLoop positive n s (i + 1)
+    if ha : !s.isActive idx then
+      luckyAssignLoop positive n s (i + 1) (fun t j r => h t j (.skip hi (Or.inl ha) r))
+    else if hv : s.value (LIT idx) != 0 then
+      luckyAssignLoop positive n s (i + 1) (fun t j r => h t j (.skip hi (Or.inr hv) r))
     else
-      let s := s.internalAssume (if positive then LIT idx else NOT (LIT idx))
+      have hp := h s i (.here s i) hi (by simpa using ha) (by simpa using hv)
+      let s := s.internalAssume (luckyLit positive i)
       -- C asserts that no conflict occurs (`no_all_negative_clauses` / `no_all_positive_clauses`
       -- guarantee it, `luckyAssignLoop_spec`) and ignores the propagation result
-      luckyAssignLoop positive n (s.probingPropagate none true).1 (i + 1)
+      luckyAssignLoop positive n (s.probingPropagate none true hp).1 (i + 1)
+        (fun t j r => h t j (.assign hi (by simpa using ha) (by simpa using hv) hp r))
   else s
 termination_by n - i
 
 /-- Assign all active unassigned variables to `positive` and propagate. -/
-def luckyAssignAll (s : Solver) (positive : Bool) : Solver :=
-  luckyAssignLoop positive s.vars.toNat s 0
+def luckyAssignAll (s : Solver) (positive : Bool) (h : AssignPre positive s.vars.toNat s 0) : Solver :=
+  luckyAssignLoop positive s.vars.toNat s 0 h
+
+/-- The precondition of `luckyAssignPhase`. -/
+abbrev AssignPhasePre (s : Solver) : Prop :=
+  (s.noAllNegativeClauses = true → AssignPre true s.vars.toNat s 0) ∧
+  (s.noAllPositiveClauses = true → AssignPre false s.vars.toNat s 0)
 
 /-- The two `*_satisfiable` phases assigning all variables to the same polarity. -/
-def luckyAssignPhase (s : Solver) : UInt32 × Solver :=
-  if s.noAllNegativeClauses then (10, s.luckyAssignAll true)
-  else if s.noAllPositiveClauses then (10, s.luckyAssignAll false)
+def luckyAssignPhase (s : Solver) (h : AssignPhasePre s) : UInt32 × Solver :=
+  if hn : s.noAllNegativeClauses then (10, s.luckyAssignAll true (h.1 hn))
+  else if hp : s.noAllPositiveClauses then (10, s.luckyAssignAll false (h.2 hp))
   else (0, s)
 
 /-- The precondition of the phase `forward`/`firstPositive` followed by `Q` when it returns `0`. -/
@@ -242,8 +281,9 @@ def luckySatPhases (s : Solver) (h : PhasesPre s) : UInt32 × Solver :=
 /-- The precondition of `kissat_lucky`: the analyses of the phases. -/
 abbrev LuckyPre (s : Solver) : Prop :=
   s.inconsistent = false → (s.overflowed || s.outOfResources || s.notPorted) = false →
-    s.options.lucky ≠ 0 → ({ s with probing := true }.luckyAssignPhase).1 = 0 →
-    PhasesPre ({ s with probing := true }.luckyAssignPhase).2
+    s.options.lucky ≠ 0 → AssignPhasePre { s with probing := true } ∧
+    ∀ ha, ({ s with probing := true }.luckyAssignPhase ha).1 = 0 →
+    PhasesPre ({ s with probing := true }.luckyAssignPhase ha).2
 
 /-- Port of `kissat_lucky` (lucky.c). -/
 def lucky (s : Solver) (h : LuckyPre s) : UInt32 × Solver :=
@@ -253,10 +293,11 @@ def lucky (s : Solver) (h : LuckyPre s) : UInt32 × Solver :=
   else if h3 : s.options.lucky == 0 then (0, s)
   else
   let s' := { s with probing := true }
-  match ha : s'.luckyAssignPhase with
+  have hl := h (by simpa using h1) (by simpa using h2) (by simpa using h3)
+  match ha : s'.luckyAssignPhase hl.1 with
   | (res, s'') =>
     match (if hr : res == 0 then s''.luckySatPhases (by
-        have := h (by simpa using h1) (by simpa using h2) (by simpa using h3); rw [ha] at this
+        have := hl.2 hl.1; rw [ha] at this
         exact this (by simpa using hr)) else (res, s'')) with
     | (res, s) =>
       -- C claims `SAT` without checking: every lucky step assigns or skips its variable and no

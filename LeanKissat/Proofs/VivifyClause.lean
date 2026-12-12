@@ -767,11 +767,11 @@ theorem two_le_length_of_ne {L : List Lit} {a b : Lit} (ha : a ∈ L) (hb : b �
 
 theorem vivifyClause_spec {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (hC : VC Φ s0 t) (hnp : t.notPorted = false)
     {cand : Ref} (hlive : t.LiveRef cand) (counts : Array UInt32) :
-    CRes Φ s0 cand t (t.vivifyClause counts cand).1 := by
+    CRes Φ s0 cand t (t.vivifyClauseG counts cand).1 := by
   have hs := hC.vb.inv
   have hc := hs.core
   have hlits : (t.arena.lits cand).toList = t.clauseL cand := by rw [lits_toList, ← clauseL_eq_litsL]
-  unfold vivifyClause
+  unfold vivifyClauseG
   dsimp only
   cases hrl : t.vivifyRootLits (t.arena.lits cand) with
   | none =>
@@ -874,7 +874,7 @@ theorem vivifyClause_spec {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (hC : V
     intro l hl h0 hb; have := P.nr l
     unfold IsTrue lvl binOf isBinaryReason abit abits reasonOf reasonIdx at *; rw [e3.1] at *; exact this hl h0 hb
   have hAout := assumeLoop_spec hlive3 hsub3 hMK hsz 0 0 t3 rfl (Nat.zero_le _) hAI hnr3
-  generalize vivifyAssumeLoop cand sorted 0 0 t3 = A at hAout ⊢
+  generalize vivifyAssumeLoopG cand sorted 0 0 t3 = A at hAout ⊢
   have hOI := ded_oin hAout hc3 (by rw [← ht3]) (by rw [← ht3]; rfl) hC2.marks hlive3 hsub3 hcov3 hsnd hnroot3 hssz hMK
     (by rw [← ht3]; exact hC2.clauseEmpty) (by rw [← ht3]; exact hC2.anaEmpty)
   dsimp only at hOI ⊢

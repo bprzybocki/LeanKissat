@@ -1,4 +1,5 @@
 import LeanKissat.Search.Reduce
+import LeanKissat.Proofs.CallGEq
 
 /-!
 # Non-dependent forms of the compacting reduction
@@ -102,7 +103,7 @@ theorem sparseCollect_eqP (s : Solver) (compact : Bool) (start : Ref) (hk : Coll
 
 /-- The body of `kissat_reduce` from `start` with `sparseCollectP`. -/
 noncomputable def reduceFromP (s : Solver) (compact : Bool) (start : Ref) : Solver :=
-  let r := s.flushAndMarkReasonClauses start
+  let r := s.flushAndMarkReasonClausesG start
   let s := r.2
   if !r.1 then s else
   if s.notPorted then s else
@@ -129,16 +130,17 @@ theorem reduceCollected_eqP (reds? : Option (Array Reducible)) (s : Solver) (com
     · exact sparseCollect_eqP _ _ _ _ _
     · rfl
 
-theorem reduceFrom_eqP (s : Solver) (compact : Bool) (start : Ref) (hk : ReduceHooks)
-    (h : compact = true → (s.flushAndMarkReasonClauses start).2.notPorted = false →
-      Queue.ChainPre (s.flushAndMarkReasonClauses start).2.queue.next
-        (s.flushAndMarkReasonClauses start).2.queue.first) :
-    s.reduceFrom compact start hk h = s.reduceFromP compact start := by
+theorem reduceFrom_eqP (s : Solver) (compact : Bool) (start : Ref) (hk : ReduceHooks) (hb : BpftPre s)
+    (h : compact = true → (s.flushAndMarkReasonClauses start hb).2.notPorted = false →
+      Queue.ChainPre (s.flushAndMarkReasonClauses start hb).2.queue.next
+        (s.flushAndMarkReasonClauses start hb).2.queue.first) :
+    s.reduceFrom compact start hk hb h = s.reduceFromP compact start := by
   unfold reduceFrom reduceFromP reduceCollect
   dsimp only
+  simp only [flushAndMarkReasonClauses_eqG]
   split
   · rfl
-  · by_cases hn : (s.flushAndMarkReasonClauses start).2.notPorted = true
+  · by_cases hn : (s.flushAndMarkReasonClausesG start).2.notPorted = true
     · rw [dite_eq_left_of_eq_true (eq_true hn), ite_eq_left hn]
     · rw [dite_eq_right_of_eq_false (eq_false hn), ite_eq_right hn, reduceCollected_eqP]
 

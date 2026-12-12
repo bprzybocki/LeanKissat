@@ -233,8 +233,8 @@ theorem resetVivifyAnalyzed_sk (s : Solver) : SKey s.resetVivifyAnalyzed = SKey 
 
 /-! ### Learning -/
 
-theorem vivifyLearnUnit_sk (s : Solver) (c : Ref) : SKey (s.vivifyLearnUnit c) = SKey s := by
-  unfold vivifyLearnUnit
+theorem vivifyLearnUnit_sk (s : Solver) (c : Ref) : SKey (s.vivifyLearnUnitG c) = SKey s := by
+  unfold vivifyLearnUnitG
   dsimp only
   exact (PKey.sk (probingPropagate_pk _ _ _)).trans ((markClauseAsGarbage_sk _ _).trans
     ((SKey.iterating_eq _ _).trans ((PKey.sk (assign_pk _ _ _ _ _ _)).trans
@@ -302,8 +302,8 @@ theorem vivifyLearnLarge_sk (s : Solver) (c : Ref) (implied : Lit) :
   · exact (backtrackWithoutUpdatingPhases_sk _ _).trans (vlPre_sk _ _)
   · exact vlPre_sk _ _
 
-theorem vivifyLearn_sk (s : Solver) (c : Ref) (implied : Lit) : SKey (s.vivifyLearn c implied) = SKey s := by
-  unfold vivifyLearn
+theorem vivifyLearn_sk (s : Solver) (c : Ref) (implied : Lit) : SKey (s.vivifyLearnG c implied) = SKey s := by
+  unfold vivifyLearnG
   split
   · exact vivifyLearnUnit_sk _ _
   split
@@ -351,14 +351,14 @@ theorem vivifyStrengthenAfterInstantiation_sk (s : Solver) (c : Ref) (remove : L
   · exact largeStrengthenAfterInstantiation_sk _ _ _
 
 theorem vivifyInstantiate_sk (s : Solver) (cand : Ref) (sorted : Array Lit) :
-    SKey (s.vivifyInstantiate cand sorted).1 = SKey s := by
-  unfold vivifyInstantiate
+    SKey (s.vivifyInstantiateG cand sorted).1 = SKey s := by
+  unfold vivifyInstantiateG
   split
   · exact SKey.notPorted_eq _ _
   dsimp only
   have h := PKey.sk (probingPropagate_pk (((s.backtrackWithoutUpdatingPhases (s.level - 1)).internalAssume
     sorted.back!)) (some cand) true)
-  generalize ((s.backtrackWithoutUpdatingPhases (s.level - 1)).internalAssume sorted.back!).probingPropagate
+  generalize ((s.backtrackWithoutUpdatingPhases (s.level - 1)).internalAssume sorted.back!).probingPropagateG
     (some cand) true = R at h ⊢
   obtain ⟨u, conf⟩ := R
   dsimp only at h ⊢
@@ -398,17 +398,17 @@ theorem vivifyReasonBacktrack_sk (s : Solver) (c : Ref) (lits : Array Lit) :
   · rfl
 
 theorem vivifyAssumeLoop_sk (cand : Ref) (sorted : Array Lit) : ∀ (i : Nat) (level : UInt32) (s : Solver),
-    SKey (vivifyAssumeLoop cand sorted i level s).s = SKey s := by
+    SKey (vivifyAssumeLoopG cand sorted i level s).s = SKey s := by
   have hpre : ∀ (t : Solver) (o l : UInt32),
       SKey (if _h : o < t.level then t.backtrackWithoutUpdatingPhases l else t) = SKey t := by
     intro t o l; split
     · exact backtrackWithoutUpdatingPhases_sk _ _
     · rfl
-  have hmid : ∀ (s3 : Solver) (u : Solver × Option CRef), s3.probingPropagate (some cand) true = u →
+  have hmid : ∀ (s3 : Solver) (u : Solver × Option CRef), s3.probingPropagateG (some cand) true = u →
       SKey u.1 = SKey s3 := by
     intro s3 u hu; rw [← hu]; exact PKey.sk (probingPropagate_pk _ _ _)
   intro i level s
-  fun_induction vivifyAssumeLoop cand sorted i level s
+  fun_induction vivifyAssumeLoopG cand sorted i level s
   case case1 =>
     rename_i ih; rw [ih]; exact (SKey.stats_eq _ _).trans (SKey.stats_eq _ _)
   case case2 =>
@@ -444,8 +444,8 @@ theorem vivifySubsumed_sk (s : Solver) (cand : Ref) (sub : CRef) :
   · exact markClauseAsGarbage_sk _ _
 
 theorem vivifyOutcome_sk (s : Solver) (cand : Ref) (sorted : Array Lit) (implied : Lit) (c sub : Option CRef)
-    (red : Bool) : SKey (s.vivifyOutcome cand sorted implied c sub red).1 = SKey s := by
-  unfold vivifyOutcome
+    (red : Bool) : SKey (s.vivifyOutcomeG cand sorted implied c sub red).1 = SKey s := by
+  unfold vivifyOutcomeG
   split
   · exact vivifySubsumed_sk _ _ _
   split
@@ -459,14 +459,14 @@ theorem vivifyOutcome_sk (s : Solver) (cand : Ref) (sorted : Array Lit) (implied
   · exact vivifyInstantiate_sk _ _ _
 
 theorem vivifyClause_sk (s : Solver) (counts : Array UInt32) (cand : Ref) :
-    SKey (s.vivifyClause counts cand).1 = SKey s := by
-  unfold vivifyClause
+    SKey (s.vivifyClauseG counts cand).1 = SKey s := by
+  unfold vivifyClauseG
   dsimp only
   split
   · exact markClauseAsGarbage_sk _ _
   split
   · rfl
-  generalize hA : vivifyAssumeLoop cand _ 0 0 _ = A
+  generalize hA : vivifyAssumeLoopG cand _ 0 0 _ = A
   have h1 : SKey A.s = SKey s := by
     rw [← hA, vivifyAssumeLoop_sk, vivifyMarkSorted_sk, vivifyReasonBacktrack_sk]; exact SKey.stats_eq _ _
   generalize hD : A.s.vivifyDeduce cand A.conflict _ = D
@@ -475,7 +475,7 @@ theorem vivifyClause_sk (s : Solver) (counts : Array UInt32) (cand : Ref) :
   dsimp only at h2 ⊢
   split
   · exact h2
-  generalize hO : vivifyOutcome _ _ _ _ _ _ _ = O
+  generalize hO : vivifyOutcomeG _ _ _ _ _ _ _ = O
   have h3 : SKey O.1 = SKey s := by rw [← hO, vivifyOutcome_sk, vivifyUnmarkSorted_sk]; exact h2
   obtain ⟨s7, res, conf⟩ := O
   dsimp only at h3 ⊢
@@ -494,7 +494,7 @@ theorem vivifyClause_sk (s : Solver) (counts : Array UInt32) (cand : Ref) :
   · exact h4
 
 theorem vivifyClause_sk_of {s u : Solver} {counts : Array UInt32} {cand : Ref} {b : Bool}
-    (h : s.vivifyClause counts cand = (u, b)) : SKey u = SKey s := by
+    (h : s.vivifyClauseG counts cand = (u, b)) : SKey u = SKey s := by
   have := vivifyClause_sk s counts cand
   rw [h] at this; exact this
 
@@ -502,9 +502,9 @@ theorem vivifyClause_sk_of {s u : Solver} {counts : Array UInt32} {cand : Ref} {
 
 theorem vivifyRoundLoop_sk (limit : UInt64) (counts : Array UInt32) :
     ∀ (schedule : Array Ref) (tried vivified : Nat) (s : Solver),
-    SKey (vivifyRoundLoop limit counts schedule tried vivified s).1 = SKey s := by
+    SKey (vivifyRoundLoopG limit counts schedule tried vivified s).1 = SKey s := by
   intro schedule tried vivified s
-  fun_induction vivifyRoundLoop limit counts schedule tried vivified s
+  fun_induction vivifyRoundLoopG limit counts schedule tried vivified s
   case case4 =>
     rename_i hv _ _
     exact vivifyClause_sk_of hv
@@ -541,7 +541,7 @@ theorem roundSetup_sk (s : Solver) (v : Vivifier) : SKey (roundSetup s v).1 = SK
   exact (watchLargeClauses_sk _).trans h2
 
 theorem vivifyRound_sk (s : Solver) (v : Vivifier) (limit : UInt64) :
-    SKey (s.vivifyRound v limit).1 = SKey s := by
+    SKey (s.vivifyRoundG v limit).1 = SKey s := by
   rw [vivifyRound_eq]
   split
   · rfl
@@ -551,49 +551,49 @@ theorem vivifyRound_sk (s : Solver) (v : Vivifier) (limit : UInt64) :
   · rw [vivifyRoundLoop_sk, roundSetup_sk]
 
 theorem vivifyBudgetRound_sk (s : Solver) (v : Vivifier) (limit total : UInt64) (sum b : Float) (run : Bool)
-    (v' : Vivifier) : SKey (s.vivifyBudgetRound v limit total sum b run v').1 = SKey s := by
-  unfold vivifyBudgetRound
+    (v' : Vivifier) : SKey (s.vivifyBudgetRoundG v limit total sum b run v').1 = SKey s := by
+  unfold vivifyBudgetRoundG
   split
   · exact vivifyRound_sk _ _ _
   · rfl
 
 theorem vivifyRoundsIrr_sk (r : Solver × Vivifier × UInt64) (total : UInt64) (sum irr : Float) :
-    SKey (vivifyRoundsIrr r total sum irr) = SKey r.1 := by
-  unfold vivifyRoundsIrr
+    SKey (vivifyRoundsIrrG r total sum irr) = SKey r.1 := by
+  unfold vivifyRoundsIrrG
   split
   · rfl
   split
   · dsimp only
     have h := vivifyBudgetRound_sk r.1 r.2.1 r.2.2 total sum irr true { clearVivifier r.2.1 with tier := 0 }
-    generalize r.1.vivifyBudgetRound r.2.1 r.2.2 total sum irr true { clearVivifier r.2.1 with tier := 0 } = R at h ⊢
+    generalize r.1.vivifyBudgetRoundG r.2.1 r.2.2 total sum irr true { clearVivifier r.2.1 with tier := 0 } = R at h ⊢
     split
     · exact h
     · exact (SKey.delays_eq _ _).trans h
   · rfl
 
 theorem vivifyRounds3_sk (r : Solver × Vivifier × UInt64) (total : UInt64) (sum t3 irr : Float) :
-    SKey (vivifyRounds3 r total sum t3 irr) = SKey r.1 := by
-  unfold vivifyRounds3
+    SKey (vivifyRounds3G r total sum t3 irr) = SKey r.1 := by
+  unfold vivifyRounds3G
   split
   · rfl
   · rw [vivifyRoundsIrr_sk, vivifyBudgetRound_sk]
 
 theorem vivifyRounds2_sk (r : Solver × Vivifier × UInt64) (total : UInt64) (sum t2 t3 irr : Float) :
-    SKey (vivifyRounds2 r total sum t2 t3 irr) = SKey r.1 := by
-  unfold vivifyRounds2
+    SKey (vivifyRounds2G r total sum t2 t3 irr) = SKey r.1 := by
+  unfold vivifyRounds2G
   split
   · rfl
   · rw [vivifyRounds3_sk, vivifyBudgetRound_sk]
 
 theorem vivifyRounds_sk (s : Solver) (total limit : UInt64) (sum t1 t2 t3 irr : Float) :
-    SKey (s.vivifyRounds total limit sum t1 t2 t3 irr) = SKey s := by
-  unfold vivifyRounds
+    SKey (s.vivifyRoundsG total limit sum t1 t2 t3 irr) = SKey s := by
+  unfold vivifyRoundsG
   rw [vivifyRounds2_sk, vivifyBudgetRound_sk]
 
 /-! ### `vivify` -/
 
-theorem vivify_sk (s : Solver) : SKey s.vivify = SKey s := by
-  unfold vivify
+theorem vivify_sk (s : Solver) : SKey s.vivifyG = SKey s := by
+  unfold vivifyG
   split
   · rfl
   split

@@ -192,18 +192,18 @@ theorem trail_get_lt {a : Asg} {n : Nat} (ht : TrailV a n) {i : Nat} (hi : i < a
 
 theorem propagateTrailLoop_arena (bound : Nat) (ignore : Option Ref) {n : Nat} (hn : n % 2 = 0) :
     ∀ (s : Solver) (i : Nat), AllBin s n → TrailV s.asg n → s.delayed.size = 0 → ∀ A',
-      (propagateTrailLoop bound ignore s i).2 = (propagateTrailLoop bound ignore { s with arena := A' } i).2 ∧
-      (propagateTrailLoop bound ignore s i).1 =
-        { (propagateTrailLoop bound ignore { s with arena := A' } i).1 with arena := s.arena } ∧
-      (propagateTrailLoop bound ignore s i).2.2 = (propagateTrailLoop bound ignore { s with arena := A' } i).2.2 ∧
-      AllBin (propagateTrailLoop bound ignore s i).1 n ∧ TrailV (propagateTrailLoop bound ignore s i).1.asg n ∧
-      (propagateTrailLoop bound ignore s i).1.delayed.size = 0 := by
+      (propagateTrailLoopG bound ignore s i).2 = (propagateTrailLoopG bound ignore { s with arena := A' } i).2 ∧
+      (propagateTrailLoopG bound ignore s i).1 =
+        { (propagateTrailLoopG bound ignore { s with arena := A' } i).1 with arena := s.arena } ∧
+      (propagateTrailLoopG bound ignore s i).2.2 = (propagateTrailLoopG bound ignore { s with arena := A' } i).2.2 ∧
+      AllBin (propagateTrailLoopG bound ignore s i).1 n ∧ TrailV (propagateTrailLoopG bound ignore s i).1.asg n ∧
+      (propagateTrailLoopG bound ignore s i).1.delayed.size = 0 := by
   intro s i hb ht hd A'
-  induction s, i using propagateTrailLoop.induct bound ignore with
+  induction s, i using propagateTrailLoopG.induct bound ignore with
   | case1 s i hg lit s1 res hp hres =>
     have hl : (NOT lit).toNat < n := not_lt_even hn (trail_get_lt ht hg.1)
     obtain ⟨e1, e2, e3, e4, e5⟩ := propagateLiteral_arena s hb ht hd ignore false lit hl A'
-    rw [propagateTrailLoop, dite_eq_left hg, propagateTrailLoop, dite_eq_left (by exact hg)]
+    rw [propagateTrailLoopG, dite_eq_left hg, propagateTrailLoopG, dite_eq_left (by exact hg)]
     dsimp only
     rw [hp] at e1 e2 e3 e4 e5
     have hp' : ({ s with arena := A' } : Solver).asg.trail.get! i = lit := rfl
@@ -217,7 +217,7 @@ theorem propagateTrailLoop_arena (bound : Nat) (ignore : Option Ref) {n : Nat} (
   | case2 s i hg lit s1 res hp hres ih =>
     have hl : (NOT lit).toNat < n := not_lt_even hn (trail_get_lt ht hg.1)
     obtain ⟨e1, e2, e3, e4, e5⟩ := propagateLiteral_arena s hb ht hd ignore false lit hl A'
-    rw [propagateTrailLoop, dite_eq_left hg, propagateTrailLoop, dite_eq_left (by exact hg)]
+    rw [propagateTrailLoopG, dite_eq_left hg, propagateTrailLoopG, dite_eq_left (by exact hg)]
     dsimp only
     rw [hp] at e1 e2 e3 e4 e5
     have hp' : ({ s with arena := A' } : Solver).asg.trail.get! i = lit := rfl
@@ -237,7 +237,7 @@ theorem propagateTrailLoop_arena (bound : Nat) (ignore : Option Ref) {n : Nat} (
     refine ⟨i1, ?_, i3, i4, i5, i6⟩
     rw [i2, e2]
   | case3 s i hg =>
-    rw [propagateTrailLoop, dite_eq_right hg, propagateTrailLoop, dite_eq_right (by exact hg)]
+    rw [propagateTrailLoopG, dite_eq_right hg, propagateTrailLoopG, dite_eq_right (by exact hg)]
     exact ⟨rfl, rfl, rfl, hb, ht, hd⟩
 
 theorem uct_arena (X : Solver) (A : Arena) (c : Option CRef) (fl cc : Bool) :
@@ -246,7 +246,7 @@ theorem uct_arena (X : Solver) (A : Arena) (c : Option CRef) (fl cc : Bool) :
   cases c <;> dsimp only <;> repeat' split
   all_goals rfl
 
-/-- The tail of `probingPropagate` after the loop. -/
+/-- The tail of `probingPropagateG` after the loop. -/
 def ppTail (saved : Nat) (flush : Bool) (r : Solver × Option CRef × Nat) : Solver × Option CRef :=
   let (s, conflict, i) := r
   let propagated := UInt64.ofNat (i - saved)
@@ -258,8 +258,8 @@ def ppTail (saved : Nat) (flush : Bool) (r : Solver × Option CRef × Nat) : Sol
   (s, conflict)
 
 theorem pp_eq (s : Solver) (ignore : Option Ref) (flush : Bool) :
-    s.probingPropagate ignore flush =
-      ppTail s.propagate flush (propagateTrailLoop s.vars.toNat ignore { s with ticks := 0 } s.propagate) := rfl
+    s.probingPropagateG ignore flush =
+      ppTail s.propagate flush (propagateTrailLoopG s.vars.toNat ignore { s with ticks := 0 } s.propagate) := rfl
 
 theorem ppTail_arena (saved : Nat) (flush : Bool) (X : Solver) (c : Option CRef) (i : Nat) (A : Arena) :
     ppTail saved flush ({ X with arena := A }, c, i) = ({ (ppTail saved flush (X, c, i)).1 with arena := A }, c) := by
@@ -269,10 +269,10 @@ theorem ppTail_arena (saved : Nat) (flush : Bool) (X : Solver) (c : Option CRef)
 /-- Probing propagation with binary watches only does not depend on the arena. -/
 theorem probingPropagate_arena (s : Solver) {n : Nat} (hn : n % 2 = 0) (hb : AllBin s n) (ht : TrailV s.asg n)
     (hd : s.delayed.size = 0) (ignore : Option Ref) (flush : Bool) (A' : Arena) :
-    (s.probingPropagate ignore flush).2 = ({ s with arena := A' }.probingPropagate ignore flush).2 ∧
-    (s.probingPropagate ignore flush).1 = { ({ s with arena := A' }.probingPropagate ignore flush).1 with arena := s.arena } ∧
-    AllBin (s.probingPropagate ignore flush).1 n ∧ TrailV (s.probingPropagate ignore flush).1.asg n ∧
-    (s.probingPropagate ignore flush).1.delayed.size = 0 := by
+    (s.probingPropagateG ignore flush).2 = ({ s with arena := A' }.probingPropagateG ignore flush).2 ∧
+    (s.probingPropagateG ignore flush).1 = { ({ s with arena := A' }.probingPropagateG ignore flush).1 with arena := s.arena } ∧
+    AllBin (s.probingPropagateG ignore flush).1 n ∧ TrailV (s.probingPropagateG ignore flush).1.asg n ∧
+    (s.probingPropagateG ignore flush).1.delayed.size = 0 := by
   rw [pp_eq, pp_eq]
   have h0 : ({ { s with arena := A' } with ticks := 0 } : Solver) = { { s with ticks := 0 } with arena := A' } := rfl
   rw [h0]
@@ -280,9 +280,9 @@ theorem probingPropagate_arena (s : Solver) {n : Nat} (hn : n % 2 = 0) (hb : All
   have hv : ({ s with arena := A' } : Solver).vars = s.vars := rfl
   have hp : ({ s with arena := A' } : Solver).propagate = s.propagate := rfl
   rw [hv, hp]
-  generalize propagateTrailLoop s.vars.toNat ignore { { s with ticks := 0 } with arena := A' } s.propagate = R at e1 e2 e3
+  generalize propagateTrailLoopG s.vars.toNat ignore { { s with ticks := 0 } with arena := A' } s.propagate = R at e1 e2 e3
   obtain ⟨r1, rc, ri⟩ := R
-  generalize propagateTrailLoop s.vars.toNat ignore { s with ticks := 0 } s.propagate = L at e1 e2 e3 e4 e5 e6
+  generalize propagateTrailLoopG s.vars.toNat ignore { s with ticks := 0 } s.propagate = L at e1 e2 e3 e4 e5 e6
   obtain ⟨l1, lc, li⟩ := L
   simp only [Prod.mk.injEq] at e1 e2 e3 e4 e5 e6
   obtain ⟨rfl, rfl⟩ := e1
@@ -309,10 +309,10 @@ theorem uct_some_flush (X : Solver) (c : CRef) (f1 f2 : Bool) :
     X.updateConflictsAndTrail (some c) f1 false = X.updateConflictsAndTrail (some c) f2 false := rfl
 
 theorem pp_some_flush (s : Solver) (ignore : Option Ref) (c : CRef)
-    (h : (propagateTrailLoop s.vars.toNat ignore { s with ticks := 0 } s.propagate).2.1 = some c) :
-    s.probingPropagate ignore false = s.probingPropagate ignore true := by
+    (h : (propagateTrailLoopG s.vars.toNat ignore { s with ticks := 0 } s.propagate).2.1 = some c) :
+    s.probingPropagateG ignore false = s.probingPropagateG ignore true := by
   rw [pp_eq, pp_eq]
-  generalize propagateTrailLoop s.vars.toNat ignore { s with ticks := 0 } s.propagate = R at h
+  generalize propagateTrailLoopG s.vars.toNat ignore { s with ticks := 0 } s.propagate = R at h
   obtain ⟨r1, rc, ri⟩ := R
   simp only at h; subst h
   rfl
@@ -320,33 +320,33 @@ theorem pp_some_flush (s : Solver) (ignore : Option Ref) (c : CRef)
 /-- `kissat_probing_propagate (solver, 0, false)` at the root keeps the search invariants (without
   flushing the trail), or finds the formula unsatisfiable. -/
 theorem ppNF_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (h : SearchInv Φ s) (hl : s.level = 0) :
-    ((s.probingPropagate none false).2 = none → SearchInv Φ (s.probingPropagate none false).1 ∧
-      (s.probingPropagate none false).1.propagate = (s.probingPropagate none false).1.trailL.length ∧
-      IMono s (s.probingPropagate none false).1 ∧ (s.probingPropagate none false).1.level = 0 ∧
-      (s.probingPropagate none false).1.vars = s.vars ∧
-      (s.probingPropagate none false).1.notPorted = s.notPorted ∧
-      (s.probingPropagate none false).1.inconsistent = s.inconsistent ∧
-      NSame s.flags s.asg (s.probingPropagate none false).1.flags (s.probingPropagate none false).1.asg s.vars.toNat ∧
-      (∀ a b, (s.probingPropagate none false).1.BinWatched a b ↔ s.BinWatched a b) ∧
-      (s.probingPropagate none false).1.exportMap = s.exportMap) ∧
-    ((s.probingPropagate none false).2 ≠ none → (s.probingPropagate none false).1.inconsistent = true ∧
-      (¬ ∃ β, Φ β) ∧ (s.probingPropagate none false).1.level = 0) := by
+    ((s.probingPropagateG none false).2 = none → SearchInv Φ (s.probingPropagateG none false).1 ∧
+      (s.probingPropagateG none false).1.propagate = (s.probingPropagateG none false).1.trailL.length ∧
+      IMono s (s.probingPropagateG none false).1 ∧ (s.probingPropagateG none false).1.level = 0 ∧
+      (s.probingPropagateG none false).1.vars = s.vars ∧
+      (s.probingPropagateG none false).1.notPorted = s.notPorted ∧
+      (s.probingPropagateG none false).1.inconsistent = s.inconsistent ∧
+      NSame s.flags s.asg (s.probingPropagateG none false).1.flags (s.probingPropagateG none false).1.asg s.vars.toNat ∧
+      (∀ a b, (s.probingPropagateG none false).1.BinWatched a b ↔ s.BinWatched a b) ∧
+      (s.probingPropagateG none false).1.exportMap = s.exportMap) ∧
+    ((s.probingPropagateG none false).2 ≠ none → (s.probingPropagateG none false).1.inconsistent = true ∧
+      (¬ ∃ β, Φ β) ∧ (s.probingPropagateG none false).1.level = 0) := by
   have hs1 : SInv Φ { s with ticks := 0 } :=
     Same.sinv (t := { s with ticks := 0 }) (s := s) ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ h.inv
   have L := searchPropagateLoop_spec (Φ := Φ) s.vars.toNat { s with ticks := 0 } s.propagate hs1 rfl
     (Nat.le_refl _) h.inv.levelOK.propLe h.invS
   have hpe := pp_eq s none false
-  rw [propagateTrailLoop_none] at hpe
-  have hsome := fun c (hc : (searchPropagateLoop s.vars.toNat { s with ticks := 0 } s.propagate).2.1 = some c) =>
-    pp_some_flush s none c (by rw [propagateTrailLoop_none]; exact hc)
-  generalize hR : searchPropagateLoop s.vars.toNat { s with ticks := 0 } s.propagate = R at L hpe hsome
+  rw [propagateTrailLoopG_none] at hpe
+  have hsome := fun c (hc : (searchPropagateLoopG s.vars.toNat { s with ticks := 0 } s.propagate).2.1 = some c) =>
+    pp_some_flush s none c (by rw [propagateTrailLoopG_none]; exact hc)
+  generalize hR : searchPropagateLoopG s.vars.toNat { s with ticks := 0 } s.propagate = R at L hpe hsome
   obtain ⟨s2, conflict, i⟩ := R
   obtain ⟨h1, hfr, hbits, -, hdb, ⟨ext, hext⟩, hge, hnone, hact, -⟩ := L
   simp only at h1 hfr hbits hdb hext hge hnone hact hsome
   cases conflict with
   | none =>
     obtain ⟨hi, hinvi⟩ := hnone rfl
-    have hX : ∃ X, s.probingPropagate none false = (X, none) ∧ Same X { s2 with propagate := i } ∧
+    have hX : ∃ X, s.probingPropagateG none false = (X, none) ∧ Same X { s2 with propagate := i } ∧
         Frame X { s2 with propagate := i } ∧ X.flags = s2.flags ∧ X.queue = s2.queue ∧ X.scores = s2.scores ∧
         X.stable = s2.stable ∧ X.units = s2.units ∧ X.asg = s2.asg := by
       rw [hpe]; unfold ppTail; dsimp only; rw [uct_none_false]
@@ -401,7 +401,7 @@ theorem ppNF_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (h : SearchInv Φ 
       exact e.trans (hdb.bins a b)
   | some c =>
     have he := hsome c rfl
-    have h2 : (s.probingPropagate none false).2 = some c := by rw [hpe]; rfl
+    have h2 : (s.probingPropagateG none false).2 = some c := by rw [hpe]; rfl
     rw [he] at h2 ⊢
     obtain ⟨-, p2, -, -, -, p6⟩ := probingProp_root h hl
     exact ⟨fun h' => by rw [h2] at h'; simp at h', fun h' => ⟨(p6 h').1, (p6 h').2, p2⟩⟩
@@ -441,7 +441,7 @@ theorem learnedUnit_exp (s : Solver) (x : Lit) : (s.learnedUnit x).exportMap = s
 
 theorem substituteUnitsLoop_spec {Φ : (Nat → Bool) → Prop} (units : Array Lit) :
     ∀ i s, SearchInv Φ s → s.level = 0 → s.propagate = s.trailL.length → UnitsOK' Φ s units i →
-      let r := substituteUnitsLoop units i s
+      let r := substituteUnitsLoopG units i s
       (r.inconsistent = true → (¬ ∃ β, Φ β) ∧ r.level = 0) ∧
       (r.inconsistent = false → SearchInv Φ r ∧ r.propagate = r.trailL.length ∧ IMono s r ∧ r.level = 0 ∧
         r.vars = s.vars ∧ r.notPorted = s.notPorted ∧ NSame s.flags s.asg r.flags r.asg s.vars.toNat ∧
@@ -455,7 +455,7 @@ theorem substituteUnitsLoop_spec {Φ : (Nat → Bool) → Prop} (units : Array L
       fun j hj => absurd hj (Nat.not_lt_zero _), rfl⟩⟩
   | succ i ih =>
     intro s hS hl hp hU
-    rw [substituteUnitsLoop]
+    rw [substituteUnitsLoopG]
     cases hinc : s.inconsistent
     · rw [ite_eq_right (by simp)]
       dsimp only
@@ -486,16 +486,16 @@ theorem substituteUnitsLoop_spec {Φ : (Nat → Bool) → Prop} (units : Array L
           obtain ⟨p1, p2⟩ := ppNF_spec l1 (by rw [f1, hl])
           have hN1 : NSame s.flags s.asg (s.learnedUnit units[i]!).flags (s.learnedUnit units[i]!).asg s.vars.toNat :=
             (actF_solverAssign hS.act.core hc u2 hun u3 s.probing 0 false UNIT_REASON).2
-          generalize hR : (s.learnedUnit units[i]!).probingPropagate none false = R at p1 p2
+          generalize hR : (s.learnedUnit units[i]!).probingPropagateG none false = R at p1 p2
           obtain ⟨r, c⟩ := R
           simp only at p1 p2 ⊢
           cases c with
           | some c =>
             obtain ⟨q1, q2, q3⟩ := p2 (by simp)
-            have hloop : substituteUnitsLoop units i r = r := by
+            have hloop : substituteUnitsLoopG units i r = r := by
               cases i with
               | zero => rfl
-              | succ i => rw [substituteUnitsLoop, ite_eq_left q1]
+              | succ i => rw [substituteUnitsLoopG, ite_eq_left q1]
             rw [hloop]
             exact ⟨fun _ => ⟨q2, q3⟩, fun h => by rw [q1] at h; simp at h⟩
           | none =>
@@ -555,15 +555,15 @@ theorem learnedUnit_arena (s : Solver) (x : Lit) (A : Arena) :
 
 theorem substituteUnitsLoop_arena (units : Array Lit) {n : Nat} (hn : n % 2 = 0) :
     ∀ i (s : Solver), AllBin s n → TrailV s.asg n → s.delayed.size = 0 → (∀ j < i, units[j]!.toNat < n) → ∀ A',
-      substituteUnitsLoop units i s = { substituteUnitsLoop units i { s with arena := A' } with arena := s.arena } ∧
-      AllBin (substituteUnitsLoop units i s) n ∧ TrailV (substituteUnitsLoop units i s).asg n ∧
-      (substituteUnitsLoop units i s).delayed.size = 0 := by
+      substituteUnitsLoopG units i s = { substituteUnitsLoopG units i { s with arena := A' } with arena := s.arena } ∧
+      AllBin (substituteUnitsLoopG units i s) n ∧ TrailV (substituteUnitsLoopG units i s).asg n ∧
+      (substituteUnitsLoopG units i s).delayed.size = 0 := by
   intro i
   induction i with
   | zero => intro s hb ht hd _ A'; exact ⟨(upd_arena_self (A := s.arena) rfl).symm, hb, ht, hd⟩
   | succ i ih =>
     intro s hb ht hd hu A'
-    rw [substituteUnitsLoop, substituteUnitsLoop]
+    rw [substituteUnitsLoopG, substituteUnitsLoopG]
     have hi : ({ s with arena := A' } : Solver).inconsistent = s.inconsistent := rfl
     have hv : ∀ u, ({ s with arena := A' } : Solver).value u = s.value u := fun _ => rfl
     rw [hi]
@@ -591,7 +591,7 @@ theorem substituteUnitsLoop_arena (units : Array Lit) {n : Nat} (hn : n % 2 = 0)
             · rw [show (s.markFixedLiteral units[i]!).delayed = s.delayed from (markFixedLiteral_same s _).delayed]; exact hd
             · exact hd
           obtain ⟨q1, q2, q3, q4, q5⟩ := probingPropagate_arena (s.learnedUnit units[i]!) hn hbL htL hdL none false A'
-          have har : ({ s.learnedUnit units[i]! with arena := A' }.probingPropagate none false).1.arena = A' := by
+          have har : ({ s.learnedUnit units[i]! with arena := A' }.probingPropagateG none false).1.arena = A' := by
             have := (probingPropagate_arena { s.learnedUnit units[i]! with arena := A' } hn hbL htL hdL none false A').2.1
             rw [this]
           obtain ⟨o1, o2, o3, o4⟩ := ih _ q3 q4 q5 hu' A'

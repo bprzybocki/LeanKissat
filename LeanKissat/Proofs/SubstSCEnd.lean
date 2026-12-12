@@ -124,18 +124,18 @@ structure SCRes (Φ : (Nat → Bool) → Prop) (u0 : Solver) (repr : Array UInt3
     (t.LiveRef r ∧ t.arena.redundant r = u0.arena.redundant r ∧ ∀ y ∈ t.clauseL r, InRep repr (u0.clauseL r) y)
 
 theorem substituteUnitsLoop_incons (units : Array Lit) (k : Nat) (s : Solver) (h : s.inconsistent = true) :
-    substituteUnitsLoop units k s = s := by
+    substituteUnitsLoopG units k s = s := by
   cases k with
   | zero => rfl
-  | succ k => rw [substituteUnitsLoop, ite_eq_left h]
+  | succ k => rw [substituteUnitsLoopG, ite_eq_left h]
 
 /-- `substitute_clauses` with binary watches only. -/
 theorem sC_spec {u0 : Solver} {repr : Array UInt32} (hB : BSt Φ u0) (hRB : RepB Φ u0 (2 * u0.vars.toNat) repr)
     (hinc : u0.inconsistent = false) (hrep0 : ∀ a b, u0.BinWatched a b → rpA repr b = b) :
-    ((u0.substituteClauses repr).inconsistent = true → (¬ ∃ β, Φ β) ∧ (u0.substituteClauses repr).level = 0) ∧
-    ((u0.substituteClauses repr).inconsistent = false → SCRes Φ u0 repr (u0.substituteClauses repr)) := by
+    ((u0.substituteClausesG repr).inconsistent = true → (¬ ∃ β, Φ β) ∧ (u0.substituteClausesG repr).level = 0) ∧
+    ((u0.substituteClausesG repr).inconsistent = false → SCRes Φ u0 repr (u0.substituteClausesG repr)) := by
   have hn31 : 2 * u0.vars.toNat < 2 ^ 31 := by have := hB.shd.inv.ws.varsBound; simp only [sh] at this; omega
-  unfold substituteClauses
+  unfold substituteClausesG
   rw [ite_eq_right (by simp [hinc])]
   dsimp only
   rw [show (u0.arena.clauseRefsFrom 0).toList = u0.refsL by rw [clauseRefsFrom_eq0 hB.lay]; rfl]
@@ -143,7 +143,7 @@ theorem sC_spec {u0 : Solver} {repr : Array UInt32} (hB : BSt Φ u0) (hRB : RepB
   generalize scLoop repr u0.refsL u0 #[] #[] = R at L
   obtain ⟨t, units, gl⟩ := R
   simp only at L ⊢
-  unfold substituteUnits
+  unfold substituteUnitsG
   rw [gcFold_eq]
   cases ht : t.inconsistent
   case true =>
@@ -184,7 +184,7 @@ theorem sC_spec {u0 : Solver} {repr : Array UInt32} (hB : BSt Φ u0) (hRB : RepB
         have hm : units[j]! ∈ units.toList := by rw [getElem!_pos units j hj]; exact Array.getElem_mem_toList hj
         exact ⟨(hI.uok _ hm).2.1, (hI.uok _ hm).2.2.2.1⟩) hBt.level
     have hk2 := substituteUnitsLoop_lkey units units.size t
-    generalize substituteUnitsLoop units units.size t = t2 at A1 A2 A3 A4 A5 A6 hT hk2
+    generalize substituteUnitsLoopG units units.size t = t2 at A1 A2 A3 A4 A5 A6 hT hk2
     have hgl : ∀ c ∈ gl.toList, c ∈ t2.arena.chain 0 t2.arena.sizeWards := fun c hc => by
       rw [A1, hI.chain]; exact (hI.garb c hc).1
     have hlay2 : t2.arena.Layout := by rw [A1]; exact hBt.lay

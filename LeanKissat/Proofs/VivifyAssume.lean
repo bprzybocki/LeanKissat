@@ -352,21 +352,21 @@ theorem VR.cand_lit {Φ : (Nat → Bool) → Prop} {s0 s t : Solver} (hV : VB Φ
 theorem AI.assumeProp (h : AI Φ s0 s L i t) (hle : t.level.toNat ≤ i) {cand : Ref}
     (hlive : s.LiveRef cand) (hsub : ∀ l ∈ L, l ∈ s.clauseL cand) (hi : i < L.length)
     (hun : ¬ t.IsTrue L[i] ∧ ¬ t.IsFalse L[i]) (hnr : NRc cand t) :
-    VB Φ s0 ((t.internalAssume (NOT L[i])).probingPropagate (some cand) true).1 ∧
-    VR s ((t.internalAssume (NOT L[i])).probingPropagate (some cand) true).1 ∧
+    VB Φ s0 ((t.internalAssume (NOT L[i])).probingPropagateG (some cand) true).1 ∧
+    VR s ((t.internalAssume (NOT L[i])).probingPropagateG (some cand) true).1 ∧
     PR (t.internalAssume (NOT L[i]))
-      ((t.internalAssume (NOT L[i])).probingPropagate (some cand) true).1 cand
-      ((t.internalAssume (NOT L[i])).probingPropagate (some cand) true).2 ∧
-    ((t.internalAssume (NOT L[i])).probingPropagate (some cand) true).1.level.toNat =
+      ((t.internalAssume (NOT L[i])).probingPropagateG (some cand) true).1 cand
+      ((t.internalAssume (NOT L[i])).probingPropagateG (some cand) true).2 ∧
+    ((t.internalAssume (NOT L[i])).probingPropagateG (some cand) true).1.level.toNat =
       t.level.toNat + 1 ∧
-    (∀ j, 1 ≤ j → j ≤ ((t.internalAssume (NOT L[i])).probingPropagate (some cand) true).1.level.toNat →
-      NOT (((t.internalAssume (NOT L[i])).probingPropagate (some cand) true).1.frameDecision.get! j) ∈ L) ∧
+    (∀ j, 1 ≤ j → j ≤ ((t.internalAssume (NOT L[i])).probingPropagateG (some cand) true).1.level.toNat →
+      NOT (((t.internalAssume (NOT L[i])).probingPropagateG (some cand) true).1.frameDecision.get! j) ∈ L) ∧
     (∀ l ∈ L.take (i + 1),
-      ((t.internalAssume (NOT L[i])).probingPropagate (some cand) true).1.IsFalse l ∧
-      ((t.internalAssume (NOT L[i])).probingPropagate (some cand) true).1.lvl l ≤ i + 1) ∧
+      ((t.internalAssume (NOT L[i])).probingPropagateG (some cand) true).1.IsFalse l ∧
+      ((t.internalAssume (NOT L[i])).probingPropagateG (some cand) true).1.lvl l ≤ i + 1) ∧
     (∀ k (hk : k < L.length), k < i + 1 →
-      ((t.internalAssume (NOT L[i])).probingPropagate (some cand) true).1.lvl L[k] ≤ k + 1) ∧
-    NRc cand ((t.internalAssume (NOT L[i])).probingPropagate (some cand) true).1 := by
+      ((t.internalAssume (NOT L[i])).probingPropagateG (some cand) true).1.lvl L[k] ≤ k + 1) ∧
+    NRc cand ((t.internalAssume (NOT L[i])).probingPropagateG (some cand) true).1 := by
   have hc := h.vb.inv.core
   have hsmall := h.vb.inv.level_small
   obtain ⟨hv, hn⟩ := h.rel.cand_lit h.vb hlive (hsub _ (List.getElem_mem hi))
@@ -383,8 +383,8 @@ theorem AI.assumeProp (h : AI Φ s0 s L i t) (hle : t.level.toNat ≤ i) {cand :
   have hcand : cand ∈ t.refsL := by rw [h.rel.db.refs]; exact hlive.1
   -- the level of an assigned literal persists
   have hlvP : ∀ l, t.IsFalse l →
-      ((t.internalAssume (NOT L[i])).probingPropagate (some cand) true).1.IsFalse l ∧
-      ((t.internalAssume (NOT L[i])).probingPropagate (some cand) true).1.lvl l = t.lvl l := by
+      ((t.internalAssume (NOT L[i])).probingPropagateG (some cand) true).1.IsFalse l ∧
+      ((t.internalAssume (NOT L[i])).probingPropagateG (some cand) true).1.lvl l = t.lvl l := by
     intro l a1
     have hc4 := hV4.inv.core
     have ht := not_true_of_false hc a1
@@ -429,9 +429,9 @@ theorem assumeLoop_spec {Φ : (Nat → Bool) → Prop} {s0 s : Solver} {cand : R
     (hlive : s.LiveRef cand) (hsub : ∀ l ∈ sorted.toList, l ∈ s.clauseL cand)
     (hmk : ∀ x, vPos (s.mark x) = true → x ∈ sorted.toList) (hsz : sorted.size < 2 ^ 32) :
     ∀ (i : Nat) (lv : UInt32) (t : Solver), lv.toNat = i → i ≤ sorted.size → AI Φ s0 s sorted.toList i t →
-    NRc cand t → VAOut Φ s0 s cand sorted.toList (vivifyAssumeLoop cand sorted i lv t) := by
+    NRc cand t → VAOut Φ s0 s cand sorted.toList (vivifyAssumeLoopG cand sorted i lv t) := by
   intro i lv t
-  fun_induction vivifyAssumeLoop cand sorted i lv t with
+  fun_induction vivifyAssumeLoopG cand sorted i lv t with
   | case1 i lv t h lit old lv' reuse hr t1 t2 ih =>
     intro hlv _ hI hnr
     have hlv' : lv'.toNat = i + 1 := by

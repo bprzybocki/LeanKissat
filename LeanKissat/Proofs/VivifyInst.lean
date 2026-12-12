@@ -338,7 +338,7 @@ theorem inst_pre {Φ : (Nat → Bool) → Prop} {s0 : Solver} {cand : Ref} {sort
     {conflict : Option CRef} {red : Bool} {u : Solver} (hI : OIn Φ s0 cand sorted INVALID_LIT conflict none red u)
     (hlv : 2 < u.level.toNat) {lit : Lit} (hlit : lit ∈ sorted.toList)
     (hun : (u.backtrackWithoutUpdatingPhases (u.level - 1)).value lit = 0) {p : Solver} {c : Option CRef}
-    (hp : ((u.backtrackWithoutUpdatingPhases (u.level - 1)).internalAssume lit).probingPropagate (some cand) true = (p, c)) :
+    (hp : ((u.backtrackWithoutUpdatingPhases (u.level - 1)).internalAssume lit).probingPropagateG (some cand) true = (p, c)) :
     VB Φ s0 p ∧ OKeep u p ∧ NRc cand p ∧ DBS u p ∧ p.level = u.level ∧
     (∀ j, j < u.level.toNat → p.frameDecision.get! j = u.frameDecision.get! j) ∧
     p.frameDecision.get! u.level.toNat = lit ∧
@@ -374,8 +374,8 @@ theorem inst_pre {Φ : (Nat → Bool) → Prop} {s0 : Solver} {cand : Ref} {sort
   have hKp := OKeep.propagate hP
   have hDp := DBS.of_dbrel hP.db
   have hrF : ∀ y, b.IsFalse y → b.lvl y = 0 →
-      ((b.internalAssume lit).probingPropagate (some cand) true).1.IsFalse y ∧
-      ((b.internalAssume lit).probingPropagate (some cand) true).1.lvl y = 0 := by
+      ((b.internalAssume lit).probingPropagateG (some cand) true).1.IsFalse y ∧
+      ((b.internalAssume lit).probingPropagateG (some cand) true).1.lvl y = 0 := by
     intro y h1 h2
     have ht := not_true_of_false hVb.inv.core h1
     have hta : (b.internalAssume lit).IsTrue (NOT y) := (hA.isTrue _).mpr (Or.inr ht)
@@ -383,13 +383,13 @@ theorem inst_pre {Φ : (Nat → Bool) → Prop} {s0 : Solver} {cand : Ref} {sort
     obtain ⟨p1, p2⟩ := hP.db.persist _ hta
     refine ⟨false_of_not_true hVp.inv.core p1, ?_⟩
     rw [← hVp.inv.core.lvlVar, p2, hla', hVb.inv.core.lvlVar, h2]
-  have hpl : ((b.internalAssume lit).probingPropagate (some cand) true).1.level = u.level := by
+  have hpl : ((b.internalAssume lit).probingPropagateG (some cand) true).1.level = u.level := by
     rw [hP.level]; exact UInt32.toNat_inj.mp hal
   have hfd : ∀ j, j < u.level.toNat →
-      ((b.internalAssume lit).probingPropagate (some cand) true).1.frameDecision.get! j = u.frameDecision.get! j := by
+      ((b.internalAssume lit).probingPropagateG (some cand) true).1.frameDecision.get! j = u.frameDecision.get! j := by
     intro j hj
     rw [hP.frameDecision, hA.fdOld j (by omega), hB.fd j (by omega)]
-  have hfdn : ((b.internalAssume lit).probingPropagate (some cand) true).1.frameDecision.get! u.level.toNat = lit := by
+  have hfdn : ((b.internalAssume lit).probingPropagateG (some cand) true).1.frameDecision.get! u.level.toNat = lit := by
     rw [hP.frameDecision, show u.level.toNat = b.level.toNat + 1 by omega, hA.fdNew]
   rw [hp] at hVp hP hnp hKp hDp hrF hpl hfd hfdn
   refine ⟨hVp, hKb.trans ((OKeep.assume hA).trans hKp), hnp,
@@ -783,10 +783,10 @@ theorem instBinary_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {cand : Ref
 theorem vivifyInstantiate_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {cand : Ref} {sorted : Array Lit}
     {conflict : Option CRef} {red : Bool} {u : Solver}
     (hI : OIn Φ s0 cand sorted INVALID_LIT conflict none red u) :
-    OOut Φ s0 cand u.level u (u.vivifyInstantiate cand sorted) := by
+    OOut Φ s0 cand u.level u (u.vivifyInstantiateG cand sorted) := by
   have hV := hI.vb
   have hs := hV.inv
-  unfold vivifyInstantiate
+  unfold vivifyInstantiateG
   by_cases h1 : (u.level.toNat != sorted.size) = true
   · rw [ite_eq_left h1]; exact ⟨fun h => absurd h (by simp), Or.inl rfl⟩
   rw [ite_eq_right h1]
@@ -810,7 +810,7 @@ theorem vivifyInstantiate_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {can
     have eL : (u.backtrackWithoutUpdatingPhases (u.level - 1)).lvl = u.lvl := by funext z; simp [lvl, hB.aLevel]
     rw [hcb.lvlVar, eL, hll, hB.level] at hle
     omega
-  generalize hR : ((u.backtrackWithoutUpdatingPhases (u.level - 1)).internalAssume lit).probingPropagate
+  generalize hR : ((u.backtrackWithoutUpdatingPhases (u.level - 1)).internalAssume lit).probingPropagateG
     (some cand) true = R
   obtain ⟨p, c⟩ := R
   obtain ⟨hVp, hKp, hnp, hD, hpl, hfd, hfdn, hrF, hdone, hconf, hrT⟩ := inst_pre hI hlv hlit hun hR

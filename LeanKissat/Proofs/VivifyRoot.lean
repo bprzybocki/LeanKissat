@@ -58,14 +58,14 @@ theorem VB.ofX {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (h : SearchInvX Φ
   · rw [hlv l hl1] at hl0; omega
 
 theorem probingPropagate_analyzed {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInv Φ s)
-    (hinv : ∀ c, s.InDB c → s.InvS c) : (s.probingPropagate none true).1.analyzed = s.analyzed := by
+    (hinv : ∀ c, s.InDB c → s.InvS c) : (s.probingPropagateG none true).1.analyzed = s.analyzed := by
   have L := searchPropagateLoop_spec (Φ := Φ) s.vars.toNat { s with ticks := 0 } s.propagate
     (Same.sinv (t := { s with ticks := 0 }) (s := s) ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ hs) rfl
     (Nat.le_refl _) hs.levelOK.propLe hinv
-  unfold probingPropagate
+  unfold probingPropagateG
   dsimp only
-  rw [propagateTrailLoop_none]
-  generalize searchPropagateLoop s.vars.toNat { s with ticks := 0 } s.propagate = R at L ⊢
+  rw [propagateTrailLoopG_none]
+  generalize searchPropagateLoopG s.vars.toNat { s with ticks := 0 } s.propagate = R at L ⊢
   obtain ⟨t, c, i⟩ := R
   obtain ⟨-, hfr, -⟩ := L
   dsimp only
@@ -76,17 +76,17 @@ theorem probingPropagate_analyzed {Φ : (Nat → Bool) → Prop} {s : Solver} (h
 
 /-- Probing propagation at the root level. -/
 theorem probingPropRootX {Φ : (Nat → Bool) → Prop} {s : Solver} (hS : SearchInvX Φ s) (hl : s.level = 0) :
-    IMono s (s.probingPropagate none true).1 ∧ (s.probingPropagate none true).1.level = 0 ∧
-    ((s.probingPropagate none true).2 = none → SearchInvX Φ (s.probingPropagate none true).1 ∧
-      (s.probingPropagate none true).1.propagate = (s.probingPropagate none true).1.trailL.length ∧
-      (s.probingPropagate none true).1.asg.unflushed = 0 ∧
-      (s.probingPropagate none true).1.inconsistent = s.inconsistent) ∧
-    ((s.probingPropagate none true).2 ≠ none → (s.probingPropagate none true).1.inconsistent = true ∧ ¬ ∃ β, Φ β) ∧
-    (s.probingPropagate none true).1.clause = s.clause ∧ BitsShrink (s.probingPropagate none true).1.asg s.asg ∧
-    (s.probingPropagate none true).1.notPorted = s.notPorted ∧
-    (s.probingPropagate none true).1.analyzed = s.analyzed ∧
-    (s.probingPropagate none true).1.refsL = s.refsL ∧
-    (∀ r, (s.probingPropagate none true).1.LiveRef r ↔ s.LiveRef r) := by
+    IMono s (s.probingPropagateG none true).1 ∧ (s.probingPropagateG none true).1.level = 0 ∧
+    ((s.probingPropagateG none true).2 = none → SearchInvX Φ (s.probingPropagateG none true).1 ∧
+      (s.probingPropagateG none true).1.propagate = (s.probingPropagateG none true).1.trailL.length ∧
+      (s.probingPropagateG none true).1.asg.unflushed = 0 ∧
+      (s.probingPropagateG none true).1.inconsistent = s.inconsistent) ∧
+    ((s.probingPropagateG none true).2 ≠ none → (s.probingPropagateG none true).1.inconsistent = true ∧ ¬ ∃ β, Φ β) ∧
+    (s.probingPropagateG none true).1.clause = s.clause ∧ BitsShrink (s.probingPropagateG none true).1.asg s.asg ∧
+    (s.probingPropagateG none true).1.notPorted = s.notPorted ∧
+    (s.probingPropagateG none true).1.analyzed = s.analyzed ∧
+    (s.probingPropagateG none true).1.refsL = s.refsL ∧
+    (∀ r, (s.probingPropagateG none true).1.LiveRef r ↔ s.LiveRef r) := by
   obtain ⟨e1, e2, _, _⟩ := probingPropagate_sf s
   have sp := searchPropagate_spec hS.inv hS.invS
   have hib := searchPropagate_importBits hS.inv hS.invS
@@ -99,10 +99,10 @@ theorem probingPropRootX {Φ : (Nat → Bool) → Prop} {s : Solver} (hS : Searc
   have hlvs := searchPropagate_levels hS.inv hS.invS
   have hshv := searchPropagate_shrinkable hS.inv hS.invS
   have hnpP := probingPropagate_np s
-  have hunf : (s.probingPropagate none true).2 = none → (s.probingPropagate none true).1.level = 0 →
-      (s.probingPropagate none true).1.asg.unflushed = 0 := probingPropagate_unflushed s none
-  have hlev : (s.probingPropagate none true).1.level = 0 := by rw [e2.same.level, sp.level, hl]
-  generalize hR : s.searchPropagate = R at sp hib hex hxt hx1 hx2 hx3 q1 q2 q4 q5 q6 nf3 nf4 nf5 nf6 e1 e2 hlvs hshv
+  have hunf : (s.probingPropagateG none true).2 = none → (s.probingPropagateG none true).1.level = 0 →
+      (s.probingPropagateG none true).1.asg.unflushed = 0 := probingPropagate_unflushed s none
+  have hlev : (s.probingPropagateG none true).1.level = 0 := by rw [e2.same.level, sp.level, hl]
+  generalize hR : s.searchPropagateG = R at sp hib hex hxt hx1 hx2 hx3 q1 q2 q4 q5 q6 nf3 nf4 nf5 nf6 e1 e2 hlvs hshv
   obtain ⟨t, res⟩ := R
   dsimp only at sp hib hex hxt hx1 hx2 hx3 q1 q2 q4 q5 q6 nf3 nf4 nf5 nf6 e1 e2 hlvs hshv
   have himp : ImportOK t := hS.imp.congr sp.importLit hib sp.vars hex (h9 := sp.options)
@@ -111,7 +111,7 @@ theorem probingPropRootX {Φ : (Nat → Bool) → Prop} {s : Solver} (hS : Searc
   have hact : ActInv t := hS.act.of_step sp.act sp.vars sp.db hxt sp.importLit hib
   have hm : IMono s t := ⟨sp.db.irrMono, ⟨sp.importLit, hib, hxt⟩⟩
   have hsf := e2
-  generalize (s.probingPropagate none true) = P at e1 hsf hlev hana hnpP hunf ⊢
+  generalize (s.probingPropagateG none true) = P at e1 hsf hlev hana hnpP hunf ⊢
   obtain ⟨u, c⟩ := P
   dsimp only at e1 hsf hlev hana hnpP hunf ⊢
   refine ⟨hm.trans hsf.imono, hlev, fun hn => ?_, fun hn => ?_, by rw [hsf.clause, q1],

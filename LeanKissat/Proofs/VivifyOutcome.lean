@@ -14,8 +14,8 @@ open Arena
 theorem vivifyOutcome_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {cand : Ref} {sorted : Array Lit} {implied : Lit}
     {conflict : Option CRef} {subsuming : Option CRef} {red : Bool} {u : Solver}
     (hI : OIn Φ s0 cand sorted implied conflict subsuming red u) :
-    OOut Φ s0 cand u.level u (u.vivifyOutcome cand sorted implied conflict subsuming red) := by
-  unfold vivifyOutcome
+    OOut Φ s0 cand u.level u (u.vivifyOutcomeG cand sorted implied conflict subsuming red) := by
+  unfold vivifyOutcomeG
   cases subsuming with
   | some sub =>
     obtain ⟨hV, hK, hL1, hL2⟩ := vivifySubsumed_spec hI.vb hI.live hI.nr (hI.subOK sub rfl)

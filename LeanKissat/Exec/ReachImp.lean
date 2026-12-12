@@ -304,6 +304,66 @@ theorem addClauseBody_specG {Φ : (Nat → Bool) → Prop} {base s : Solver} {c 
 
 
 
+/-- The certificate of propagating an original unit (B13): the unit is valid and unassigned, so
+  the state after assigning it has the invariant. -/
+theorem unit_pre {Φ : (Nat → Bool) → Prop} {base s : Solver} {P : List (Literal Nat)} (hb : ImpBase Φ base)
+    (h : LitPhase base s P) (himp0 : Implied Φ s.clause.view) (h1 : s.clause.size = 1) :
+    PropPre none (s.originalUnit s.clause.back!) := by
+  have hS := h.same
+  have hs : SInv Φ s := hS.sinv hb.search.inv
+  have hview : s.clause.view = [s.clause.back!] := by
+    apply List.ext_getElem (by simp [h1])
+    intro i h1' h2'; simp at h1' h2'; subst h2'
+    simp [U32Vec.back!, h1, U32Vec.get!_eq_view]
+  generalize hx : s.clause.back! = x at hview ⊢
+  have hxm : x ∈ s.clause.view := by rw [hview]; simp
+  obtain ⟨hxT, hxF⟩ := h.unas x hxm
+  obtain ⟨l, hl, hxl⟩ := h.buf x hxm
+  have hxv : base.ValidLit x := by rw [hxl]; exact cnfLit_valid hb.search.imp (h.imp l hl)
+  have hxv' : s.ValidLit x := by unfold ValidLit at *; rw [hS.vars]; exact hxv
+  have hun : ¬ s.IsTrue x ∧ ¬ s.IsFalse x := by unfold IsTrue IsFalse; rw [hS.asg]; exact ⟨hxT, hxF⟩
+  have himp : Implied Φ [x] := by rw [← hview]; exact himp0
+  have hu_eq : s.originalUnit x = s.assign s.probing 0 false x UNIT_REASON := rfl
+  rw [hu_eq]
+  obtain ⟨a1, a2, a3, a4⟩ := assign_sinv hs (probing := s.probing) (k := 0) (bb := false) (rr := UNIT_REASON)
+    (hnd := fun h0 => absurd rfl h0)
+    hxv' hun (by simp) (fun h0 => absurd rfl h0) (fun _ => himp)
+  have hsinvS : ∀ d, s.InDB d → s.InvS d := fun d hd => by
+    unfold InvS; rw [hS.invSAt, hS.propagate]; exact hb.search.invS d ((hS.inDB d).mp hd)
+  refine propPre_of_sinv a1 (fun d hd => ?_)
+  have hd' : s.InDB d := (inDB_congr (by rw [a3.watches]; rfl) (by rw [a3.arena]; rfl) d).mp hd
+  unfold InvS; rw [a4]; exact a2 _ d hs.levelOK.propLe (hsinvS d hd')
+
+/-- The certificate of propagating an original unit after activating the clause literals. -/
+theorem activated_unit_pre {Φ : (Nat → Bool) → Prop} {base s : Solver} {P : List (Literal Nat)}
+    (hb : ImpBase Φ base) (hst : AS base) (h : LitPhase base s P) (himp : Implied Φ s.clause.view)
+    (h1 : (s.activateLiteralsP s.clause.toArray).clause.size = 1) :
+    PropPre none ((s.activateLiteralsP s.clause.toArray).originalUnit
+      (s.activateLiteralsP s.clause.toArray).clause.back!) := by
+  have hL : ∀ x ∈ s.clause.toArray.toList, base.ValidLit x ∧ asgF base.asg (IDX x).toNat = false := by
+    intro x hx
+    have hxv : x ∈ s.clause.view := by
+      have e : s.clause.toArray.toList = s.clause.view := by simp [U32Vec.toArray, U32Vec.view]
+      rw [← e]; exact hx
+    obtain ⟨hT, hF⟩ := h.unas x hxv
+    obtain ⟨l, hl, hxl⟩ := h.buf x hxv
+    exact ⟨by rw [hxl]; exact cnfLit_valid hb.search.imp (h.imp l hl), asgF_of_unassigned hb.search.inv.core ⟨hT, hF⟩⟩
+  obtain ⟨k1, -, k3, -, -, -⟩ := activate_foldG s.clause.toArray.toList base hb hst hL
+  obtain ⟨M, C, a, b, cc, hsE⟩ : ∃ M C a b cc, s = cfrU base M C a b cc := ⟨_, _, _, _, _, h.cfr⟩
+  revert h1
+  unfold activateLiteralsP
+  rw [← Array.foldl_toList]
+  generalize s.clause.toArray.toList = LL at hL k1 k3
+  generalize hB1 : LL.foldl activateLiteralP base = base1 at k1 k3
+  have e1 : LL.foldl activateLiteralP s = cfrU base1 M C a b cc := by rw [hsE, activateLiterals_cfr, hB1]
+  rw [e1]
+  intro h1
+  have h1' : LitPhase base1 (cfrU base1 M C a b cc) P :=
+    h.rebase (MapExt.of_eq k3.importLit k3.importBits) k3.values k3.aLevel (by rw [k3.marks])
+      (by rw [hsE])
+  have hcl1 : (cfrU base1 M C a b cc).clause = s.clause := by rw [hsE]
+  exact unit_pre k1 h1' (by rw [hcl1]; exact himp) h1
+
 theorem addClauseEnd_specG {Φ : (Nat → Bool) → Prop} {base s : Solver} {c : CNF.Clause Nat}
     (hb : ImpBase Φ base) (hst : AS base) (h : LitPhase base s c.literals.reverse)
     (himp : s.clauseSatisfied = false → s.clauseTrivial = false → Implied Φ s.clause.view) :

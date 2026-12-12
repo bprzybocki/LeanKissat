@@ -45,7 +45,9 @@ theorem rephasing_stable {s : Solver} (h : s.rephasing = true) : s.stable = true
 def mkProcedures {I K W : Solver → Prop} (hk : RephaseHooks I K W) (hrk : ReduceHooks) (hr : ∀ s, I s → ReducePre s)
     (hd : ∀ s, I s → s.asg.unassigned ≠ 0 → DecPre s) (ho : ∀ s, I s → ReorderAt s)
     {J0 J : Solver → Prop} {Kb : Solver → Array Lit → Nat → Array Lit → Prop} {Kt : Solver → Prop}
-    {KSt : UInt32 → Solver → Prop} (hph : ProbeHooks J0 J Kb Kt KSt) (hp : ∀ s, I s → J0 s.probeStart)
+    {KSt : UInt32 → Solver → Prop} {Ks Kr Ks' Kv : Solver → Prop} {Kl : Array Ref → Solver → Prop}
+    {Kc : Ref → Solver → Prop} (hph : ProbeHooks J0 J Kb Kt KSt Ks Kr Ks' Kv Kl Kc)
+    (hp : ∀ s, I s → J0 s.probeStart)
     {Ke : Solver → Nat → Prop} {C : Solver → Ref → Prop} {L : Array Ref → Nat → Nat → Solver → Prop}
     {A D F : Solver → Prop} {We : Solver → Lit → Prop} {V : Solver → UInt32 → Prop} {Lp R Pc Pe : Solver → Prop}
     (heh : ElimHooks Ke C L A D F We V Lp R Pc Pe) (he : ∀ s, I s → Pe s) :

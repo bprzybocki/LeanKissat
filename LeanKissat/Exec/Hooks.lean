@@ -4,6 +4,9 @@ import LeanKissat.Proofs.CompactReduce
 import LeanKissat.Util.RandomPeriod
 import LeanKissat.Proofs.ProbeSpec
 import LeanKissat.Proofs.ElimHooks
+import LeanKissat.Proofs.ProbeHooksC
+import LeanKissat.Proofs.SubstHooksC
+import LeanKissat.Proofs.VivHooksC
 
 /-!
 # The erased hypotheses of the search procedures
@@ -236,8 +239,8 @@ theorem reduceHooks : ReduceHooks where
 
 /-- `kissat_backtrack_propagate_and_flush_trail` keeps the invariants (or flags `notPorted`). -/
 theorem bpft_inv {Φ : (Nat → Bool) → Prop} {s : Solver} (hS : SearchInv Φ s) :
-    s.backtrackPropagateAndFlushTrail.notPorted = true ∨ SearchInv Φ s.backtrackPropagateAndFlushTrail := by
-  unfold backtrackPropagateAndFlushTrail
+    s.backtrackPropagateAndFlushTrailG.notPorted = true ∨ SearchInv Φ s.backtrackPropagateAndFlushTrailG := by
+  unfold backtrackPropagateAndFlushTrailG
   split
   · rename_i hlv
     have hl0 : s.level ≠ 0 := by simpa using hlv
@@ -248,12 +251,12 @@ theorem bpft_inv {Φ : (Nat → Bool) → Prop} {s : Solver} (hS : SearchInv Φ 
     obtain ⟨b1, -, -⟩ := backtrack0_spec hS1 hl1
     dsimp only
     generalize s.updateTargetAndBestPhases.backtrackWithoutUpdatingPhases 0 = b at b1 ⊢
-    have key : (if b.probing then b.probingPropagate none true else b.searchPropagate).2 = none →
-        SearchInv Φ (if b.probing then b.probingPropagate none true else b.searchPropagate).1 := by
+    have key : (if b.probing then b.probingPropagateG none true else b.searchPropagateG).2 = none →
+        SearchInv Φ (if b.probing then b.probingPropagateG none true else b.searchPropagateG).1 := by
       split
       · exact fun h => ((probingProp_spec b1).2.1 h).1
       · exact fun h => ((searchProp_spec b1).2.1 h).1
-    generalize (if b.probing then b.probingPropagate none true else b.searchPropagate) = R at key ⊢
+    generalize (if b.probing then b.probingPropagateG none true else b.searchPropagateG) = R at key ⊢
     obtain ⟨t, res⟩ := R
     cases res with
     | none => rw [ite_eq_right (by simp)]; exact Or.inr (key rfl)
@@ -261,8 +264,8 @@ theorem bpft_inv {Φ : (Nat → Bool) → Prop} {s : Solver} (hS : SearchInv Φ 
   · exact Or.inr hS
 
 theorem flushAndMark_inv {Φ : (Nat → Bool) → Prop} {s : Solver} (hS : SearchInv Φ s) (start : Ref) :
-    (s.flushAndMarkReasonClauses start).2.notPorted = true ∨ SearchInv Φ (s.flushAndMarkReasonClauses start).2 := by
-  unfold flushAndMarkReasonClauses
+    (s.flushAndMarkReasonClausesG start).2.notPorted = true ∨ SearchInv Φ (s.flushAndMarkReasonClausesG start).2 := by
+  unfold flushAndMarkReasonClausesG
   split
   · exact bpft_inv hS
   · rename_i hu
@@ -272,9 +275,11 @@ theorem flushAndMark_inv {Φ : (Nat → Bool) → Prop} {s : Solver} (hS : Searc
   variables, `DecF.ql`). -/
 theorem reducePreLoop (s : Solver) (h : LoopInv s) : ReducePre s := by
   obtain ⟨⟨Φ, hS⟩, _, _⟩ := h
+  have hS1 := (reduce_prefix_sff s).sf.searchInv hS
   unfold ReducePre ReduceStartPre
-  intro _ hn
-  rcases flushAndMark_inv ((reduce_prefix_sff s).sf.searchInv hS) 0 with e | hT
+  refine ⟨bpftPre_of hS1, fun hb _ hn => ?_⟩
+  rw [flushAndMarkReasonClauses_eqG] at hn ⊢
+  rcases flushAndMark_inv hS1 0 with e | hT
   · rw [e] at hn; exact absurd hn (by decide)
   · obtain ⟨L, hL, -⟩ := hT.act.dec.ql
     exact hL.fwd.chain
@@ -295,7 +300,7 @@ theorem reorderPreStep (s : Solver) (h : StepInv s) : ReorderAt s := reorderPreL
 /-- The erased invariant at the start of probing: the search loop schedules probing on propagated
   states (`StepInv`). -/
 theorem probePreStep (s : Solver) (h : StepInv s) : J0I s.probeStart := by
-  obtain ⟨⟨⟨Φ, hS⟩, hi, _⟩, hp, hu⟩ := h
+  obtain ⟨⟨⟨Φ, hS⟩, hi, _⟩, hp, hu, -⟩ := h
   exact j0_probeStart hS hi hp hu
 
 /-! ### The warm-up hooks
@@ -470,8 +475,8 @@ theorem warmHooks : WarmHooks BeyK WarmW where
 /-- The state after `kissat_backtrack_propagate_and_flush_trail` keeps `SInv`, with the watch
   invariant at pointer `0` (also after a conflict). -/
 theorem bpft_warm {Φ : (Nat → Bool) → Prop} {s : Solver} (hS : SearchInv Φ s) :
-    WarmW s.backtrackPropagateAndFlushTrail := by
-  unfold backtrackPropagateAndFlushTrail
+    WarmW s.backtrackPropagateAndFlushTrailG := by
+  unfold backtrackPropagateAndFlushTrailG
   split
   · rename_i hlv
     have hl0 : s.level ≠ 0 := by simpa using hlv
@@ -484,8 +489,8 @@ theorem bpft_warm {Φ : (Nat → Bool) → Prop} {s : Solver} (hS : SearchInv Φ
     generalize s.updateTargetAndBestPhases.backtrackWithoutUpdatingPhases 0 = b at b1 ⊢
     have sp := searchPropagate_spec b1.inv b1.invS
     obtain ⟨_, hn, hc⟩ := searchProp_spec b1
-    have key : WarmW b.searchPropagate.1 := by
-      cases hr : b.searchPropagate.2 with
+    have key : WarmW b.searchPropagateG.1 := by
+      cases hr : b.searchPropagateG.2 with
       | none =>
         obtain ⟨a1, -⟩ := hn hr
         exact ⟨Φ, a1.inv, fun c hc => (a1.invS c hc).anti (Nat.zero_le _), a1.act⟩
@@ -493,12 +498,12 @@ theorem bpft_warm {Φ : (Nat → Bool) → Prop} {s : Solver} (hS : SearchInv Φ
         obtain ⟨-, -, -, -, -, a6, -⟩ := hc c hr
         obtain ⟨-, -, -, -, -⟩ := sp.some c hr
         exact ⟨Φ, sp.inv, fun d hd => ((sp.some c hr).2.2.2.1 d hd).anti (Nat.zero_le _), a6⟩
-    have key' : WarmW (if b.probing then b.probingPropagate none true else b.searchPropagate).1 := by
+    have key' : WarmW (if b.probing then b.probingPropagateG none true else b.searchPropagateG).1 := by
       split
       · obtain ⟨-, e2, -, -⟩ := probingPropagate_sf b
         exact key.sfr e2
       · exact key
-    generalize (if b.probing then b.probingPropagate none true else b.searchPropagate) = R at key' ⊢
+    generalize (if b.probing then b.probingPropagateG none true else b.searchPropagateG) = R at key' ⊢
     obtain ⟨t, res⟩ := R
     split
     · exact key'.sfr (by sf_rfl)
@@ -506,17 +511,106 @@ theorem bpft_warm {Φ : (Nat → Bool) → Prop} {s : Solver} (hS : SearchInv Φ
   · exact ⟨Φ, hS.inv, fun c hc => (hS.invS c hc).anti (Nat.zero_le _), hS.act⟩
 
 /-- The hooks of `kissat_rephase`. -/
-theorem rephaseHooks : RephaseHooks StepInv BeyK WarmW :=
-  ⟨warmHooks, fun s => (TKey.fields (bpft_tk s)).2.1, fun s ⟨⟨⟨_, hS⟩, _, _⟩, _, _⟩ => (bpft_warm hS).sfr (by sf_rfl)⟩
+theorem rephaseHooks : RephaseHooksG StepInv BeyK WarmW :=
+  ⟨warmHooks, fun s => (TKey.fields (bpft_tk s)).2.1, fun s ⟨⟨⟨_, hS⟩, _, _⟩, _, _, _⟩ => (bpft_warm hS).sfr (by sf_rfl)⟩
+
+theorem rephaseBpre (s : Solver) (h : StepInv s) : BpftPre s := by
+  obtain ⟨⟨⟨Φ, hS⟩, -, -⟩, -⟩ := h
+  exact bpftPre_of hS
+
+/-- The state of the walking phase of rephasing: inconsistent, or at the root level with an empty
+  trail. -/
+theorem rephase_root (s : Solver) (h : StepInv s) :
+    (INC! s.backtrackPropagateAndFlushTrailG rephased).inconsistent = true ∨
+    ∃ Φ, SearchInv Φ (INC! s.backtrackPropagateAndFlushTrailG rephased) ∧
+      (INC! s.backtrackPropagateAndFlushTrailG rephased).inconsistent = false ∧
+      (INC! s.backtrackPropagateAndFlushTrailG rephased).level = 0 ∧
+      (INC! s.backtrackPropagateAndFlushTrailG rephased).trailL = [] ∧
+      (INC! s.backtrackPropagateAndFlushTrailG rephased).propagate = 0 := by
+  obtain ⟨⟨⟨Φ, hS⟩, hc, -⟩, hp, hu, hnp⟩ := h
+  have hb := bpft_rootInv hS hp hu hc hnp
+  generalize s.backtrackPropagateAndFlushTrailG = t at hb
+  have hinc : SFr (INC! t rephased) t := by sf_rfl
+  rcases hb with hb | ⟨b1, b2, b3, b4, b5⟩
+  · exact Or.inl (by rw [Flg.inconsistent hinc.flg]; exact hb)
+  · refine Or.inr ⟨Φ, hinc.searchInv b1, by rw [Flg.inconsistent hinc.flg]; exact b2, by rw [hinc.same.level]; exact b3,
+      ?_, by rw [hinc.same.propagate]; exact b5⟩
+    unfold trailL; rw [hinc.same.asg]; exact b4
+
+/-- The certificates of `kissat_rephase`. -/
+theorem rephaseHooksC : RephaseHooks StepInv BeyK WarmW where
+  warm := warmHooks
+  bpre := rephaseBpre
+  bpft s h := by rw [backtrackPropagateAndFlushTrail_eqG]; exact (TKey.fields (bpft_tk s)).2.1
+  pre s h := by rw [backtrackPropagateAndFlushTrail_eqG]; exact rephaseHooks.pre s h
+  walk s h hs := by
+    have hr := rephase_root s h
+    rw [← backtrackPropagateAndFlushTrail_eqG s (rephaseBpre s h)] at hr
+    exact walkPre_warm warmHooks _ hs _ hr
 
 /-- The start of `kissat_eliminate`. -/
 theorem elimPreStep (s : Solver) (h : StepInv s) : PE s := by
-  obtain ⟨⟨⟨Φ, hS⟩, hi, _⟩, hp, hu⟩ := h
+  obtain ⟨⟨⟨Φ, hS⟩, hi, _⟩, hp, hu, -⟩ := h
   exact ⟨Φ, hS, hi, hp, hu⟩
+
+/-- The invariant at the start of a probing round of the code: the one of the model and the
+  certificate of `kissat_backtrack_propagate_and_flush_trail`. -/
+def J0C (t : Solver) : Prop := J0I t ∧ (t.notPorted = false → BpftPre t)
+
+theorem bpftPre_of_JI {t : Solver} (h : JI t) (hn : t.notPorted = false) : BpftPre t := by
+  obtain ⟨Φ, s0, h | ⟨h1, h2⟩⟩ := h
+  · rw [hn] at h; exact absurd h (by decide)
+  · cases hi : t.inconsistent
+    · exact bpftPre_of (h2 hi).1
+    · intro hl; exact absurd (h1 hi).2 hl
+
+/-- The hooks of the probing model with the start invariant of the code. -/
+theorem probeHooksG' : ProbeHooksG J0C JI KbI KtI KStI where
+  first t h := probeHooks.first t h.1
+  cong := probeHooks.cong
+  subst := probeHooks.subst
+  viv := probeHooks.viv
+  sweep := probeHooks.sweep
+  factor := probeHooks.factor
+  hbb := bbHooks
+  bb := probe_bb
+  bbKeep := probe_bbKeep
+  htr := trHooks
+  tr := probe_tr
+  trKeep := probe_trKeep
+  last t h := ⟨probeHooks.last t h, bpftPre_of_JI h⟩
+
+theorem probePreStepC (s : Solver) (h : StepInv s) : J0C s.probeStart := by
+  refine ⟨probePreStep s h, fun _ => ?_⟩
+  obtain ⟨⟨⟨Φ, hS⟩, -⟩, -⟩ := h
+  have hS1 : SearchInv Φ (INC! s probings) := (show SFr (INC! s probings) s by sf_rfl).searchInv hS
+  exact bpftPre_of (hS1.withProbing true)
+
+/-- The hooks of the probing code: those of the model, with the certificates of backbone
+  computation, transitive reduction, substitution and vivification. -/
+theorem probeHooksC : ProbeHooks J0C JI KbI KtI KStI KsC KrC KeC KvC KlC KcC where
+  bpre t h hn := h.2 hn
+  first t h := by rw [bpftStep_eqG]; exact probeHooks.first t h.1
+  cong := probeHooks.cong
+  hsub := substHooksC
+  subPre := subPreC
+  subst t h := by rw [substStep_eqG]; exact probeHooks.subst t h
+  hviv := vivHooksC
+  vivPre := vivPreC
+  viv t h := by rw [vivStep_eqG]; exact probeHooks.viv t h
+  sweep := probeHooks.sweep
+  factor := probeHooks.factor
+  hbb := bbHooksC
+  bb := probe_bb
+  bbKeep := probe_bbKeepC
+  htr := trHooksC
+  tr := probe_tr
+  trKeep := probe_trKeepC
+  last := probeHooksG'.last
 
 /-- The procedures scheduled by `kissat_search`. -/
 def procedures : Procedures StepInv :=
-  mkProcedures rephaseHooks reduceHooks reducePreStep decPreStep reorderPreStep probeHooks probePreStep
+  mkProcedures rephaseHooksC reduceHooks reducePreStep decPreStep reorderPreStep probeHooksC probePreStepC
     elimHooks elimPreStep
 
 end Solver

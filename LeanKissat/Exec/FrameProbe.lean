@@ -97,46 +97,50 @@ theorem backbonePropagate_sk (s : Solver) (h : BinOK s) : SKey (s.backbonePropag
 
 theorem backboneBacktrack_sk (s : Solver) (sv : Nat) (l : UInt32) : SKey (s.backboneBacktrack sv l) = SKey s := rfl
 
-theorem backboneAnalyzeLoop_sk : ∀ (t : Nat) (s : Solver), SKey (s.backboneAnalyzeLoop t).1 = SKey s := by
-  intro t
-  induction t with
-  | zero => intro s; rfl
-  | succ n ih =>
-    intro s
-    unfold backboneAnalyzeLoop
-    dsimp only
-    split
-    · exact ih _
-    · split
-      · rfl
-      · split
-        · exact ih _
-        · exact resetOnlyAnalyzedLiterals_sk _
+theorem backboneAnalyzeLoop_sk (t : Nat) (s : Solver) (h : BBAnaAt s t) :
+    SKey (s.backboneAnalyzeLoop t h).1 = SKey s := by
+  rw [backboneAnalyzeLoop]
+  dsimp only
+  split
+  · exact backboneAnalyzeLoop_sk _ _ _
+  · split
+    · exact backboneAnalyzeLoop_sk _ _ _
+    · exact resetOnlyAnalyzedLiterals_sk _
+termination_by t
+decreasing_by all_goals (have := h.pos; omega)
 
-theorem backboneAnalyze_sk (s : Solver) : SKey s.backboneAnalyze.1 = SKey s := by
-  unfold backboneAnalyze; exact backboneAnalyzeLoop_sk _ _
+theorem backboneAnalyze_sk (s : Solver) (h : BBAnaStart s) : SKey (s.backboneAnalyze h).1 = SKey s := by
+  unfold backboneAnalyze; exact backboneAnalyzeLoop_sk _ _ _
+
+theorem bbDecide_sk (s : Solver) (probe : Lit) (h : BinOK s) : SKey (bbDecide s probe h).1 = SKey s := by
+  unfold bbDecide
+  have hv : ∀ (t : Solver) (l : UInt32), SKey { t with level := l } = SKey t := fun _ _ => rfl
+  simp only [backbonePropagate_sk, backboneAssign_sk, hv]
+
+theorem bbForced_sk (s : Solver) (saved : Nat) (level : UInt32) (h : BinOK s) (ha : BBAnaStart s) :
+    SKey (bbForced s saved level h ha).2.1 = SKey s := by
+  unfold bbForced
+  simp only [backbonePropagate_sk, backboneAssign_sk, backboneBacktrack_sk, backboneAnalyze_sk]
 
 theorem backboneCandLoop_sk (cands : Array Lit) (tl : UInt64) (i : Nat) (kept : Array Lit) (failed : Nat)
-    (units : Array Lit) (s : Solver) (h : BinOK s) :
-    SKey (backboneCandLoop cands tl i kept failed units s h).s = SKey s := by
-  have hv : ∀ (t : Solver) (l : UInt32), SKey { t with level := l } = SKey t := fun _ _ => rfl
-  have hn : ∀ (t : Solver), SKey { t with notPorted := true } = SKey t := fun _ => rfl
+    (units : Array Lit) (s : Solver) (h : BinOK s) (hc : BBCandPre cands s) :
+    SKey (backboneCandLoop cands tl i kept failed units s h hc).s = SKey s := by
   unfold backboneCandLoop
   split
   · dsimp only
     split
-    · exact backboneCandLoop_sk cands tl _ _ _ _ _ _
+    · exact backboneCandLoop_sk cands tl _ _ _ _ _ _ _
     split
     · split
-      · exact backboneCandLoop_sk cands tl _ _ _ _ _ _
-      · exact backboneCandLoop_sk cands tl _ _ _ _ _ _
+      · exact backboneCandLoop_sk cands tl _ _ _ _ _ _ _
+      · exact backboneCandLoop_sk cands tl _ _ _ _ _ _ _
     split
     · rfl
-    repeat' split
-    all_goals first
-      | (simp only [backbonePropagate_sk, backboneAssign_sk, backboneBacktrack_sk, backboneAnalyze_sk, hv, hn]; done)
-      | (refine (backboneCandLoop_sk cands tl _ _ _ _ _ _).trans ?_
-         simp only [backbonePropagate_sk, backboneAssign_sk, backboneBacktrack_sk, backboneAnalyze_sk, hv])
+    split
+    · exact (backboneCandLoop_sk cands tl _ _ _ _ _ _ _).trans (bbDecide_sk _ _ _)
+    · split
+      · simp only [bbForced_sk, bbDecide_sk]
+      · rw [backboneCandLoop_sk]; simp only [bbForced_sk, bbDecide_sk]
   · rfl
 termination_by cands.size - i
 
@@ -194,18 +198,18 @@ theorem backboneRounds_sk {K : Solver → Array Lit → Nat → Array Lit → Pr
   · rw [ite_eq_left c3]
   rw [ite_eq_right c3]
   dsimp only
-  have h1 := backboneCandLoop_sk cands tl 0 #[] failed units s (hK.bin h)
-  have hE := (backboneRoundEnd_sk failed (backboneCandLoop cands tl 0 #[] failed units s (hK.bin h))).trans h1
-  by_cases hn : (backboneCandLoop cands tl 0 #[] failed units s (hK.bin h)).s.notPorted = true
-  · rw [dite_eq_left hn]; exact h1
-  rw [dite_eq_right hn]
-  by_cases hs : (backboneRoundEndG failed (backboneCandLoop cands tl 0 #[] failed units s (hK.bin h))).2.2 = true
+  have h1 := backboneCandLoop_sk cands tl 0 #[] failed units s (hK.bin h) (hK.ana h)
+  have hE := (backboneRoundEnd_sk failed (backboneCandLoop cands tl 0 #[] failed units s (hK.bin h) (hK.ana h))).trans h1
+  by_cases hs : (backboneRoundEndG failed (backboneCandLoop cands tl 0 #[] failed units s (hK.bin h)
+      (hK.ana h))).2.2 = true
   · rw [dite_eq_left hs]; exact hE
   rw [dite_eq_right hs]
-  by_cases hi : ((backboneCandLoop cands tl 0 #[] failed units s (hK.bin h)).inconsistent != INVALID_LIT) = true
+  by_cases hi : ((backboneCandLoop cands tl 0 #[] failed units s (hK.bin h) (hK.ana h)).inconsistent
+      != INVALID_LIT) = true
   · rw [dite_eq_left hi]; exact hE
   rw [dite_eq_right hi]
-  by_cases he : (backboneRoundEndG failed (backboneCandLoop cands tl 0 #[] failed units s (hK.bin h))).2.1.isEmpty = true
+  by_cases he : (backboneRoundEndG failed (backboneCandLoop cands tl 0 #[] failed units s (hK.bin h)
+      (hK.ana h))).2.1.isEmpty = true
   · rw [ite_eq_left he]; exact hE
   rw [ite_eq_right he]
   exact (backboneRounds_sk hK tl rl _ _ _ _ _ _).trans hE
@@ -221,8 +225,6 @@ theorem computeBackbone_sk {K : Solver → Array Lit → Nat → Array Lit → P
   generalize backboneRoundsG _ _ _ _ _ _ _ _ _ = R at h1 ⊢
   obtain ⟨u, cs, inc⟩ := R
   dsimp only at h1 ⊢
-  split
-  · exact h1
   have h2 : SKey (if inc != INVALID_LIT && !u.inconsistent then
       ((u.learnedUnit inc).probingPropagateG none true).1 else u) = SKey s := by
     split

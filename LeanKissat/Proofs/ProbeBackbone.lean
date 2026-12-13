@@ -581,48 +581,50 @@ theorem not_mem_take_self {T : List Lit} (hnd : T.Nodup) {t : Nat} (ht : t < T.l
   have := hnd; rw [h1] at this
   exact (List.nodup_append.mp this).2.2 _ hm _ (List.mem_cons_self ..) rfl
 
-/-- The trail walk of `backbone_analyze`. -/
-theorem bbAnalyzeLoop_spec (hS : SearchInv Φ S) {x0 : Solver} (hx0 : BBI Φ S x0) : ∀ (t : Nat) (x : Solver),
-    AnaI Φ S x0 x t →
-    (backboneAnalyzeLoop x t).1.notPorted = true ∨
-    (BBI Φ S (backboneAnalyzeLoop x t).1 ∧ (backboneAnalyzeLoop x t).1.asg.trail = x0.asg.trail ∧
-      (backboneAnalyzeLoop x t).1.propagate = x0.propagate ∧
-      Implied Φ [NOT (backboneAnalyzeLoop x t).2] ∧ (backboneAnalyzeLoop x t).2 ∈ x0.trailL) := by
+/-- The trail walk of `backbone_analyze` with its certificate from position `d` on: the UIP is a
+  trail literal from `d` on whose negation is implied. -/
+theorem bbAnalyzeLoop_spec (hS : SearchInv Φ S) {x0 : Solver} (hx0 : BBI Φ S x0) {d : Nat} :
+    ∀ (t : Nat) (x : Solver) (h : BBAnaAt x t), AnaI Φ S x0 x t → BBAnaD x t d →
+    BBI Φ S (x.backboneAnalyzeLoop t h).1 ∧ (x.backboneAnalyzeLoop t h).1.asg.trail = x0.asg.trail ∧
+      (x.backboneAnalyzeLoop t h).1.propagate = x0.propagate ∧
+      Implied Φ [NOT (x.backboneAnalyzeLoop t h).2] ∧
+      ∃ k, d ≤ k ∧ x0.trailL[k]? = some (x.backboneAnalyzeLoop t h).2 := by
   intro t
   induction t with
-  | zero => intro x _; left; rfl
+  | zero => intro x h _ hd; exact absurd hd.pos (by omega)
   | succ t ih =>
-    intro x hI
+    intro x h hI hd
     have hT : x.asg.trail = x0.asg.trail := by rw [hI.asg]
-    have hTL : x.trailL = x0.trailL := by unfold trailL; rw [hT]
     have htl : t < x0.trailL.length := by have := hI.tle; omega
     have hnd : x0.trailL.Nodup := nodup_of_map_IDX hx0.nodup
-    have hlit : x.asg.trail.get! t = x0.trailL[t] := by
-      rw [hT, U32Vec.get!_eq_view, List.getD_eq_getElem?_getD]; unfold trailL at htl ⊢; rw [List.getElem?_eq_getElem htl]; rfl
-    unfold backboneAnalyzeLoop
-    dsimp only
-    rw [hlit]
+    have hget : ∀ j (hj : j < x0.trailL.length), x.asg.trail.get! j = x0.trailL[j] := fun j hj => by
+      rw [hT, U32Vec.get!_eq_view, List.getD_eq_getElem?_getD]; unfold trailL at hj ⊢
+      rw [List.getElem?_eq_getElem hj]; rfl
+    have hlit := hget t htl
+    obtain ⟨⟨j1, j2, h0, h1, h2, -, -⟩, hRd⟩ := id hd
+    obtain ⟨k, k0, k1, k2, -⟩ := hRd t (by omega) (by omega)
+    have hkl : k < x0.trailL.length := by omega
+    rw [hlit, hget k hkl] at k2
+    have hkr : x0.trailL[k]? = some x0.trailL[k] := List.getElem?_eq_getElem hkl
     have hlitT : x0.trailL[t]? = some x0.trailL[t] := List.getElem?_eq_getElem htl
+    rw [backboneAnalyzeLoop]
+    simp only [Nat.add_sub_cancel, hlit, k2]
     by_cases ha : x.isAnalyzed (IDX x0.trailL[t]) = true
-    · rw [ite_eq_right (by simp [ha])]
+    · rw [dite_eq_right (by simp [ha])]
       have hrs : x.asg.aReason = x0.asg.aReason := by rw [hI.asg]
-      rw [hrs]
-      generalize hr : x0.asg.aReason.get! (IDX x0.trailL[t]).toNat = r
       have hR := hx0.rsn t _ hlitT
-      rw [hr] at hR
-      by_cases hu : (r == UNIT_REASON || r == DECISION_REASON) = true
-      · rw [ite_eq_left hu]; left; rfl
-      rw [ite_eq_right hu]
-      simp only [Bool.or_eq_true, beq_iff_eq, not_or] at hu
-      rcases hR with e | ⟨e, _⟩ | ⟨_, _, hbw, k, hk, hkr⟩
-      · exact absurd e hu.2
-      · exact absurd e hu.1
-      have hkl : k < x0.trailL.length := by have := (List.getElem?_eq_some_iff.mp hkr).1; exact this
-      have hrT : r ∈ x0.trailL.take t := List.mem_of_getElem? (by rw [List.getElem?_take_of_lt hk]; exact hkr)
-      have hrT' : r ∈ x0.trailL := List.mem_of_mem_take hrT
+      rw [← hrs, k2] at hR
+      have hrT : x0.trailL[k] ∈ x0.trailL.take t :=
+        List.mem_of_getElem? (by rw [List.getElem?_take_of_lt k1]; exact hkr)
+      have hrT' : x0.trailL[k] ∈ x0.trailL := List.mem_of_mem_take hrT
+      have hvb := hS.inv.ws.varsBound
+      have hrv := validLit_lt (hx0.valid _ hrT')
+      rcases hR with e | ⟨e, _⟩ | ⟨_, _, hbw, -⟩
+      · rw [e] at hrv; simp [DECISION_REASON] at hrv; omega
+      · rw [e] at hrv; simp [UNIT_REASON] at hrv; omega
       have hlne : ∀ y ∈ x0.trailL.take t, y ≠ x0.trailL[t] := fun y hy e => not_mem_take_self hnd htl (e ▸ hy)
       -- the resolution with the binary reason clause `[NOT r, lit]`
-      have hcl : Implied Φ [NOT r, x0.trailL[t]] := hS.inv.db _ (Or.inr ⟨_, _, hbw, rfl⟩)
+      have hcl : Implied Φ [NOT x0.trailL[k], x0.trailL[t]] := hS.inv.db _ (Or.inr ⟨_, _, hbw, rfl⟩)
       -- the analyzed literals below `t` are all the same one
       obtain ⟨u, w, huw⟩ := hI.two
       have hlitA : x0.trailL[t] ∈ x0.trailL.take (t + 1) := (mem_take_succ htl).mpr (Or.inr rfl)
@@ -639,7 +641,7 @@ theorem bbAnalyzeLoop_spec (hS : SearchInv Φ S) {x0 : Solver} (hx0 : BBI Φ S x
       obtain ⟨o, ho⟩ := hone
       -- a model of `Φ` makes some frontier literal below `t` or `NOT r` true
       have hres : ∀ β, Φ β → (∃ y ∈ x0.trailL.take t, x.isAnalyzed (IDX y) = true ∧ litVal β (NOT y) = true) ∨
-          litVal β (NOT r) = true := by
+          litVal β (NOT x0.trailL[k]) = true := by
         intro β hβ
         obtain ⟨z, ⟨y, hy, hya, rfl⟩, hz⟩ := hI.front β hβ
         rcases (mem_take_succ htl).mp hy with hy' | rfl
@@ -649,12 +651,11 @@ theorem bbAnalyzeLoop_spec (hS : SearchInv Φ S) {x0 : Solver} (hx0 : BBI Φ S x
           rcases hq with rfl | rfl
           · exact Or.inr hqv
           · rw [litVal_NOT, hqv] at hz; simp at hz
-      have hvs : (IDX r).toNat < x.asg.aBits.size := by
-        rw [hI.bsize, hx0.bsize]; have := hS.inv.rsizes.2.1; have := hx0.valid r hrT'; unfold ValidLit at this; omega
-      by_cases hra : x.isAnalyzed (IDX r) = true
-      · rw [ite_eq_right (by simp [hra])]
-        right
-        have hro : r = o := ho r hrT hra
+      have hvs : (IDX x0.trailL[k]).toNat < x.asg.aBits.size := by
+        rw [hI.bsize, hx0.bsize]; have := hS.inv.rsizes.2.1; have := hx0.valid _ hrT'; unfold ValidLit at this; omega
+      by_cases hra : x.isAnalyzed (IDX x0.trailL[k]) = true
+      · rw [dite_eq_right (by simp [hra])]
+        have hro : x0.trailL[k] = o := ho _ hrT hra
         obtain ⟨a1, a2, a3, _⟩ := resetOnlyAnalyzed_spec x hI.listed
         obtain ⟨f1, f2, f3, f4⟩ := clearBitsUp_frame x.analyzed ABits.analyzed x.analyzed.size x 0
         have eS : stripBB x.resetOnlyAnalyzedLiterals = stripBB x := f1
@@ -664,7 +665,8 @@ theorem bbAnalyzeLoop_spec (hS : SearchInv Φ S) {x0 : Solver} (hx0 : BBI Φ S x
           conv => lhs; rw [hI.asg]
           rfl
         refine ⟨⟨eS.trans (hI.strip.trans hx0.strip), fun j => ?_, ?_, ?_, ?_, ?_, fun i => ?_, fun i c hc => ?_,
-          ?_, ?_, ?_, ?_, ?_, ?_, fun i y hy => ?_, ?_, ?_, ?_, resetOnlyAnalyzed_size x⟩, by rw [eA], by rw [a1.propagate, hI.propagate], ?_, hrT'⟩
+          ?_, ?_, ?_, ?_, ?_, ?_, fun i y hy => ?_, ?_, ?_, ?_, resetOnlyAnalyzed_size x⟩, by rw [eA],
+          by rw [a1.propagate, hI.propagate], ?_, ⟨k, k0, hkr⟩⟩
         all_goals first
           | (have eT : x.resetOnlyAnalyzedLiterals.trailL = x0.trailL := by unfold trailL; rw [eA]
              first
@@ -699,26 +701,32 @@ theorem bbAnalyzeLoop_spec (hS : SearchInv Φ S) {x0 : Solver} (hx0 : BBI Φ S x
           rcases hres β hβ with ⟨y, hy, hya, hv⟩ | hv
           · rw [ho y hy hya, ← hro] at hv; exact ⟨_, List.mem_singleton_self _, hv⟩
           · exact ⟨_, List.mem_singleton_self _, hv⟩
-      · rw [ite_eq_left (by simpa using hra)]
-        have hpa : ∀ i : UInt32, (x.pushAnalyzed (IDX r)).isAnalyzed i = (IDX r = i ∨ x.isAnalyzed i = true) := by
+      · rw [dite_eq_left (by simpa using hra)]
+        have hpa : ∀ i : UInt32, (x.pushAnalyzed (IDX x0.trailL[k])).isAnalyzed i =
+            (IDX x0.trailL[k] = i ∨ x.isAnalyzed i = true) := by
           intro i
-          have := pushAnalyzed_abit x (IDX r) i hvs ABits.analyzed (Or.inl rfl)
+          have := pushAnalyzed_abit x (IDX x0.trailL[k]) i hvs ABits.analyzed (Or.inl rfl)
           unfold isAnalyzed; rw [this]
-          by_cases e : IDX r = i
+          by_cases e : IDX x0.trailL[k] = i
           · simp [e]
           · simp [e]
-        refine ih (x.pushAnalyzed (IDX r)) ⟨(stripBB_pushAnalyzed x _).trans hI.strip, ?_, hI.flags, hI.propagate,
-          ?_, fun i => ?_, fun i c hc hca => ?_, pushAnalyzed_listed x _ hvs hI.listed, by omega, ⟨o, r, fun y hy hya => ?_⟩,
-          fun β hβ => ?_⟩
-        · have e0 : (x.pushAnalyzed (IDX r)).asg = { x.asg with aBits := (x.pushAnalyzed (IDX r)).asg.aBits } := rfl
+        have hd' : BBAnaD (x.pushAnalyzed (IDX x0.trailL[k])) t d := by
+          have := hd.push (by simp only [Nat.add_sub_cancel, hlit, k2]; simpa using hra)
+          simp only [Nat.add_sub_cancel, hlit, k2] at this
+          exact this
+        refine ih (x.pushAnalyzed (IDX x0.trailL[k])) _ ⟨(stripBB_pushAnalyzed x _).trans hI.strip, ?_, hI.flags,
+          hI.propagate, ?_, fun i => ?_, fun i c hc hca => ?_, pushAnalyzed_listed x _ hvs hI.listed, by omega,
+          ⟨o, x0.trailL[k], fun y hy hya => ?_⟩, fun β hβ => ?_⟩ hd'
+        · have e0 : (x.pushAnalyzed (IDX x0.trailL[k])).asg =
+              { x.asg with aBits := (x.pushAnalyzed (IDX x0.trailL[k])).asg.aBits } := rfl
           rw [e0]
           conv => lhs; rw [hI.asg]
         · show (x.asg.aBits.set! _ _).size = _; rw [ByteArray.size_set!']; exact hI.bsize
         · rw [← hI.bbin i]
-          show (x.setABit (IDX r) ABits.analyzed true).abit i ABits.binary = _
-          rw [abit_setABit x (IDX r) i _ _ true hvs (Or.inr ⟨by decide, by decide⟩)]
+          show (x.setABit (IDX x0.trailL[k]) ABits.analyzed true).abit i ABits.binary = _
+          rw [abit_setABit x (IDX x0.trailL[k]) i _ _ true hvs (Or.inr ⟨by decide, by decide⟩)]
           rw [ite_eq_right (fun h => absurd h.2 (by decide))]
-        · rw [pushAnalyzed_abit x (IDX r) i hvs c hc]
+        · rw [pushAnalyzed_abit x (IDX x0.trailL[k]) i hvs c hc]
           simp only [hca, and_false, ite_false]
           exact hI.others i c hc hca
         · rw [hpa] at hya
@@ -728,9 +736,13 @@ theorem bbAnalyzeLoop_spec (hS : SearchInv Φ S) {x0 : Solver} (hx0 : BBI Φ S x
           · left; exact ho y hy e
         · rcases hres β hβ with ⟨y, hy, hya, hv⟩ | hv
           · exact ⟨_, ⟨y, hy, by rw [hpa]; exact Or.inr hya, rfl⟩, hv⟩
-          · exact ⟨_, ⟨r, hrT, by rw [hpa]; exact Or.inl rfl, rfl⟩, hv⟩
-    · rw [ite_eq_left (by simpa using ha)]
-      refine ih x ⟨hI.strip, hI.asg, hI.flags, hI.propagate, hI.bsize, hI.bbin, hI.others, hI.listed, by omega, ?_, ?_⟩
+          · exact ⟨_, ⟨x0.trailL[k], hrT, by rw [hpa]; exact Or.inl rfl, rfl⟩, hv⟩
+    · rw [dite_eq_left (by simpa using ha)]
+      have hd' : BBAnaD x t d := by
+        have := hd.skip (by rw [Nat.add_sub_cancel, hlit]; simpa using ha)
+        simpa using this
+      refine ih x _ ⟨hI.strip, hI.asg, hI.flags, hI.propagate, hI.bsize, hI.bbin, hI.others, hI.listed, by omega,
+        ?_, ?_⟩ hd'
       · obtain ⟨u, w, huw⟩ := hI.two
         exact ⟨u, w, fun y hy hya => huw y ((mem_take_succ htl).mpr (Or.inl hy)) hya⟩
       · intro β hβ
@@ -739,94 +751,90 @@ theorem bbAnalyzeLoop_spec (hS : SearchInv Φ S) {x0 : Solver} (hx0 : BBI Φ S x
         · exact ⟨_, ⟨y, hy, hya, rfl⟩, hz⟩
         · exact absurd hya ha
 
-/-- `backbone_analyze`: the UIP of a backbone conflict has an implied negation. -/
-theorem bbAnalyze_spec (hS : SearchInv Φ S) (hl0 : S.level = 0) {x : Solver} (hx : BBI Φ S x) (hcf : BBConf S x) :
-    x.backboneAnalyze.1.notPorted = true ∨
-    (BBI Φ S x.backboneAnalyze.1 ∧ x.backboneAnalyze.1.asg.trail = x.asg.trail ∧
-      x.backboneAnalyze.1.propagate = x.propagate ∧
-      Implied Φ [NOT x.backboneAnalyze.2] ∧ x.backboneAnalyze.2 ∈ x.trailL) := by
+/-- `backbone_analyze` with its certificate from position `d` on. -/
+theorem bbAnalyze_spec (hS : SearchInv Φ S) (hl0 : S.level = 0) {x : Solver} (hx : BBI Φ S x) (hcf : BBConf S x)
+    (ha : BBAnaStart x) {d : Nat}
+    (hd : BBAnaD ((x.pushAnalyzed (IDX x.conflictLit0)).pushAnalyzed (IDX x.conflictLit1)) x.asg.trail.size d) :
+    BBI Φ S (x.backboneAnalyze ha).1 ∧ (x.backboneAnalyze ha).1.asg.trail = x.asg.trail ∧
+      (x.backboneAnalyze ha).1.propagate = x.propagate ∧
+      Implied Φ [NOT (x.backboneAnalyze ha).2] ∧ ∃ k, d ≤ k ∧ x.trailL[k]? = some (x.backboneAnalyze ha).2 := by
   have hc := hS.inv.core
-  have heq : x.backboneAnalyze = ((x.pushAnalyzed (IDX x.conflictLit0)).pushAnalyzed (IDX x.conflictLit1)).backboneAnalyzeLoop
-      ((x.pushAnalyzed (IDX x.conflictLit0)).pushAnalyzed (IDX x.conflictLit1)).asg.trail.size := rfl
+  have hI : AnaI Φ S x ((x.pushAnalyzed (IDX x.conflictLit0)).pushAnalyzed (IDX x.conflictLit1)) x.asg.trail.size := by
+    obtain ⟨h0, hbw, hf1⟩ := hcf
+    generalize hc0 : x.conflictLit0 = c0 at h0 hbw ⊢
+    generalize hc1 : x.conflictLit1 = c1 at hbw hf1 ⊢
+    obtain ⟨_, hv0, hv1, _⟩ := hS.inv.ws.bin _ _ hbw
+    have hbs : ∀ l : Lit, S.ValidLit l → (IDX l).toNat < x.asg.aBits.size := fun l hl => by
+      rw [hx.bsize]; have := hS.inv.rsizes.2.1; unfold ValidLit at hl; omega
+    generalize hx1 : x.pushAnalyzed (IDX c0) = x1
+    generalize hx2 : x1.pushAnalyzed (IDX c1) = x2
+    have hb1 : (IDX c1).toNat < x1.asg.aBits.size := by
+      rw [← hx1]; show (IDX c1).toNat < (x.asg.aBits.set! _ _).size; rw [ByteArray.size_set!']; exact hbs c1 hv1
+    have hA2 : ∀ i : UInt32, x2.isAnalyzed i = (IDX c1 = i ∨ IDX c0 = i) := by
+      intro i
+      have e2 := pushAnalyzed_abit x1 (IDX c1) i hb1 ABits.analyzed (Or.inl rfl)
+      have e1 := pushAnalyzed_abit x (IDX c0) i (hbs c0 hv0) ABits.analyzed (Or.inl rfl)
+      unfold isAnalyzed; rw [← hx2, e2, ← hx1, e1]
+      have : x.abit i ABits.analyzed = false := hx.bclean i _ anaBit_analyzed
+      rw [this]
+      by_cases a : IDX c1 = i <;> by_cases b : IDX c0 = i <;> simp [a, b]
+    · refine ⟨by rw [← hx2, ← hx1]; rfl, by rw [← hx2, ← hx1]; rfl, by rw [← hx2, ← hx1]; rfl, by rw [← hx2, ← hx1]; rfl,
+        ?_, fun i => ?_, fun i cc hcc hca => ?_, ?_, by unfold trailL; simp, ⟨NOT c0, NOT c1, ?_⟩, ?_⟩
+      · rw [← hx2]; show (x1.asg.aBits.set! _ _).size = _; rw [ByteArray.size_set!', ← hx1]
+        show (x.asg.aBits.set! _ _).size = _; rw [ByteArray.size_set!']
+      · rw [← hx2]
+        show (x1.setABit (IDX c1) ABits.analyzed true).abit i ABits.binary = _
+        rw [abit_setABit x1 (IDX c1) i _ _ true hb1 (Or.inr ⟨by decide, by decide⟩),
+          ite_eq_right (fun h => absurd h.2 (by decide)), ← hx1]
+        show (x.setABit (IDX c0) ABits.analyzed true).abit i ABits.binary = _
+        rw [abit_setABit x (IDX c0) i _ _ true (hbs c0 hv0) (Or.inr ⟨by decide, by decide⟩),
+          ite_eq_right (fun h => absurd h.2 (by decide))]
+      · rw [← hx2, pushAnalyzed_abit x1 (IDX c1) i hb1 cc hcc]
+        simp only [hca, and_false, ite_false]
+        rw [← hx1, pushAnalyzed_abit x (IDX c0) i (hbs c0 hv0) cc hcc]
+        simp only [hca, and_false, ite_false]
+        exact hx.bclean i cc hcc
+      · rw [← hx2]
+        refine pushAnalyzed_listed x1 _ hb1 ?_
+        rw [← hx1]
+        refine pushAnalyzed_listed x _ (hbs c0 hv0) ?_
+        intro cc hcc i hi; rw [hx.bclean i cc hcc] at hi; simp at hi
+      · intro y hy hya
+        have hyT : y ∈ x.trailL := by unfold trailL; exact List.mem_of_mem_take hy
+        rw [hA2] at hya
+        rcases hya with e | e
+        · right
+          rcases (IDX_eq_iff y c1).mp e.symm with rfl | rfl
+          · exfalso
+            have ht := (hx.isTrue hc y).mpr (Or.inl hyT)
+            unfold IsTrue at ht; unfold IsFalse at hf1; rw [ht] at hf1; simp [VAL_TRUE, VAL_FALSE] at hf1
+          · rfl
+        · left
+          rcases (IDX_eq_iff y c0).mp e.symm with rfl | rfl
+          · exfalso; exact NOT_ne' y (nodup_map_eq hx.nodup h0 hyT (by rw [IDX_NOT]))
+          · rfl
+      · intro β hβ
+        have hTk : x.trailL.take x.asg.trail.size = x.trailL := List.take_of_length_le (by unfold trailL; simp)
+        rw [hTk]
+        obtain ⟨q, hq, hqv⟩ := hS.inv.db [c0, c1] (Or.inr ⟨_, _, hbw, rfl⟩) β hβ
+        simp only [List.mem_cons, List.not_mem_nil, or_false] at hq
+        rcases hq with rfl | rfl
+        · exact ⟨q, ⟨NOT q, h0, by rw [hA2, IDX_NOT]; exact Or.inr rfl, by rw [NOT_NOT]⟩, hqv⟩
+        · by_cases hn : NOT q ∈ x.trailL
+          · exact ⟨q, ⟨NOT q, hn, by rw [hA2, IDX_NOT]; exact Or.inl rfl, by rw [NOT_NOT]⟩, hqv⟩
+          · exfalso
+            rcases (hx.isFalse hc q).mp hf1 with h | h
+            · exact hn h
+            · have ht : S.IsTrue (NOT q) := (hc.valCons (NOT q)).1.mpr (by rw [NOT_NOT]; exact h)
+              have hl : S.lvl (NOT q) = 0 := by have := hS.inv.levelOK.trueLe _ ht; rw [hl0] at this; simpa using this
+              obtain ⟨z, hz, hzv⟩ := hS.inv.roots _ ht hl β hβ
+              simp only [List.mem_singleton] at hz
+              rw [hz, litVal_NOT, hqv] at hzv; simp at hzv
+  have heq : x.backboneAnalyze ha =
+      ((x.pushAnalyzed (IDX x.conflictLit0)).pushAnalyzed (IDX x.conflictLit1)).backboneAnalyzeLoop
+        x.asg.trail.size ha := rfl
   rw [heq]
-  obtain ⟨h0, hbw, hf1⟩ := hcf
-  generalize hc0 : x.conflictLit0 = c0 at h0 hbw ⊢
-  generalize hc1 : x.conflictLit1 = c1 at hbw hf1 ⊢
-  obtain ⟨_, hv0, hv1, _⟩ := hS.inv.ws.bin _ _ hbw
-  have hbs : ∀ l : Lit, S.ValidLit l → (IDX l).toNat < x.asg.aBits.size := fun l hl => by
-    rw [hx.bsize]; have := hS.inv.rsizes.2.1; unfold ValidLit at hl; omega
-  generalize hx1 : x.pushAnalyzed (IDX c0) = x1
-  generalize hx2 : x1.pushAnalyzed (IDX c1) = x2
-  have hb1 : (IDX c1).toNat < x1.asg.aBits.size := by
-    rw [← hx1]; show (IDX c1).toNat < (x.asg.aBits.set! _ _).size; rw [ByteArray.size_set!']; exact hbs c1 hv1
-  have hA2 : ∀ i : UInt32, x2.isAnalyzed i = (IDX c1 = i ∨ IDX c0 = i) := by
-    intro i
-    have e2 := pushAnalyzed_abit x1 (IDX c1) i hb1 ABits.analyzed (Or.inl rfl)
-    have e1 := pushAnalyzed_abit x (IDX c0) i (hbs c0 hv0) ABits.analyzed (Or.inl rfl)
-    unfold isAnalyzed; rw [← hx2, e2, ← hx1, e1]
-    have : x.abit i ABits.analyzed = false := hx.bclean i _ anaBit_analyzed
-    rw [this]
-    by_cases a : IDX c1 = i <;> by_cases b : IDX c0 = i <;> simp [a, b]
-  have hI : AnaI Φ S x x2 x2.asg.trail.size := by
-    have eT2 : x2.asg.trail = x.asg.trail := by rw [← hx2, ← hx1]; rfl
-    refine ⟨by rw [← hx2, ← hx1]; rfl, by rw [← hx2, ← hx1]; rfl, by rw [← hx2, ← hx1]; rfl, by rw [← hx2, ← hx1]; rfl,
-      ?_, fun i => ?_, fun i cc hcc hca => ?_, ?_, by rw [eT2]; unfold trailL; simp, ⟨NOT c0, NOT c1, ?_⟩, ?_⟩
-    · rw [← hx2]; show (x1.asg.aBits.set! _ _).size = _; rw [ByteArray.size_set!', ← hx1]
-      show (x.asg.aBits.set! _ _).size = _; rw [ByteArray.size_set!']
-    · rw [← hx2]
-      show (x1.setABit (IDX c1) ABits.analyzed true).abit i ABits.binary = _
-      rw [abit_setABit x1 (IDX c1) i _ _ true hb1 (Or.inr ⟨by decide, by decide⟩),
-        ite_eq_right (fun h => absurd h.2 (by decide)), ← hx1]
-      show (x.setABit (IDX c0) ABits.analyzed true).abit i ABits.binary = _
-      rw [abit_setABit x (IDX c0) i _ _ true (hbs c0 hv0) (Or.inr ⟨by decide, by decide⟩),
-        ite_eq_right (fun h => absurd h.2 (by decide))]
-    · rw [← hx2, pushAnalyzed_abit x1 (IDX c1) i hb1 cc hcc]
-      simp only [hca, and_false, ite_false]
-      rw [← hx1, pushAnalyzed_abit x (IDX c0) i (hbs c0 hv0) cc hcc]
-      simp only [hca, and_false, ite_false]
-      exact hx.bclean i cc hcc
-    · rw [← hx2]
-      refine pushAnalyzed_listed x1 _ hb1 ?_
-      rw [← hx1]
-      refine pushAnalyzed_listed x _ (hbs c0 hv0) ?_
-      intro cc hcc i hi; rw [hx.bclean i cc hcc] at hi; simp at hi
-    · intro y hy hya
-      rw [eT2] at hy
-      have hyT : y ∈ x.trailL := by unfold trailL; exact List.mem_of_mem_take hy
-      rw [hA2] at hya
-      rcases hya with e | e
-      · right
-        rcases (IDX_eq_iff y c1).mp e.symm with rfl | rfl
-        · exfalso
-          have ht := (hx.isTrue hc y).mpr (Or.inl hyT)
-          unfold IsTrue at ht; unfold IsFalse at hf1; rw [ht] at hf1; simp [VAL_TRUE, VAL_FALSE] at hf1
-        · rfl
-      · left
-        rcases (IDX_eq_iff y c0).mp e.symm with rfl | rfl
-        · exfalso; exact NOT_ne' y (nodup_map_eq hx.nodup h0 hyT (by rw [IDX_NOT]))
-        · rfl
-    · intro β hβ
-      rw [eT2]
-      have hTk : x.trailL.take x.asg.trail.size = x.trailL := List.take_of_length_le (by unfold trailL; simp)
-      rw [hTk]
-      obtain ⟨q, hq, hqv⟩ := hS.inv.db [c0, c1] (Or.inr ⟨_, _, hbw, rfl⟩) β hβ
-      simp only [List.mem_cons, List.not_mem_nil, or_false] at hq
-      rcases hq with rfl | rfl
-      · exact ⟨q, ⟨NOT q, h0, by rw [hA2, IDX_NOT]; exact Or.inr rfl, by rw [NOT_NOT]⟩, hqv⟩
-      · by_cases hn : NOT q ∈ x.trailL
-        · exact ⟨q, ⟨NOT q, hn, by rw [hA2, IDX_NOT]; exact Or.inl rfl, by rw [NOT_NOT]⟩, hqv⟩
-        · exfalso
-          rcases (hx.isFalse hc q).mp hf1 with h | h
-          · exact hn h
-          · have ht : S.IsTrue (NOT q) := (hc.valCons (NOT q)).1.mpr (by rw [NOT_NOT]; exact h)
-            have hl : S.lvl (NOT q) = 0 := by have := hS.inv.levelOK.trueLe _ ht; rw [hl0] at this; simpa using this
-            obtain ⟨z, hz, hzv⟩ := hS.inv.roots _ ht hl β hβ
-            simp only [List.mem_singleton] at hz
-            rw [hz, litVal_NOT, hqv] at hzv; simp at hzv
-  rw [show x2.asg.trail.size = x2.asg.trail.size from rfl]
-  rcases bbAnalyzeLoop_spec hS hx _ x2 hI with h | ⟨g1, g2, g3, g4, g5⟩
-  · exact Or.inl h
-  · exact Or.inr ⟨g1, g2, g3, g4, g5⟩
+  exact bbAnalyzeLoop_spec hS hx _ _ ha hI hd
 
 /-! ### Backtracking the temporary assignments -/
 

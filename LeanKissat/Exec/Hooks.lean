@@ -635,7 +635,8 @@ theorem probeHooksG' : ProbeHooksG J0C JI KbI KtI KStI where
   sweep := probeHooks.sweep
   factor := probeHooks.factor
   hbb := bbHooks
-  bb := probe_bb
+  bbS := probe_bbS
+  bbT t ht := probe_bbT t ht _
   bbKeep := probe_bbKeep
   htr := trHooks
   tr := probe_tr
@@ -663,7 +664,8 @@ theorem probeHooksC : ProbeHooks J0C JI KbI KtI KStI KsC KrC KeC KvC KlC KcC whe
   sweep := probeHooks.sweep
   factor := probeHooks.factor
   hbb := bbHooksC
-  bb := probe_bb
+  bbS t ht := probe_bbSC substHooksC t ht _
+  bbT t ht := probe_bbTC substHooksC t ht _ _
   bbKeep := probe_bbKeepC
   htr := trHooksC
   tr := probe_tr

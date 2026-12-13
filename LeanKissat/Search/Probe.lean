@@ -277,23 +277,6 @@ def backboneBacktrack (s : Solver) (saved : Nat) (level : UInt32) : Solver :=
 theorem backboneBacktrack_frame (s : Solver) (saved : Nat) (level : UInt32) :
     WFrame s (s.backboneBacktrack saved level) := ⟨rfl, rfl, unassignFrom_size _ _ _⟩
 
-/-- The trail walk of `backbone_analyze` (backbone.c) from trail position `t` down. C asserts
-  that the walk stays inside the trail and that the analyzed literals have binary reasons
-  (checked). -/
-def backboneAnalyzeLoop (s : Solver) : Nat → Solver × Lit
-  | 0 => ({ s with notPorted := true }, INVALID_LIT)
-  | t + 1 =>
-    let lit := s.asg.trail.get! t
-    let idx := IDX lit
-    if !s.isAnalyzed idx then backboneAnalyzeLoop s t
-    else
-      let reason := s.asg.aReason.get! idx.toNat
-      if reason == UNIT_REASON || reason == DECISION_REASON then ({ s with notPorted := true }, INVALID_LIT)
-      else
-        let ridx := IDX reason
-        if !s.isAnalyzed ridx then backboneAnalyzeLoop (s.pushAnalyzed ridx) t
-        else (s.resetOnlyAnalyzedLiterals, reason)
-
 theorem clearBitsUp_wframe (v : U32Vec) (b : UInt8) (n : Nat) : ∀ (x : Solver) (k : Nat),
     WFrame x (x.clearBitsUp v b k n) := by
   intro x k
@@ -301,28 +284,120 @@ theorem clearBitsUp_wframe (v : U32Vec) (b : UInt8) (n : Nat) : ∀ (x : Solver)
   | case1 x k hk ih => rw [clearBitsUp, dite_eq_left hk]; exact WFrame.trans ⟨rfl, rfl, rfl⟩ ih
   | case2 x k hk => rw [clearBitsUp, dite_eq_right hk]; exact WFrame.refl x
 
-theorem backboneAnalyzeLoop_frame : ∀ (t : Nat) (x : Solver), WFrame x (x.backboneAnalyzeLoop t).1
-  | 0, _ => ⟨rfl, rfl, rfl⟩
-  | t + 1, x => by
-    rw [backboneAnalyzeLoop]
-    dsimp only
-    split
-    · exact backboneAnalyzeLoop_frame t x
-    split
-    · exact ⟨rfl, rfl, rfl⟩
-    split
-    · exact WFrame.trans ⟨rfl, rfl, rfl⟩ (backboneAnalyzeLoop_frame t _)
-    · exact (clearBitsUp_wframe _ _ _ x 0).trans ⟨rfl, rfl, rfl⟩
+theorem isAnalyzed_push_self (s : Solver) (i : UInt32) (h : i.toNat < s.asg.aBits.size) :
+    (s.pushAnalyzed i).isAnalyzed i = true := by
+  show ((s.asg.aBits.set! i.toNat (s.asg.aBits.get! i.toNat ||| ABits.analyzed)).get! i.toNat &&& ABits.analyzed
+    != 0) = true
+  rw [ByteArray.get!_set!, ite_eq_left (show i.toNat = i.toNat ∧ i.toNat < s.asg.aBits.size from ⟨rfl, h⟩)]
+  generalize s.asg.aBits.get! i.toNat = w
+  simp only [ABits.analyzed]; bv_k
+
+theorem isAnalyzed_push_mono (s : Solver) (i j : UInt32) (h : s.isAnalyzed j = true) :
+    (s.pushAnalyzed i).isAnalyzed j = true := by
+  revert h
+  show (s.asg.aBits.get! j.toNat &&& ABits.analyzed != 0) = true →
+    ((s.asg.aBits.set! i.toNat (s.asg.aBits.get! i.toNat ||| ABits.analyzed)).get! j.toNat &&& ABits.analyzed
+      != 0) = true
+  rw [ByteArray.get!_set!]
+  split
+  · rename_i e
+    rw [e.1]
+    generalize s.asg.aBits.get! j.toNat = w
+    simp only [ABits.analyzed]; intro _; bv_k
+  · exact id
+
+/-- The certificate of the trail walk of `backbone_analyze` (erased): two analyzed literals at
+  positions `d ≤ j1 < j2 < t`, and every literal after `d` below `t` has an earlier reason from `d`
+  on. -/
+def BBAnaD (s : Solver) (t d : Nat) : Prop :=
+  (∃ j1 j2, d ≤ j1 ∧ j1 < j2 ∧ j2 < t ∧ s.isAnalyzed (IDX (s.asg.trail.get! j1)) = true ∧
+    s.isAnalyzed (IDX (s.asg.trail.get! j2)) = true) ∧
+  ∀ j, d < j → j < t → ∃ k, d ≤ k ∧ k < j ∧
+    s.asg.aReason.get! (IDX (s.asg.trail.get! j)).toNat = s.asg.trail.get! k ∧
+    (IDX (s.asg.trail.get! k)).toNat < s.asg.aBits.size
+
+def BBAnaAt (s : Solver) (t : Nat) : Prop := ∃ d, BBAnaD s t d
+
+theorem BBAnaD.pos {s : Solver} {t d : Nat} (h : BBAnaD s t d) : 0 < t := by
+  obtain ⟨⟨_, _, _, _, h2, _⟩, _⟩ := h; omega
+
+theorem BBAnaD.skip {s : Solver} {t d : Nat} (h : BBAnaD s t d)
+    (ha : s.isAnalyzed (IDX (s.asg.trail.get! (t - 1))) = false) : BBAnaD s (t - 1) d := by
+  obtain ⟨⟨j1, j2, h0, h1, h2, a1, a2⟩, hr⟩ := h
+  have : j2 ≠ t - 1 := fun e => by rw [e, ha] at a2; exact Bool.false_ne_true a2
+  exact ⟨⟨j1, j2, h0, h1, by omega, a1, a2⟩, fun j hj1 hj2 => hr j hj1 (by omega)⟩
+
+theorem BBAnaD.push {s : Solver} {t d : Nat} (h : BBAnaD s t d)
+    (hr : s.isAnalyzed (IDX (s.asg.aReason.get! (IDX (s.asg.trail.get! (t - 1))).toNat)) = false) :
+    BBAnaD (s.pushAnalyzed (IDX (s.asg.aReason.get! (IDX (s.asg.trail.get! (t - 1))).toNat))) (t - 1) d := by
+  obtain ⟨⟨j1, j2, h0, h1, h2, a1, a2⟩, hR⟩ := h
+  have hd : d < t - 1 := by omega
+  obtain ⟨k, k0, k1, k2, k3⟩ := hR (t - 1) hd (by omega)
+  rw [k2] at hr ⊢
+  have hk : (s.pushAnalyzed (IDX (s.asg.trail.get! k))).isAnalyzed (IDX (s.asg.trail.get! k)) = true :=
+    isAnalyzed_push_self s _ k3
+  have m1 := isAnalyzed_push_mono s (IDX (s.asg.trail.get! k)) _ a1
+  have m2 := isAnalyzed_push_mono s (IDX (s.asg.trail.get! k)) _ a2
+  have hkj : k ≠ j1 := fun e => by rw [e, a1] at hr; exact Bool.false_ne_true hr.symm
+  refine ⟨?_, fun j hj1 hj2 => ?_⟩
+  · by_cases hj : j2 < t - 1
+    · exact ⟨j1, j2, h0, h1, hj, m1, m2⟩
+    · rcases Nat.lt_or_gt_of_ne hkj with e | e
+      · exact ⟨k, j1, k0, e, by omega, hk, m1⟩
+      · exact ⟨j1, k, h0, e, k1, m1, hk⟩
+  · obtain ⟨k', k0', k1', k2', k3'⟩ := hR j hj1 (by omega)
+    exact ⟨k', k0', k1', k2', by simp only [pushAnalyzed, setABit, ByteArray.size_set!']; exact k3'⟩
+
+theorem BBAnaAt.pos {s : Solver} {t : Nat} (h : BBAnaAt s t) : 0 < t := by
+  obtain ⟨d, h⟩ := h; exact h.pos
+
+/-- The trail walk of `backbone_analyze` (backbone.c) from trail position `t` down. The certificate
+  (`BBAnaAt`, kept by the walk) has two analyzed literals below `t` from some position `d` on whose
+  later literals have earlier reasons from `d` on: the walk stays inside the trail and the analyzed
+  literals have binary reasons (C asserts both). -/
+def backboneAnalyzeLoop (s : Solver) (t : Nat) (h : BBAnaAt s t) : Solver × Lit :=
+  let lit := s.asg.trail.get! (t - 1)
+  let idx := IDX lit
+  if ha : !s.isAnalyzed idx then
+    backboneAnalyzeLoop s (t - 1) (by obtain ⟨d, h⟩ := h; exact ⟨d, h.skip (by simpa using ha)⟩)
+  else
+    let reason := s.asg.aReason.get! idx.toNat
+    let ridx := IDX reason
+    if hr : !s.isAnalyzed ridx then
+      backboneAnalyzeLoop (s.pushAnalyzed ridx) (t - 1)
+        (by obtain ⟨d, h⟩ := h; exact ⟨d, h.push (by simpa using hr)⟩)
+    else (s.resetOnlyAnalyzedLiterals, reason)
+termination_by t
+decreasing_by all_goals (have := h.pos; omega)
+
+theorem backboneAnalyzeLoop_frame (t : Nat) (x : Solver) (h : BBAnaAt x t) :
+    WFrame x (x.backboneAnalyzeLoop t h).1 := by
+  rw [backboneAnalyzeLoop]
+  dsimp only
+  split
+  · exact backboneAnalyzeLoop_frame (t - 1) x _
+  split
+  · exact WFrame.trans ⟨rfl, rfl, rfl⟩ (backboneAnalyzeLoop_frame (t - 1) _ _)
+  · exact (clearBitsUp_wframe _ _ _ x 0).trans ⟨rfl, rfl, rfl⟩
+termination_by t
+decreasing_by all_goals (have := h.pos; omega)
+
+/-- The certificate of `backbone_analyze` (erased): the walk of the trail after pushing the two
+  conflict variables. -/
+abbrev BBAnaStart (s : Solver) : Prop :=
+  let s := s.pushAnalyzed (IDX s.conflictLit0)
+  let s := s.pushAnalyzed (IDX s.conflictLit1)
+  BBAnaAt s s.asg.trail.size
 
 /-- Port of `backbone_analyze` (backbone.c): the conflict is the binary clause in
   `solver->conflict`. Returns the backbone UIP. -/
-def backboneAnalyze (s : Solver) : Solver × Lit :=
+def backboneAnalyze (s : Solver) (h : BBAnaStart s) : Solver × Lit :=
   let s := s.pushAnalyzed (IDX s.conflictLit0)
   let s := s.pushAnalyzed (IDX s.conflictLit1)
-  backboneAnalyzeLoop s s.asg.trail.size
+  backboneAnalyzeLoop s s.asg.trail.size h
 
-theorem backboneAnalyze_frame (s : Solver) : WFrame s s.backboneAnalyze.1 :=
-  WFrame.trans ⟨rfl, rfl, rfl⟩ (backboneAnalyzeLoop_frame _ _)
+theorem backboneAnalyze_frame (s : Solver) (h : BBAnaStart s) : WFrame s (s.backboneAnalyze h).1 :=
+  WFrame.trans ⟨rfl, rfl, rfl⟩ (backboneAnalyzeLoop_frame _ _ _)
 
 /-- The result of the candidate loop of one backbone round. -/
 structure BBRound where
@@ -334,50 +409,114 @@ structure BBRound where
   /-- the literal whose propagation failed after a failed probe, or `INVALID_LIT` -/
   inconsistent : Lit
 
+/-- A backbone decision of `compute_backbone` (backbone.c): a new decision level, the assignment of
+  the probe and its propagation. -/
+def bbDecide (s : Solver) (probe : Lit) (h : BinOK s) : Solver × Bool :=
+  let s1 := { s with level := s.level + 1 }
+  -- backbone_probes: METRIC
+  let s2 := s1.backboneAssign probe DECISION_REASON
+  s2.backbonePropagate (h.of_frame (WFrame.trans ⟨rfl, rfl, rfl⟩ (backboneAssign_frame s1 _ _)))
+
+theorem bbDecide_frame (s : Solver) (probe : Lit) (h : BinOK s) : WFrame s (bbDecide s probe h).1 := by
+  unfold bbDecide
+  exact (WFrame.trans ⟨rfl, rfl, rfl⟩ (backboneAssign_frame { s with level := s.level + 1 } probe DECISION_REASON)).trans
+    (backbonePropagate_frame _ _)
+
+theorem bbDecide_bin (s : Solver) (probe : Lit) (h : BinOK s) : BinOK (bbDecide s probe h).1 :=
+  h.of_frame (bbDecide_frame s probe h)
+
+/-- A failed backbone decision of `compute_backbone` (backbone.c): the analysis, the backtrack to
+  the trail position `saved` and decision level `level`, and the assignment of the negated UIP with
+  its propagation. Returns the forced literal. -/
+def bbForced (s : Solver) (saved : Nat) (level : UInt32) (h : BinOK s) (ha : BBAnaStart s) : Lit × Solver × Bool :=
+  -- backbone_units: STATISTIC
+  let a := s.backboneAnalyze ha
+  let notUip := NOT a.2
+  let s3 := a.1.backboneBacktrack saved level
+  let s4 := s3.backboneAssign notUip UNIT_REASON
+  (notUip, s4.backbonePropagate (h.of_frame ((backboneAnalyze_frame s ha).trans
+    ((backboneBacktrack_frame _ _ _).trans (backboneAssign_frame _ _ _)))))
+
+theorem bbForced_frame (s : Solver) (saved : Nat) (level : UInt32) (h : BinOK s) (ha : BBAnaStart s) :
+    WFrame s (bbForced s saved level h ha).2.1 := by
+  unfold bbForced
+  dsimp only
+  refine WFrame.trans ?_ (backbonePropagate_frame _ _)
+  refine (backboneAnalyze_frame s ha).trans ?_
+  exact (backboneBacktrack_frame _ saved level).trans (backboneAssign_frame _ _ _)
+
+theorem bbForced_bin (s : Solver) (saved : Nat) (level : UInt32) (h : BinOK s) (ha : BBAnaStart s) :
+    BinOK (bbForced s saved level h ha).2.1 :=
+  h.of_frame (bbForced_frame s saved level h ha)
+
+/-- The states reached by the candidate loop of a backbone round from `s` (proof only). -/
+inductive BBCReach (cands : Array Lit) : Solver → Solver → Prop
+  | refl (s : Solver) : BBCReach cands s s
+  | flag {s u : Solver} (c : Lit) (hc : c ∈ cands.toList) :
+      BBCReach cands (s.setVarFlag (IDX c) (backboneBit c) false) u → BBCReach cands s u
+  | ok {s u : Solver} (h : BinOK s) (c : Lit) (hc : c ∈ cands.toList) (hp : vPos (s.value c) = false)
+      (hn : vNeg (s.value c) = false) (hr : (bbDecide s c h).2 = false) :
+      BBCReach cands (bbDecide s c h).1 u → BBCReach cands s u
+  | fail {s u : Solver} (h : BinOK s) (c : Lit) (hc : c ∈ cands.toList) (hp : vPos (s.value c) = false)
+      (hn : vNeg (s.value c) = false) (hr : (bbDecide s c h).2 = true) (ha : BBAnaStart (bbDecide s c h).1)
+      (hf : (bbForced (bbDecide s c h).1 s.asg.trail.size s.level (bbDecide_bin s c h) ha).2.2 = false) :
+      BBCReach cands (bbForced (bbDecide s c h).1 s.asg.trail.size s.level (bbDecide_bin s c h) ha).2.1 u →
+      BBCReach cands s u
+
+/-- The certificate of the candidate loop of a backbone round (erased): every failed decision in a
+  reachable state has an analysis certificate. -/
+def BBCandPre (cands : Array Lit) (s : Solver) : Prop :=
+  ∀ u (h : BinOK u) (c : Lit), c ∈ cands.toList → BBCReach cands s u → vPos (u.value c) = false →
+    vNeg (u.value c) = false → (bbDecide u c h).2 = true → BBAnaStart (bbDecide u c h).1
+
+theorem BBCandPre.flag {cands : Array Lit} {s : Solver} (h : BBCandPre cands s) {c : Lit} (hc : c ∈ cands.toList) :
+    BBCandPre cands (s.setVarFlag (IDX c) (backboneBit c) false) :=
+  fun u hb c' hc' hR => h u hb c' hc' (.flag c hc hR)
+
+theorem BBCandPre.ok {cands : Array Lit} {s : Solver} (h : BBCandPre cands s) (hb : BinOK s) {c : Lit}
+    (hc : c ∈ cands.toList) (hp : vPos (s.value c) = false) (hn : vNeg (s.value c) = false)
+    (hr : (bbDecide s c hb).2 = false) : BBCandPre cands (bbDecide s c hb).1 :=
+  fun u hb' c' hc' hR => h u hb' c' hc' (.ok hb c hc hp hn hr hR)
+
+theorem BBCandPre.fail {cands : Array Lit} {s : Solver} (h : BBCandPre cands s) (hb : BinOK s) {c : Lit}
+    (hc : c ∈ cands.toList) (hp : vPos (s.value c) = false) (hn : vNeg (s.value c) = false)
+    (hr : (bbDecide s c hb).2 = true) (ha : BBAnaStart (bbDecide s c hb).1)
+    (hf : (bbForced (bbDecide s c hb).1 s.asg.trail.size s.level (bbDecide_bin s c hb) ha).2.2 = false) :
+    BBCandPre cands (bbForced (bbDecide s c hb).1 s.asg.trail.size s.level (bbDecide_bin s c hb) ha).2.1 :=
+  fun u hb' c' hc' hR => h u hb' c' hc' (.fail hb c hc hp hn hr ha hf hR)
+
 /-- The candidate loop of a backbone round (`compute_backbone`, backbone.c): `kept` are the
   candidates kept so far (`candidates[0..q)`), `i` is the read position `p`. -/
 def backboneCandLoop (cands : Array Lit) (ticksLimit : UInt64) (i : Nat) (kept : Array Lit)
-    (failed : Nat) (units : Array Lit) (s : Solver) (h : BinOK s) : BBRound :=
-  if hc : i < cands.size then
+    (failed : Nat) (units : Array Lit) (s : Solver) (h : BinOK s) (hc : BBCandPre cands s) : BBRound :=
+  if hi : i < cands.size then
     let probe := cands[i]
+    have hm : probe ∈ cands.toList := Array.getElem_mem_toList hi
     let v := s.value probe
-    if vPos v then
+    if hp : vPos v then
       let s := s.setVarFlag (IDX probe) (backboneBit probe) false
-      backboneCandLoop cands ticksLimit (i + 1) kept failed units s (h.of_frame ⟨rfl, rfl, rfl⟩)
-    else if vNeg v then
+      backboneCandLoop cands ticksLimit (i + 1) kept failed units s (h.of_frame ⟨rfl, rfl, rfl⟩) (hc.flag hm)
+    else if hn : vNeg v then
       if s.asg.aLevel.get! (IDX probe).toNat != 0 then
-        backboneCandLoop cands ticksLimit (i + 1) (kept.push probe) failed units s h
-      else backboneCandLoop cands ticksLimit (i + 1) kept failed units s h
+        backboneCandLoop cands ticksLimit (i + 1) (kept.push probe) failed units s h hc
+      else backboneCandLoop cands ticksLimit (i + 1) kept failed units s h hc
     else if s.stats.backbone_ticks > ticksLimit || s.terminationFlagged then
       ⟨s, kept ++ cands.extract i cands.size, failed, units, INVALID_LIT⟩
     else
       let level := s.level
       let saved := s.asg.trail.size
-      let s1 := { s with level := level + 1 }
-      -- backbone_probes: METRIC
-      let s2 := s1.backboneAssign probe DECISION_REASON
-      have h2 : BinOK s2 := h.of_frame (WFrame.trans ⟨rfl, rfl, rfl⟩ (backboneAssign_frame s1 _ _))
-      let r := s2.backbonePropagate h2
-      if !r.2 then
-        backboneCandLoop cands ticksLimit (i + 1) (kept.push probe) failed units r.1
-          (h2.of_frame (backbonePropagate_frame s2 h2))
+      let r := bbDecide s probe h
+      if hr : !r.2 then
+        backboneCandLoop cands ticksLimit (i + 1) (kept.push probe) failed units r.1 (bbDecide_bin s probe h)
+          (hc.ok h hm (Bool.eq_false_iff.mpr hp) (Bool.eq_false_iff.mpr hn) (by simpa using hr))
       else
-        -- backbone_units: STATISTIC
-        let a := r.1.backboneAnalyze
-        -- a failed check in the analysis stops the computation (the search ends with `unknown`)
-        if a.1.notPorted then ⟨a.1, kept, failed + 1, units, INVALID_LIT⟩ else
-        let notUip := NOT a.2
-        let s3 := a.1.backboneBacktrack saved level
-        -- C asserts in `backbone_assign` that the literal is unassigned (checked)
-        if s3.value notUip != 0 then ⟨{ s3 with notPorted := true }, kept, failed + 1, units, INVALID_LIT⟩ else
-        let units := units.push notUip
-        let s4 := s3.backboneAssign notUip UNIT_REASON
-        have h4 : BinOK s4 := h2.of_frame ((backbonePropagate_frame s2 h2).trans ((backboneAnalyze_frame _).trans
-          ((backboneBacktrack_frame _ _ _).trans (backboneAssign_frame _ _ _))))
-        let r2 := s4.backbonePropagate h4
-        if r2.2 then ⟨r2.1, kept ++ cands.extract (i + 1) cands.size, failed + 1, units, notUip⟩
-        else backboneCandLoop cands ticksLimit (i + 1) kept (failed + 1) units r2.1
-          (h4.of_frame (backbonePropagate_frame s4 h4))
+        have ha := hc s h probe hm (.refl s) (Bool.eq_false_iff.mpr hp) (Bool.eq_false_iff.mpr hn) (by simpa using hr)
+        let f := bbForced r.1 saved level (bbDecide_bin s probe h) ha
+        let units := units.push f.1
+        if hf : f.2.2 then ⟨f.2.1, kept ++ cands.extract (i + 1) cands.size, failed + 1, units, f.1⟩
+        else backboneCandLoop cands ticksLimit (i + 1) kept (failed + 1) units f.2.1
+          (bbForced_bin _ _ _ _ _) (hc.fail h hm (Bool.eq_false_iff.mpr hp) (Bool.eq_false_iff.mpr hn)
+            (by simpa using hr) ha (Bool.eq_false_iff.mpr hf))
   else ⟨s, kept, failed, units, INVALID_LIT⟩
 termination_by cands.size - i
 
@@ -422,24 +561,24 @@ def backboneRoundEnd (previous : Nat) (r : BBRound) (h : BBEndPre previous r) : 
   else (s, fc.2, false)
 
 /-- The invariant `K s cands failed units` at the start of the backbone rounds (erased): it gives
-  `BinOK` and is kept by a round that continues. -/
+  `BinOK` and the certificate of the candidate loop, and is kept by a round that continues. -/
 structure BBHooks (K : Solver → Array Lit → Nat → Array Lit → Prop) : Prop where
   bin : ∀ {s c f u}, K s c f u → BinOK s
-  endPre : ∀ s c f u tl (hb : BinOK s), K s c f u →
-    (backboneCandLoop c tl 0 #[] f u s hb).s.notPorted = false → BBEndPre f (backboneCandLoop c tl 0 #[] f u s hb)
-  round : ∀ s c f u tl (hb : BinOK s) (hk : K s c f u) (hn : (backboneCandLoop c tl 0 #[] f u s hb).s.notPorted = false),
-    (backboneRoundEnd f (backboneCandLoop c tl 0 #[] f u s hb) (endPre s c f u tl hb hk hn)).2.2 = false →
-    (backboneCandLoop c tl 0 #[] f u s hb).inconsistent = INVALID_LIT →
-    K (backboneRoundEnd f (backboneCandLoop c tl 0 #[] f u s hb) (endPre s c f u tl hb hk hn)).1
-      (backboneRoundEnd f (backboneCandLoop c tl 0 #[] f u s hb) (endPre s c f u tl hb hk hn)).2.1
-      (backboneCandLoop c tl 0 #[] f u s hb).failed (backboneCandLoop c tl 0 #[] f u s hb).units
-  failed : ∀ s c f u tl (hb : BinOK s) (hk : K s c f u) (hn : (backboneCandLoop c tl 0 #[] f u s hb).s.notPorted = false),
-    (backboneRoundEnd f (backboneCandLoop c tl 0 #[] f u s hb) (endPre s c f u tl hb hk hn)).2.2 = false →
-    (backboneCandLoop c tl 0 #[] f u s hb).inconsistent ≠ INVALID_LIT →
-    (backboneRoundEnd f (backboneCandLoop c tl 0 #[] f u s hb) (endPre s c f u tl hb hk hn)).1.notPorted = false →
-    (backboneRoundEnd f (backboneCandLoop c tl 0 #[] f u s hb) (endPre s c f u tl hb hk hn)).1.inconsistent = false →
-    PropPre none ((backboneRoundEnd f (backboneCandLoop c tl 0 #[] f u s hb) (endPre s c f u tl hb hk hn)).1.learnedUnit
-      (backboneCandLoop c tl 0 #[] f u s hb).inconsistent)
+  ana : ∀ {s c f u}, K s c f u → BBCandPre c s
+  endPre : ∀ s c f u tl (hb : BinOK s) (hk : K s c f u), BBEndPre f (backboneCandLoop c tl 0 #[] f u s hb (ana hk))
+  round : ∀ s c f u tl (hb : BinOK s) (hk : K s c f u),
+    (backboneRoundEnd f (backboneCandLoop c tl 0 #[] f u s hb (ana hk)) (endPre s c f u tl hb hk)).2.2 = false →
+    (backboneCandLoop c tl 0 #[] f u s hb (ana hk)).inconsistent = INVALID_LIT →
+    K (backboneRoundEnd f (backboneCandLoop c tl 0 #[] f u s hb (ana hk)) (endPre s c f u tl hb hk)).1
+      (backboneRoundEnd f (backboneCandLoop c tl 0 #[] f u s hb (ana hk)) (endPre s c f u tl hb hk)).2.1
+      (backboneCandLoop c tl 0 #[] f u s hb (ana hk)).failed (backboneCandLoop c tl 0 #[] f u s hb (ana hk)).units
+  failed : ∀ s c f u tl (hb : BinOK s) (hk : K s c f u),
+    (backboneRoundEnd f (backboneCandLoop c tl 0 #[] f u s hb (ana hk)) (endPre s c f u tl hb hk)).2.2 = false →
+    (backboneCandLoop c tl 0 #[] f u s hb (ana hk)).inconsistent ≠ INVALID_LIT →
+    (backboneRoundEnd f (backboneCandLoop c tl 0 #[] f u s hb (ana hk)) (endPre s c f u tl hb hk)).1.inconsistent
+      = false →
+    PropPre none ((backboneRoundEnd f (backboneCandLoop c tl 0 #[] f u s hb (ana hk))
+      (endPre s c f u tl hb hk)).1.learnedUnit (backboneCandLoop c tl 0 #[] f u s hb (ana hk)).inconsistent)
 
 /-- The rounds of `compute_backbone` (backbone.c). Returns the solver, the remaining candidates and
   the literal of a failed forced assignment (or `INVALID_LIT`). -/
@@ -452,48 +591,40 @@ def backboneRounds {K : Solver → Array Lit → Nat → Array Lit → Prop} (hK
   else
     let previous := failed
     -- backbone_rounds: METRIC
-    let r := backboneCandLoop cands ticksLimit 0 #[] failed units s (hK.bin h)
-    -- after a failed check the computation stops (the search ends with `unknown`)
-    if hn : r.s.notPorted then (r.s, r.cands, INVALID_LIT) else
-    let e := backboneRoundEnd previous r (hK.endPre s cands failed units ticksLimit (hK.bin h) h (by simpa using hn))
+    let r := backboneCandLoop cands ticksLimit 0 #[] failed units s (hK.bin h) (hK.ana h)
+    let e := backboneRoundEnd previous r (hK.endPre s cands failed units ticksLimit (hK.bin h) h)
     -- backbone_implied: METRIC
     if hs : e.2.2 then (e.1, e.2.1, INVALID_LIT)
     else if hi : r.inconsistent != INVALID_LIT then (e.1, e.2.1, r.inconsistent)
     else if e.2.1.isEmpty then (e.1, e.2.1, INVALID_LIT)
     else backboneRounds hK ticksLimit roundLimit (round + 1) e.2.1 r.failed r.units e.1
-      (hK.round s cands failed units ticksLimit (hK.bin h) h (by simpa using hn) (by simpa using hs)
-        (by simpa using hi))
+      (hK.round s cands failed units ticksLimit (hK.bin h) h (by simpa using hs) (by simpa using hi))
 termination_by roundLimit - round
 
 theorem backboneRounds_failed {K : Solver → Array Lit → Nat → Array Lit → Prop} (hK : BBHooks K)
     (ticksLimit : UInt64) (roundLimit : Nat) (round : Nat) (cands : Array Lit)
     (failed : Nat) (units : Array Lit) (s : Solver) (h : K s cands failed units) :
-    (backboneRounds hK ticksLimit roundLimit round cands failed units s h).1.notPorted = false →
     (backboneRounds hK ticksLimit roundLimit round cands failed units s h).2.2 ≠ INVALID_LIT →
     (backboneRounds hK ticksLimit roundLimit round cands failed units s h).1.inconsistent = false →
     PropPre none ((backboneRounds hK ticksLimit roundLimit round cands failed units s h).1.learnedUnit
       (backboneRounds hK ticksLimit roundLimit round cands failed units s h).2.2) := by
   rw [backboneRounds]
   split
-  · intro _ e; exact absurd rfl e
+  · intro e; exact absurd rfl e
   split
-  · intro _ e; exact absurd rfl e
+  · intro e; exact absurd rfl e
   split
-  · intro _ e; exact absurd rfl e
+  · intro e; exact absurd rfl e
   dsimp only
   split
-  · intro _ e; exact absurd rfl e
-  rename_i hn
-  split
-  · intro _ e; exact absurd rfl e
+  · intro e; exact absurd rfl e
   rename_i hs
   split
   · rename_i hi
-    intro h1 _ h3
-    exact hK.failed s cands failed units ticksLimit (hK.bin h) h (by simpa using hn) (by simpa using hs)
-      (by simpa using hi) h1 h3
+    intro _ h3
+    exact hK.failed s cands failed units ticksLimit (hK.bin h) h (by simpa using hs) (by simpa using hi) h3
   split
-  · intro _ e; exact absurd rfl e
+  · intro e; exact absurd rfl e
   · exact backboneRounds_failed hK ticksLimit roundLimit (round + 1) _ _ _ _ _
 termination_by roundLimit - round
 
@@ -512,14 +643,13 @@ def computeBackbone {K : Solver → Array Lit → Nat → Array Lit → Prop} (h
     s.options.backbonemaxrounds
   match hR : backboneRounds hK ticksLimit roundLimit 0 cands 0 #[] s h with
   | (t, rest, inconsistent) =>
-  if hn : t.notPorted then t else
   let t' :=
     if hc : inconsistent != INVALID_LIT && !t.inconsistent then
       (t.learnedUnit inconsistent).probingPropagate none true (by
         have hf := backboneRounds_failed hK ticksLimit roundLimit 0 cands 0 #[] s h
         rw [hR] at hf
         have hc' := Bool.and_eq_true_iff.mp hc
-        exact hf (Bool.eq_false_iff.mpr hn) (bne_iff_ne.mp hc'.1) (by simpa using hc'.2)) |>.1
+        exact hf (bne_iff_ne.mp hc'.1) (by simpa using hc'.2)) |>.1
     else t
   if t'.inconsistent then t' else t'.keepBackboneCandidates rest
 
@@ -986,9 +1116,13 @@ def transitiveReduction {K : Solver → Prop} {KS : UInt32 → Solver → Prop} 
   search then ends with `unknown`; C has no such state). -/
 @[inline] def unlessNP (f : Solver → Solver) (s : Solver) : Solver := if s.notPorted then s else f s
 
+/-- The certificate of the backbone computation on `s` unless stopped (erased). -/
+abbrev BBPre (K : Solver → Array Lit → Nat → Array Lit → Prop) (s : Solver) : Prop :=
+  s.notPorted = false → s.inconsistent = false → BBStart K (INC! s backbone_computations)
+
 /-- `binaryClausesBackbone` unless stopped (`unlessNP`). -/
 def bbStep {K : Solver → Array Lit → Nat → Array Lit → Prop} (hK : BBHooks K) (s : Solver)
-    (h : s.notPorted = false → s.inconsistent = false → BBStart K (INC! s backbone_computations)) : Solver :=
+    (h : BBPre K s) : Solver :=
   if hn : s.notPorted then s else binaryClausesBackbone hK s (h (by simpa using hn))
 
 /-- `transitiveReduction` unless stopped (`unlessNP`). -/
@@ -1028,12 +1162,15 @@ structure ProbeHooks (J0 J : Solver → Prop) (Kb : Solver → Array Lit → Nat
   viv : ∀ t (ht : J t), J (vivStep hviv t (vivPre t ht))
   sweep : ∀ t, J t → J (unlessNP sweepEntry t)
   factor : ∀ t, J t → J (unlessNP factorEntry t)
-  hbb : BBHooks Kb
-  bb : ∀ t, J t → t.notPorted = false → t.inconsistent = false → BBStart Kb (INC! t backbone_computations)
-  bbKeep : ∀ t (ht : J t), J (bbStep hbb t (bb t ht))
   htr : TRHooks Kt KSt
   tr : ∀ t, J t → t.notPorted = false → t.inconsistent = false → Kt t.prioritizeBinaries
   trKeep : ∀ t (ht : J t), J (trStep htr t (tr t ht))
+  hbb : BBHooks Kb
+  /-- the backbone computation after substitution -/
+  bbS : ∀ t (ht : J t), BBPre Kb (substStep hsub t (subPre t ht))
+  /-- the backbone computation after substitution and transitive reduction -/
+  bbT : ∀ t (ht : J t), BBPre Kb (trStep htr (substStep hsub t (subPre t ht)) (tr _ (subst t ht)))
+  bbKeep : ∀ t (hb : BBPre Kb t), J t → J (bbStep hbb t hb)
   last : ∀ t, J t → J0 t
 
 variable {J0 J : Solver → Prop} {Kb : Solver → Array Lit → Nat → Array Lit → Prop} {Kt : Solver → Prop}
@@ -1049,8 +1186,8 @@ def probeRound (H : ProbeHooks J0 J Kb Kt KSt Ks Kr Ke Kv Kl Kc) (s : Solver) (h
   have h2 := H.cong s1 h1
   let s3 := substStep H.hsub s2 (H.subPre s2 h2)
   have h3 := H.subst s2 h2
-  let s4 := bbStep H.hbb s3 (H.bb s3 h3)
-  have h4 := H.bbKeep s3 h3
+  let s4 := bbStep H.hbb s3 (H.bbS s2 h2)
+  have h4 := H.bbKeep s3 _ h3
   let s5 := vivStep H.hviv s4 (H.vivPre s4 h4)
   have h5 := H.viv s4 h4
   let s6 := unlessNP sweepEntry s5
@@ -1058,13 +1195,12 @@ def probeRound (H : ProbeHooks J0 J Kb Kt KSt Ks Kr Ke Kv Kl Kc) (s : Solver) (h
   let s7 := substStep H.hsub s6 (H.subPre s6 h6)
   have h7 := H.subst s6 h6
   let s8 := trStep H.htr s7 (H.tr s7 h7)
-  have h8 := H.trKeep s7 h7
-  let s9 := bbStep H.hbb s8 (H.bb s8 h8)
+  let s9 := bbStep H.hbb s8 (H.bbT s6 h6)
   unlessNP factorEntry s9
 
 theorem probeRound_J (H : ProbeHooks J0 J Kb Kt KSt Ks Kr Ke Kv Kl Kc) (s : Solver) (h : J0 s) :
     J (probeRound H s h) :=
-  H.factor _ (H.bbKeep _ (H.trKeep _ (H.subst _ (H.sweep _ (H.viv _ (H.bbKeep _ (H.subst _ (H.cong _
+  H.factor _ (H.bbKeep _ _ (H.trKeep _ (H.subst _ (H.sweep _ (H.viv _ (H.bbKeep _ _ (H.subst _ (H.cong _
     (H.first _ h)))))))))
 
 /-- The rounds of `kissat_probe` (probe.c). -/

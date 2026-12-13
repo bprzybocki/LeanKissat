@@ -365,22 +365,20 @@ theorem backboneRounds_eqG {K : Solver → Array Lit → Nat → Array Lit → P
   · rw [ite_eq_left_of_eq_true _ _ (eq_true h3), ite_eq_left_of_eq_true _ _ (eq_true h3)]
   rw [ite_eq_right_of_eq_false _ _ (eq_false h3), ite_eq_right_of_eq_false _ _ (eq_false h3)]
   dsimp only
-  by_cases hn : (backboneCandLoop cands ticksLimit 0 #[] failed units s (hK.bin h)).s.notPorted = true
-  · rw [dite_eq_left_of_eq_true (eq_true hn), dite_eq_left_of_eq_true (eq_true hn)]
-  rw [dite_eq_right_of_eq_false (eq_false hn), dite_eq_right_of_eq_false (eq_false hn)]
-  have ee := backboneRoundEnd_eqG failed (backboneCandLoop cands ticksLimit 0 #[] failed units s (hK.bin h))
-    (hK.endPre s cands failed units ticksLimit (hK.bin h) h (by simpa using hn))
-  by_cases hs : (backboneRoundEnd failed (backboneCandLoop cands ticksLimit 0 #[] failed units s (hK.bin h))
-    (hK.endPre s cands failed units ticksLimit (hK.bin h) h (by simpa using hn))).2.2 = true
+  have ee := backboneRoundEnd_eqG failed (backboneCandLoop cands ticksLimit 0 #[] failed units s (hK.bin h) (hK.ana h))
+    (hK.endPre s cands failed units ticksLimit (hK.bin h) h)
+  by_cases hs : (backboneRoundEnd failed (backboneCandLoop cands ticksLimit 0 #[] failed units s (hK.bin h) (hK.ana h))
+    (hK.endPre s cands failed units ticksLimit (hK.bin h) h)).2.2 = true
   · have hsG := ee ▸ hs
     rw [dite_eq_left_of_eq_true (eq_true hs), dite_eq_left_of_eq_true (eq_true hsG), ee]
   have hsG := ee ▸ hs
   rw [dite_eq_right_of_eq_false (eq_false hs), dite_eq_right_of_eq_false (eq_false hsG)]
-  by_cases hi : ((backboneCandLoop cands ticksLimit 0 #[] failed units s (hK.bin h)).inconsistent != INVALID_LIT) = true
+  by_cases hi : ((backboneCandLoop cands ticksLimit 0 #[] failed units s (hK.bin h) (hK.ana h)).inconsistent
+    != INVALID_LIT) = true
   · rw [dite_eq_left_of_eq_true (eq_true hi), dite_eq_left_of_eq_true (eq_true hi), ee]
   rw [dite_eq_right_of_eq_false (eq_false hi), dite_eq_right_of_eq_false (eq_false hi)]
-  by_cases he : (backboneRoundEnd failed (backboneCandLoop cands ticksLimit 0 #[] failed units s (hK.bin h))
-    (hK.endPre s cands failed units ticksLimit (hK.bin h) h (by simpa using hn))).2.1.isEmpty = true
+  by_cases he : (backboneRoundEnd failed (backboneCandLoop cands ticksLimit 0 #[] failed units s (hK.bin h) (hK.ana h))
+    (hK.endPre s cands failed units ticksLimit (hK.bin h) h)).2.1.isEmpty = true
   · have heG := ee ▸ he
     rw [ite_eq_left_of_eq_true _ _ (eq_true he), ite_eq_left_of_eq_true _ _ (eq_true heG), ee]
   have heG := ee ▸ he
@@ -398,9 +396,6 @@ theorem computeBackbone_eqG {K : Solver → Array Lit → Nat → Array Lit → 
   rename_i t rest inc heq
   conv => rhs; rw [heq]
   dsimp only
-  by_cases hn : t.notPorted = true
-  · rw [dite_eq_left_of_eq_true (eq_true hn), ite_eq_left_of_eq_true _ _ (eq_true hn)]
-  rw [dite_eq_right_of_eq_false (eq_false hn), ite_eq_right_of_eq_false _ _ (eq_false hn)]
   by_cases hc : (inc != INVALID_LIT && !t.inconsistent) = true
   · rw [dite_eq_left_of_eq_true (eq_true hc), ite_eq_left_of_eq_true _ _ (eq_true hc), probingPropagate_eqG]
   · rw [dite_eq_right_of_eq_false (eq_false hc), ite_eq_right_of_eq_false _ _ (eq_false hc)]
@@ -412,7 +407,7 @@ theorem binaryClausesBackbone_eqG {K : Solver → Array Lit → Nat → Array Li
   simp only [computeBackbone_eqG hK hKG]
 
 theorem bbStep_eqG {K : Solver → Array Lit → Nat → Array Lit → Prop} (hK : BBHooks K) (hKG : BBHooksG K)
-    (s : Solver) (h : s.notPorted = false → s.inconsistent = false → BBStart K (INC! s backbone_computations)) :
+    (s : Solver) (h : BBPre K s) :
     bbStep hK s h = bbStepG hKG s h := by
   unfold bbStep bbStepG
   simp only [binaryClausesBackbone_eqG hK hKG]

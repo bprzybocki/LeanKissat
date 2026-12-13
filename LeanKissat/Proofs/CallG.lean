@@ -421,13 +421,13 @@ def backboneRoundEndG (previous : Nat) (r : BBRound) : Solver × Array Lit × Bo
 
 structure BBHooksG (K : Solver → Array Lit → Nat → Array Lit → Prop) : Prop where
   bin : ∀ {s c f u}, K s c f u → BinOK s
-  round : ∀ s c f u tl (hb : BinOK s), K s c f u →
-    (backboneCandLoop c tl 0 #[] f u s hb).s.notPorted = false →
-    (backboneRoundEndG f (backboneCandLoop c tl 0 #[] f u s hb)).2.2 = false →
-    (backboneCandLoop c tl 0 #[] f u s hb).inconsistent = INVALID_LIT →
-    K (backboneRoundEndG f (backboneCandLoop c tl 0 #[] f u s hb)).1
-      (backboneRoundEndG f (backboneCandLoop c tl 0 #[] f u s hb)).2.1
-      (backboneCandLoop c tl 0 #[] f u s hb).failed (backboneCandLoop c tl 0 #[] f u s hb).units
+  ana : ∀ {s c f u}, K s c f u → BBCandPre c s
+  round : ∀ s c f u tl (hb : BinOK s) (hk : K s c f u),
+    (backboneRoundEndG f (backboneCandLoop c tl 0 #[] f u s hb (ana hk))).2.2 = false →
+    (backboneCandLoop c tl 0 #[] f u s hb (ana hk)).inconsistent = INVALID_LIT →
+    K (backboneRoundEndG f (backboneCandLoop c tl 0 #[] f u s hb (ana hk))).1
+      (backboneRoundEndG f (backboneCandLoop c tl 0 #[] f u s hb (ana hk))).2.1
+      (backboneCandLoop c tl 0 #[] f u s hb (ana hk)).failed (backboneCandLoop c tl 0 #[] f u s hb (ana hk)).units
 
 def backboneRoundsG {K : Solver → Array Lit → Nat → Array Lit → Prop} (hK : BBHooksG K)
     (ticksLimit : UInt64) (roundLimit : Nat) (round : Nat) (cands : Array Lit)
@@ -438,17 +438,14 @@ def backboneRoundsG {K : Solver → Array Lit → Nat → Array Lit → Prop} (h
   else
     let previous := failed
     -- backbone_rounds: METRIC
-    let r := backboneCandLoop cands ticksLimit 0 #[] failed units s (hK.bin h)
-    -- after a failed check the computation stops (the search ends with `unknown`)
-    if hn : r.s.notPorted then (r.s, r.cands, INVALID_LIT) else
+    let r := backboneCandLoop cands ticksLimit 0 #[] failed units s (hK.bin h) (hK.ana h)
     let e := backboneRoundEndG previous r
     -- backbone_implied: METRIC
     if hs : e.2.2 then (e.1, e.2.1, INVALID_LIT)
     else if hi : r.inconsistent != INVALID_LIT then (e.1, e.2.1, r.inconsistent)
     else if e.2.1.isEmpty then (e.1, e.2.1, INVALID_LIT)
     else backboneRoundsG hK ticksLimit roundLimit (round + 1) e.2.1 r.failed r.units e.1
-      (hK.round s cands failed units ticksLimit (hK.bin h) h (by simpa using hn) (by simpa using hs)
-        (by simpa using hi))
+      (hK.round s cands failed units ticksLimit (hK.bin h) h (by simpa using hs) (by simpa using hi))
 termination_by roundLimit - round
 
 def computeBackboneG {K : Solver → Array Lit → Nat → Array Lit → Prop} (hK : BBHooksG K) (s : Solver)
@@ -458,7 +455,6 @@ def computeBackboneG {K : Solver → Array Lit → Nat → Array Lit → Prop} (
   let roundLimit := min (UInt64.ofNat s.options.backbonerounds * s.stats.backbone_computations).toNat
     s.options.backbonemaxrounds
   let (s, cands, inconsistent) := backboneRoundsG hK ticksLimit roundLimit 0 cands 0 #[] s h
-  if s.notPorted then s else
   let s :=
     if inconsistent != INVALID_LIT && !s.inconsistent then
       (s.learnedUnit inconsistent).probingPropagateG none true |>.1
@@ -556,7 +552,7 @@ def transitiveReductionG {K : Solver → Prop} {KS : UInt32 → Solver → Prop}
       return s
 
 def bbStepG {K : Solver → Array Lit → Nat → Array Lit → Prop} (hK : BBHooksG K) (s : Solver)
-    (h : s.notPorted = false → s.inconsistent = false → BBStart K (INC! s backbone_computations)) : Solver :=
+    (h : BBPre K s) : Solver :=
   if hn : s.notPorted then s else binaryClausesBackboneG hK s (h (by simpa using hn))
 
 def trStepG {K : Solver → Prop} {KS : UInt32 → Solver → Prop} (hT : TRHooksG K KS) (s : Solver)
@@ -571,12 +567,13 @@ structure ProbeHooksG (J0 J : Solver → Prop) (Kb : Solver → Array Lit → Na
   viv : ∀ t, J t → J (unlessNP vivifyG t)
   sweep : ∀ t, J t → J (unlessNP sweepEntry t)
   factor : ∀ t, J t → J (unlessNP factorEntry t)
-  hbb : BBHooksG Kb
-  bb : ∀ t, J t → t.notPorted = false → t.inconsistent = false → BBStart Kb (INC! t backbone_computations)
-  bbKeep : ∀ t (ht : J t), J (bbStepG hbb t (bb t ht))
   htr : TRHooksG Kt KSt
   tr : ∀ t, J t → t.notPorted = false → t.inconsistent = false → Kt t.prioritizeBinaries
   trKeep : ∀ t (ht : J t), J (trStepG htr t (tr t ht))
+  hbb : BBHooksG Kb
+  bbS : ∀ t, J t → BBPre Kb (unlessNP (substituteG false) t)
+  bbT : ∀ t (ht : J t), BBPre Kb (trStepG htr (unlessNP (substituteG false) t) (tr _ (subst t ht)))
+  bbKeep : ∀ t (hb : BBPre Kb t), J t → J (bbStepG hbb t hb)
   last : ∀ t, J t → J0 t
 
 variable {J0 J : Solver → Prop} {Kb : Solver → Array Lit → Nat → Array Lit → Prop} {Kt : Solver → Prop}
@@ -590,8 +587,8 @@ def probeRoundG (H : ProbeHooksG J0 J Kb Kt KSt) (s : Solver) (h : J0 s) : Solve
   have h2 := H.cong s1 h1
   let s3 := unlessNP (substituteG false) s2
   have h3 := H.subst s2 h2
-  let s4 := bbStepG H.hbb s3 (H.bb s3 h3)
-  have h4 := H.bbKeep s3 h3
+  let s4 := bbStepG H.hbb s3 (H.bbS s2 h2)
+  have h4 := H.bbKeep s3 _ h3
   let s5 := unlessNP vivifyG s4
   have h5 := H.viv s4 h4
   let s6 := unlessNP sweepEntry s5
@@ -599,12 +596,11 @@ def probeRoundG (H : ProbeHooksG J0 J Kb Kt KSt) (s : Solver) (h : J0 s) : Solve
   let s7 := unlessNP (substituteG false) s6
   have h7 := H.subst s6 h6
   let s8 := trStepG H.htr s7 (H.tr s7 h7)
-  have h8 := H.trKeep s7 h7
-  let s9 := bbStepG H.hbb s8 (H.bb s8 h8)
+  let s9 := bbStepG H.hbb s8 (H.bbT s6 h6)
   unlessNP factorEntry s9
 
 theorem probeRound_JG (H : ProbeHooksG J0 J Kb Kt KSt) (s : Solver) (h : J0 s) : J (probeRoundG H s h) :=
-  H.factor _ (H.bbKeep _ (H.trKeep _ (H.subst _ (H.sweep _ (H.viv _ (H.bbKeep _ (H.subst _ (H.cong _
+  H.factor _ (H.bbKeep _ _ (H.trKeep _ (H.subst _ (H.sweep _ (H.viv _ (H.bbKeep _ _ (H.subst _ (H.cong _
     (H.first _ h)))))))))
 
 def probeRoundsG (H : ProbeHooksG J0 J Kb Kt KSt) (s : Solver) (h : J0 s) (round maxRounds : Nat) : Solver :=

@@ -510,6 +510,19 @@ Code changes for provability (behavior-preserving, difftested `--plain`, `--basi
       the root (`BBI.root`) the stale levels, reasons and binary bits of unassigned variables do not
       matter (`withLR_searchInv`). `bbCandLoop_spec`, `learnBB_spec`, `backboneRounds_spec`,
       `computeBackbone_spec`, `backbone_ok`.
+    * Backbone analysis without checks (A41-A43, `ProbeBBLev.lean`): `backboneAnalyzeLoop` takes
+      `BBAnaAt` (a position `d` with two analyzed literals in `[d, t)` and the reason of every
+      literal above `d` in `[d, j)`) and recurses on `t`, so `t > BEGIN_ARRAY(trail)` (A41) and the
+      reasons it reads are trail literals, never UNIT or DECISION (A42); `bbForced` assigns the
+      negated UIP without a test (A43). The certificate `BBCandPre` (`BBHooks.ana`, `kbI_ana`):
+      with `d` the trail size before the last decision, propagation keeps the reasons above `d`
+      and the closure of the binary watches below `d` (`bbPropagate_lev`, using the binaries-first
+      watch lists `LcwOK` of `ProbeBF.lean` when `largeClausesWatchedAfterBinaryClauses` is set), so
+      a conflict has both literals in `[d, t)` (`bb_conf_pos`) and the UIP lies above `d`, hence is
+      unassigned after backtracking (`uip_unas`, `bbForced_spec`). `LcwOK` holds at both backbone
+      calls of `probe`, after substitution (`substituteG_lcw`) and after transitive reduction
+      (`trStepG_lcw`) (`ProbeHooks.bbS/bbT`, `KbI`); vivification may break it in between. The
+      `notPorted` tests of the backbone rounds were dead and are removed.
     * Transitive reduction (`transitive.c`): `prioritize_rstart` (binary watches first,
       `prio_spec`). A probe (`TT`, `tWatchLoop_spec`, `tPropLoop_spec`) justifies every temporary
       literal by an allowed binary watch (in the binary prefix, not the probed watch, not removed).
@@ -567,7 +580,7 @@ Code changes for provability (behavior-preserving, difftested `--plain`, `--basi
     * New global invariant: `WatchStruct.binCnt` (every binary clause is watched equally often in
       the watch lists of both its literals).
     Port refactors (behavior-preserving, difftested): `probeRound` skips every step after a stop,
-    the backbone stops right after a failed check, `transitiveProbe`/`transitiveProbeStart`/
+    `transitiveProbe`/`transitiveProbeStart`/
     `transitiveProbeEnd`, `transitiveRemove` and `transitiveReduceTicks` split
     `transitive_reduce`. Difftested against C Kissat with `--plain --simplify=1 --eliminate=0
     --congruence=0 --substitute=0 --sweep=0 --factor=0 --vivifyirr=0 --vivifytier1=0

@@ -184,3 +184,6 @@ decisions and propagations keep `warming` and `stable`) down to the walk and the
   slots + non-eliminated variables, or 0 once inconsistent; live clauses; schedule size). Each
   pop shrinks the schedule, and an elimination attempt plus flush never increases the measure
   (`LoopHooks.dec`, `elim_dec` in `Proofs/ElimMeasure.lean`).
+* `backboneAnalyzeLoop` (`backbone.c`, audits A41-A43): recurses on the trail position `t`
+  with the erased certificate `BBAnaAt s t` (two analyzed literals stay in `[d, t)` until the
+  UIP), so it never walks past the start of the trail and has no `| 0` case.

@@ -18,13 +18,12 @@ variable {Φ : (Nat → Bool) → Prop}
 /-- The certificate of the end of a backbone round: the learned units are propagated from a state
   with the search invariant (the first part of `roundEnd_spec`). -/
 theorem roundEnd_pre {s0 s : Solver} (hR : RStart Φ s0 s) (failed : Nat) (r : BBRound)
-    (hL : BBCRes Φ s failed r) (hnp : ¬ r.s.notPorted = true) : BBEndPre failed r := by
+    (hL : BBCRes Φ s failed r) : BBEndPre failed r := by
   intro _ _
   have hS := hR.inv
   have hST := trail_nil_of_unflushed hS.inv hR.level hR.unfl
   have hSp : s.propagate = 0 := by rw [hR.prop, hST]; rfl
-  rcases hL with hL | ⟨l1, l2, l3, l4, l5⟩
-  · exact absurd hL hnp
+  obtain ⟨l1, l2, l3, l4, -⟩ := hL
   have hq : BBI Φ s (bbFlush r).1 ∧ (bbFlush r).1.asg = r.s.asg ∧ (bbFlush r).1.level = r.s.level ∧
       CandOK s (bbFlush r).2 := by
     unfold bbFlush
@@ -71,29 +70,32 @@ theorem roundEnd_pre {s0 s : Solver} (hR : RStart Φ s0 s) (failed : Nat) (r : B
 
 /-- The result of the candidate loop of a backbone round (as in `bbHooks.round`). -/
 theorem bbCand_res {s : Solver} {c : Array Lit} {f : Nat} {u : Array Lit} (tl : UInt64) (hb : BinOK s)
-    {s0 : Solver} (hR : RStart Φ s0 s) (hC : CandOK s c) (hu : ∀ x ∈ u.toList, Implied Φ [x]) (hf : f = u.size) :
-    BBCRes Φ s f (backboneCandLoop c tl 0 #[] f u s hb) := by
+    (hcp : BBCandPre c s) {s0 : Solver} (hR : RStart Φ s0 s) (hC : CandOK s c)
+    (hu : ∀ x ∈ u.toList, Implied Φ [x]) (hf : f = u.size) (hl : LcwOK s) :
+    BBCRes Φ s f (backboneCandLoop c tl 0 #[] f u s hb hcp) := by
   have hS := hR.inv
   have hST := trail_nil_of_unflushed hS.inv hR.level hR.unfl
   have hSp : s.propagate = 0 := by rw [hR.prop, hST]; rfl
-  exact bbCandLoop_spec hS hR.level c hC tl f (c.size + 1) 0 #[] f u s hb
-    (by omega) (BBI.init hST hSp hS.clean hS.anaEmpty) (fun _ h => by simp at h)
+  exact bbCandLoop_spec ⟨hS, hR.level, hST, hSp, hl⟩ c hC tl f (c.size + 1) 0 #[] f u s hb hcp
+    (by omega) (BBH.init hST hSp hS.clean hS.anaEmpty) (fun _ h => by simp at h)
     ⟨hu, hf, by omega, fun k hk hk0 => by omega, fun j k hj hk hj0 _ _ => by omega⟩ (fun _ => hR.level)
 
 theorem bbHooksC : BBHooks KbI where
   bin := fun ⟨_, _, hR, _⟩ => hR.inv.binOK
+  ana := kbI_ana
   endPre := by
-    intro s c f u tl hb ⟨Φ, s0, hR, hC, hu, hf⟩ hnp
-    exact roundEnd_pre hR f _ (bbCand_res tl hb hR hC hu hf) (by rw [hnp]; decide)
+    intro s c f u tl hb hk
+    obtain ⟨Φ, s0, hR, hC, hu, hf, hl⟩ := id hk
+    exact roundEnd_pre hR f _ (bbCand_res tl hb _ hR hC hu hf hl)
   round := by
-    intro s c f u tl hb hk hnp hs hi
+    intro s c f u tl hb hk hs hi
     rw [backboneRoundEnd_eqG] at hs ⊢
-    exact bbHooks.round s c f u tl hb hk hnp hs hi
+    exact bbHooks.round s c f u tl hb hk hs hi
   failed := by
-    intro s c f u tl hb hk hnp hs hi _ _
+    intro s c f u tl hb hk hs hi _
     rw [backboneRoundEnd_eqG] at hs ⊢
-    obtain ⟨Φ, s0, hR, hC, hu, hf⟩ := hk
-    obtain ⟨-, e2⟩ := roundEnd_spec hR f _ (bbCand_res tl hb hR hC hu hf) (by rw [hnp]; decide)
+    obtain ⟨Φ, s0, hR, hC, hu, hf, hl⟩ := id hk
+    obtain ⟨-, e2⟩ := roundEnd_spec hR f _ (bbCand_res tl hb _ hR hC hu hf hl)
     obtain ⟨t1, -, -, -, t5⟩ := e2 hs
     obtain ⟨-, k2, k3, k4, k5⟩ := t5 hi
     have := (learnedUnit_spec t1.inv k3 k4 k5 k2).1
@@ -181,8 +183,23 @@ theorem trHooksC : TRHooks KtI KStI where
     exact trHooks.step idx sign s limit hb hk hs hv hinc
   back := trHooks.back
 
-theorem probe_bbKeepC (t : Solver) (ht : JI t) : JI (bbStep bbHooksC t (probe_bb t ht)) := by
-  rw [bbStep_eqG bbHooksC bbHooks]; exact probe_bbKeep t ht
+theorem probe_bbKeepC (t : Solver) (hb : BBPre KbI t) (ht : JI t) : JI (bbStep bbHooksC t hb) := by
+  rw [bbStep_eqG bbHooksC bbHooks]; exact probe_bbKeep t hb ht
+
+theorem probe_bbSC {Ks Kr Ke : Solver → Prop} (hk : SubstHooks Ks Kr Ke) (t : Solver) (ht : JI t)
+    (h : t.notPorted = false → Ks t) : BBPre KbI (substStep hk t h) := by
+  rw [substStep_eqG]; exact probe_bbS t ht
+
+theorem probe_bbTC {Ks Kr Ke : Solver → Prop} (hk : SubstHooks Ks Kr Ke) (t : Solver) (ht : JI t)
+    (h : t.notPorted = false → Ks t)
+    (hc : (substStep hk t h).notPorted = false → (substStep hk t h).inconsistent = false →
+      KtI (substStep hk t h).prioritizeBinaries) :
+    BBPre KbI (trStep trHooksC (substStep hk t h) hc) := by
+  revert hc
+  rw [substStep_eqG]
+  intro hc
+  rw [trStep_eqG trHooksC trHooks]
+  exact probe_bbT t ht hc
 
 theorem probe_trKeepC (t : Solver) (ht : JI t) : JI (trStep trHooksC t (probe_tr t ht)) := by
   rw [trStep_eqG trHooksC trHooks]; exact probe_trKeep t ht

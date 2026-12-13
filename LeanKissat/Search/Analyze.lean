@@ -740,16 +740,26 @@ def updateTierLimits (s : Solver) : Solver :=
   let iv : UInt64 := if iv < 65536 then 2 * iv else iv
   { s with limits := { s.limits with glueInterval := iv, glueConflicts := s.nConflicts + iv } }
 
+/-- The precondition of minimizing and shrinking a deduced clause: its literals are false and
+  the assignment has the minimization certificate (`MinCert`), and the precondition of
+  shrinking (`ShrinkPre`) holds after minimization (`minDedPre_of`). -/
+def MinDedPre (s : Solver) : Prop :=
+  (s.options.minimize != 0) = true →
+    (MinCert s.sortDeducedClause ∧ ClauseFalse s.sortDeducedClause) ∧
+    ∀ hc hl, ((s.sortDeducedClause.minimizeClause hc hl).options.shrink != 0) = true →
+      ShrinkPre (s.sortDeducedClause.minimizeClause hc hl)
+        (s.sortDeducedClause.minimizeClause hc hl).clause.size
+
 /-- Sorting, minimization and shrinking of a deduced clause (in `kissat_analyze`). -/
-def minimizeDeduced (s : Solver) : Solver :=
-  if s.options.minimize != 0 then
-    let s := s.sortDeducedClause.minimizeClause
-    if s.options.shrink != 0 then s.shrinkClause else s
+def minimizeDeduced (s : Solver) (h : MinDedPre s) : Solver :=
+  if hm : s.options.minimize != 0 then
+    let s1 := s.sortDeducedClause.minimizeClause (h hm).1.1 (h hm).1.2
+    if hs : s1.options.shrink != 0 then s1.shrinkClause ((h hm).2 _ _ hs) else s1
   else s
 
 /-- Learning the deduced clause (the non-OTFS branch of `kissat_analyze`). -/
-def learnDeduced (s : Solver) : Solver :=
-  s.minimizeDeduced.analyzeReasonSideLiterals.learnClause.resetAnalysisButNotAnalyzedLiterals
+def learnDeduced (s : Solver) (h : MinDedPre s) : Solver :=
+  (s.minimizeDeduced h).analyzeReasonSideLiterals.learnClause.resetAnalysisButNotAnalyzedLiterals
 
 /-- The precondition of the bump at the end of an analysis round: in focused mode
   `kissat_bump_analyzed` moves the analyzed variables to the front of the queue, which needs the
@@ -765,47 +775,63 @@ def finishAnalysis (s : Solver) (h : FinPre s) : Solver :=
     s'.resetOnlyAnalyzedLiterals
   else s
 
+/-- The precondition of an analysis round: when the deduced clause is learned, `MinDedPre`
+  (`corePre_of`). -/
+def CorePre (s : Solver) (c : CRef) : Prop :=
+  ∀ forced conflictLevel s1, s.oneLiteralOnConflictLevel c = (forced, conflictLevel, s1) →
+    forced = false → (conflictLevel == 0) = false → (conflictLevel == 1) = false →
+    ∀ s2, s1.deduceFirstUipClause c = (none, s2) → MinDedPre s2
+
 /-- One iteration of the `do … while (!res)` loop in `kissat_analyze` up to the common tail
   (`kissat_bump_analyzed` and the reset of the analyzed literals, `finishAnalysis`):
   `1` done, `-1` inconsistent, or a new conflict to analyze. -/
-def analyzeStepCore (s : Solver) (conflict : CRef) : (Int ⊕ CRef) × Solver :=
-  let (forced, conflictLevel, s) := s.oneLiteralOnConflictLevel conflict
-  if forced then (.inl 1, s)
-  else if conflictLevel == 0 then (.inl (-1), s)
-  else if conflictLevel == 1 then (.inl 1, s.analyzeFailedLiteral conflict)
+def analyzeStepCore (s : Solver) (conflict : CRef) (hm : CorePre s conflict) :
+    (Int ⊕ CRef) × Solver :=
+  match ho : s.oneLiteralOnConflictLevel conflict with
+  | (forced, conflictLevel, s1) =>
+  if hf : forced then (.inl 1, s1)
+  else if h0 : conflictLevel == 0 then (.inl (-1), s1)
+  else if h1 : conflictLevel == 1 then (.inl 1, s1.analyzeFailedLiteral conflict)
   else
-    match s.deduceFirstUipClause conflict with
+    match hd : s1.deduceFirstUipClause conflict with
     | (some c, s) =>
       let s := s.resetAnalysisButNotAnalyzedLiterals
       let s := INC! s conflicts
       let s := if s.nConflicts > s.limits.glueConflicts then s.updateTierLimits else s
       (.inr c, s)
-    | (none, s) => (.inl 1, s.learnDeduced)
+    | (none, s2) => (.inl 1, s2.learnDeduced (hm _ _ _ ho (by simpa using hf) (by simpa using h0)
+        (by simpa using h1) s2 hd))
 
 /-- One iteration of the `do … while (!res)` loop in `kissat_analyze`. -/
-def analyzeStep (s : Solver) (conflict : CRef) (h : FinPre (s.analyzeStepCore conflict).2) :
-    (Int ⊕ CRef) × Solver :=
-  let r := s.analyzeStepCore conflict
+def analyzeStep (s : Solver) (conflict : CRef) (hm : CorePre s conflict)
+    (h : FinPre (s.analyzeStepCore conflict hm).2) : (Int ⊕ CRef) × Solver :=
+  let r := s.analyzeStepCore conflict hm
   (r.1, r.2.finishAnalysis h)
 
-/-- The states of the analysis loop from `s` and `conflict` before the bump of each round. -/
-inductive AnaReach : Solver → CRef → Solver → Prop
-  | here (s : Solver) (c : CRef) : AnaReach s c (s.analyzeStepCore c).2
-  | next {s : Solver} {c c' : CRef} {u : Solver} (h : FinPre (s.analyzeStepCore c).2)
-      (e : (s.analyzeStep c h).1 = .inr c') : AnaReach (s.analyzeStep c h).2 c' u → AnaReach s c u
+/-- The precondition of an analysis round (`CorePre`, and `FinPre` for the bump). -/
+def AnaRoundPre (s : Solver) (c : CRef) : Prop :=
+  CorePre s c ∧ ∀ hm, FinPre (s.analyzeStepCore c hm).2
+
+/-- The rounds of the analysis loop from `s` and `conflict`. -/
+inductive AnaReach : Solver → CRef → Solver → CRef → Prop
+  | here (s : Solver) (c : CRef) : AnaReach s c s c
+  | next {s : Solver} {c c' : CRef} {u : Solver} {d : CRef} (hm : CorePre s c)
+      (h : FinPre (s.analyzeStepCore c hm).2) (e : (s.analyzeStep c hm h).1 = .inr c') :
+      AnaReach (s.analyzeStep c hm h).2 c' u d → AnaReach s c u d
 
 /-- The analysis loop (`do … while (!res)` in `kissat_analyze`). Each further round analyzes the
   conflict produced by on-the-fly strengthening, which counts a conflict (`INC (conflicts)`), so
   the loop recurses on `2^64 - CONFLICTS`. Documented change (as in the search loop): when
   `CONFLICTS` wraps around past `2^64` the analysis stops with `unknown` (`overflowed`); C keeps
-  running with the wrapped counter. The bumps need `FinPre` in every round (`AnaReach`). -/
-def analyzeLoop (s : Solver) (conflict : CRef) (h : ∀ u, AnaReach s conflict u → FinPre u) :
+  running with the wrapped counter. Every round needs `AnaRoundPre` (`AnaReach`). -/
+def analyzeLoop (s : Solver) (conflict : CRef) (h : ∀ u d, AnaReach s conflict u d → AnaRoundPre u d) :
     Int × Solver :=
-  match _h : s.analyzeStep conflict (h _ (.here s conflict)) with
+  have h0 := h s conflict (.here s conflict)
+  match _h : s.analyzeStep conflict h0.1 (h0.2 h0.1) with
   | (.inl r, s') => (r, s')
   | (.inr c, s') =>
     if _hw : s'.nConflicts ≤ s.nConflicts then (1, { s' with overflowed := true })
-    else analyzeLoop s' c (fun u hu => h u (.next (h _ (.here s conflict)) (by rw [_h])
+    else analyzeLoop s' c (fun u d hu => h u d (.next h0.1 (h0.2 h0.1) (by rw [_h])
       (by rw [_h]; exact hu)))
 termination_by 2 ^ 64 - s.nConflicts.toNat
 decreasing_by
@@ -822,9 +848,9 @@ def updateAnalysisAverages (s : Solver) : Solver :=
 /-- The state of `kissat_analyze` before its loop. -/
 def analyzeStart (s : Solver) : Solver := if !s.probing then s.updateAnalysisAverages else s
 
-/-- The precondition of `kissat_analyze`: the bumps of the analysis loop (`AnaReach`). -/
+/-- The precondition of `kissat_analyze`: the rounds of the analysis loop (`AnaReach`). -/
 abbrev AnaPre (s : Solver) (c : CRef) : Prop :=
-  s.inconsistent = false → ∀ u, AnaReach s.analyzeStart c u → FinPre u
+  s.inconsistent = false → ∀ u d, AnaReach s.analyzeStart c u d → AnaRoundPre u d
 
 /-- Port of `kissat_analyze` (analyze.c): returns `0` or `20`. -/
 def analyze (s : Solver) (conflict : CRef) (h : AnaPre s conflict) : UInt32 × Solver :=

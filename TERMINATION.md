@@ -177,3 +177,6 @@ decisions and propagations keep `warming` and `stable`) down to the walk and the
 * `vivifyDeduceLoop` (`vivify_deduce`, audit B23): every iteration consumes an analyzed literal
   and a variable is analyzed at most once, so the loop takes `VDOK` (at most `vars` analyzed
   literals on every reached state) and recurses on `vars − i`.
+* `minimizeBinaryChain` (`minimize.c`, audit B9): each step follows a binary reason to a false
+  literal strictly earlier on the trail (`MinCert`), so the mutual minimization block recurses
+  on `(maxDepth + 2 − depth, 1, trailIdx next)` without fuel.

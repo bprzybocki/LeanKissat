@@ -676,12 +676,12 @@ theorem learnDeduced_of {Φ : (Nat → Bool) → Prop} {s0 : Solver} {c : CRef} 
     (hS0 : SInvA Φ s0) (hst0 : StaleOK s0) (hP : ∀ d, s0.InDB d → s0.InvSAt (s0.framesL[L - 1]!) d) (hw : s0.watching = true)
     (hmk : MarksClean s0) (hll : LLOK s0) {s1 : Solver}
     (hd : DFinal s0 L s1 ∧ ∀ k, k < s0.crefSize c → DerFalse s0 s1.clause.view (s0.crefLit c k)) :
-    (s1.learnDeduced.overflowed = true ∧ (ActInv s0 → QueueOK s1.learnDeduced)) ∨
-    (s1.learnDeduced.outOfResources = true ∧ (ActInv s0 → QueueOK s1.learnDeduced)) ∨ AOut Φ s0 s1.learnDeduced := by
-  unfold learnDeduced
+    (s1.learnDeducedP.overflowed = true ∧ (ActInv s0 → QueueOK s1.learnDeducedP)) ∨
+    (s1.learnDeducedP.outOfResources = true ∧ (ActInv s0 → QueueOK s1.learnDeducedP)) ∨ AOut Φ s0 s1.learnDeducedP := by
+  unfold learnDeducedP
   obtain ⟨hDF, hder⟩ := hd
-  have M0 := minimizeDeduced_spec hb hDF
-  generalize s1.minimizeDeduced = s2 at M0 ⊢
+  have M0 := (minimizeDeduced_spec hb hDF).1
+  generalize s1.minimizeDeducedP = s2 at M0 ⊢
   have M := analyzeReasonSideLiterals_mout M0
   generalize s2.analyzeReasonSideLiterals = s2 at M ⊢
   have hlev : s2.level.toNat = L := by rw [M.af.level, hb.level]
@@ -1472,10 +1472,10 @@ theorem otfsPre_act {t : Solver} (hlisted : Listed t) (ha : ActInv t) :
 
 /-- The state before the bump of an analysis round has the queue invariant. -/
 theorem analyzeStepCore_qok {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} (h : AStepPre Φ s c)
-    (ha : ActInv s) : QueueOK (s.analyzeStepCore c).2 := by
+    (ha : ActInv s) : QueueOK (s.analyzeStepCoreP c).2 := by
   have hco := oneLiteralOnConflictLevel_spec h.cpre
   have h0e := oneLiteral_zero s c
-  unfold analyzeStepCore
+  unfold analyzeStepCoreP
   generalize s.oneLiteralOnConflictLevel c = R at hco h0e ⊢
   obtain ⟨forced, cl, s1⟩ := R
   dsimp only at hco h0e ⊢
@@ -1558,15 +1558,51 @@ theorem analyzeStepCore_qok {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRe
       have hcr3 : CRel s1 t := hAF.crel.trans N.crel
       exact (otfsPre_act hlisted (hcr3.act (hap.act ha))).queueOK
 
-/-- Every state before a bump of the analysis loop has the queue invariant. -/
-theorem anaReach_finPre {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} {u : Solver} (hr : AnaReach s c u) :
-    AStepPre Φ s c → ActInv s → FinPre u := by
+/-- The precondition of the learning step of an analysis round (`CorePre`): the deduced clause
+  satisfies `MinDedPre` (`minimizeDeduced_spec`). -/
+theorem corePre_of {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} (h : AStepPre Φ s c) :
+    CorePre s c := by
+  intro forced cl s1 ho hff h0 h1 s2 hd
+  have hco := oneLiteralOnConflictLevel_spec h.cpre
+  rw [ho] at hco
+  have hpos : 0 < cl.toNat := by
+    have : cl ≠ 0 := by simpa using h0
+    have : cl.toNat ≠ 0 := fun e => this (UInt32.toNat_inj.mp (by simpa using e))
+    omega
+  have hap : APost Φ s c s1 cl := by
+    rcases hco with ⟨_, h0', _⟩ | ⟨h1', _⟩ | ⟨_, _, hap, -⟩
+    · have : cl = 0 := h0'; rw [this] at hpos; simp at hpos
+    · have : forced = true := h1'; rw [hff] at this; exact absurd this (by simp)
+    · exact hap
+  have hcl1 : s1.clause = s.clause := by have := hap.ana; simp only [anaSide, Prod.mk.injEq] at this; exact this.1
+  have hclean1 : ∀ i b, AnaBit b → s1.abit i b = false := fun i b hb => by rw [hap.bits]; exact h.clean i b hb
+  have hL2 : 2 ≤ cl.toNat := by
+    have : cl ≠ 1 := by simpa using h1
+    have : cl.toNat ≠ 1 := fun e => this (UInt32.toNat_inj.mp (by simpa using e))
+    omega
+  have hA : APreO Φ s1 c cl.toNat := ⟨⟨hap.inv, by rw [hap.level], hpos⟩, hap.conflict, hclean1,
+    by rw [hcl1]; exact h.clauseEmpty, hap.hasL, hap.stp, by rw [anaSide_levels hap.ana]; exact h.levelsEmpty,
+    by rw [anaSide_shrinkable hap.ana]; exact h.shrinkEmpty⟩
+  obtain ⟨P, hP, hD⟩ := deduceFirstUip_specO hA
+  rw [hd] at hD
+  rcases hD with ⟨_, hd'⟩ | ⟨s3, uip, p, u, rr, O, hpP, hcov, hsub, he⟩
+  · exact (minimizeDeduced_spec hA.base hd'.1).2
+  · obtain ⟨c', hc', -⟩ := otfs_tail_next hA.base hap.stale hP hap.invP hL2 hap.conflict O hpP hcov hsub
+    rw [← he] at hc'
+    exact absurd hc' (by simp)
+
+/-- Every round of the analysis loop has its precondition: `CorePre`, and the queue invariant
+  before the bump (`FinPre`). -/
+theorem anaReach_pre {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} {u : Solver} {d : CRef}
+    (hr : AnaReach s c u d) : AStepPre Φ s c → ActInv s → AnaRoundPre u d := by
   induction hr with
-  | here s c => intro h ha _ _ _; exact analyzeStepCore_qok h ha
-  | next hf e _ ih =>
+  | here s c =>
+    intro h ha
+    exact ⟨corePre_of h, fun hm _ _ _ => by rw [analyzeStepCore_eqP]; exact analyzeStepCore_qok h ha⟩
+  | next hm hf e _ ih =>
     intro h ha
     have hstep := analyzeStep_spec h
-    rw [← analyzeStep_eqP _ _ hf] at hstep
+    rw [← analyzeStep_eqP _ _ hm hf] at hstep
     obtain ⟨-, o2, -⟩ := hstep
     rcases o2 with e' | e' | ⟨c'', e', hpre, hcr⟩
     · rw [e] at e'; cases e'
@@ -1577,7 +1613,7 @@ theorem anaReach_finPre {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} {
   activity invariant. -/
 theorem anaPre_of {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} (h : AStepPre Φ s c) (ha : ActInv s) :
     AnaPre s c := by
-  intro _ u hu
+  intro _ u d hu
   have hq : Quiet s.analyzeStart s := by
     unfold analyzeStart
     split
@@ -1586,7 +1622,7 @@ theorem anaPre_of {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} (h : AS
   have hc01 : s.analyzeStart.conflictLit0 = s.conflictLit0 ∧ s.analyzeStart.conflictLit1 = s.conflictLit1 := by
     have := hq.ana; simp only [anaSide, Prod.mk.injEq] at this
     exact ⟨this.2.2.2.2.2.2.2.2.2.2.2.2.2.1, this.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1⟩
-  exact anaReach_finPre hu (hq.astepPre h hc01) (ActInv.of_key hq.actKey ha)
+  exact anaReach_pre hu (hq.astepPre h hc01) (ActInv.of_key hq.actKey ha)
 
 end Solver
 end LeanKissat

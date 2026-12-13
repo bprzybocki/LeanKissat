@@ -2,6 +2,7 @@ import LeanKissat.Search.Api
 import LeanKissat.Proofs.CallG
 import LeanKissat.Proofs.QueueVA
 import LeanKissat.Proofs.Loop
+import LeanKissat.Proofs.MinimizeP
 
 /-!
 # Non-dependent forms of the procedures that enqueue or move variables
@@ -308,11 +309,11 @@ noncomputable def analyzeStepP (s : Solver) (conflict : CRef) : (Int ⊕ CRef) �
       let s := INC! s conflicts
       let s := if s.nConflicts > s.limits.glueConflicts then s.updateTierLimits else s
       (.inr c, s.finishAnalysisP)
-    | (none, s) => (.inl 1, s.learnDeduced.finishAnalysisP)
+    | (none, s) => (.inl 1, s.learnDeducedP.finishAnalysisP)
 
 theorem analyzeStepP_core (s : Solver) (c : CRef) :
-    s.analyzeStepP c = ((s.analyzeStepCore c).1, (s.analyzeStepCore c).2.finishAnalysisP) := by
-  unfold analyzeStepP analyzeStepCore
+    s.analyzeStepP c = ((s.analyzeStepCoreP c).1, (s.analyzeStepCoreP c).2.finishAnalysisP) := by
+  unfold analyzeStepP analyzeStepCoreP
   generalize s.oneLiteralOnConflictLevel c = R
   obtain ⟨forced, lvl, t⟩ := R
   dsimp only
@@ -329,11 +330,11 @@ theorem analyzeStepP_core (s : Solver) (c : CRef) :
   obtain ⟨o, u⟩ := D
   cases o <;> rfl
 
-theorem analyzeStep_eqP (s : Solver) (c : CRef) (h : FinPre (s.analyzeStepCore c).2) :
-    s.analyzeStep c h = s.analyzeStepP c := by
+theorem analyzeStep_eqP (s : Solver) (c : CRef) (hm : CorePre s c)
+    (h : FinPre (s.analyzeStepCore c hm).2) : s.analyzeStep c hm h = s.analyzeStepP c := by
   unfold analyzeStep
   dsimp only
-  rw [finishAnalysis_eqP, analyzeStepP_core]
+  rw [finishAnalysis_eqP, analyzeStepP_core, analyzeStepCore_eqP]
 
 /-- The analysis loop with `analyzeStepP`. -/
 noncomputable def analyzeLoopP (s : Solver) (conflict : CRef) : Int × Solver :=
@@ -348,7 +349,8 @@ decreasing_by
   have := UInt64.toNat_lt s'.nConflicts
   omega
 
-theorem analyzeLoop_eqP_aux : ∀ (m : Nat) (s : Solver) (c : CRef) (h : ∀ u, AnaReach s c u → FinPre u),
+theorem analyzeLoop_eqP_aux : ∀ (m : Nat) (s : Solver) (c : CRef)
+    (h : ∀ u d, AnaReach s c u d → AnaRoundPre u d),
     2 ^ 64 - s.nConflicts.toNat = m → s.analyzeLoop c h = s.analyzeLoopP c := by
   intro m
   induction m using Nat.strongRecOn with
@@ -357,9 +359,9 @@ theorem analyzeLoop_eqP_aux : ∀ (m : Nat) (s : Solver) (c : CRef) (h : ∀ u, 
     rw [analyzeLoop, analyzeLoopP]
     split
     · rename_i r s' he
-      conv => rhs; rw [← analyzeStep_eqP s c (h _ (.here s c)), he]
+      conv => rhs; rw [← analyzeStep_eqP s c (h s c (.here s c)).1 ((h s c (.here s c)).2 _), he]
     · rename_i c' s' he
-      conv => rhs; rw [← analyzeStep_eqP s c (h _ (.here s c)), he]
+      conv => rhs; rw [← analyzeStep_eqP s c (h s c (.here s c)).1 ((h s c (.here s c)).2 _), he]
       dsimp only
       by_cases hw : s'.nConflicts ≤ s.nConflicts
       · rw [dif_pos hw, dif_pos hw]
@@ -368,7 +370,7 @@ theorem analyzeLoop_eqP_aux : ∀ (m : Nat) (s : Solver) (c : CRef) (h : ∀ u, 
           simp only [UInt64.le_iff_toNat_le, Nat.not_le] at hw; exact hw
         exact ih _ (by have := UInt64.toNat_lt s'.nConflicts; omega) s' c' _ rfl
 
-theorem analyzeLoop_eqP (s : Solver) (c : CRef) (h : ∀ u, AnaReach s c u → FinPre u) :
+theorem analyzeLoop_eqP (s : Solver) (c : CRef) (h : ∀ u d, AnaReach s c u d → AnaRoundPre u d) :
     s.analyzeLoop c h = s.analyzeLoopP c := analyzeLoop_eqP_aux _ s c h rfl
 
 /-- `kissat_analyze` with `analyzeLoopP`. -/

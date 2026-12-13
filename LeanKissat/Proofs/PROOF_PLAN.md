@@ -127,8 +127,18 @@ for all options, assuming `CNF.ValidVars F`.
   `vivify_clause` has no `notPorted` test after it (as in C). The proofs reason about the model
   `vivifyDeduceG` (`Proofs/CallG.lean`: the certified deduction if `VDPre` holds, noncomputable,
   as are its callers in the models), equal to the code by `vivifyDeduce_eqG`; the frame lemmas use
-  `vivifyDeduceLoop_induct`/`vivifyDeduce_induct`. A few loops still have fuel (`minimizeBinary`,
-  `elimLoop`); they are being moved to invariant arguments.
+  `vivifyDeduceLoop_induct`/`vivifyDeduce_induct`.
+  The binary chain of clause minimization (`minimizeBinaryChain`, B9)
+  follows binary reasons like C's `for (next = lit;;)`, without fuel: the mutual block of
+  `Search/Minimize.lean` takes the erased certificate `MinCert` (for a false literal above the
+  root, a binary reason literal is false and earlier on the trail, the other literals of a large
+  reason are false), recurses on `(maxDepth + 2 − depth, 1, trailIdx next)` and returns states
+  with the same assignment (`MinFrame`). Its callers take `MinPre`, `ShrinkPre` (`ClauseReach`),
+  `MinDedPre` and `CorePre`; `AnaPre` now gives `AnaRoundPre` for every round (`AnaReach`). The
+  certificate comes from `DBase` (`minCert_of`: `ReasonAtA` and the trail positions `TPos`), and
+  `minimizeDeduced_spec`, `corePre_of`, `anaReach_pre` prove the preconditions; the proofs run on
+  models of the old callers (`Proofs/MinimizeP.lean`, suffix `P`, with `_eqP` lemmas).
+  The only loop that still has fuel is `elimLoop`; it is being moved to an invariant argument.
 * Search loop (`Exec/Loop.lean`, 2026-12-05): no cap and no step bound. The measure is
   `(2^64 − CONFLICTS, budget, unassigned)`, and the invariants are an erased argument
   (`¬ Flagged s → LoopInv s`). Documented change: the loop stops with `unknown` when

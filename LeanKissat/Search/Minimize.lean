@@ -1,4 +1,5 @@
 import LeanKissat.Search.Learn
+import LeanKissat.Proofs.Vec
 
 /-
 Learned clause minimization (`minimize.c`) and shrinking (`shrink.c`).
@@ -39,79 +40,272 @@ def finishMinimizeStack (s : Solver) (saved : Nat) (res : Bool) : Solver :=
   let s := s.markMinimizeStack res saved s.minimize.size
   { s with minimize := s.minimize.shrink saved }
 
+/-! ### The certificate of minimization (B9)
+
+C follows the binary reason chain of `minimize_binary` without a bound
+(`for (unsigned next = lit;;)`). It ends because the chain only continues from a false literal
+above the root level with a binary reason, whose reason literal is false and was assigned
+strictly earlier: the trail position (`assigned[idx].trail`) strictly decreases. The functions
+below take this fact as an erased certificate (`MinCert`; `MinPre` with the literal false, which
+C asserts in `minimize_literal`) and the chain recurses on the trail position. Minimization only
+writes the `poisoned`/`removable` bits, its stacks and a counter, so the functions return the
+fields the certificate reads unchanged (`MinFrame`). -/
+
+/-- The fields minimization never writes: the assignment, levels, reasons, trail positions,
+  binary flags and the arena. -/
+structure AsgFrame (t s : Solver) : Prop where
+  values : t.asg.values = s.asg.values
+  aLevel : t.asg.aLevel = s.asg.aLevel
+  aReason : t.asg.aReason = s.asg.aReason
+  aTrail : t.asg.aTrail = s.asg.aTrail
+  binary : ∀ i, t.isBinaryReason i = s.isBinaryReason i
+  arena : t.arena = s.arena
+
+/-- `AsgFrame` and the clause buffer. -/
+structure MinFrame (t s : Solver) : Prop extends AsgFrame t s where
+  clause : t.clause = s.clause
+
+theorem AsgFrame.refl (s : Solver) : AsgFrame s s := ⟨rfl, rfl, rfl, rfl, fun _ => rfl, rfl⟩
+
+theorem AsgFrame.trans {a b c : Solver} (h1 : AsgFrame a b) (h2 : AsgFrame b c) : AsgFrame a c :=
+  ⟨h1.values.trans h2.values, h1.aLevel.trans h2.aLevel, h1.aReason.trans h2.aReason,
+   h1.aTrail.trans h2.aTrail, fun i => (h1.binary i).trans (h2.binary i), h1.arena.trans h2.arena⟩
+
+theorem MinFrame.refl (s : Solver) : MinFrame s s := ⟨AsgFrame.refl s, rfl⟩
+
+theorem MinFrame.trans {a b c : Solver} (h1 : MinFrame a b) (h2 : MinFrame b c) : MinFrame a c :=
+  ⟨h1.toAsgFrame.trans h2.toAsgFrame, h1.clause.trans h2.clause⟩
+
+theorem AsgFrame.valueEq {t s : Solver} (h : AsgFrame t s) : t.value = s.value :=
+  funext fun l => by show t.asg.values.get! l.toNat = s.asg.values.get! l.toNat; rw [h.values]
+
+/-- The certificate: for a false literal above the root level, a binary reason literal is false
+  and earlier on the trail, and the other literals of a large reason clause are false. -/
+def MinCert (s : Solver) : Prop :=
+  ∀ lit, s.value lit = VAL_FALSE → s.levelIdx (IDX lit) ≠ 0 →
+    (s.isBinaryReason (IDX lit) = true →
+      s.value (s.reasonIdx (IDX lit)) = VAL_FALSE ∧
+        (s.trailIdx (IDX (s.reasonIdx (IDX lit)))).toNat < (s.trailIdx (IDX lit)).toNat) ∧
+    (s.isBinaryReason (IDX lit) = false → s.reasonIdx (IDX lit) ≠ DECISION_REASON →
+      ∀ k, k < (s.arena.size (s.reasonIdx (IDX lit))).toNat →
+        s.arena.lit (s.reasonIdx (IDX lit)) k ≠ NOT lit →
+          s.value (s.arena.lit (s.reasonIdx (IDX lit)) k) = VAL_FALSE)
+
+/-- The precondition of `minimize_literal`: the certificate, and the literal is false. -/
+def MinPre (s : Solver) (lit : Lit) : Prop := MinCert s ∧ s.value lit = VAL_FALSE
+
+theorem MinCert.frame {t s : Solver} (h : AsgFrame t s) (hc : MinCert s) : MinCert t := by
+  have e2 : t.levelIdx = s.levelIdx := funext fun i => by unfold levelIdx; rw [h.aLevel]
+  have e3 : t.reasonIdx = s.reasonIdx := funext fun i => by unfold reasonIdx; rw [h.aReason]
+  have e4 : t.trailIdx = s.trailIdx := funext fun i => by unfold trailIdx; rw [h.aTrail]
+  have e5 : t.isBinaryReason = s.isBinaryReason := funext h.binary
+  unfold MinCert; rw [h.valueEq, e2, e3, e4, e5, h.arena]; exact hc
+
+theorem MinCert.bin {s : Solver} (hc : MinCert s) {lit : Lit} (hf : s.value lit = VAL_FALSE)
+    (hl : s.levelIdx (IDX lit) ≠ 0) (hb : s.isBinaryReason (IDX lit) = true) :
+    s.value (s.reasonIdx (IDX lit)) = VAL_FALSE ∧
+      (s.trailIdx (IDX (s.reasonIdx (IDX lit)))).toNat < (s.trailIdx (IDX lit)).toNat :=
+  (hc lit hf hl).1 hb
+
+theorem MinCert.large {s : Solver} (hc : MinCert s) {lit : Lit} (hf : s.value lit = VAL_FALSE)
+    (hl : s.levelIdx (IDX lit) ≠ 0) (hb : s.isBinaryReason (IDX lit) = false)
+    (hd : s.reasonIdx (IDX lit) ≠ DECISION_REASON) :
+    ∀ k, k < (s.arena.size (s.reasonIdx (IDX lit))).toNat →
+      s.arena.lit (s.reasonIdx (IDX lit)) k ≠ NOT lit →
+        s.value (s.arena.lit (s.reasonIdx (IDX lit)) k) = VAL_FALSE :=
+  (hc lit hf hl).2 hb hd
+
+/-- `minimized_index` is `0` only above the root level and on non-decisions. -/
+theorem minimizedIndex_zero_c {s : Solver} {m : Bool} {idx : UInt32} {d : Nat}
+    (hz : ¬ (s.minimizedIndex m idx d != 0) = true) :
+    s.levelIdx idx ≠ 0 ∧ s.reasonIdx idx ≠ DECISION_REASON := by
+  unfold minimizedIndex at hz
+  simp only [bne_iff_ne, ne_eq, Decidable.not_not] at hz
+  constructor
+  · intro h0; simp [h0] at hz
+  · intro hd
+    by_cases h0 : s.levelIdx idx = 0
+    · simp [h0] at hz
+    by_cases hr : (s.abit idx ABits.removable && d != 0) = true
+    · simp [h0, hr] at hz
+    · simp [h0, hr, hd] at hz
+
+private theorem u8_or_and_c (w b c : UInt8) (h : b &&& c = 0) : ((w ||| b) &&& c) = (w &&& c) := by
+  bv_k
+private theorem u8_andnot_and_c (w b c : UInt8) (h : b &&& c = 0) : ((w &&& ~~~b) &&& c) = (w &&& c) := by
+  bv_k
+
+/-- Setting a bit other than `binary` keeps the binary flags. -/
+theorem setABit_binary (s : Solver) (idx i : UInt32) (b : UInt8) (on : Bool)
+    (hb : b &&& ABits.binary = 0) : (s.setABit idx b on).isBinaryReason i = s.isBinaryReason i := by
+  simp only [isBinaryReason, abit, abits, setABit]
+  rw [ByteArray.get!_set!]
+  by_cases e : idx.toNat = i.toNat ∧ idx.toNat < s.asg.aBits.size
+  · rw [ite_eq_left_iff.mpr (fun h => absurd e h), ← e.1]
+    cases on
+    · simp only [Bool.false_eq_true, ite_false]; rw [u8_andnot_and_c _ _ _ hb]
+    · simp only [ite_true]; rw [u8_or_and_c _ _ _ hb]
+  · rw [ite_eq_right_iff.mpr (fun h => absurd h e)]
+
+theorem setABit_frame (s : Solver) (idx : UInt32) (b : UInt8) (on : Bool)
+    (hb : b &&& ABits.binary = 0) : MinFrame (s.setABit idx b on) s :=
+  ⟨⟨rfl, rfl, rfl, rfl, fun i => setABit_binary s idx i b on hb, rfl⟩, rfl⟩
+
+theorem pushPoisoned_frame (s : Solver) (idx : UInt32) : MinFrame (s.pushPoisoned idx) s :=
+  ⟨⟨rfl, rfl, rfl, rfl, fun i => setABit_binary s idx i ABits.poisoned true (by decide), rfl⟩, rfl⟩
+
+theorem pushRemovable_frame (s : Solver) (idx : UInt32) : MinFrame (s.pushRemovable idx) s :=
+  ⟨⟨rfl, rfl, rfl, rfl, fun i => setABit_binary s idx i ABits.removable true (by decide), rfl⟩, rfl⟩
+
+theorem pushShrinkable_frame (s : Solver) (idx : UInt32) : MinFrame (s.pushShrinkable idx) s :=
+  ⟨⟨rfl, rfl, rfl, rfl, fun i => setABit_binary s idx i ABits.shrinkable true (by decide), rfl⟩, rfl⟩
+
+theorem MinFrame.setMinimize (s : Solver) (v : U32Vec) : MinFrame { s with minimize := v } s :=
+  ⟨⟨rfl, rfl, rfl, rfl, fun _ => rfl, rfl⟩, rfl⟩
+
+theorem MinFrame.ticks (s : Solver) (c : Bool) : MinFrame (if c then INC! s search_ticks else s) s := by
+  split
+  · exact ⟨⟨rfl, rfl, rfl, rfl, fun _ => rfl, rfl⟩, rfl⟩
+  · exact MinFrame.refl s
+
+theorem MinFrame.dite {c : Prop} [Decidable c] {s : Solver} {f : ¬ c → Solver}
+    (h : ∀ hc, MinFrame (f hc) s) : MinFrame (if hc : c then s else f hc) s := by
+  split
+  · exact MinFrame.refl s
+  · exact h _
+
+theorem markMinimizeStack_frame (s : Solver) (res : Bool) (i n : Nat) :
+    MinFrame (s.markMinimizeStack res i n) s := by
+  fun_induction s.markMinimizeStack res i n with
+  | case1 s i hi idx s' ih =>
+    refine ih.trans ?_
+    cases res
+    · exact pushPoisoned_frame _ _
+    · exact pushRemovable_frame _ _
+  | case2 s i hi => exact MinFrame.refl s
+
+theorem finishMinimizeStack_frame (s : Solver) (saved : Nat) (res : Bool) :
+    MinFrame (s.finishMinimizeStack saved res) s := by
+  unfold finishMinimizeStack
+  exact (MinFrame.setMinimize _ _).trans (markMinimizeStack_frame s res saved s.minimize.size)
+
+/-- The literals of a reason clause `ref` from position `i` that are not `notLit` are false. -/
+def RefFalse (s : Solver) (ref : Ref) (notLit : Lit) (i n : Nat) : Prop :=
+  ∀ k, i ≤ k → k < n → s.arena.lit ref k ≠ notLit → s.value (s.arena.lit ref k) = VAL_FALSE
+
+theorem RefFalse.frame {t s : Solver} (h : AsgFrame t s) {ref : Ref} {notLit : Lit} {i n : Nat}
+    (hl : RefFalse s ref notLit i n) : RefFalse t ref notLit i n := by
+  unfold RefFalse; rw [h.valueEq, h.arena]; exact hl
+
 mutual
 
 /-- Port of `minimize_literal` (minimize.c). `maxDepth = minimizedepth`. -/
 def minimizeLiteral (s : Solver) (minimizing : Bool) (maxDepth : Nat) (lit : Lit)
-    (depth : Nat) : Bool × Solver :=
-  if h : depth ≥ maxDepth then (false, s) else
+    (depth : Nat) (hc : MinCert s) (hf : s.value lit = VAL_FALSE) :
+    {r : Bool × Solver // MinFrame r.2 s} :=
+  if h : depth ≥ maxDepth then ⟨(false, s), MinFrame.refl s⟩ else
   let idx := IDX lit
   let tmp := s.minimizedIndex minimizing idx depth
-  if tmp > 0 then (true, s)
-  else if tmp < 0 then (false, s)
+  if hp : tmp > 0 then ⟨(true, s), MinFrame.refl s⟩
+  else if hn : tmp < 0 then ⟨(false, s), MinFrame.refl s⟩
   else
-    let (res, s) :=
-      if s.isBinaryReason idx then
-        minimizeBinary s minimizing maxDepth (s.reasonIdx idx) depth (by omega)
-          (s.vars.toNat + 1)
-      else minimizeReference s minimizing maxDepth (s.reasonIdx idx) lit depth (by omega)
-    if depth == 0 then (res, s)
-    else if !res then (res, s.pushPoisoned idx)
-    else if !s.abit idx ABits.removable then (res, s.pushRemovable idx)
-    else (res, s)
+    have hz : ¬ (s.minimizedIndex minimizing (IDX lit) depth != 0) = true := by
+      have a : ¬ s.minimizedIndex minimizing (IDX lit) depth > 0 := hp
+      have b : ¬ s.minimizedIndex minimizing (IDX lit) depth < 0 := hn
+      simp only [bne_iff_ne, ne_eq, Decidable.not_not]; omega
+    match
+      (if hb : s.isBinaryReason idx then
+        minimizeBinary s minimizing maxDepth (s.reasonIdx idx) depth (by omega) hc
+          (hc.bin hf (minimizedIndex_zero_c hz).1 hb).1
+      else minimizeReference s minimizing maxDepth (s.reasonIdx idx) lit depth (by omega) hc
+          (hc.large hf (minimizedIndex_zero_c hz).1 (by simpa using hb) (minimizedIndex_zero_c hz).2) :
+        {r : Bool × Solver // MinFrame r.2 s}) with
+    | ⟨(res, s'), hr⟩ =>
+      if depth == 0 then ⟨(res, s'), hr⟩
+      else if !res then ⟨(res, s'.pushPoisoned idx), (pushPoisoned_frame s' idx).trans hr⟩
+      else if !s'.abit idx ABits.removable then
+        ⟨(res, s'.pushRemovable idx), (pushRemovable_frame s' idx).trans hr⟩
+      else ⟨(res, s'), hr⟩
 termination_by (maxDepth + 2 - depth, 2, 0)
 
 /-- Port of `minimize_reference` (minimize.c). -/
 def minimizeReference (s : Solver) (minimizing : Bool) (maxDepth : Nat) (ref : Ref)
-    (lit : Lit) (depth : Nat) (hd : depth ≤ maxDepth) : Bool × Solver :=
+    (lit : Lit) (depth : Nat) (hd : depth ≤ maxDepth) (hc : MinCert s)
+    (hl : ∀ k, k < (s.arena.size ref).toNat → s.arena.lit ref k ≠ NOT lit →
+      s.value (s.arena.lit ref k) = VAL_FALSE) :
+    {r : Bool × Solver // MinFrame r.2 s} :=
   let notLit := NOT lit
-  let s := if s.options.minimizeticks != 0 then INC! s search_ticks else s
-  minimizeRefLoop s minimizing maxDepth ref notLit depth hd (s.arena.size ref).toNat 0
+  let s1 := if s.options.minimizeticks != 0 then INC! s search_ticks else s
+  have h1 : MinFrame s1 s := MinFrame.ticks s _
+  match minimizeRefLoop s1 minimizing maxDepth ref notLit depth hd (s1.arena.size ref).toNat 0
+      (hc.frame h1.toAsgFrame)
+      ((show RefFalse s ref notLit 0 (s.arena.size ref).toNat from fun k _ hk => hl k hk).frame
+        h1.toAsgFrame |> fun h => by rw [h1.arena]; exact h) with
+  | ⟨r, hr⟩ => ⟨r, hr.trans h1⟩
 termination_by (maxDepth + 2 - depth, 1, 0)
 
 /-- The literal loop of `minimize_reference`. -/
 def minimizeRefLoop (s : Solver) (minimizing : Bool) (maxDepth : Nat) (ref : Ref)
-    (notLit : Lit) (depth : Nat) (hd : depth ≤ maxDepth) (n i : Nat) : Bool × Solver :=
+    (notLit : Lit) (depth : Nat) (hd : depth ≤ maxDepth) (n i : Nat) (hc : MinCert s)
+    (hl : RefFalse s ref notLit i n) : {r : Bool × Solver // MinFrame r.2 s} :=
   if _hi : i < n then
     let other := s.arena.lit ref i
-    if other == notLit then minimizeRefLoop s minimizing maxDepth ref notLit depth hd n (i + 1)
+    if he : other == notLit then
+      minimizeRefLoop s minimizing maxDepth ref notLit depth hd n (i + 1) hc
+        (fun k hk => hl k (by omega))
     else
-      let (ok, s) := minimizeLiteral s minimizing maxDepth other (depth + 1)
-      if !ok then (false, s)
-      else minimizeRefLoop s minimizing maxDepth ref notLit depth hd n (i + 1)
-  else (true, s)
+      match minimizeLiteral s minimizing maxDepth other (depth + 1) hc
+          (hl i (Nat.le_refl _) _hi (by simpa using he)) with
+      | ⟨(ok, s'), hr⟩ =>
+        if !ok then ⟨(false, s'), hr⟩
+        else
+          match minimizeRefLoop s' minimizing maxDepth ref notLit depth hd n (i + 1)
+              (hc.frame hr.toAsgFrame) (fun k hk => (hl.frame hr.toAsgFrame) k (by omega)) with
+          | ⟨r, hr'⟩ => ⟨r, hr'.trans hr⟩
+  else ⟨(true, s), MinFrame.refl s⟩
 termination_by (maxDepth + 2 - depth, 0, n - i)
 
-/-- Port of `minimize_binary` (minimize.c): follow the binary reason chain.
-  -- FUEL: bounded by `vars`; reasons are assigned strictly earlier, so the chain
-  has at most `vars` elements. Out of fuel counts as not removable (sound). -/
+/-- Port of `minimize_binary` (minimize.c): follow the binary reason chain. -/
 def minimizeBinary (s : Solver) (minimizing : Bool) (maxDepth : Nat) (lit : Lit)
-    (depth : Nat) (hd : depth < maxDepth) (fuel : Nat) : Bool × Solver :=
+    (depth : Nat) (hd : depth < maxDepth) (hc : MinCert s) (hf : s.value lit = VAL_FALSE) :
+    {r : Bool × Solver // MinFrame r.2 s} :=
   let saved := s.minimize.size
-  let (res, s) := minimizeBinaryChain s minimizing maxDepth lit depth hd fuel
-  (res, s.finishMinimizeStack saved res)
-termination_by (maxDepth + 2 - depth, 1, fuel + 1)
+  match minimizeBinaryChain s minimizing maxDepth lit depth hd hc hf with
+  | ⟨(res, s'), hr⟩ =>
+    ⟨(res, s'.finishMinimizeStack saved res), (finishMinimizeStack_frame s' saved res).trans hr⟩
+termination_by (maxDepth + 2 - depth, 1, (s.trailIdx (IDX lit)).toNat + 1)
 
+/-- The loop of `minimize_binary` (`for (unsigned next = lit;;)`): the trail position of `next`
+  decreases (`MinCert`). -/
 def minimizeBinaryChain (s : Solver) (minimizing : Bool) (maxDepth : Nat) (next : Lit)
-    (depth : Nat) (hd : depth < maxDepth) (fuel : Nat) : Bool × Solver :=
-  match fuel with
-  | 0 => (false, s)
-  | fuel + 1 =>
-    let idx := IDX next
-    let tmp := s.minimizedIndex minimizing idx 1
-    if tmp != 0 then (tmp > 0, s)
+    (depth : Nat) (hd : depth < maxDepth) (hc : MinCert s) (hf : s.value next = VAL_FALSE) :
+    {r : Bool × Solver // MinFrame r.2 s} :=
+  let idx := IDX next
+  let tmp := s.minimizedIndex minimizing idx 1
+  if hz : tmp != 0 then ⟨(tmp > 0, s), MinFrame.refl s⟩
+  else
+    let s1 : Solver := { s with minimize := s.minimize.push idx }
+    if hb : !s1.isBinaryReason idx then
+      have hb2 : s1.isBinaryReason idx = false := by simpa using hb
+      match minimizeReference s1 minimizing maxDepth (s1.reasonIdx idx) next (depth + 1) (by omega) hc
+          (hc.large hf (minimizedIndex_zero_c hz).1 hb2 (minimizedIndex_zero_c hz).2) with
+      | ⟨r, hr⟩ => ⟨r, hr.trans (MinFrame.setMinimize s _)⟩
     else
-      let s := { s with minimize := s.minimize.push idx }
-      if !s.isBinaryReason idx then
-        minimizeReference s minimizing maxDepth (s.reasonIdx idx) next (depth + 1) (by omega)
-      else minimizeBinaryChain s minimizing maxDepth (s.reasonIdx idx) depth hd fuel
-termination_by (maxDepth + 2 - depth, 1, fuel)
+      have hb2 : s1.isBinaryReason idx = true := by simpa using hb
+      match minimizeBinaryChain s1 minimizing maxDepth (s1.reasonIdx idx) depth hd hc
+          (hc.bin hf (minimizedIndex_zero_c hz).1 hb2).1 with
+      | ⟨r, hr⟩ => ⟨r, hr.trans (MinFrame.setMinimize s _)⟩
+termination_by (maxDepth + 2 - depth, 1, (s.trailIdx (IDX next)).toNat)
+decreasing_by
+  · exact Prod.Lex.left _ _ (by omega)
+  · exact Prod.Lex.right _ (Prod.Lex.right _ (hc.bin hf (minimizedIndex_zero_c hz).1 hb2).2)
 
 end
 
 /-- Port of `kissat_minimize_literal` (minimize.c). -/
-@[inline] def minimizeLiteralTop (s : Solver) (lit : Lit) (litInClause : Bool) : Bool × Solver :=
-  s.minimizeLiteral false s.options.minimizedepth lit (if litInClause then 0 else 1)
+@[inline] def minimizeLiteralTop (s : Solver) (lit : Lit) (litInClause : Bool) (h : MinPre s lit) :
+    {r : Bool × Solver // MinFrame r.2 s} :=
+  s.minimizeLiteral false s.options.minimizedepth lit (if litInClause then 0 else 1) h.1 h.2
 
 /-- Clear bit `b` of the variables `v[i..n)`. -/
 def clearBitsUp (s : Solver) (v : U32Vec) (b : UInt8) (i n : Nat) : Solver :=
@@ -223,26 +417,58 @@ def markClauseRemovable (s : Solver) (i n : Nat) : Solver :=
   else s
 termination_by n - i
 
-/-- The minimization loop of `kissat_minimize_clause`: `for (p = end; --p > lits;)`, i.e.
-  positions `i - 1, …, 1`. -/
-def minimizeDown (s : Solver) : Nat → Solver
-  | 0 => s
-  | 1 => s
-  | i + 2 =>
-    let lit := s.clause.get! (i + 1)
-    let (ok, s') := s.minimizeLiteral true s.options.minimizedepth lit 0
-    let s' := if ok then { s' with clause := s'.clause.set! (i + 1) INVALID_LIT } else s'
-    minimizeDown s' (i + 1)
+theorem markClauseRemovable_frame (s : Solver) (i n : Nat) : MinFrame (s.markClauseRemovable i n) s := by
+  fun_induction s.markClauseRemovable i n with
+  | case1 s i _ ih => exact ih.trans (pushRemovable_frame s _)
+  | case2 => exact MinFrame.refl _
 
-/-- Port of `kissat_minimize_clause` (minimize.c). -/
-def minimizeClause (s : Solver) : Solver :=
+/-- All literals of the clause buffer are false (the deduced clause, `DFinal`). -/
+def ClauseFalse (s : Solver) : Prop := ∀ q, q < s.clause.size → s.value (s.clause.get! q) = VAL_FALSE
+
+theorem AsgFrame.setClause (s : Solver) (c : U32Vec) : AsgFrame { s with clause := c } s :=
+  ⟨rfl, rfl, rfl, rfl, fun _ => rfl, rfl⟩
+
+theorem AsgFrame.setClauseIf (s : Solver) (b : Bool) (c : U32Vec) :
+    AsgFrame (if b then { s with clause := c } else s) s := by
+  split
+  · exact AsgFrame.setClause s c
+  · exact AsgFrame.refl s
+
+theorem setClauseIf_get (s : Solver) (b : Bool) (p q : Nat) (v : UInt32) (h : p ≠ q) :
+    (if b then { s with clause := s.clause.set! p v } else s).clause.get! q = s.clause.get! q := by
+  split
+  · exact U32Vec.get!_set!_ne _ _ _ _ h
+  · rfl
+
+/-- The minimization loop of `kissat_minimize_clause`: `for (p = end; --p > lits;)`, i.e.
+  positions `i - 1, …, 1`. The literals are false (`MinPre`). -/
+def minimizeDown (s : Solver) : (i : Nat) → MinCert s →
+    (∀ q, q < i → s.value (s.clause.get! q) = VAL_FALSE) → Solver
+  | 0, _, _ => s
+  | 1, _, _ => s
+  | i + 2, hc, hl =>
+    let lit := s.clause.get! (i + 1)
+    match s.minimizeLiteral true s.options.minimizedepth lit 0 hc (hl (i + 1) (by omega)) with
+    | ⟨(ok, s'), hr⟩ =>
+      minimizeDown (if ok then { s' with clause := s'.clause.set! (i + 1) INVALID_LIT } else s') (i + 1)
+        (hc.frame ((AsgFrame.setClauseIf s' ok _).trans hr.toAsgFrame))
+        (fun q hq => by
+          rw [((AsgFrame.setClauseIf s' ok _).trans hr.toAsgFrame).valueEq,
+            setClauseIf_get s' ok (i + 1) q _ (by omega), hr.clause]
+          exact hl q (by omega))
+
+/-- Port of `kissat_minimize_clause` (minimize.c). The literals of the clause are false. -/
+def minimizeClause (s : Solver) (hc : MinCert s) (hl : ClauseFalse s) : Solver :=
   let n := s.clause.size
-  let s := s.markClauseRemovable 0 n
-  if s.options.shrink > 2 then s
+  let s1 := s.markClauseRemovable 0 n
+  if s1.options.shrink > 2 then s1
   else
-    let s := (s.minimizeDown n).compactClause
+    let s2 := (s1.minimizeDown n (hc.frame (markClauseRemovable_frame s 0 n).toAsgFrame)
+      (fun q hq => by
+        rw [(markClauseRemovable_frame s 0 n).valueEq, (markClauseRemovable_frame s 0 n).clause]
+        exact hl q hq)).compactClause
     -- ADD (literals_minimized, ...): METRIC
-    s.resetPoisoned
+    s2.resetPoisoned
 
 /-! ### `shrink.c` -/
 
@@ -264,19 +490,21 @@ def markShrinkableAsRemovable (s : Solver) : Solver :=
   let s := s.markShrinkableLoop s.shrinkable.size 0
   { s with shrinkable := s.shrinkable.clear }
 
-/-- Port of `shrink_literal` (shrink.c): `0`, `1` or `-1`. -/
-def shrinkLiteral (s : Solver) (level : UInt32) (lit : Lit) : Int × Solver :=
+/-- Port of `shrink_literal` (shrink.c): `0`, `1` or `-1`. The literal is false (`MinPre`), as
+  `kissat_minimize_literal` needs. -/
+def shrinkLiteral (s : Solver) (level : UInt32) (lit : Lit) (h : MinPre s lit) :
+    {r : Int × Solver // MinFrame r.2 s} :=
   let idx := IDX lit
   let alevel := s.levelIdx idx
-  if alevel == 0 then (0, s)
-  else if s.abit idx ABits.shrinkable then (0, s)
+  if alevel == 0 then ⟨(0, s), MinFrame.refl s⟩
+  else if s.abit idx ABits.shrinkable then ⟨(0, s), MinFrame.refl s⟩
   else if alevel < level then
-    if s.abit idx ABits.removable then (0, s)
+    if s.abit idx ABits.removable then ⟨(0, s), MinFrame.refl s⟩
     else if s.options.shrink > 2 then
-      let (ok, s) := s.minimizeLiteralTop lit false
-      if ok then (0, s) else (-1, s)
-    else (-1, s)
-  else (1, s.pushShrinkable idx)
+      match s.minimizeLiteralTop lit false h with
+      | ⟨(ok, s'), hr⟩ => if ok then ⟨(0, s'), hr⟩ else ⟨(-1, s'), hr⟩
+    else ⟨(-1, s), MinFrame.refl s⟩
+  else ⟨(1, s.pushShrinkable idx), pushShrinkable_frame s idx⟩
 
 /-- Replace the literals of `clause[p..e)` by `INVALID_LIT`, counting them. -/
 def invalidateBlock (s : Solver) (p e cnt : Nat) : Nat × Solver :=
@@ -297,32 +525,46 @@ def shrunkenBlock (s : Solver) (beginBlock endBlock : Nat) (uip : Lit) : Nat × 
   (blockShrunken, s.markShrinkableAsRemovable)
 
 /-- The literal loop of `shrink_along_large`. -/
-def shrinkLargeLoop (s : Solver) (level : UInt32) (uip : Lit) (ref : Ref) (i n opened : Nat) :
-    Nat × Bool × Solver :=
+def shrinkLargeLoop (s : Solver) (level : UInt32) (uip : Lit) (ref : Ref) (i n opened : Nat)
+    (hc : MinCert s) (hl : RefFalse s ref uip i n) : Nat × Bool × Solver :=
   if _h : i < n then
     let other := s.arena.lit ref i
-    if other == uip then s.shrinkLargeLoop level uip ref (i + 1) n opened
+    if he : other == uip then
+      s.shrinkLargeLoop level uip ref (i + 1) n opened hc (fun k hk => hl k (by omega))
     else
-      let (tmp, s) := s.shrinkLiteral level other
-      if tmp < 0 then (opened, true, s)
-      else s.shrinkLargeLoop level uip ref (i + 1) n (if tmp > 0 then opened + 1 else opened)
+      match s.shrinkLiteral level other ⟨hc, hl i (Nat.le_refl _) _h (by simpa using he)⟩ with
+      | ⟨(tmp, s'), hr⟩ =>
+        if tmp < 0 then (opened, true, s')
+        else s'.shrinkLargeLoop level uip ref (i + 1) n (if tmp > 0 then opened + 1 else opened)
+          (hc.frame hr.toAsgFrame) (fun k hk => (hl.frame hr.toAsgFrame) k (by omega))
   else (opened, false, s)
 termination_by n - i
 
 /-- Port of `shrink_along_large` (shrink.c). Returns `(open, failed)`. -/
-def shrinkAlongLarge (s : Solver) (level : UInt32) (uip : Lit) (ref : Ref) : Nat × Bool × Solver :=
-  let s := if s.options.minimizeticks != 0 then INC! s search_ticks else s
-  s.shrinkLargeLoop level uip ref 0 (s.arena.size ref).toNat 0
+def shrinkAlongLarge (s : Solver) (level : UInt32) (uip : Lit) (ref : Ref) (hc : MinCert s)
+    (hl : RefFalse s ref uip 0 (s.arena.size ref).toNat) : Nat × Bool × Solver :=
+  let s1 := if s.options.minimizeticks != 0 then INC! s search_ticks else s
+  have h1 : MinFrame s1 s := MinFrame.ticks s _
+  s1.shrinkLargeLoop level uip ref 0 (s1.arena.size ref).toNat 0 (hc.frame h1.toAsgFrame)
+    (by rw [h1.arena]; exact hl.frame h1.toAsgFrame)
+
+/-- The precondition of `shrink_along_reason` on `uip`: the literals of its reason other than
+  `uip` are false. -/
+def ReasonPre (s : Solver) (uip : Lit) (resolveLarge : Bool) : Prop :=
+  MinCert s ∧ (s.isBinaryReason (IDX uip) = true → s.value (s.reasonIdx (IDX uip)) = VAL_FALSE) ∧
+    (s.isBinaryReason (IDX uip) = false → resolveLarge = true →
+      RefFalse s (s.reasonIdx (IDX uip)) uip 0 (s.arena.size (s.reasonIdx (IDX uip))).toNat)
 
 /-- Port of `shrink_along_reason` (shrink.c). -/
-def shrinkAlongReason (s : Solver) (level : UInt32) (uip : Lit) (resolveLarge : Bool) :
-    Nat × Bool × Solver :=
+def shrinkAlongReason (s : Solver) (level : UInt32) (uip : Lit) (resolveLarge : Bool)
+    (h : ReasonPre s uip resolveLarge) : Nat × Bool × Solver :=
   let idx := IDX uip
-  if s.isBinaryReason idx then
-    let (tmp, s) := s.shrinkLiteral level (s.reasonIdx idx)
+  if hb : s.isBinaryReason idx then
+    let (tmp, s) := (s.shrinkLiteral level (s.reasonIdx idx) ⟨h.1, h.2.1 hb⟩).val
     -- `shrink_along_binary` ignores `tmp < 0`: the reason literal is on the level of `uip`
     ((if tmp > 0 then 1 else 0), false, s)
-  else if resolveLarge then s.shrinkAlongLarge level uip (s.reasonIdx idx)
+  else if hr : resolveLarge then
+    s.shrinkAlongLarge level uip (s.reasonIdx idx) h.1 (h.2.2 (by simpa using hb) hr)
   else (0, true, s)
 
 /-- Trail walk of `shrink_block` (`do uip = *t--; while (!shrinkable)`): the previous shrinkable
@@ -345,38 +587,80 @@ theorem findShrinkable_le (s : Solver) : ∀ t, (s.findShrinkable t).2 ≤ t
     · rw [dite_eq_right (by omega)]
       have := findShrinkable_le s t; simp only [Nat.add_sub_cancel]; omega
 
+/-- The rounds of the main loop of `shrink_block` from `(s, opened, n)`. -/
+inductive BlockReach (level : UInt32) (rl : Bool) : Solver → Nat → Nat → Solver → Nat → Nat → Prop
+  | here (s : Solver) (opened n : Nat) : BlockReach level rl s opened n s opened n
+  | step {s : Solver} {opened n : Nat} {t : Solver} {o m : Nat} (hn : n ≠ 0)
+      (ho : ¬ (opened == 1) = true) (h : ReasonPre s (s.findShrinkable (n - 1)).1 rl)
+      (hf : ¬ (s.shrinkAlongReason level (s.findShrinkable (n - 1)).1 rl h).2.1 = true) :
+      BlockReach level rl (s.shrinkAlongReason level (s.findShrinkable (n - 1)).1 rl h).2.2
+        (opened + (s.shrinkAlongReason level (s.findShrinkable (n - 1)).1 rl h).1 - 1)
+        (s.findShrinkable (n - 1)).2 t o m →
+      BlockReach level rl s opened n t o m
+
+/-- The precondition of the main loop of `shrink_block`: in every round the reason of the next
+  shrinkable trail literal has false literals (`shrinkBlockLoop_spec`). -/
+def BlockOK (s : Solver) (level : UInt32) (rl : Bool) (opened n : Nat) : Prop :=
+  ∀ t o m, BlockReach level rl s opened n t o m → m ≠ 0 → ¬ (o == 1) = true →
+    ReasonPre t (t.findShrinkable (m - 1)).1 rl
+
 /-- Main loop of `shrink_block`. `n` is C's trail pointer `t` plus one (after reading the first
   trail literal C's `t` is `begin_trail - 1`); it decreases in every round. At `n = 0` C would
   read before the trail; this boundary is unreachable (`shrinkBlockLoop_spec`). -/
-def shrinkBlockLoop (s : Solver) (level : UInt32) (resolveLarge : Bool) (opened n : Nat) :
-    Lit × Bool × Solver :=
+def shrinkBlockLoop (s : Solver) (level : UInt32) (resolveLarge : Bool) (opened n : Nat)
+    (h : BlockOK s level resolveLarge opened n) : Lit × Bool × Solver :=
   if _hn : n = 0 then (INVALID_LIT, true, s) else
     let r := s.findShrinkable (n - 1)
-    if opened == 1 then (r.1, false, s)
+    if ho : opened == 1 then (r.1, false, s)
     else
-      let (o, failed, s) := s.shrinkAlongReason level r.1 resolveLarge
-      if failed then (r.1, true, s)
-      else shrinkBlockLoop s level resolveLarge (opened + o - 1) r.2
+      have hr : ReasonPre s r.1 resolveLarge := h s opened n (.here s opened n) _hn ho
+      let q := s.shrinkAlongReason level r.1 resolveLarge hr
+      if hf : q.2.1 then (r.1, true, q.2.2)
+      else shrinkBlockLoop q.2.2 level resolveLarge (opened + q.1 - 1) r.2
+        (fun t o m ht => h t o m (.step _hn ho hr hf ht))
 termination_by n
 decreasing_by exact Nat.lt_of_le_of_lt (findShrinkable_le _ _) (by omega)
 
+/-- The literals of `clause[p..e)` other than `INVALID_LIT` are false. -/
+def ClauseLitsFalse (s : Solver) (p e : Nat) : Prop :=
+  ∀ q, p ≤ q → q < e → s.clause.get! q ≠ INVALID_LIT → s.value (s.clause.get! q) = VAL_FALSE
+
+theorem ClauseLitsFalse.frame {t s : Solver} (h : MinFrame t s) {p e : Nat}
+    (hl : ClauseLitsFalse s p e) : ClauseLitsFalse t p e := by
+  intro q h1 h2 h3
+  rw [h.clause] at h3 ⊢
+  rw [h.valueEq]
+  exact hl q h1 h2 h3
+
 /-- `shrink_literal` on the literals of the block `clause[p..e)`. -/
-def shrinkBlockLits (s : Solver) (level : UInt32) (p e : Nat) : Solver :=
+def shrinkBlockLits (s : Solver) (level : UInt32) (p e : Nat) (hc : MinCert s)
+    (hl : ClauseLitsFalse s p e) : Solver :=
   if _h : p < e then
     let lit := s.clause.get! p
-    let s := if lit == INVALID_LIT then s else (s.shrinkLiteral level lit).2
-    s.shrinkBlockLits level (p + 1) e
+    let s' := if hi : lit == INVALID_LIT then s
+      else (s.shrinkLiteral level lit ⟨hc, hl p (Nat.le_refl _) _h (by simpa using hi)⟩).val.2
+    have hs' : MinFrame s' s := MinFrame.dite (fun hi =>
+      (s.shrinkLiteral level lit ⟨hc, hl p (Nat.le_refl _) _h (by simpa using hi)⟩).property)
+    s'.shrinkBlockLits level (p + 1) e (hc.frame hs'.toAsgFrame)
+      (fun q h1 h2 => (hl.frame hs') q (by omega) h2)
   else s
 termination_by e - p
 
+/-- The precondition of `shrink_block`: the literals of the block are false, and so are the
+  reason literals of the trail literals the main loop resolves (`BlockOK`). -/
+def ShrinkBlockPre (s : Solver) (b e : Nat) (level : UInt32) (maxTrail : Nat) : Prop :=
+  MinCert s ∧ ClauseLitsFalse s b e ∧ ∀ hc hl,
+    BlockOK (s.shrinkBlockLits level b e hc hl) level
+      ((s.shrinkBlockLits level b e hc hl).options.shrink > 1 : Bool) (e - b) (maxTrail + 1)
+
 /-- Port of `shrink_block` (shrink.c). -/
-def shrinkBlock (s : Solver) (beginBlock endBlock : Nat) (level : UInt32) (maxTrail : Nat) :
-    Nat × Solver :=
+def shrinkBlock (s : Solver) (beginBlock endBlock : Nat) (level : UInt32) (maxTrail : Nat)
+    (h : ShrinkBlockPre s beginBlock endBlock level maxTrail) : Nat × Solver :=
   let opened := endBlock - beginBlock
   -- the shrinkable stack is empty (C asserts it in `minimize_and_shrink_block`; `BPre.sempty`)
-  let s := s.shrinkBlockLits level beginBlock endBlock
-  let resolveLarge := s.options.shrink > 1
-  let (uip, failed, s2) := s.shrinkBlockLoop level resolveLarge opened (maxTrail + 1)
+  let s := s.shrinkBlockLits level beginBlock endBlock h.1 h.2.1
+  let resolveLarge : Bool := s.options.shrink > 1
+  let (uip, failed, s2) := s.shrinkBlockLoop level resolveLarge opened (maxTrail + 1) (h.2.2 _ _)
   if failed then (0, s2.resetShrinkable)
   else s2.shrunkenBlock beginBlock endBlock uip
 
@@ -404,30 +688,55 @@ def nextBlock (s : Solver) (endBlock : Nat) : Nat × UInt32 × Nat :=
   s.nextBlockLoop endBlock INVALID_LEVEL 0
 
 /-- The literal loop of `minimize_block`. -/
-def minimizeBlockLoop (s : Solver) (p e minimized : Nat) : Nat × Solver :=
+def minimizeBlockLoop (s : Solver) (p e minimized : Nat) (hc : MinCert s)
+    (hl : ∀ q, p ≤ q → q < e → s.value (s.clause.get! q) = VAL_FALSE) : Nat × Solver :=
   if _h : p < e then
     let lit := s.clause.get! p
-    let (ok, s) := s.minimizeLiteralTop lit true
-    if !ok then s.minimizeBlockLoop (p + 1) e minimized
-    else ({ s with clause := s.clause.set! p INVALID_LIT } : Solver).minimizeBlockLoop (p + 1) e (minimized + 1)
+    match s.minimizeLiteralTop lit true ⟨hc, hl p (Nat.le_refl _) _h⟩ with
+    | ⟨(ok, s'), hr⟩ =>
+      if !ok then
+        s'.minimizeBlockLoop (p + 1) e minimized (hc.frame hr.toAsgFrame)
+          (fun q h1 h2 => by rw [hr.clause, hr.valueEq]; exact hl q (by omega) h2)
+      else
+        ({ s' with clause := s'.clause.set! p INVALID_LIT } : Solver).minimizeBlockLoop (p + 1) e
+          (minimized + 1) (hc.frame ((AsgFrame.setClause s' _).trans hr.toAsgFrame))
+          (fun q h1 h2 => by
+            show s'.value ((s'.clause.set! p INVALID_LIT).get! q) = VAL_FALSE
+            rw [U32Vec.get!_set!_ne _ _ _ _ (by omega), hr.clause, hr.valueEq]
+            exact hl q (by omega) h2)
   else (minimized, s)
 termination_by e - p
 
+/-- The precondition of `minimize_block`: the literals of the block are false. -/
+def MBPre (s : Solver) (b e : Nat) : Prop :=
+  MinCert s ∧ ∀ q, b ≤ q → q < e → s.value (s.clause.get! q) = VAL_FALSE
+
 /-- Port of `minimize_block` (shrink.c). -/
-def minimizeBlock (s : Solver) (beginBlock endBlock : Nat) : Nat × Solver :=
-  s.minimizeBlockLoop beginBlock endBlock 0
+def minimizeBlock (s : Solver) (beginBlock endBlock : Nat) (h : MBPre s beginBlock endBlock) :
+    Nat × Solver :=
+  s.minimizeBlockLoop beginBlock endBlock 0 h.1 h.2
+
+/-- The precondition of `minimize_and_shrink_block` (`minimizeAndShrinkBlock_spec`). -/
+def MASPre (s : Solver) (endBlock : Nat) : Prop :=
+  ¬ endBlock - (s.nextBlock endBlock).1 < 2 →
+    ShrinkBlockPre s (s.nextBlock endBlock).1 endBlock (s.nextBlock endBlock).2.1
+      (s.nextBlock endBlock).2.2 ∧
+    ∀ h, ((s.shrinkBlock (s.nextBlock endBlock).1 endBlock (s.nextBlock endBlock).2.1
+        (s.nextBlock endBlock).2.2 h).1 == 0) = true →
+      MBPre (s.shrinkBlock (s.nextBlock endBlock).1 endBlock (s.nextBlock endBlock).2.1
+        (s.nextBlock endBlock).2.2 h).2 (s.nextBlock endBlock).1 endBlock
 
 /-- Port of `minimize_and_shrink_block` (shrink.c). Returns the new end. -/
-def minimizeAndShrinkBlock (s : Solver) (endBlock : Nat) : Nat × Solver :=
-  let (beginBlock, level, maxTrail) := s.nextBlock endBlock
-  let opened := endBlock - beginBlock
-  if opened < 2 then (beginBlock, s)
+def minimizeAndShrinkBlock (s : Solver) (endBlock : Nat) (h : MASPre s endBlock) : Nat × Solver :=
+  let nb := s.nextBlock endBlock
+  let opened := endBlock - nb.1
+  if ho : opened < 2 then (nb.1, s)
   else
-    let (shrunken, s) := s.shrinkBlock beginBlock endBlock level maxTrail
-    if shrunken == 0 then
-      let (_, s) := s.minimizeBlock beginBlock endBlock
-      (beginBlock, s)
-    else (beginBlock, s)
+    let r := s.shrinkBlock nb.1 endBlock nb.2.1 nb.2.2 (h ho).1
+    if hz : r.1 == 0 then
+      let (_, s) := r.2.minimizeBlock nb.1 endBlock ((h ho).2 _ hz)
+      (nb.1, s)
+    else (nb.1, r.2)
 
 /-- `next_block` consumes at least one literal. -/
 theorem nextBlock_lt (s : Solver) {e : Nat} (he : 0 < e) : (s.nextBlock e).1 < e := by
@@ -437,31 +746,42 @@ theorem nextBlock_lt (s : Solver) {e : Nat} (he : 0 < e) : (s.nextBlock e).1 < e
   simp only [bne_self_eq_false, Bool.false_and, Bool.false_eq_true, ite_false, beq_self_eq_true, ite_true]
   exact Nat.lt_of_le_of_lt (this _ _) (by omega)
 
-theorem minimizeAndShrinkBlock_lt (s : Solver) {e : Nat} (he : 0 < e) : (s.minimizeAndShrinkBlock e).1 < e := by
-  have := nextBlock_lt s he
+theorem minimizeAndShrinkBlock_fst (s : Solver) (e : Nat) (h : MASPre s e) :
+    (s.minimizeAndShrinkBlock e h).1 = (s.nextBlock e).1 := by
   unfold minimizeAndShrinkBlock
-  generalize s.nextBlock e = nb at this
-  obtain ⟨b, level, maxTrail⟩ := nb
-  simp only at this ⊢
+  dsimp only
   split
-  · exact this
-  · generalize s.shrinkBlock b e level maxTrail = R
-    obtain ⟨n, s1⟩ := R
-    simp only
-    split <;> exact this
+  · rfl
+  · split <;> rfl
+
+theorem minimizeAndShrinkBlock_lt (s : Solver) {e : Nat} (h : MASPre s e) (he : 0 < e) :
+    (s.minimizeAndShrinkBlock e h).1 < e := by
+  rw [minimizeAndShrinkBlock_fst]; exact nextBlock_lt s he
+
+/-- The rounds of the outer loop of `kissat_shrink_clause` from `(s, endBlock)`. -/
+inductive ClauseReach : Solver → Nat → Solver → Nat → Prop
+  | here (s : Solver) (E : Nat) : ClauseReach s E s E
+  | step {s : Solver} {E : Nat} {t : Solver} {E' : Nat} (hE : E ≠ 0) (h : MASPre s E) :
+      ClauseReach (s.minimizeAndShrinkBlock E h).2 (s.minimizeAndShrinkBlock E h).1 t E' →
+      ClauseReach s E t E'
+
+/-- The precondition of `kissat_shrink_clause`: every block of the outer loop satisfies
+  `MASPre` (`shrinkClause_spec`). -/
+def ShrinkPre (s : Solver) (E : Nat) : Prop := ∀ t E', ClauseReach s E t E' → E' ≠ 0 → MASPre t E'
 
 /-- Outer loop of `kissat_shrink_clause`: `while (end_block != begin_lits)`. -/
-def shrinkClauseLoop (s : Solver) (endBlock : Nat) : Solver :=
+def shrinkClauseLoop (s : Solver) (endBlock : Nat) (h : ShrinkPre s endBlock) : Solver :=
   if _h : endBlock = 0 then s
   else
-    let r := s.minimizeAndShrinkBlock endBlock
-    shrinkClauseLoop r.2 r.1
+    have hm : MASPre s endBlock := h s endBlock (.here s endBlock) _h
+    let r := s.minimizeAndShrinkBlock endBlock hm
+    shrinkClauseLoop r.2 r.1 (fun t E' ht hE' => h t E' (.step _h hm ht) hE')
 termination_by endBlock
-decreasing_by exact minimizeAndShrinkBlock_lt s (by omega)
+decreasing_by exact minimizeAndShrinkBlock_lt s _ (by omega)
 
 /-- Port of `kissat_shrink_clause` (shrink.c). -/
-def shrinkClause (s : Solver) : Solver :=
-  let s := s.shrinkClauseLoop s.clause.size
+def shrinkClause (s : Solver) (h : ShrinkPre s s.clause.size) : Solver :=
+  let s := s.shrinkClauseLoop s.clause.size h
   let s := s.compactClause
   -- ADD (literals_shrunken / literals_minshrunken): METRIC
   s.resetPoisoned

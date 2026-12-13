@@ -1142,7 +1142,7 @@ def substStep {Ks Kr Ke : Solver → Prop} (hk : SubstHooks Ks Kr Ke) (s : Solve
 /-- `vivify` unless stopped (`unlessNP`). -/
 def vivStep {Kv : Solver → Prop} {Kl : Array Ref → Solver → Prop} {Kc : Ref → Solver → Prop}
     (hk : VivHooks Kv Kl Kc) (s : Solver) (h : s.notPorted = false → Kv s) : Solver :=
-  if hn : s.notPorted then s else vivify hk s ⟨h (by simpa using hn), by simpa using hn⟩
+  if hn : s.notPorted then s else vivify hk s (h (by simpa using hn))
 
 /-- The invariants of the probing rounds (erased): `J0` at the start of a round, `J` between the
   techniques. They give the invariants of the backtrack (`BpftPre`), of substitution (`Ks`), of

@@ -5,10 +5,12 @@ import LeanKissat.Proofs.ProbeInv
 # The invariant of vivification
 
 During a vivification round the solver keeps a trail of assumptions (the negations of the literals
-of the candidates) above the root level. `VB` is the search invariant without the watch invariant
-above the root level (as for propagation beyond conflicts, `PropBeyond`): the trail is
-level-sorted (`Ordered`), every decision is recorded in its frame (`fd`, `dr`), and binary reasons
-follow from the binary clauses (`bok`).
+of the candidates) above the root level. `VB` is the search invariant with the full watch
+invariant kept for the root-level literals only (as for propagation beyond conflicts,
+`PropBeyond`): the trail is level-sorted (`Ordered`), every decision is recorded in its frame
+(`fd`, `dr`), and binary reasons follow from the binary clauses (`bok`). Above the root, a live
+clause other than the candidate keeps the one-watch form of the watch invariant through a
+propagation (`PR.ow`); its level form along a round is in `VivifyWatch`.
 
 `VB.backtrack`, `VB.assume` and `VB.propagate` are the steps on the trail.
 -/
@@ -365,6 +367,10 @@ structure PR (t u : Solver) (cand : Ref) (c : Option CRef) : Prop where
   newL : ∀ l, u.IsTrue l → ¬ t.IsTrue l → t.level.toNat ≤ u.lvl l
   newNR : ∀ l, u.IsTrue l → ¬ t.IsTrue l → u.binOf l = false → u.reasonOf l ≠ cand
   oldR : ∀ l, t.IsTrue l → u.binOf l = t.binOf l ∧ u.reasonOf l = t.reasonOf l
+  /-- the one-watch property of a live clause other than the candidate: at the end without
+    conflict, at a position not before the propagation pointer otherwise -/
+  ow : ∀ r, t.LiveRef r → r ≠ cand → t.OWC t.propagate (t.clauseL r) →
+    ∃ q, t.propagate ≤ q ∧ (c = none → q = u.trailL.length) ∧ u.OWC q (u.clauseL r)
 
 theorem VB.top {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (h : VB Φ s0 t) :
     ∀ l ∈ t.trailL.drop t.propagate, t.lvl l = t.level.toNat := by
@@ -394,7 +400,7 @@ theorem VB.propagate {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (h : VB Φ s
     h.x.of_dbrel P.db (by have := probingPropagate_lkey t (some cand) true; rw [hR] at this; exact this),
     by rw [P.levels]; exact h.levelsEmpty, by rw [P.shrinkable]; exact h.shrinkEmpty⟩,
     ⟨P.level, P.frameTrail, P.frameDecision, P.analyzed, P.clause, P.marks, P.notPorted, P.flg, P.bits, P.db,
-      P.propGe, P.done, P.conf, ⟨ext, hext⟩, P.top, P.newL, P.newNR, P.oldR⟩⟩
+      P.propGe, P.done, P.conf, ⟨ext, hext⟩, P.top, P.newL, P.newNR, P.oldR, P.ow⟩⟩
   · -- level-sorted
     rw [ePush]
     by_cases hqo : q < t.trailL.length

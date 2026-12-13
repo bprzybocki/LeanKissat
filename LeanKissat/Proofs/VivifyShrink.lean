@@ -136,7 +136,10 @@ theorem VB.rewatch {Φ : (Nat → Bool) → Prop} {s0 b : Solver} (h : VB Φ s0 
     KeepA b (({ b with arena := A, watches := W, flags := F, stats := S } : Solver).vivifyWatchClause cand) ∧
     ((({ b with arena := A, watches := W, flags := F, stats := S } : Solver).vivifyWatchClause cand).clauseL cand).Perm N ∧
     (∀ x, (({ b with arena := A, watches := W, flags := F, stats := S } : Solver).vivifyWatchClause cand).LiveRef x ↔
-      b.LiveRef x) := by
+      b.LiveRef x) ∧
+    (∀ x ∈ b.refsL, x ≠ cand →
+      (({ b with arena := A, watches := W, flags := F, stats := S } : Solver).vivifyWatchClause cand).clauseL x =
+        b.clauseL x) := by
   have hs := h.inv
   have hW0 := hs.ws
   have hcA : cand ∈ A.chain 0 A.sizeWards := by rw [hch]; exact hc.1
@@ -388,7 +391,7 @@ theorem VB.rewatch {Φ : (Nat → Bool) → Prop} {s0 b : Solver} (h : VB Φ s0 
     fun l hl hl0 hb' hr => ?_, fun l hl hl0 hb' => ?_, by rw [Flg.watching hfl]; exact h.watching,
     by rw [Flg.inconsistent hfl]; exact h.incons, h.imp.flg hfl, h.ll.congr g11 hrefs, ?_, h.cont.trans ?_, hxu,
     by rw [anaSide_levels g3]; exact h.levelsEmpty, by rw [anaSide_shrinkable g3]; exact h.shrinkEmpty⟩,
-    ⟨g2, anaSide_keepLi g3, g4, g5, g6, g7, hrefs⟩, by rw [hclc]; exact hperm2, hlive⟩
+    ⟨g2, anaSide_keepLi g3, g4, g5, g6, g7, hrefs⟩, by rw [hclc]; exact hperm2, hlive, hclx⟩
   · rcases hInDB c hc' with h1 | rfl
     · rw [invSAt_congr g2 g7]; exact h.r0 c h1
     · have hnf : ∀ y ∈ u2.clauseL cand, ∀ k, ¬ u2.PropFalseAt 0 y k := by

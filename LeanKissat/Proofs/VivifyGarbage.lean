@@ -423,7 +423,8 @@ theorem vivifySubsumed_spec {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (h : 
     (hc : t.LiveRef cand) (hnr : NRc cand t) {sub : CRef} (hsub : SubOK t cand sub) :
     VB Φ s0 (t.vivifySubsumed cand sub) ∧ KeepA t (t.vivifySubsumed cand sub) ∧
     (∀ r, t.LiveRef r → r ≠ cand → (t.vivifySubsumed cand sub).LiveRef r) ∧
-    ¬ (t.vivifySubsumed cand sub).LiveRef cand := by
+    ¬ (t.vivifySubsumed cand sub).LiveRef cand ∧
+    (∀ r ∈ t.refsL, (t.vivifySubsumed cand sub).clauseL r = t.clauseL r) := by
   have hs := h.inv
   have G := garbage_facts hs.layout hc.1
   unfold vivifySubsumed
@@ -434,8 +435,9 @@ theorem vivifySubsumed_spec {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (h : 
     generalize t.markClauseAsGarbage cand = u at hV1 hK1 G
     have gL : ∀ r, t.LiveRef r → r ≠ cand → u.LiveRef r := fun r hr hne => (G.live r).mpr ⟨hr, hne⟩
     have gN : ¬ u.LiveRef cand := fun h => ((G.live cand).mp h).2 rfl
+    have gC : ∀ r ∈ t.refsL, u.clauseL r = t.clauseL r := G.clauseL
     cases sub with
-    | binConflict => exact ⟨hV1, hK1, gL, gN⟩
+    | binConflict => exact ⟨hV1, hK1, gL, gN, gC⟩
     | large r =>
       dsimp only
       split
@@ -443,8 +445,9 @@ theorem vivifySubsumed_spec {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (h : 
           show r ∈ u.refsL; rw [G.refs]; exact hsub.1.1
         have hA := promoteClause_af u r (u.arena.glue cand) G.layout hr1
         exact ⟨hV1.of_af hA (anaSide_levels (promoteClause_ana _ _ _)) (anaSide_shrinkable (promoteClause_ana _ _ _)), hK1.trans (KeepA.of_af hA (promoteClause_asg _ _ _) (promoteClause_ana _ _ _)),
-          fun r' hr hne => (hA.liveRef r').mpr (gL r' hr hne), fun h => gN ((hA.liveRef cand).mp h)⟩
-      · exact ⟨hV1, hK1, gL, gN⟩
+          fun r' hr hne => (hA.liveRef r').mpr (gL r' hr hne), fun h => gN ((hA.liveRef cand).mp h),
+          fun r' hr => (hA.clauseL r' (by rw [G.refs]; exact hr)).trans (gC r' hr)⟩
+      · exact ⟨hV1, hK1, gL, gN, gC⟩
   rw [ite_eq_right hred]
   have hred' : t.arena.redundant cand = false := by simpa using hred
   by_cases hsr : t.crefRedundant sub = false
@@ -464,7 +467,7 @@ theorem vivifySubsumed_spec {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (h : 
         | binConflict => exact hsub.2
         | large r => exact hsub.2.2
     exact ⟨h.garbage hc hnr (Or.inr hcov), G.keep, fun r hr hne => (G.live r).mpr ⟨hr, hne⟩,
-      fun h => ((G.live cand).mp h).2 rfl⟩
+      fun h => ((G.live cand).mp h).2 rfl, G.clauseL⟩
   rw [ite_eq_right (by simpa using hsr)]
   cases sub with
   | binConflict => simp [crefRedundant] at hsr
@@ -479,7 +482,9 @@ theorem vivifySubsumed_spec {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (h : 
     (∀ x, t.LiveRef x → x ≠ cand → (promIrr { t.markClauseAsGarbage cand with
       arena := (t.markClauseAsGarbage cand).arena.setRedundant r false } r).LiveRef x) ∧
     ¬ (promIrr { t.markClauseAsGarbage cand with
-      arena := (t.markClauseAsGarbage cand).arena.setRedundant r false } r).LiveRef cand
+      arena := (t.markClauseAsGarbage cand).arena.setRedundant r false } r).LiveRef cand ∧
+    (∀ x ∈ t.refsL, (promIrr { t.markClauseAsGarbage cand with
+      arena := (t.markClauseAsGarbage cand).arena.setRedundant r false } r).clauseL x = t.clauseL x)
   generalize t.markClauseAsGarbage cand = u1 at G ⊢
   have hr1 : r ∈ u1.arena.chain 0 u1.arena.sizeWards := by show r ∈ u1.refsL; rw [G.refs]; exact hrl.1
   -- the arena with the subsuming clause irredundant
@@ -605,7 +610,7 @@ theorem vivifySubsumed_spec {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (h : 
   refine ⟨h.arena_sub wa ww wd wv wl wft wp wfd wfu wlv wsh wf (by rw [wA]; exact H.layout) wrefs wcl
     (fun x hx => ((G.live x).mp ((wlive x).mp hx)).1) (fun l hl hl0 hb hnd => ?_) hact wll hcont hxw,
     ⟨wa, wan, wm, wl, wp, wft, wrefs⟩, fun x hx hne => (wlive x).mpr ((G.live x).mpr ⟨hx, hne⟩),
-    fun h => ((G.live cand).mp ((wlive cand).mp h)).2 rfl⟩
+    fun h => ((G.live cand).mp ((wlive cand).mp h)).2 rfl, wclL⟩
   obtain ⟨_, hlive, _⟩ : t.binOf l = false ∧ t.LiveRef (t.reasonOf l) ∧ _ := by
     rcases hs.reasons l hl hl0 with ⟨_, e⟩ | ⟨e, _⟩ | ⟨e, hlv, rest⟩
     · exact absurd e hnd

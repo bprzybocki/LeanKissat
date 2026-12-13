@@ -307,8 +307,6 @@ theorem vivifyStrengthenAfterInstantiation_sk (s : Solver) (c : Ref) (remove : L
 theorem vivifyInstantiate_sk (s : Solver) (cand : Ref) (sorted : Array Lit) :
     SKey (s.vivifyInstantiateG cand sorted).1 = SKey s := by
   unfold vivifyInstantiateG
-  split
-  · exact SKey.notPorted_eq _ _
   dsimp only
   have h := PKey.sk (probingPropagate_pk (((s.backtrackWithoutUpdatingPhases (s.level - 1)).internalAssume
     sorted.back!)) (some cand) true)
@@ -513,29 +511,21 @@ theorem vivifyRoundsIrr_sk (r : Solver × Vivifier × UInt64) (total : UInt64) (
     SKey (vivifyRoundsIrrG r total sum irr) = SKey r.1 := by
   unfold vivifyRoundsIrrG
   split
-  · rfl
-  split
   · dsimp only
     have h := vivifyBudgetRound_sk r.1 r.2.1 r.2.2 total sum irr true { clearVivifier r.2.1 with tier := 0 }
     generalize r.1.vivifyBudgetRoundG r.2.1 r.2.2 total sum irr true { clearVivifier r.2.1 with tier := 0 } = R at h ⊢
-    split
-    · exact h
-    · exact (SKey.delays_eq _ _).trans h
+    exact (SKey.delays_eq _ _).trans h
   · rfl
 
 theorem vivifyRounds3_sk (r : Solver × Vivifier × UInt64) (total : UInt64) (sum t3 irr : Float) :
     SKey (vivifyRounds3G r total sum t3 irr) = SKey r.1 := by
   unfold vivifyRounds3G
-  split
-  · rfl
-  · rw [vivifyRoundsIrr_sk, vivifyBudgetRound_sk]
+  rw [vivifyRoundsIrr_sk, vivifyBudgetRound_sk]
 
 theorem vivifyRounds2_sk (r : Solver × Vivifier × UInt64) (total : UInt64) (sum t2 t3 irr : Float) :
     SKey (vivifyRounds2G r total sum t2 t3 irr) = SKey r.1 := by
   unfold vivifyRounds2G
-  split
-  · rfl
-  · rw [vivifyRounds3_sk, vivifyBudgetRound_sk]
+  rw [vivifyRounds3_sk, vivifyBudgetRound_sk]
 
 theorem vivifyRounds_sk (s : Solver) (total limit : UInt64) (sum t1 t2 t3 irr : Float) :
     SKey (s.vivifyRoundsG total limit sum t1 t2 t3 irr) = SKey s := by

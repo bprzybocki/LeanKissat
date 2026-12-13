@@ -52,9 +52,6 @@ theorem rootLits_some {s : Solver} (hc : s.Core) {lits sorted : Array Lit} (h : 
 
 /-! ### The unit-reason check -/
 
-theorem true_not_false {s : Solver} (hc : s.Core) {l : Lit} (ht : s.IsTrue l) : ¬ s.IsFalse l :=
-  fun hf => (hc.valCons l).2 ⟨ht, hf⟩
-
 theorem vNeg_vPos' : ∀ (v : UInt8), v ≠ 0 → vNeg v = false → vPos v = true := by decide
 
 set_option linter.deprecated.syntax false in

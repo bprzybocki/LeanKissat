@@ -1,4 +1,4 @@
-import LeanKissat.Proofs.VivifyBase
+import LeanKissat.Proofs.VivifyWatch
 
 /-!
 # The semantics of the vivification analysis

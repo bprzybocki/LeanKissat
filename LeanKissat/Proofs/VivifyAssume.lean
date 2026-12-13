@@ -105,12 +105,6 @@ theorem VR.congr {s t u : Solver} (h : VR s t) (ha : u.asg = t.asg) (har : u.are
 theorem VR.stats {s t : Solver} (h : VR s t) (x : Counters) : VR s { t with stats := x } :=
   h.congr rfl rfl rfl rfl rfl rfl rfl rfl
 
-theorem false_of_not_true {u : Solver} (hc : u.Core) {l : Lit} (h : u.IsTrue (NOT l)) : u.IsFalse l := by
-  have := (hc.valCons (NOT l)).1.mp h; rw [NOT_NOT] at this; exact this
-
-theorem not_true_of_false {u : Solver} (hc : u.Core) {l : Lit} (h : u.IsFalse l) : u.IsTrue (NOT l) :=
-  (hc.valCons (NOT l)).1.mpr (by rw [NOT_NOT]; exact h)
-
 theorem VR.backtrack {s t : Solver} (h : VR s t) (hc : t.Core) {L : UInt32}
     (hcu : (t.backtrackWithoutUpdatingPhases L).Core)
     (hB : BR t (t.backtrackWithoutUpdatingPhases L) L) : VR s (t.backtrackWithoutUpdatingPhases L) := by
@@ -252,6 +246,13 @@ def VAOut (Φ : (Nat → Bool) → Prop) (s0 s : Solver) (cand : Ref) (L : List 
    (A.conflict = none ∧ A.implied = INVALID_LIT ∧ (∀ l ∈ L, A.s.IsFalse l ∧ A.s.lvl l ≤ V) ∧
       V = min L.length A.s.level.toNat ∧ A.s.propagate = A.s.trailL.length))
 
+/-- The level and the one-watch property after the assumption loop: without an implied literal the
+  level is at most the number of sorted literals, and a live clause other than the candidate with
+  the one-watch property before the loop keeps it (below the current level with a conflict). -/
+def VAX (s : Solver) (cand : Ref) (L : List Lit) (A : VivifyAssume) : Prop :=
+  (A.implied = INVALID_LIT → A.s.level.toNat ≤ L.length) ∧
+  (∀ r, s.LiveRef r → r ≠ cand → s.OW r → (A.conflict = none → A.s.OW r) ∧ A.s.OWB r A.s.level.toNat)
+
 section AISteps
 variable {Φ : (Nat → Bool) → Prop} {s0 s : Solver} {L : List Lit} {i : Nat} {t : Solver}
 
@@ -320,6 +321,16 @@ theorem NRc.prep {Φ : (Nat → Bool) → Prop} {s0 s : Solver} {L : List Lit} {
     have hlt' : i < t.level.toNat := by rw [← hlv]; exact UInt32.lt_iff_toNat_lt.mp hlt
     exact h.backtrack (hI.vb.backtrack (L := lv) (by omega) (fun _ => hI.prop)).2
   · exact h
+
+theorem AI.prep_ow (h : AI Φ s0 s L i t) (lv : UInt32) (hlv : lv.toNat = i) {r : Ref} (hw : t.OW r) :
+    (if _h : lv < t.level then t.backtrackWithoutUpdatingPhases (lv + 1 - 1) else t).OW r := by
+  split
+  · rename_i hlt
+    rw [show lv + 1 - 1 = lv by simp]
+    have hlt' : i < t.level.toNat := by rw [← hlv]; exact UInt32.lt_iff_toNat_lt.mp hlt
+    obtain ⟨hV, hB⟩ := h.vb.backtrack (L := lv) (by omega) (fun _ => h.prop)
+    exact hw.backtrack hB h.vb.inv.core hV.inv.core hV.inv.levelOK
+  · exact hw
 
 /-- A sorted literal already false. -/
 theorem AI.skip (h : AI Φ s0 s L i t) (hle : t.level.toNat ≤ i) (hi : i < L.length) (hf : t.IsFalse L[i]) :
@@ -423,17 +434,46 @@ theorem AI.assumeProp (h : AI Φ s0 s L i t) (hle : t.level.toNat ≤ i) {cand :
       obtain ⟨_, p2⟩ := hP.db.persist _ ht3
       rw [← hc4.lvlVar, p2, hA.lvlLit]; omega
 
+/-- An assumption and its propagation keep the one-watch property of a live clause other than the
+  candidate (below the new level with a conflict). -/
+theorem AI.assumeProp_ow (h : AI Φ s0 s L i t) {cand : Ref}
+    (hlive : s.LiveRef cand) (hsub : ∀ l ∈ L, l ∈ s.clauseL cand) (hi : i < L.length)
+    (hun : ¬ t.IsTrue L[i] ∧ ¬ t.IsFalse L[i]) {r : Ref} (hr : s.LiveRef r) (hne : r ≠ cand)
+    (hw : t.OW r) :
+    ((t.internalAssume (NOT L[i])).probingPropagateG (some cand) true).1.OWB r (t.level.toNat + 1) ∧
+    (((t.internalAssume (NOT L[i])).probingPropagateG (some cand) true).2 = none →
+      ((t.internalAssume (NOT L[i])).probingPropagateG (some cand) true).1.OW r) := by
+  have hc := h.vb.inv.core
+  have hsmall := h.vb.inv.level_small
+  obtain ⟨hv, hn⟩ := h.rel.cand_lit h.vb hlive (hsub _ (List.getElem_mem hi))
+  have hun' : ¬ t.IsTrue (NOT L[i]) ∧ ¬ t.IsFalse (NOT L[i]) :=
+    ⟨fun e => hun.2 (false_of_not_true hc e), fun e => hun.1 (by
+      have := not_true_of_false hc e; rwa [NOT_NOT] at this)⟩
+  obtain ⟨hV3, hA⟩ := h.vb.assume h.prop (validLit_not hv) hun' (by rw [IDX_NOT]; exact hn)
+  have hl3 : (t.internalAssume (NOT L[i])).level.toNat = t.level.toNat + 1 := by
+    rw [hA.level, UInt32.toNat_add]; simp; omega
+  have hl30 : (t.internalAssume (NOT L[i])).level ≠ 0 := by
+    intro e; rw [e] at hl3; simp at hl3
+  obtain ⟨hV4, hP⟩ := hV3.propagate cand hl30
+  have hr3 : (t.internalAssume (NOT L[i])).LiveRef r := by
+    have := (h.rel.db.live r).mpr hr
+    unfold LiveRef refsL at this ⊢; rw [hA.arena]; exact this
+  exact assume_prop_ow h.vb hV3 hA hV4 hP hr3 hne hw
+
 end AISteps
 
 theorem assumeLoop_spec {Φ : (Nat → Bool) → Prop} {s0 s : Solver} {cand : Ref} {sorted : Array Lit}
     (hlive : s.LiveRef cand) (hsub : ∀ l ∈ sorted.toList, l ∈ s.clauseL cand)
     (hmk : ∀ x, vPos (s.mark x) = true → x ∈ sorted.toList) (hsz : sorted.size < 2 ^ 32) :
     ∀ (i : Nat) (lv : UInt32) (t : Solver), lv.toNat = i → i ≤ sorted.size → AI Φ s0 s sorted.toList i t →
-    NRc cand t → VAOut Φ s0 s cand sorted.toList (vivifyAssumeLoopG cand sorted i lv t) := by
+    NRc cand t → (t.level.toNat ≤ i ∨ ∃ l ∈ sorted.toList, ¬ t.IsFalse l) →
+    (∀ r, s.LiveRef r → r ≠ cand → s.OW r → t.OW r) →
+    VAOut Φ s0 s cand sorted.toList (vivifyAssumeLoopG cand sorted i lv t) ∧
+    VAX s cand sorted.toList (vivifyAssumeLoopG cand sorted i lv t) := by
   intro i lv t
   fun_induction vivifyAssumeLoopG cand sorted i lv t with
   | case1 i lv t h lit old lv' reuse hr t1 t2 ih =>
-    intro hlv _ hI hnr
+    intro hlv _ hI hnr hlev hW
     have hlv' : lv'.toNat = i + 1 := by
       show (lv + 1).toNat = i + 1; rw [UInt32.toNat_add]; simp; omega
     simp only [reuse, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hr
@@ -441,16 +481,22 @@ theorem assumeLoop_spec {Φ : (Nat → Bool) → Prop} {s0 s : Solver} {cand : R
     have hlt' : i < t.level.toNat := by rw [← hlv]; exact UInt32.lt_iff_toNat_lt.mp hlt
     have hfd' : t.frameDecision.get! (i + 1) = NOT sorted[i] := by
       rw [← hlv']; exact hfd
+    have hlev' : ∃ l ∈ sorted.toList, ¬ t.IsFalse l := by
+      rcases hlev with h' | h'
+      · omega
+      · exact h'
     exact ih hlv' (by omega) ((((hI.reuse (by simpa using h) hlt' hfd').stats _).stats _)) hnr
+      (Or.inr hlev') hW
   | case2 i lv t h lit old lv' reuse hnr t1 v hneg ih =>
-    intro hlv _ hI hnr
+    intro hlv _ hI hnr hlev hW
     have hlv' : lv'.toNat = i + 1 := by
       show (lv + 1).toNat = i + 1; rw [UInt32.toNat_add]; simp; omega
     obtain ⟨hI1, hle⟩ : AI Φ s0 s sorted.toList i t1 ∧ t1.level.toNat ≤ i := hI.prep lv hlv
     have hf : t1.IsFalse sorted[i] := (vNeg_value hI1.vb.inv.core _).mp hneg
-    exact ih hlv' (by omega) (hI1.skip hle (by simpa using h) hf) (hnr.prep hI lv hlv)
+    exact ih hlv' (by omega) (hI1.skip hle (by simpa using h) hf) (hnr.prep hI lv hlv) (Or.inl (by omega))
+      (fun r a b c => hI.prep_ow lv hlv (hW r a b c))
   | case3 i lv t h lit old lv' reuse hnr t1 v hneg hpos =>
-    intro hlv _ hI hnr
+    intro hlv _ hI hnr hlev hW
     obtain ⟨hI1, hle⟩ : AI Φ s0 s sorted.toList i t1 ∧ t1.level.toNat ≤ i := hI.prep lv hlv
     have hc := hI1.vb.inv.core
     have ht : t1.IsTrue sorted[i] := (vPos_value hc _).mp hpos
@@ -461,30 +507,47 @@ theorem assumeLoop_spec {Φ : (Nat → Bool) → Prop} {s0 s : Solver} {cand : R
       unfold ValidLit at hval; rw [IDX_toNat, e] at hval; unfold INVALID_LIT at hval
       have h2 : (UInt32.ofNat 0xFFFFFFFF).toNat = 4294967295 := rfl
       rw [h2] at hval; omega
-    exact ⟨hI1.vb, hI1.rel, hnr.prep hI lv hlv, fun e => absurd e hne, t1.level.toNat, Nat.le_refl _,
-      fun j hj1 hj2 => hI1.vt j hj1 (by omega) hj2, Or.inr (Or.inl ⟨rfl, hne, ⟨sorted[i], Array.getElem_mem_toList h, ht⟩, rfl, hI1.prop⟩)⟩
+    refine ⟨⟨hI1.vb, hI1.rel, hnr.prep hI lv hlv, fun e => absurd e hne, t1.level.toNat, Nat.le_refl _,
+      fun j hj1 hj2 => hI1.vt j hj1 (by omega) hj2, Or.inr (Or.inl ⟨rfl, hne, ⟨sorted[i], Array.getElem_mem_toList h, ht⟩, rfl, hI1.prop⟩)⟩,
+      fun e => absurd e hne, fun r a b c => ?_⟩
+    have hw1 := hI.prep_ow lv hlv (hW r a b c)
+    exact ⟨fun _ => hw1, hw1 _⟩
   | case4 i lv t h lit old lv' reuse hnr t1 v hneg hpos t2 t3 t4 c hx =>
-    intro hlv _ hI hnr
+    intro hlv _ hI hnr hlev hW
     obtain ⟨hI1, hle⟩ : AI Φ s0 s sorted.toList i t1 ∧ t1.level.toNat ≤ i := hI.prep lv hlv
     have hc := hI1.vb.inv.core
     have hv0 : t1.value sorted[i] = 0 := vZero' _ (by simpa using hpos) (by simpa using hneg)
     have hun := (value_zero hc _).mp hv0
     have hI2 : AI Φ s0 s sorted.toList i t2 := hI1.stats _
+    have hOW : ∀ r, s.LiveRef r → r ≠ cand → s.OW r → t4.OWB r (t2.level.toNat + 1) := by
+      intro r a b c'
+      have := (hI2.assumeProp_ow hlive hsub (by simpa using h) hun a b (hI.prep_ow lv hlv (hW r a b c'))).1
+      rw [show t2.internalAssume (NOT sorted.toList[i]) = t3 from rfl, hx] at this
+      exact this
     obtain ⟨a1, a2, a3, a4, a5, _, a8, a7⟩ := hI2.assumeProp hle hlive hsub (by simpa using h) hun
       ((hnr.prep hI lv hlv).stats _)
     rw [show t2.internalAssume (NOT sorted.toList[i]) = t3 from rfl, hx] at a1 a2 a3 a4 a5 a7 a8
     obtain ⟨hcok, hcne⟩ := a3.conf c rfl
     have ht2 : t2.level = t1.level := rfl
-    exact ⟨a1, a2, a7, fun _ hn => dropLast_lvl a8 (by rw [← hn, a4, ht2]; omega), t4.level.toNat,
+    refine ⟨⟨a1, a2, a7, fun _ hn => dropLast_lvl a8 (by rw [← hn, a4, ht2]; omega), t4.level.toNat,
       Nat.le_refl _, a5, Or.inl ⟨c, rfl, rfl, hcok, hcne, rfl, by
-      intro e; rw [e] at a4; simp at a4⟩⟩
+      intro e; rw [e] at a4; simp at a4⟩⟩, fun _ => ?_, fun r a b c' => ⟨fun e => by simp at e, ?_⟩⟩
+    · show t4.level.toNat ≤ sorted.toList.length
+      rw [a4, ht2]; simp; omega
+    · show t4.OWB r t4.level.toNat
+      rw [a4]; exact hOW r a b c'
   | case5 i lv t h lit old lv' reuse hnr t1 v hneg hpos t2 t3 p t4 implied himp hx =>
-    intro hlv _ hI hnr
+    intro hlv _ hI hnr hlev hW
     obtain ⟨hI1, hle⟩ : AI Φ s0 s sorted.toList i t1 ∧ t1.level.toNat ≤ i := hI.prep lv hlv
     have hc := hI1.vb.inv.core
     have hv0 : t1.value sorted[i] = 0 := vZero' _ (by simpa using hpos) (by simpa using hneg)
     have hun := (value_zero hc _).mp hv0
     have hI2 : AI Φ s0 s sorted.toList i t2 := hI1.stats _
+    have hOW : ∀ r, s.LiveRef r → r ≠ cand → s.OW r → t4.OW r := by
+      intro r a b c'
+      have := (hI2.assumeProp_ow hlive hsub (by simpa using h) hun a b (hI.prep_ow lv hlv (hW r a b c'))).2
+      rw [show t2.internalAssume (NOT sorted.toList[i]) = t3 from rfl, hx] at this
+      exact this rfl
     obtain ⟨a1, a2, a3, a4, a5, _, _, a7⟩ := hI2.assumeProp hle hlive hsub (by simpa using h) hun
       ((hnr.prep hI lv hlv).stats _)
     rw [show t2.internalAssume (NOT sorted.toList[i]) = t3 from rfl, hx] at a1 a2 a3 a4 a5 a7
@@ -495,10 +558,11 @@ theorem assumeLoop_spec {Φ : (Nat → Bool) → Prop} {s0 s : Solver} {cand : R
       have hmL : t4.asg.trail.get! q ∈ sorted.toList := hmk _ (by rw [← em]; exact hm)
       have htr : t4.IsTrue (t4.asg.trail.get! q) :=
         a1.inv.core.trailTrue _ (List.mem_of_getElem? (trailL_getElem? t4 q hq))
-      exact ⟨a1, a2, a7, fun e => absurd e hne, t4.level.toNat, Nat.le_refl _, a5,
-        Or.inr (Or.inl ⟨rfl, hne, ⟨_, hmL, htr⟩, rfl, a3.done rfl⟩)⟩
+      exact ⟨⟨a1, a2, a7, fun e => absurd e hne, t4.level.toNat, Nat.le_refl _, a5,
+        Or.inr (Or.inl ⟨rfl, hne, ⟨_, hmL, htr⟩, rfl, a3.done rfl⟩)⟩, fun e => absurd e hne,
+        fun r a b c' => ⟨fun _ => hOW r a b c', hOW r a b c' _⟩⟩
   | case6 i lv t h lit old lv' reuse hnr t1 v hneg hpos t2 t3 p t4 implied himp hx ih =>
-    intro hlv _ hI hnr
+    intro hlv _ hI hnr hlev hW
     have hlv' : lv'.toNat = i + 1 := by
       show (lv + 1).toNat = i + 1; rw [UInt32.toNat_add]; simp; omega
     obtain ⟨hI1, hle⟩ : AI Φ s0 s sorted.toList i t1 ∧ t1.level.toNat ≤ i := hI.prep lv hlv
@@ -506,25 +570,36 @@ theorem assumeLoop_spec {Φ : (Nat → Bool) → Prop} {s0 s : Solver} {cand : R
     have hv0 : t1.value sorted[i] = 0 := vZero' _ (by simpa using hpos) (by simpa using hneg)
     have hun := (value_zero hc _).mp hv0
     have hI2 : AI Φ s0 s sorted.toList i t2 := hI1.stats _
+    have hOW : ∀ r, s.LiveRef r → r ≠ cand → s.OW r → t4.OW r := by
+      intro r a b c'
+      have := (hI2.assumeProp_ow hlive hsub (by simpa using h) hun a b (hI.prep_ow lv hlv (hW r a b c'))).2
+      rw [show t2.internalAssume (NOT sorted.toList[i]) = t3 from rfl, hx] at this
+      exact this rfl
     obtain ⟨a1, a2, a3, a4, a5, a6, a8, a7⟩ := hI2.assumeProp hle hlive hsub (by simpa using h) hun
       ((hnr.prep hI lv hlv).stats _)
     rw [show t2.internalAssume (NOT sorted.toList[i]) = t3 from rfl, hx] at a1 a2 a3 a4 a5 a6 a7 a8
+    have ht2 : t2.level = t1.level := rfl
     exact ih hlv' (by omega) ⟨a1, a3.done rfl, a2, fun j hj1 _ hj3 => a5 j hj1 hj3, a6, a8⟩ a7
+      (Or.inl (by rw [a4, ht2]; omega)) hOW
   | case7 i lv t h =>
-    intro hlv hle hI hnr
+    intro hlv hle hI hnr hlev hW
     have hi : i = sorted.size := by omega
     subst hi
     have hn : sorted.toList.length = sorted.size := by simp
     have htk : sorted.toList.take sorted.size = sorted.toList := by rw [← hn]; exact List.take_length
-    refine ⟨hI.vb, hI.rel, hnr, fun _ _ => dropLast_lvl hI.pos (by rw [hn]; omega),
+    refine ⟨⟨hI.vb, hI.rel, hnr, fun _ _ => dropLast_lvl hI.pos (by rw [hn]; omega),
       min sorted.toList.length t.level.toNat, Nat.min_le_right _ _,
       fun j hj1 hj2 => hI.vt j hj1 (by rw [← hn]; omega) (by omega), Or.inr (Or.inr ⟨rfl, rfl, fun l hl => ?_, rfl,
-      hI.prop⟩)⟩
-    obtain ⟨a1, a2⟩ := hI.fal l (by rw [htk]; exact hl)
-    have := hI.vb.inv.levelOK.trueLe _ (not_true_of_false hI.vb.inv.core a1)
-    rw [hI.vb.inv.core.lvlVar] at this
-    show t.IsFalse l ∧ t.lvl l ≤ min sorted.toList.length t.level.toNat
-    exact ⟨a1, by rw [hn]; omega⟩
+      hI.prop⟩)⟩, fun _ => ?_, fun r a b c => ⟨fun _ => hW r a b c, hW r a b c _⟩⟩
+    · obtain ⟨a1, a2⟩ := hI.fal l (by rw [htk]; exact hl)
+      have := hI.vb.inv.levelOK.trueLe _ (not_true_of_false hI.vb.inv.core a1)
+      rw [hI.vb.inv.core.lvlVar] at this
+      show t.IsFalse l ∧ t.lvl l ≤ min sorted.toList.length t.level.toNat
+      exact ⟨a1, by rw [hn]; omega⟩
+    · show t.level.toNat ≤ sorted.toList.length
+      rcases hlev with h' | ⟨l, hl, hnf⟩
+      · rw [hn]; exact h'
+      · exact absurd (hI.fal l (by rw [htk]; exact hl)).1 hnf
 
 end Solver
 end LeanKissat

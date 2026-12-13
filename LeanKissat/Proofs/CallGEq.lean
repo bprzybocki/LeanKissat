@@ -189,11 +189,9 @@ termination_by sorted.size - i
 theorem vivifyInstantiate_eqG (s : Solver) (cand : Ref) (sorted : Array Lit) (h : InstPre s cand sorted) :
     s.vivifyInstantiate cand sorted h = s.vivifyInstantiateG cand sorted := by
   unfold vivifyInstantiate vivifyInstantiateG
-  split
-  · rfl
-  · dsimp only
-    rw [probingPropagate_eqG]
-    rfl
+  dsimp only
+  rw [probingPropagate_eqG]
+  rfl
 
 theorem vivifyOutcome_eqG (s : Solver) (cand : Ref) (sorted : Array Lit) (implied : Lit) (conflict : Option CRef)
     (subsuming : Option CRef) (redundant : Bool) (h : OutPre s cand sorted implied conflict subsuming) :
@@ -275,7 +273,7 @@ theorem vivifyRoundG_setup (s : Solver) (v : Vivifier) (limit : UInt64) :
     s.vivifyRoundG v limit =
       if v.tier != 0 && s.stats.clauses_redundant == 0 then (s, v) else
       let r := vivifyRoundLoopG limit (roundSetup s v).2.counts (roundSetup s v).2.schedule 0 0 (roundSetup s v).1
-      (if r.1.level != 0 && !r.1.notPorted then r.1.backtrackWithoutUpdatingPhases 0 else r.1,
+      (if r.1.level != 0 then r.1.backtrackWithoutUpdatingPhases 0 else r.1,
         { (roundSetup s v).2 with schedule := r.2.1, tried := r.2.2.1, vivified := r.2.2.2 }) := by
   unfold vivifyRoundG roundSetup
   rfl
@@ -295,27 +293,27 @@ theorem vivifyRound_eqG {Kl : Array Ref → Solver → Prop} {Kc : Ref → Solve
 
 theorem vivifyBudgetRound_eqG {Kv : Solver → Prop} {Kl : Array Ref → Solver → Prop} {Kc : Ref → Solver → Prop}
     (hk : VivHooks Kv Kl Kc) (s : Solver) (v : Vivifier) (limit total : UInt64) (sum b : Float) (run : Bool)
-    (v' : Vivifier) (h : run = true → Kv s ∧ s.inconsistent = false ∧ s.notPorted = false) :
+    (v' : Vivifier) (h : run = true → Kv s ∧ s.inconsistent = false) :
     s.vivifyBudgetRound hk v limit total sum b run v' h = s.vivifyBudgetRoundG v limit total sum b run v' := by
   unfold vivifyBudgetRound vivifyBudgetRoundG
   simp only [vivifyRound_eqG, dite_eq_ite]
 
 theorem vivifyRoundsIrr_eqG {Kv : Solver → Prop} {Kl : Array Ref → Solver → Prop} {Kc : Ref → Solver → Prop}
     (hk : VivHooks Kv Kl Kc) (r : Solver × Vivifier × UInt64) (total : UInt64) (sum irrBudget : Float)
-    (h : r.1.notPorted = false → Kv r.1) : vivifyRoundsIrr hk r total sum irrBudget h = vivifyRoundsIrrG r total sum irrBudget := by
+    (h : Kv r.1) : vivifyRoundsIrr hk r total sum irrBudget h = vivifyRoundsIrrG r total sum irrBudget := by
   unfold vivifyRoundsIrr vivifyRoundsIrrG
   simp only [vivifyBudgetRound_eqG, dite_eq_ite]
 
 theorem vivifyRounds3_eqG {Kv : Solver → Prop} {Kl : Array Ref → Solver → Prop} {Kc : Ref → Solver → Prop}
     (hk : VivHooks Kv Kl Kc) (r : Solver × Vivifier × UInt64) (total : UInt64) (sum tier3Budget irrBudget : Float)
-    (h : r.1.notPorted = false → Kv r.1) :
+    (h : Kv r.1) :
     vivifyRounds3 hk r total sum tier3Budget irrBudget h = vivifyRounds3G r total sum tier3Budget irrBudget := by
   unfold vivifyRounds3 vivifyRounds3G
   simp only [vivifyRoundsIrr_eqG, vivifyBudgetRound_eqG, dite_eq_ite]
 
 theorem vivifyRounds2_eqG {Kv : Solver → Prop} {Kl : Array Ref → Solver → Prop} {Kc : Ref → Solver → Prop}
     (hk : VivHooks Kv Kl Kc) (r : Solver × Vivifier × UInt64) (total : UInt64)
-    (sum tier2Budget tier3Budget irrBudget : Float) (h : r.1.notPorted = false → Kv r.1) :
+    (sum tier2Budget tier3Budget irrBudget : Float) (h : Kv r.1) :
     vivifyRounds2 hk r total sum tier2Budget tier3Budget irrBudget h =
       vivifyRounds2G r total sum tier2Budget tier3Budget irrBudget := by
   unfold vivifyRounds2 vivifyRounds2G
@@ -324,14 +322,14 @@ theorem vivifyRounds2_eqG {Kv : Solver → Prop} {Kl : Array Ref → Solver → 
 theorem vivifyRounds_eqG {Kv : Solver → Prop} {Kl : Array Ref → Solver → Prop} {Kc : Ref → Solver → Prop}
     (hk : VivHooks Kv Kl Kc) (s : Solver) (total limit : UInt64)
     (sum tier1Budget tier2Budget tier3Budget irrBudget : Float)
-    (h : Kv s ∧ s.inconsistent = false ∧ s.notPorted = false) :
+    (h : Kv s ∧ s.inconsistent = false) :
     s.vivifyRounds hk total limit sum tier1Budget tier2Budget tier3Budget irrBudget h =
       s.vivifyRoundsG total limit sum tier1Budget tier2Budget tier3Budget irrBudget := by
   unfold vivifyRounds vivifyRoundsG initVivifier
   simp only [vivifyRounds2_eqG, vivifyBudgetRound_eqG]
 
 theorem vivify_eqG {Kv : Solver → Prop} {Kl : Array Ref → Solver → Prop} {Kc : Ref → Solver → Prop}
-    (hk : VivHooks Kv Kl Kc) (s : Solver) (h : Kv s ∧ s.notPorted = false) : s.vivify hk h = s.vivifyG := by
+    (hk : VivHooks Kv Kl Kc) (s : Solver) (h : Kv s) : s.vivify hk h = s.vivifyG := by
   unfold vivify vivifyG
   simp only [vivifyRounds_eqG, dite_eq_ite]
 

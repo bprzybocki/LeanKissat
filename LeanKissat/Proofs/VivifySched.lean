@@ -809,11 +809,19 @@ theorem SchedI.sort {Φ : (Nat → Bool) → Prop} {S : Solver} {R0 : List Ref} 
   obtain ⟨N', R', P', hs'⟩ := sort_spec N v (fun c hc => by rw [R]; exact hs c hc)
   exact ⟨N', R'.trans R, by rw [P']; exact P, fun c hc => by rw [← R]; exact hs' c hc, sort_sched N v hN⟩
 
-/-- The setup of a round from a probing state. -/
+theorem watchLargeClauses_level (s : Solver) : s.watchLargeClauses.level = s.level := by
+  unfold watchLargeClauses
+  dsimp only [Id.run]
+  exact id_bind_inv (Q := fun _ => True) (P := fun r : Solver => r.level = s.level) trivial
+    (fun _ _ => rfl)
+
+/-- The setup of a round from a probing state: the scheduled candidates are distinct live clauses
+  with the one-watch property (at the root). -/
 theorem roundSetup_spec {Φ : (Nat → Bool) → Prop} {S t : Solver} (hP : PGood Φ S t) (hc : t.inconsistent = false)
     (hnp : t.notPorted = false) (v : Vivifier) :
     VC Φ S (roundSetup t v).1 ∧ (roundSetup t v).1.notPorted = false ∧
-      (roundSetup t v).2.schedule.toList.Nodup ∧ ∀ c ∈ (roundSetup t v).2.schedule.toList, (roundSetup t v).1.LiveRef c := by
+      (roundSetup t v).2.schedule.toList.Nodup ∧ (∀ c ∈ (roundSetup t v).2.schedule.toList, (roundSetup t v).1.LiveRef c) ∧
+      ∀ c ∈ (roundSetup t v).2.schedule.toList, (roundSetup t v).1.OW c := by
   obtain ⟨N0, _, P0⟩ := flush_nw hP hc
   have hS := schedule_spec N0 (by rw [P0]; exact hnp) v
   unfold roundSetup
@@ -839,7 +847,9 @@ theorem roundSetup_spec {Φ : (Nat → Bool) → Prop} {S t : Solver} (hP : PGoo
   obtain ⟨s2, v2⟩ := r2
   obtain ⟨N, R, P, hs, hnd, hlv⟩ := hS2
   exact ⟨N.rewatch, by show s2.watchLargeClauses.notPorted = false; rw [watchLargeClauses_np]; exact P,
-    hnd, fun c hc => (N.rewatch_live c).mpr (hlv c hc)⟩
+    hnd, fun c hc => (N.rewatch_live c).mpr (hlv c hc),
+    fun c hc => VB.ow0 N.rewatch.vb (by show s2.watchLargeClauses.level = 0; rw [watchLargeClauses_level]; exact N.level)
+      ((N.rewatch_live c).mpr (hlv c hc))⟩
 
 end Solver
 end LeanKissat

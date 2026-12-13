@@ -76,6 +76,7 @@ structure OIn (Φ : (Nat → Bool) → Prop) (s0 : Solver) (cand : Ref) (sorted 
     ∀ l ∈ sorted.toList, u.IsFalse l ∧ u.lvl l ≤ min sorted.size u.level.toNat
   ivt : implied = INVALID_LIT → ∀ j, 1 ≤ j → j ≤ min sorted.size u.level.toNat →
     NOT (u.frameDecision.get! j) ∈ sorted.toList
+  ilev : implied = INVALID_LIT → u.level.toNat ≤ sorted.size
   ilast : implied = INVALID_LIT → u.level.toNat = sorted.size →
     ∀ l ∈ sorted.toList.dropLast, u.lvl l < sorted.size
   cdec : subsuming = none → implied = INVALID_LIT → 0 < u.clause.size ∧ ∀ y ∈ u.clause.view,
@@ -133,15 +134,16 @@ theorem OFrame.of_gfacts {cand : Ref} {u w : Solver} (G : GFacts u w cand) (hc :
   OFrame.garbage (by rw [G.refs]; exact hc) (fun r hr hne => (G.live r).mpr ⟨hr, hne⟩)
     (fun h => ((G.live cand).mp h).2 rfl)
 
-/-- A database change at a fixed assignment is an outcome. -/
+/-- A database change at a fixed assignment keeping the other clauses is an outcome. -/
 theorem OIn.keep {Φ : (Nat → Bool) → Prop} {s0 : Solver} {cand : Ref} {sorted : Array Lit} {implied : Lit}
     {conflict : Option CRef} {subsuming : Option CRef} {red : Bool} {u : Solver}
     (hI : OIn Φ s0 cand sorted implied conflict subsuming red u) {w : Solver} (hV : VB Φ s0 w) (hK : KeepA u w)
-    (res : Bool) (hF : OFrame cand u w) : OOut Φ s0 cand u.level u (w, res, conflict) := by
+    (res : Bool) (hF : OFrame cand u w) (hcl : ∀ r, u.LiveRef r → r ≠ cand → w.clauseL r = u.clauseL r) :
+    OOut Φ s0 cand u.level conflict.isSome u (w, res, conflict) := by
   have hana := hK.ana
   simp only [anaSide, Prod.mk.injEq] at hana
-  refine ⟨fun hc => ?_, Or.inr (Or.inr ⟨hV, fun v hv => ?_, fun v b hb hb' => ?_, hI.marks.congr hK.marks (Flg.vars (by have := flg_of_anaSide hK.ana; exact this)),
-    by rw [hana.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1]; exact hI.np, hK.refs, ?_, hF⟩)⟩
+  refine ⟨fun hc => ?_, Or.inr ⟨hV, fun v hv => ?_, fun v b hb hb' => ?_, hI.marks.congr hK.marks (Flg.vars (by have := flg_of_anaSide hK.ana; exact this)),
+    by rw [hana.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1]; exact hI.np, hK.refs, ?_, hF, fun r hr hne hu => ?_⟩⟩
   · exact (hI.confL hc).1
   · have hv' : u.isAnalyzed v = true := by unfold isAnalyzed abit abits at hv ⊢; rw [← hK.asg]; exact hv
     rw [hana.2.1]; exact hI.ana v hv'
@@ -150,6 +152,10 @@ theorem OIn.keep {Φ : (Nat → Bool) → Prop} {s0 : Solver} {cand : Ref} {sort
     | none =>
       left; rw [hK.propagate]; unfold trailL; rw [hK.asg]; exact hI.prop hc
     | some c => right; exact ⟨rfl, hK.level⟩
+  · have e : (conflict.isSome && w.level == u.level) = conflict.isSome := by rw [hK.level]; simp
+    have eb : w.owBound conflict.isSome = u.owBound conflict.isSome := by unfold owBound; rw [hK.level]
+    show w.OWB r (w.owBound (conflict.isSome && w.level == u.level))
+    rw [e, eb]; exact hu.congr hK.asg (hcl r hr hne)
 
 end Solver
 end LeanKissat

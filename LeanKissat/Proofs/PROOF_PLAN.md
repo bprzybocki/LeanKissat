@@ -532,10 +532,21 @@ Code changes for provability (behavior-preserving, difftested `--plain`, `--basi
       compaction of the watches of `src` (search invariants, `Cont` with a semantic `CovRel`),
       `transitiveReduce_spec`, `transitive_ok`.
     * Vivification (`vivify.c`; `PropIgnore`, `VivifyBase` to `VivifyRound`): above the root the
-      state keeps only the root-level watch invariant (`VB`, as for `PropBeyond`): a level-sorted
-      trail whose decisions are recorded in their frames (`LevelOK.fsz`: one frame per level), and
-      binary reasons follow from binary clauses. Propagation ignoring the candidate (`PropIgnore`)
-      keeps the candidate from becoming a reason (`NRc`). The analysis (`ana_sem`) shows the
+      state keeps the full watch invariant at the root level only (`VB`, as for `PropBeyond`): a
+      level-sorted trail whose decisions are recorded in their frames (`LevelOK.fsz`: one frame per
+      level), and binary reasons follow from binary clauses. Propagation ignoring the candidate
+      (`PropIgnore`) keeps the candidate from becoming a reason (`NRc`). A live clause that has
+      not yet been a candidate of the round keeps the one-watch form of the watch invariant
+      (`VivifyWatch`: a false watch has a true literal of the clause of level at most its own;
+      `OWB` for the watches below a bound while a conflict is pending on the current level). It
+      holds at the root after the large clauses are watched again (`VB.ow0`, `roundSetup_spec`)
+      and is kept by decisions, by propagation ignoring another clause (an ignoring step is a plain
+      step for the other clauses, `stepI_eq_step_of`, `PropOW`, `PR.ow`, `assume_prop_ow`), by
+      backtracking (`OWB.backtrack`) and by the changes of other clauses (`OOut`, `CRes`, `KlC`).
+      So the candidate is not falsified when its assumptions start (`OW.nonFalse`): its sorted
+      literals do not all reuse the decisions of a deeper trail, the assumptions end on at most as
+      many levels as sorted literals (`VAX`, `OIn.ilev`), and in the instantiation branch the level
+      is the number of sorted literals (`inst_level`, with `shrinkable_false`), as C asserts. The analysis (`ana_sem`) shows the
       deduced clause implied by the formula, and with irredundant reasons only the candidate an
       asymmetric tautology (removed under the semantic coverage). Every outcome (subsumed, learned
       as a unit, a binary or a shrunken clause, removed, kept or instantiated) keeps the round state
@@ -586,19 +597,19 @@ Code changes for provability (behavior-preserving, difftested `--plain`, `--basi
     --vivifytier2=0 --vivifytier3=0 --probeinit=10 --probeint=10` (alone, with `--transitivekeep=0`,
     and with compaction) on instances where a metrics build of C Kissat reports backbone units and
     transitive reductions.
-    Vivification port checks (C asserts): the deduction loop terminates without fuel, and the
-    instantiation requires `level == SIZE (sorted)` (needs propagation completeness, which C does not guarantee). The
-    other vivification asserts are proved instead of checked: the candidate is live and not a
-    reason, `solver->clause` and `solver->analyzed` are empty before the deduction (`VC.anaEmpty`;
-    the analyzed stack is empty between analyses, `SearchInv.anaEmpty`), a learned unit is
-    unassigned, the backtrack level of `vivify_learn_large` is at most the current level, a
+    Vivification asserts of C, proved instead of checked: the deduction loop terminates without
+    fuel, the instantiation level is the number of sorted literals (`inst_level`), the candidate
+    is live and not a reason, `solver->clause` and `solver->analyzed` are empty before the
+    deduction (`VC.anaEmpty`; the analyzed stack is empty between analyses,
+    `SearchInv.anaEmpty`), a learned unit is unassigned, the backtrack level of
+    `vivify_learn_large` is at most the current level, a
     strengthened clause stays large and a binary strengthening keeps exactly two literals, the
     reestablished watch level is positive, the instantiated literal is false on the top level and
     unassigned after backtracking, and a simplified candidate keeps at least three literals.
     Port refactors (behavior-preserving, difftested): `vivifyReasonBacktrack` is factored out of
     `vivify_clause`, the literal loop of `large_strengthen_after_instantiation` is the recursive
-    `instFilter`, `vivifyRound` stops after a failed check during scheduling, and the tier rounds
-    of `kissat_vivify` are staged (`vivifyBudgetRound`, `vivifyRounds`). `Arena.chain` is computed
+    `instFilter`, and the tier rounds of `kissat_vivify` are staged (`vivifyBudgetRound`,
+    `vivifyRounds`); vivification has no `notPorted` test (as in C). `Arena.chain` is computed
     tail-recursively for `clauseRefsFrom` and `rewatchClauses` (`chainArr`; the non-tail-recursive
     version overflowed the stack on large instances). Difftested with the options above with
     vivification enabled (alone and with compaction) and on SAT Anniversary Track instances.

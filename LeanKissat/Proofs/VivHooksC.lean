@@ -81,11 +81,12 @@ theorem learnUnitPre_of {s0 : Solver} {cand : Ref} {sorted : Array Lit} {implied
   obtain ⟨hXG, -⟩ := hXM.garbage hlvM hliveM
   exact propPre_of_sinv hXG.inv hXG.invS
 
-/-- The certificate of instantiation (the first part of `vivifyInstantiate_spec` and of
-  `inst_pre`). -/
+/-- The certificate of instantiation (`inst_level`, and the first part of `inst_pre`). -/
 theorem instPre_of {s0 : Solver} {cand : Ref} {sorted : Array Lit} {conflict : Option CRef} {red : Bool}
-    {u : Solver} (hI : OIn Φ s0 cand sorted INVALID_LIT conflict none red u) : InstPre u cand sorted := by
-  intro hsz
+    {u : Solver} (hI : OIn Φ s0 cand sorted INVALID_LIT conflict none red u)
+    (hshr : u.vivifyShrinkable sorted conflict.isSome = false) : InstPre u cand sorted := by
+  have hsz := inst_level hI hshr
+  refine ⟨hsz, ?_⟩
   have hV := hI.vb
   have hs := hV.inv
   have hlv : 2 < u.level.toNat := by have := hI.ssz; omega
@@ -124,16 +125,16 @@ theorem outPre_of_oin {s0 : Solver} {cand : Ref} {sorted : Array Lit} {implied :
     (hI : OIn Φ s0 cand sorted implied conflict sub red u) : OutPre u cand sorted implied conflict sub := by
   intro hs
   subst hs
-  refine ⟨fun _ hsz => learnUnitPre_of hI hsz, fun hi => ?_⟩
+  refine ⟨fun _ hsz => learnUnitPre_of hI hsz, fun hshr hi => ?_⟩
   subst hi
-  exact instPre_of hI
+  exact instPre_of hI hshr
 
 /-! ### A candidate -/
 
 /-- The start of a candidate (the first part of `vivifyClause_spec`): the facts about the marked
   state from which the assumptions start. -/
 theorem cand_prefix {s0 t : Solver} (hC : VC Φ s0 t) (hnp : t.notPorted = false) {cand : Ref}
-    (hlive : t.LiveRef cand) (counts : Array UInt32) {sorted0 : Array Lit}
+    (hlive : t.LiveRef cand) (hW : t.OW cand) (counts : Array UInt32) {sorted0 : Array Lit}
     (hrl : t.vivifyRootLits (t.arena.lits cand) = some sorted0) (h2 : sorted0.size ≠ 2) :
     let sorted := Sorting.sortArray (moreOccurrences counts) sorted0
     let t2 := (INC! t vivify_checks).vivifyReasonBacktrack cand (t.arena.lits cand)
@@ -143,7 +144,7 @@ theorem cand_prefix {s0 t : Solver} (hC : VC Φ s0 t) (hnp : t.notPorted = false
       (∀ l ∈ sorted.toList, ¬ (t3.IsFalse l ∧ t3.lvl l = 0) ∧ ¬ (t3.IsTrue l ∧ t3.lvl l = 0)) ∧
       3 ≤ sorted.size ∧ sorted.size < 2 ^ 32 ∧ (∀ x, vPos (t3.mark x) = true → x ∈ sorted.toList) ∧
       t3.clause.size = 0 ∧ t3.analyzed.size = 0 ∧ AI Φ s0 t3 sorted.toList 0 t3 ∧ NRc cand t3 ∧
-      t3.notPorted = false := by
+      t3.notPorted = false ∧ ∃ l ∈ sorted.toList, ¬ t3.IsFalse l := by
   have hs := hC.vb.inv
   have hc := hs.core
   have hlits : (t.arena.lits cand).toList = t.clauseL cand := by rw [lits_toList, ← clauseL_eq_litsL]
@@ -234,32 +235,44 @@ theorem cand_prefix {s0 t : Solver} (hC : VC Φ s0 t) (hnp : t.notPorted = false
   have hnr3 : NRc cand t3 := by
     intro l hl h0 hb; have := P.nr l
     unfold IsTrue lvl binOf isBinaryReason abit abits reasonOf reasonIdx at *; rw [e3.1] at *; exact this hl h0 hb
+  -- the candidate is not falsified: one of the sorted literals is not false
+  have hNF : ∃ l ∈ sorted.toList, ¬ t3.IsFalse l := by
+    have h2l : 2 ≤ (t3.clauseL cand).length := by
+      obtain ⟨h3, -, -⟩ := hs.ws.live cand hlive
+      rw [hcl3]; unfold clauseL; simp; omega
+    have hW3 : t3.OW cand := (P.ow cand hW).congr e3.1 (by unfold clauseL; rw [e3.2.1])
+    obtain ⟨x, hx, hxf⟩ := hW3.nonFalse hc3 h2l
+    rcases hcov3 x hx with h | ⟨h, _⟩
+    · exact ⟨x, h, hxf⟩
+    · exact absurd h hxf
   exact ⟨hc3, hC2.marks, hlive3, hsub3, hcov3, hsnd, hnroot3, hssz, hsz, hMK,
-    by rw [← ht3]; exact hC2.clauseEmpty, by rw [← ht3]; exact hC2.anaEmpty, hAI, hnr3, by rw [e3.2.2.2]; exact P.np⟩
+    by rw [← ht3]; exact hC2.clauseEmpty, by rw [← ht3]; exact hC2.anaEmpty, hAI, hnr3, by rw [e3.2.2.2]; exact P.np,
+    hNF⟩
 
 /-- The certificate of the deduction of a candidate (as in `vivifyClause_spec`). -/
 theorem deduce_preV {s0 t : Solver} (hC : VC Φ s0 t) (hnp : t.notPorted = false) {cand : Ref}
-    (hlive : t.LiveRef cand) (counts : Array UInt32) {sorted0 : Array Lit}
+    (hlive : t.LiveRef cand) (hW : t.OW cand) (counts : Array UInt32) {sorted0 : Array Lit}
     (hrl : t.vivifyRootLits (t.arena.lits cand) = some sorted0) (h2 : sorted0.size ≠ 2) :
     let sorted' := Sorting.sortArray (moreOccurrences counts) sorted0
     let A := vivifyAssumeLoopG cand sorted' 0 0
       (((INC! t vivify_checks).vivifyReasonBacktrack cand (t.arena.lits cand)).vivifyMarkSorted sorted')
     let implied := if A.implied != INVALID_LIT then A.s.vivifyBetterImplied sorted' else INVALID_LIT
     VDPre A.s cand A.conflict implied := by
-  have K := cand_prefix hC hnp hlive counts hrl h2
+  have K := cand_prefix hC hnp hlive hW counts hrl h2
   dsimp only at K ⊢
   generalize (INC! t vivify_checks).vivifyReasonBacktrack cand (t.arena.lits cand) = t2 at K ⊢
   generalize Sorting.sortArray (moreOccurrences counts) sorted0 = sorted at K ⊢
   generalize ht3 : t2.vivifyMarkSorted sorted = t3 at K ⊢
-  obtain ⟨-, -, hlive3, hsub3, hcov3, -, hnroot3, -, hsz, hMK, hcl0, han0, hAI, hnr3, -⟩ := K
-  have hAout := assumeLoop_spec hlive3 hsub3 hMK hsz 0 0 t3 rfl (Nat.zero_le _) hAI hnr3
+  obtain ⟨-, -, hlive3, hsub3, hcov3, -, hnroot3, -, hsz, hMK, hcl0, han0, hAI, hnr3, -, hNF⟩ := K
+  have hAout := (assumeLoop_spec hlive3 hsub3 hMK hsz 0 0 t3 rfl (Nat.zero_le _) hAI hnr3 (Or.inr hNF)
+    (fun _ _ _ h => h)).1
   generalize vivifyAssumeLoopG cand sorted 0 0 t3 = A at hAout ⊢
   exact ded_vdpre hAout hlive3 hcov3 hnroot3 hsub3 hcl0 han0
 
 /-- The certificate of the outcome analysis of a candidate (as in `vivifyClause_spec`), for all
   certificates of the assumption loop and of the deduction. -/
 theorem mid_pre {s0 t : Solver} (hC : VC Φ s0 t) (hnp : t.notPorted = false) {cand : Ref}
-    (hlive : t.LiveRef cand) (counts : Array UInt32) {sorted0 : Array Lit}
+    (hlive : t.LiveRef cand) (hW : t.OW cand) (counts : Array UInt32) {sorted0 : Array Lit}
     (hrl : t.vivifyRootLits (t.arena.lits cand) = some sorted0) (h2 : sorted0.size ≠ 2)
     (hS : AssumePre cand (Sorting.sortArray (moreOccurrences counts) sorted0) 0 0
       (((INC! t vivify_checks).vivifyReasonBacktrack cand (t.arena.lits cand)).vivifyMarkSorted
@@ -271,17 +284,18 @@ theorem mid_pre {s0 t : Solver} (hC : VC Φ s0 t) (hnp : t.notPorted = false) {c
     ∀ hD : VDPre A.s cand A.conflict implied,
     OutPre ((A.s.vivifyDeduce cand A.conflict implied hD).1.vivifyUnmarkSorted sorted') cand sorted' implied A.conflict
       (A.s.vivifyDeduce cand A.conflict implied hD).2.1 := by
-  have K := cand_prefix hC hnp hlive counts hrl h2
+  have K := cand_prefix hC hnp hlive hW counts hrl h2
   dsimp only at K ⊢
   rw [vivifyAssumeLoop_eqG]
   generalize (INC! t vivify_checks).vivifyReasonBacktrack cand (t.arena.lits cand) = t2 at K ⊢
   generalize Sorting.sortArray (moreOccurrences counts) sorted0 = sorted at K ⊢
   generalize ht3 : t2.vivifyMarkSorted sorted = t3 at K ⊢
-  obtain ⟨hc3, hm2, hlive3, hsub3, hcov3, hsnd, hnroot3, hssz, hsz, hMK, hcl0, han0, hAI, hnr3, hnp3⟩ := K
-  have hAout := assumeLoop_spec hlive3 hsub3 hMK hsz 0 0 t3 rfl (Nat.zero_le _) hAI hnr3
-  generalize vivifyAssumeLoopG cand sorted 0 0 t3 = A at hAout ⊢
+  obtain ⟨hc3, hm2, hlive3, hsub3, hcov3, hsnd, hnroot3, hssz, hsz, hMK, hcl0, han0, hAI, hnr3, hnp3, hNF⟩ := K
+  obtain ⟨hAout, hAX⟩ := assumeLoop_spec hlive3 hsub3 hMK hsz 0 0 t3 rfl (Nat.zero_le _) hAI hnr3 (Or.inr hNF)
+    (fun _ _ _ h => h)
+  generalize vivifyAssumeLoopG cand sorted 0 0 t3 = A at hAout hAX ⊢
   have hOI := ded_oin hAout hc3 (by rw [← ht3]) (by rw [← ht3]; rfl) hm2 hlive3 hsub3 hcov3 hsnd hnroot3 hssz hMK
-    hcl0 han0 hnp3
+    hcl0 han0 hnp3 (fun hi => by simpa using hAX.1 hi)
   dsimp only at hOI ⊢
   intro hD
   exact outPre_of_oin (hOI hD).1
@@ -363,30 +377,32 @@ theorem assumePre_of (hlive : s.LiveRef cand) (hsub : ∀ l ∈ sorted.toList, l
 
 /-- The certificate of the assumption loop of a candidate. -/
 theorem start_preV {t : Solver} (hC : VC Φ s0 t) (hnp : t.notPorted = false) (hlive : t.LiveRef cand)
-    (counts : Array UInt32) {sorted0 : Array Lit} (hrl : t.vivifyRootLits (t.arena.lits cand) = some sorted0)
+    (hW : t.OW cand) (counts : Array UInt32) {sorted0 : Array Lit} (hrl : t.vivifyRootLits (t.arena.lits cand) = some sorted0)
     (h2 : sorted0.size ≠ 2) :
     AssumePre cand (Sorting.sortArray (moreOccurrences counts) sorted0) 0 0
       (((INC! t vivify_checks).vivifyReasonBacktrack cand (t.arena.lits cand)).vivifyMarkSorted
         (Sorting.sortArray (moreOccurrences counts) sorted0)) := by
-  have K := cand_prefix hC hnp hlive counts hrl h2
+  have K := cand_prefix hC hnp hlive hW counts hrl h2
   dsimp only at K
-  obtain ⟨-, -, hlive3, hsub3, -, -, -, -, hsz, -, -, -, hAI, hnr3, -⟩ := K
+  obtain ⟨-, -, hlive3, hsub3, -, -, -, -, hsz, -, -, -, hAI, hnr3, -, -⟩ := K
   exact assumePre_of hlive3 hsub3 hsz hAI hnr3
 
 end Assume
 
 /-! ### The predicates and the hooks -/
 
-/-- At a candidate: the round invariant with the candidate live. -/
+/-- At a candidate: the round invariant with the candidate live with the one-watch property. -/
 def KcC (cand : Ref) (s : Solver) : Prop :=
-  ∃ Φ s0, VC Φ s0 s ∧ s.notPorted = false ∧ s.LiveRef cand
+  ∃ Φ s0, VC Φ s0 s ∧ s.notPorted = false ∧ s.LiveRef cand ∧ s.OW cand
 
-/-- In the candidate loop: the round invariant with a schedule of distinct live candidates. -/
+/-- In the candidate loop: the round invariant with a schedule of distinct live candidates with the
+  one-watch property. -/
 def KlC (sch : Array Ref) (s : Solver) : Prop :=
-  ∃ Φ s0, VC Φ s0 s ∧ s.notPorted = false ∧ sch.toList.Nodup ∧ ∀ c ∈ sch.toList, s.LiveRef c
+  ∃ Φ s0, VC Φ s0 s ∧ s.notPorted = false ∧ sch.toList.Nodup ∧ (∀ c ∈ sch.toList, s.LiveRef c) ∧
+    ∀ c ∈ sch.toList, s.OW c
 
 /-- Between the rounds: the probing invariant. -/
-def KvC (s : Solver) : Prop := ∃ Φ s0, PGood Φ s0 s
+def KvC (s : Solver) : Prop := ∃ Φ s0, PGood Φ s0 s ∧ s.notPorted = false
 
 /-- The certificates of a candidate, given those of its assumption loop. -/
 theorem clauseHooksC_of (hstart : ∀ (s : Solver) (counts : Array UInt32) (cand : Ref) (sorted : Array Lit),
@@ -399,29 +415,37 @@ theorem clauseHooksC_of (hstart : ∀ (s : Solver) (counts : Array UInt32) (cand
     intro s counts cand sorted hc hr h2
     dsimp only
     rw [vivifyAssumeLoop_eqG]
-    obtain ⟨Φ, s0, hC, hnp, hl⟩ := hc
-    exact deduce_preV hC hnp hl counts hr h2
+    obtain ⟨Φ, s0, hC, hnp, hl, hw⟩ := hc
+    exact deduce_preV hC hnp hl hw counts hr h2
   mid := by
     intro s counts cand sorted hc hr h2
-    obtain ⟨Φ, s0, hC, hnp, hl⟩ := hc
-    exact mid_pre hC hnp hl counts hr h2 _ _
+    obtain ⟨Φ, s0, hC, hnp, hl, hw⟩ := hc
+    exact mid_pre hC hnp hl hw counts hr h2 _ _
 
 /-- The certificates of the candidate loop. -/
 theorem loopHooksC (hc : ClauseHooks KcC) : RoundLoopHooks KlC hc where
-  clause := fun _ _ ⟨Φ, s0, hC, hnp, _, hsch⟩ hs => ⟨Φ, s0, hC, hnp, hsch _ (back!_mem hs)⟩
+  clause := fun _ _ ⟨Φ, s0, hC, hnp, _, hsch, how⟩ hs =>
+    ⟨Φ, s0, hC, hnp, hsch _ (back!_mem hs), how _ (back!_mem hs)⟩
   next := by
-    intro counts sch s h hs h1 h2
-    rw [vivifyClause_eqG] at h1 h2 ⊢
-    obtain ⟨Φ, s0, hC, hnp, hnd, hsch⟩ := h
+    intro counts sch s h hs h1
+    rw [vivifyClause_eqG] at h1 ⊢
+    obtain ⟨Φ, s0, hC, hnp, hnd, hsch, how⟩ := h
     have hlive : s.LiveRef sch.back! := hsch _ (back!_mem hs)
-    rcases vivifyClause_spec hC hnp hlive counts with h | ⟨h1', -, -⟩ | ⟨k1, k2, k3, k4⟩
-    · rw [h1] at h; exact absurd h (by simp)
-    · rw [h2] at h1'; exact absurd h1' (by simp)
+    rcases vivifyClause_spec hC hnp hlive (how _ (back!_mem hs)) counts with ⟨h1', -⟩ | ⟨k1, k2, k3, k4, k5⟩
+    · rw [h1] at h1'; exact absurd h1' (by simp)
     · have hm : sch.back! ∈ (s.vivifyClauseG counts sch.back!).1.refsL := by rw [k3]; exact hlive.1
       obtain ⟨k1', -⟩ := k1.setVivify hm false
       have hA := setVivify_af _ sch.back! false k1.vb.inv.layout hm
       obtain ⟨hnd', hne⟩ := pop_nodup_ne hs hnd
-      exact ⟨Φ, s0, k1', k2, hnd', fun c hc => (hA.liveRef c).mpr (k4 c (hsch c (mem_of_mem_pop hc)) (hne c hc))⟩
+      refine ⟨Φ, s0, k1', k2, hnd', fun c hc => (hA.liveRef c).mpr (k4 c (hsch c (mem_of_mem_pop hc)) (hne c hc)),
+        fun c hc => ?_⟩
+      have hcs := hsch c (mem_of_mem_pop hc)
+      have hw : (s.vivifyClauseG counts sch.back!).1.OW c := k5 c hcs (hne c hc) (how c (mem_of_mem_pop hc) _)
+      have hcl := hA.clauseL c (k4 c hcs (hne c hc)).1
+      have ea : ({ (s.vivifyClauseG counts sch.back!).1 with
+          arena := (s.vivifyClauseG counts sch.back!).1.arena.setVivify sch.back! false } : Solver).asg =
+          (s.vivifyClauseG counts sch.back!).1.asg := rfl
+      exact hw.congr ea hcl
 
 /-- The certificates of vivification, given those of the assumption loops. -/
 theorem vivHooksC_of (hstart : ∀ (s : Solver) (counts : Array UInt32) (cand : Ref) (sorted : Array Lit),
@@ -432,24 +456,24 @@ theorem vivHooksC_of (hstart : ∀ (s : Solver) (counts : Array UInt32) (cand : 
   clause := clauseHooksC_of hstart
   loop := loopHooksC _
   setup := by
-    intro s v ⟨Φ, s0, hP⟩ hc hnp _
-    obtain ⟨hC, hn, hnd, hsch⟩ := roundSetup_spec hP hc hnp v
-    exact ⟨Φ, s0, hC, hn, hnd, hsch⟩
+    intro s v ⟨Φ, s0, hP, hnp⟩ hc _
+    obtain ⟨hC, hn, hnd, hsch, how⟩ := roundSetup_spec hP hc hnp v
+    exact ⟨Φ, s0, hC, hn, hnd, hsch, how⟩
   keep := by
-    intro s v limit h hK hc hnp hnp'
-    rw [vivifyRound_eqG] at hnp' ⊢
-    obtain ⟨Φ, s0, hP⟩ := hK
-    exact ⟨Φ, s0, (vivifyRound_spec hP hc hnp v limit).good hnp'⟩
-  delays := fun _ _ ⟨Φ, s0, hP⟩ => ⟨Φ, s0, hP.sfr (by sf_rfl)⟩
-  stats := fun _ ⟨Φ, s0, hP⟩ => ⟨Φ, s0, hP.sfr (by sf_rfl)⟩
+    intro s v limit h hK hc
+    rw [vivifyRound_eqG]
+    obtain ⟨Φ, s0, hP, hnp⟩ := hK
+    exact ⟨Φ, s0, vivifyRound_spec hP hc hnp v limit⟩
+  delays := fun _ _ ⟨Φ, s0, hP, hnp⟩ => ⟨Φ, s0, hP.sfr (by sf_rfl), hnp⟩
+  stats := fun _ ⟨Φ, s0, hP, hnp⟩ => ⟨Φ, s0, hP.sfr (by sf_rfl), hnp⟩
 
 /-- The certificates of vivification. -/
 theorem vivHooksC : VivHooks KvC KlC KcC :=
-  vivHooksC_of (fun _ counts _ _ ⟨_, _, hC, hnp, hl⟩ hr h2 => start_preV hC hnp hl counts hr h2)
+  vivHooksC_of (fun _ counts _ _ ⟨_, _, hC, hnp, hl, hw⟩ hr h2 => start_preV hC hnp hl hw counts hr h2)
 
 /-- The invariant of vivification at its start in a probing round. -/
 theorem vivPreC : ∀ t, JI t → t.notPorted = false → KvC t :=
-  fun _ ⟨Φ, s0, h⟩ hn => ⟨Φ, s0, h.good hn⟩
+  fun _ ⟨Φ, s0, h⟩ hn => ⟨Φ, s0, h.good hn, hn⟩
 
 end Solver
 end LeanKissat

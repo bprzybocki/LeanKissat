@@ -240,10 +240,7 @@ termination_by sorted.size - i
 
 def vivifyInstantiateG (s : Solver) (cand : Ref) (sorted : Array Lit) : Solver × Bool × Option CRef :=
   -- C asserts that the level is above 2 (a vivified clause has at least three sorted literals)
-  -- and that it is the number of sorted literals (checked: the levels are at most as many as the
-  -- sorted literals unless every sorted literal reuses a decision of an earlier candidate that
-  -- went deeper, which needs the completeness of propagation to exclude)
-  if s.level.toNat != sorted.size then ({ s with notPorted := true }, false, none) else
+  -- and that it is the number of sorted literals (`inst_level`)
   let lit := sorted.back!
   -- C asserts that `lit` is false on the current level: the sorted literals are the negated
   -- decisions, and the others are on lower levels (`inst_last`); after backtracking one level it
@@ -319,7 +316,7 @@ def vivifyRoundLoopG (limit : UInt64) (counts : Array UInt32) (schedule : Array 
     let tried := tried + 1
     let (s, res) := s.vivifyClauseG counts cand
     let vivified := if res then vivified + 1 else vivified
-    if s.notPorted || s.inconsistent then (s, schedule, tried, vivified) else
+    if s.inconsistent then (s, schedule, tried, vivified) else
     let s := { s with arena := s.arena.setVivify cand false }
     vivifyRoundLoopG limit counts schedule tried vivified s
 termination_by schedule.size
@@ -336,7 +333,7 @@ def vivifyRoundG (s : Solver) (v : Vivifier) (limit : UInt64) : Solver × Vivifi
     else (s, v)
   let s := s.watchLargeClauses
   let (s, schedule, tried, vivified) := vivifyRoundLoopG limit v.counts v.schedule 0 0 s
-  let s := if s.level != 0 && !s.notPorted then s.backtrackWithoutUpdatingPhases 0 else s
+  let s := if s.level != 0 then s.backtrackWithoutUpdatingPhases 0 else s
   (s, { v with schedule := schedule, tried := tried, vivified := vivified })
 
 def vivifyBudgetRoundG (s : Solver) (v : Vivifier) (limit total : UInt64) (sum b : Float) (run : Bool)
@@ -348,10 +345,8 @@ def vivifyBudgetRoundG (s : Solver) (v : Vivifier) (limit total : UInt64) (sum b
   else (s, v, limit)
 
 def vivifyRoundsIrrG (r : Solver × Vivifier × UInt64) (total : UInt64) (sum irrBudget : Float) : Solver :=
-  if r.1.notPorted then r.1 else
   if irrBudget != 0 && !r.1.inconsistent && !r.1.terminationFlagged then
     let r := r.1.vivifyBudgetRoundG r.2.1 r.2.2 total sum irrBudget true { clearVivifier r.2.1 with tier := 0 }
-    if r.1.notPorted then r.1 else
     let d := r.1.delays.vivifyirr
     let d := if average r.2.1.vivified r.2.1.tried < 0.01 then bumpDelay d else reduceDelay d
     { r.1 with delays := { r.1.delays with vivifyirr := d } }
@@ -359,14 +354,12 @@ def vivifyRoundsIrrG (r : Solver × Vivifier × UInt64) (total : UInt64) (sum ir
 
 def vivifyRounds3G (r : Solver × Vivifier × UInt64) (total : UInt64) (sum tier3Budget irrBudget : Float) :
     Solver :=
-  if r.1.notPorted then r.1 else
   vivifyRoundsIrrG (r.1.vivifyBudgetRoundG r.2.1 r.2.2 total sum tier3Budget
     (tier3Budget != 0 && !r.1.inconsistent && !r.1.terminationFlagged) { clearVivifier r.2.1 with tier := 3 })
     total sum irrBudget
 
 def vivifyRounds2G (r : Solver × Vivifier × UInt64) (total : UInt64) (sum tier2Budget tier3Budget irrBudget : Float) :
     Solver :=
-  if r.1.notPorted then r.1 else
   vivifyRounds3G (r.1.vivifyBudgetRoundG r.2.1 r.2.2 total sum tier2Budget
     (tier2Budget != 0 && !r.1.inconsistent && !r.1.terminationFlagged) { clearVivifier r.2.1 with tier := 2 })
     total sum tier3Budget irrBudget

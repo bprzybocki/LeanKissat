@@ -1,4 +1,5 @@
 import LeanKissat.Proofs.Warmup
+import LeanKissat.Proofs.PropOW
 
 /-!
 # Propagation ignoring a clause (`kissat_probing_propagate` with a candidate)
@@ -7,9 +8,11 @@ Vivification propagates with its candidate clause ignored: when the candidate wo
 unit or a conflict, its watch is kept and nothing happens. `PS.stepI` is the specification step
 with an ignored clause; it is `PS.step` or keeps the entry (`stepI_cases`).
 
-As for propagation beyond conflicts (`PropBeyond`), the watch invariant is only kept for the
-root-level literals (pointer `0`); the propagated trail literals above the root level are not
-required to satisfy it.
+As for propagation beyond conflicts (`PropBeyond`), the full watch invariant is only kept for the
+root-level literals (pointer `0`). For a clause other than the ignored one an ignoring step is a
+plain step (`stepI_eq_step_of`), so such a clause keeps the one-watch form of the watch invariant
+(`OWC`, `PropOW`): a false propagated watch has a true literal of the clause of level at most its
+push level (`run_owI`, `PPOut.ow`).
 -/
 
 namespace LeanKissat
@@ -121,6 +124,17 @@ theorem stepI_cases (ig : Option Ref) (probing jump : Bool) (lv : UInt32) (notLi
     · simp only [WEntry.large.injEq] at e
       obtain ⟨_, rfl⟩ := e
       subst hr; simp at hig
+
+/-- A step on an entry that is not of the ignored clause is a plain step. -/
+theorem stepI_eq_step_of (ig : Option Ref) (probing jump : Bool) (lv : UInt32) (notLit : Lit) (st : PS)
+    (e : WEntry) (h : ∀ b x, e = .large b x → ig ≠ some x) :
+    stepI ig probing jump lv notLit st e = step probing jump lv notLit st e := by
+  cases e with
+  | bin b => rfl
+  | large b x =>
+    have hf : (ig == some x) = false := by simpa using h b x rfl
+    unfold stepI step
+    simp only [hf, Bool.false_eq_true, ↓reduceIte]
 
 end PS
 
@@ -750,6 +764,45 @@ theorem run_actI {s0 : Solver} {i : Nat} {lit : Lit} (hctx : CtxS s0 i lit) (hG 
       · rw [he]
         exact ih { st with out := st.out ++ [e] } _ (h.keepB e _ rfl rfl) (by rw [hsplit]; simp) hA
 
+/-- The one-watch invariant of a clause other than the ignored one through an ignoring run. -/
+theorem run_owI {s0 : Solver} {j : Nat} {lit : Lit} (hctx : CtxS s0 j lit) (ig : Option Ref)
+    (probing jump : Bool) {lv : UInt32} (hlv : lv.toNat ≤ s0.level.toNat) {i : Nat}
+    (hi : i ≤ s0.trailL.length) {r : Ref} (hr : r ∈ s0.refsL) (hig : ∀ x, ig = some x → r ≠ x) :
+    ∀ (es : List WEntry) (st : PS) (done : List WEntry), RunInv s0 j (NOT lit) st done true →
+    RunOW s0 i (NOT lit) r st done → s0.entries (NOT lit) = done ++ es →
+    RunOW s0 i (NOT lit) r (PS.runI ig probing jump lv (NOT lit) st es) (done ++ es) := by
+  intro es
+  induction es with
+  | nil => intro st done _ O _; simpa [PS.runI] using O
+  | cons e es ih =>
+    intro st done h O hsplit
+    by_cases hres : st.res.isSome
+    · rw [PS.runI_of_res st hres]
+      exact O.extend hres _ _ rfl rfl rfl
+    · have hres' : st.res = none := by simpa using hres
+      rw [PS.runI_cons_none st hres']
+      have H : StepHyp s0 j lit st done es e true := ⟨hctx, h, fun h => absurd h (by simp), hsplit⟩
+      have hstep : RunInv s0 j (NOT lit) (PS.step probing jump lv (NOT lit) st e) (done ++ [e]) true := by
+        cases e with
+        | bin b => exact step_bin H probing jump hlv
+        | large b x => exact step_large H probing jump lv
+      have ostep : RunOW s0 i (NOT lit) r (PS.step probing jump lv (NOT lit) st e) (done ++ [e]) := by
+        cases e with
+        | bin b => exact ow_step_bin H O hi probing jump lv
+        | large b x => exact ow_step_large H O hr hi probing jump lv
+      have hsplit' : s0.entries (NOT lit) = (done ++ [e]) ++ es := by rw [hsplit]; simp
+      by_cases hx : ∃ b x, e = .large b x ∧ ig = some x
+      · obtain ⟨b, x, rfl, hx⟩ := hx
+        rcases PS.stepI_cases ig probing jump lv (NOT lit) st (.large b x) with ⟨he, _⟩ | he
+        · rw [he]; simpa using ih _ _ hstep ostep hsplit'
+        · rw [he]
+          have := ih { st with out := st.out ++ [.large b x] } _ (h.keepB _ _ rfl rfl)
+            (O.keep _ _ rfl rfl id (fun b' e' _ => by
+              simp only [WEntry.large.injEq] at e'; exact absurd e'.2.symm (hig x hx))) hsplit'
+          simpa using this
+      · rw [PS.stepI_eq_step_of ig probing jump lv (NOT lit) st e (fun b x he hx' => hx ⟨b, x, he, hx'⟩)]
+        simpa using ih _ _ hstep ostep hsplit'
+
 /-! ### Propagating one literal -/
 
 theorem propagateLiteralI_eq (s : Solver) (ig : Option Ref) (lit : Lit) :
@@ -791,6 +844,11 @@ structure PropOutI (Φ : (Nat → Bool) → Prop) (s0 : Solver) (i : Nat) (lit :
       (s1.binOf l = false ∧ s1.reasonOf l ∈ s0.refsL ∧ ∀ y, ig = some y → s1.reasonOf l ≠ y))
   binOK : BinRsnOK s1 s0.BinWatched
   oldLits : ∀ l, s0.IsTrue l → s1.binOf l = s0.binOf l ∧ s1.reasonOf l = s0.reasonOf l
+  /-- the one-watch property of a live clause other than the ignored one, at the position `q` of
+    the literal on the current level, and after it without conflict -/
+  ow : ∀ q r, s0.trailL[q]? = some lit → s0.pushLevel q = s0.level.toNat → s0.LiveRef r →
+    (∀ x, ig = some x → r ≠ x) → s0.OWC q (s0.clauseL r) →
+    s1.OWC q (s1.clauseL r) ∧ (res = none → s1.OWC (q + 1) (s1.clauseL r))
 
 theorem propagateLiteralI_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {i : Nat} {lit : Lit}
     (hctx : CtxS s i lit) (hjc : JCtx Φ s) (ig : Option Ref) (hbo : BinRsnOK s s.BinWatched) (hl0 : s.lvl lit ≠ 0) :
@@ -829,8 +887,18 @@ theorem propagateLiteralI_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {i : 
     refine run_actI hctx hG ig s.probing jump hlv' (s.entries (NOT lit)) (PS.init s cold) []
       (RunInv.init hctx cold true) rfl ?_
     rw [← hcold]; exact ⟨hA, NSame.refl _ _ _, hD, rfl, hU.congr rfl rfl rfl rfl rfl rfl (fun _ => rfl)⟩
+  have hOW : ∀ q r, s.trailL[q]? = some lit → s.LiveRef r → (∀ x, ig = some x → r ≠ x) →
+      s.OWC q (s.clauseL r) →
+      RunOW s q (NOT lit) r (PS.runI ig s.probing jump lv (NOT lit) (PS.init s cold) (s.entries (NOT lit)))
+        (s.entries (NOT lit)) := by
+    intro q r hq hl hig how
+    have hlvle : lv.toNat ≤ s.level.toNat := by rw [hlv']; exact hctx.levelOK.trueLe lit hctx.litTrue
+    have := run_owI hctx ig s.probing jump hlvle (i := q) (Nat.le_of_lt (List.getElem?_eq_some_iff.mp hq).1)
+      hl.1 hig (s.entries (NOT lit)) (PS.init s cold) [] (RunInv.init hctx cold true)
+      (RunOW.init s q (NOT lit) r cold how) rfl
+    simpa using this
   generalize PS.runI ig s.probing jump lv (NOT lit) (PS.init s cold) (s.entries (NOT lit)) = st
-    at hcorr hR hW hJ hU hNw hBo hCf hfr hbits hvs1 hact1 hactR
+    at hcorr hR hW hJ hU hNw hBo hCf hfr hbits hvs1 hact1 hactR hOW
   have hfr' : Frame st.s s := by
     refine hfr.trans ?_
     rw [← hcold]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
@@ -908,7 +976,7 @@ theorem propagateLiteralI_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {i : 
       obtain ⟨a1, a2, a3, a4⟩ := hactR hG hA hD hU
       exact ⟨by rw [ea, efl]; exact a1, by rw [ea, efl]; exact a2, by rw [ea, efl, eq1, esc, est]; exact a3,
         (UnitsOK.congr (s := { st.s with asg := st.a }) eun efr.importLit efr.importBits efr.exportMap efr.vars ea (fun _ => by rw [efl]) a4.2)⟩,
-    ?conf, ?newL, ?bok, ?oldL⟩
+    ?conf, ?newL, ?bok, ?oldL, ?ow⟩
   case lv =>
     have hL := hctx.levelOK
     refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, by rw [hfrs.frameUsed, hfrs.frameTrail]; exact hL.usz,
@@ -1014,6 +1082,13 @@ theorem propagateLiteralI_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {i : 
     intro l hl hlv hb
     rw [eT] at hl; rw [eL] at hlv; rw [eB] at hb; rw [eR]
     exact hBo l hl hlv hb
+  case ow =>
+    intro q r hq hpl hl hig how
+    have O := hOW q r hq hl hig how
+    have ha1 : s1.asg = (V s st).asg := ea
+    refine ⟨?_, fun hres => ?_⟩
+    · rw [eCl]; exact owc_congr ha1 hfrs.frameTrail O.ow
+    · rw [eCl]; exact owc_congr ha1 hfrs.frameTrail (O.next hctx hR hres hq hpl hl)
 
 
 /-! ### The ignoring trail loop -/
@@ -1057,6 +1132,10 @@ structure TLOut (Φ : (Nat → Bool) → Prop) (s : Solver) (i : Nat) (ig : Opti
   conf : ∀ c, res = some c → ConflictOK t t c ∧ ∀ x, ig = some x → c ≠ .large x
   trail : ∃ ext, t.trailL = s.trailL ++ ext
   oldR : ∀ l, s.IsTrue l → t.binOf l = s.binOf l ∧ t.reasonOf l = s.reasonOf l
+  /-- the one-watch property of a live clause other than the ignored one: at the end without
+    conflict, at a position not before `i` otherwise -/
+  ow : ∀ r, s.LiveRef r → (∀ x, ig = some x → r ≠ x) → s.propagate ≤ i → s.OWC i (s.clauseL r) →
+    ∃ q, i ≤ q ∧ (res = none → q = j) ∧ t.OWC q (t.clauseL r)
 
 theorem mem_drop_of_getElem? {α : Type} {L : List α} {i : Nat} {x : α} (h : L[i]? = some x) : x ∈ L.drop i := by
   rw [List.mem_iff_getElem?]; exact ⟨0, by rw [List.getElem?_drop, Nat.add_zero]; exact h⟩
@@ -1107,7 +1186,8 @@ theorem propagateTrailLoopI_spec {Φ : (Nat → Bool) → Prop} (bound : Nat) (i
         rcases (po.newLits l h1 h2).2 with ⟨h, _⟩ | h
         · rw [h] at hb; simp at hb
         · exact h.2.2 x hx, po.conflict,
-      ⟨ext, hext⟩, po.oldLits⟩
+      ⟨ext, hext⟩, po.oldLits, fun r hl hig hp how => ⟨i, Nat.le_refl _, fun h => by simp [h] at hres,
+        (po.ow i r (trailL_getElem? s i hi.1) (hs.levelOK.pushLevel_cur hp) hl hig how).1⟩⟩
     · rw [hext, List.length_append]; have := length_trailL s; omega
     · intro l hl
       rw [hext, List.drop_append_of_le_length (by have := length_trailL s; omega)] at hl
@@ -1152,7 +1232,7 @@ theorem propagateTrailLoopI_spec {Φ : (Nat → Bool) → Prop} (bound : Nat) (i
     refine ⟨I.inv, I.frame.trans po.frame, po.bits.trans I.bits, po.dbrel.trans I.db, I.r0, I.unfl,
       by have := I.ij; omega, I.jle, I.done, po.actR.trans_db I.act po.dbrel po.frame.vars, I.bok, ?_,
       fun l h1 h2 => ?_, fun l h1 h2 => ?_, fun l h1 h2 hb x hx => ?_, I.conf,
-      ⟨ext ++ ext2, by rw [hext2, hext, List.append_assoc]⟩, fun l hl => ?_⟩
+      ⟨ext ++ ext2, by rw [hext2, hext, List.append_assoc]⟩, fun l hl => ?_, ?_⟩
     · intro l hl
       rw [← hlv']
       have hdrop : (propagateTrailLoopG bound ig s' (i + 1)).1.trailL.drop i =
@@ -1191,6 +1271,14 @@ theorem propagateTrailLoopI_spec {Φ : (Nat → Bool) → Prop} (bound : Nat) (i
     · obtain ⟨o1, o2⟩ := po.oldLits l hl
       obtain ⟨o3, o4⟩ := I.oldR l (po.persist l hl).1
       exact ⟨o3.trans o1, o4.trans o2⟩
+    · intro r hl hig hp how
+      have hres0 : res = none := by
+        cases res with
+        | none => rfl
+        | some _ => simp at hres
+      have h1 := (po.ow i r hlitm (hs.levelOK.pushLevel_cur hp) hl hig how).2 hres0
+      obtain ⟨q, hq1, hq2, hq3⟩ := I.ow r ((po.live r).mpr hl) hig (by rw [po.frame.propagate]; omega) h1
+      exact ⟨q, by omega, hq2, hq3⟩
   | case3 s i hi =>
     intro hs hb hinv hu hbo hil htop
     have hlen : i = s.trailL.length := by
@@ -1201,7 +1289,7 @@ theorem propagateTrailLoopI_spec {Φ : (Nat → Bool) → Prop} (bound : Nat) (i
     refine ⟨hs, Frame.refl _, BitsShrink.refl _, DBRel.refl _, hinv, hu, Nat.le_refl _, hil, fun _ => hlen,
       ActStep.refl _, hbo, htop, fun l h1 h2 => absurd h1 h2, fun l h1 h2 => absurd h1 h2,
       fun l h1 h2 => absurd h1 h2, fun c hc => by simp at hc, ⟨[], by simp⟩,
-      fun _ _ => ⟨rfl, rfl⟩⟩
+      fun _ _ => ⟨rfl, rfl⟩, fun r _ _ _ how => ⟨i, Nat.le_refl _, fun _ => rfl, how⟩⟩
 
 /-! ### `kissat_probing_propagate` with an ignored clause above the root level -/
 
@@ -1253,6 +1341,10 @@ structure PPOut (Φ : (Nat → Bool) → Prop) (s : Solver) (cand : Ref) (t : So
   trail : ∃ ext, t.trailL = s.trailL ++ ext
   levels : t.levels = s.levels
   shrinkable : t.shrinkable = s.shrinkable
+  /-- the one-watch property of a live clause other than `cand`: at the end without conflict, at
+    a position not before the propagation pointer of `s` otherwise -/
+  ow : ∀ r, s.LiveRef r → r ≠ cand → s.OWC s.propagate (s.clauseL r) →
+    ∃ q, s.propagate ≤ q ∧ (c = none → q = t.trailL.length) ∧ t.OWC q (t.clauseL r)
 
 theorem probingPropI_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (cand : Ref) (hs : SInv Φ s)
     (hr0 : ∀ c, s.InDB c → s.InvSAt 0 c) (hu : s.asg.unflushed = 0) (hbo : BinRsnOK s s.BinWatched)
@@ -1276,7 +1368,11 @@ theorem probingPropI_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (cand : Re
     T.db.congr' rfl rfl rfl rfl rfl rfl,
     T.r0, T.unfl, T.ij, T.done, T.act, T.bok, T.top, T.newR, T.newL,
     fun l h1 h2 hb => T.newNR l h1 h2 hb cand rfl, T.oldR,
-    fun x hx => ⟨(T.conf x hx).1, (T.conf x hx).2 cand rfl⟩, T.trail, T.frame.levels, T.frame.shrinkable⟩
+    fun x hx => ⟨(T.conf x hx).1, (T.conf x hx).2 cand rfl⟩, T.trail, T.frame.levels, T.frame.shrinkable,
+    fun r hl hne how => ?_⟩
+  obtain ⟨q, h1, h2, h3⟩ := T.ow r hl (fun x hx => (Option.some.inj hx) ▸ hne) (Nat.le_refl _)
+    (owc_congr rfl rfl how)
+  exact ⟨q, h1, fun hc => (h2 hc).trans (T.done hc), owc_congr rfl rfl h3⟩
 
 end Solver
 end LeanKissat

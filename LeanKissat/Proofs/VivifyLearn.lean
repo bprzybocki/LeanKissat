@@ -52,7 +52,7 @@ theorem OIn.lit_db {Φ : (Nat → Bool) → Prop} {s0 : Solver} {cand : Ref} {so
 theorem vivifyLearnUnit_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {cand : Ref} {sorted : Array Lit}
     {implied : Lit} {conflict : Option CRef} {red : Bool} {u : Solver}
     (hI : OIn Φ s0 cand sorted implied conflict none red u) (hsz : u.clause.size = 1) :
-    OOut Φ s0 cand u.level u (u.vivifyLearnUnitG cand, true, conflict) := by
+    OOut Φ s0 cand u.level conflict.isSome u (u.vivifyLearnUnitG cand, true, conflict) := by
   have hV := hI.vb
   have hs := hV.inv
   have hla : conflict.isSome = true → u.level ≠ 0 := fun h => (hI.confL h).1
@@ -130,6 +130,14 @@ theorem vivifyLearnUnit_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {cand 
   have hanaG := hGk.ana
   simp only [anaSide, Prod.mk.injEq] at hanaG hanaL
   have eMa := eM.2.2; simp only [anaSide, Prod.mk.injEq] at eMa
+  have hnp : (g.probingPropagateG none true).1.notPorted = false := by
+    rw [hnpW, hanaG.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1, eMa.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+      hanaL.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1, hba.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1]; exact hI.np
+  have hLa : L.arena = b.arena := by rw [← hL]; unfold learnedUnit; exact assign_arena _ _ _ _ _ _
+  have hliveW : ∀ r, u.LiveRef r → r ≠ cand → (g.probingPropagateG none true).1.LiveRef r := by
+    intro r hr hne
+    refine (hlW r).mpr ((G.live r).mpr ⟨?_, hne⟩)
+    unfold LiveRef refsL at hr ⊢; rw [eM.2.1, hLa, hB.arena]; exact hr
   by_cases hc : (g.probingPropagateG none true).2 = none
   · obtain ⟨hXW, hpW, huW, hiW⟩ := hnone hc
     have hinc : (g.probingPropagateG none true).1.inconsistent = false := by
@@ -144,19 +152,16 @@ theorem vivifyLearnUnit_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {cand 
       exact (e2.trans hbitsL).trans e1 |>.trans hbW
     have hanl : (g.probingPropagateG none true).1.analyzed = u.analyzed := by
       rw [hanW, hanaG.2.1, eMa.2.1, hanaL.2.1, hba.2.1]
-    refine Or.inr (Or.inr ⟨VB.ofX hXW hlvW hpW huW hinc hcont, hI.ana.shrink hbits hanl, oth_shrink hI.oth hbits,
-      hXW.marks, ?_, ?_, Or.inl hpW, ?_⟩)
-    · rw [hnpW, hanaG.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1, eMa.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
-        hanaL.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1, hba.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1]; exact hI.np
+    have hVW := VB.ofX hXW hlvW hpW huW hinc hcont
+    refine Or.inr ⟨hVW, hI.ana.shrink hbits hanl, oth_shrink hI.oth hbits,
+      hXW.marks, hnp, ?_, Or.inl hpW, ?_, fun r hr hne _ => VB.ow0 hVW hlvW (hliveW r hr hne) _⟩
     · rw [hrfW, hGk.refs]
       have : M.refsL = L.refsL := by unfold refsL; rw [eM.2.1]
       rw [this, hrefL]; unfold refsL; rw [hB.arena]
-    · have hLa : L.arena = b.arena := by rw [← hL]; unfold learnedUnit; exact assign_arena _ _ _ _ _ _
-      refine OFrame.garbage (by rw [hrfW, hGk.refs]; exact hliveM.1)
-        (fun r hr hne => (hlW r).mpr ((G.live r).mpr ⟨?_, hne⟩)) (fun h => ((G.live cand).mp ((hlW cand).mp h)).2 rfl)
-      unfold LiveRef refsL at hr ⊢; rw [eM.2.1, hLa, hB.arena]; exact hr
+    · exact OFrame.garbage (by rw [hrfW, hGk.refs]; exact hliveM.1)
+        hliveW (fun h => ((G.live cand).mp ((hlW cand).mp h)).2 rfl)
   · obtain ⟨h1, h2⟩ := hsome hc
-    exact Or.inr (Or.inl ⟨h1, h2, hlvW⟩)
+    exact Or.inl ⟨h1, h2, hlvW, hnp⟩
 
 /-- The root-level state after backtracking for learning. -/
 theorem OIn.root {Φ : (Nat → Bool) → Prop} {s0 : Solver} {cand : Ref} {sorted : Array Lit} {implied : Lit}
@@ -173,7 +178,7 @@ theorem OIn.root {Φ : (Nat → Bool) → Prop} {s0 : Solver} {cand : Ref} {sort
 theorem vivifyLearnBinary_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {cand : Ref} {sorted : Array Lit}
     {implied : Lit} {conflict : Option CRef} {red : Bool} {u : Solver}
     (hI : OIn Φ s0 cand sorted implied conflict none red u) (hsz : u.clause.size = 2) :
-    OOut Φ s0 cand u.level u (u.vivifyLearnBinary cand, true, conflict) := by
+    OOut Φ s0 cand u.level conflict.isSome u (u.vivifyLearnBinary cand, true, conflict) := by
   have hV := hI.vb
   have hs := hV.inv
   refine ⟨fun h => (hI.confL h).1, ?_⟩
@@ -253,10 +258,14 @@ theorem vivifyLearnBinary_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {can
   simp only [anaSide, Prod.mk.injEq] at hanaK
   have hbits : BitsShrink (N.markClauseAsGarbage cand).asg u.asg := by
     rw [hK.asg, eNw.2.1]; intro j; left; rw [hB.bits]
-  refine Or.inr (Or.inr ⟨hVG, hI.ana.shrink hbits (by rw [hanaK.2.1, hanaN.2.1, hba.2.1]), oth_shrink hI.oth hbits,
+  have hlN : ∀ r, u.LiveRef r → r ≠ cand → N.LiveRef r := fun r hr _ => by
+    unfold LiveRef refsL at hr ⊢; rw [eNw.1, hB.arena]; exact hr
+  have hlvG : (N.markClauseAsGarbage cand).level = 0 := by rw [hK.level, hlvN]
+  refine Or.inr ⟨hVG, hI.ana.shrink hbits (by rw [hanaK.2.1, hanaN.2.1, hba.2.1]), oth_shrink hI.oth hbits,
     hI.marks.congr (by rw [hK.marks, eNw.2.2.2.1, hB.marks])
       (by rw [hanaK.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1, hanaN.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1, hba.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1]), ?_, ?_, Or.inl ?_,
-      OFrame.of_gfacts' G hliveN.1 (fun r hr _ => by unfold LiveRef refsL at hr ⊢; rw [eNw.1, hB.arena]; exact hr)⟩)
+      OFrame.of_gfacts' G hliveN.1 hlN,
+      fun r hr hne _ => VB.ow0 hVG hlvG ((G.live r).mpr ⟨hlN r hr hne, hne⟩) _⟩
   · rw [hanaK.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1, hanaN.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
       hba.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1]; exact hI.np
   · rw [hK.refs]; unfold refsL; rw [eNw.1, hB.arena]
@@ -276,7 +285,10 @@ theorem learnLarge_rewatch {Φ : (Nat → Bool) → Prop} {s0 : Solver} {cand : 
     (S : Counters) :
     VB Φ s0 (({ b with arena := (vlPre u cand).arena, watches := (vlPre u cand).watches, flags := (vlPre u cand).flags, stats := S } : Solver).vivifyWatchClause cand) ∧
     KeepA b (({ b with arena := (vlPre u cand).arena, watches := (vlPre u cand).watches, flags := (vlPre u cand).flags, stats := S } : Solver).vivifyWatchClause cand) ∧
-    OFrame cand u (({ b with arena := (vlPre u cand).arena, watches := (vlPre u cand).watches, flags := (vlPre u cand).flags, stats := S } : Solver).vivifyWatchClause cand) := by
+    OFrame cand u (({ b with arena := (vlPre u cand).arena, watches := (vlPre u cand).watches, flags := (vlPre u cand).flags, stats := S } : Solver).vivifyWatchClause cand) ∧
+    (∀ r, b.LiveRef r → r ≠ cand →
+      (({ b with arena := (vlPre u cand).arena, watches := (vlPre u cand).watches, flags := (vlPre u cand).flags, stats := S } : Solver).vivifyWatchClause cand).clauseL r =
+        b.clauseL r) := by
   obtain ⟨_, _, P2, P3, P4, P5, P6, P7, P8, P9, P10, P11, P12, P13, P14⟩ := vlPre_spec hI.vb.inv hI.live hlt rfl
   generalize vlPre u cand = P at P2 P3 P4 P5 P6 P7 P8 P9 P10 P11 P12 P13 P14 ⊢
   have hent : ∀ l, b.entries l = u.entries l := by intro l; unfold Solver.entries watchesOf; rw [hbw]
@@ -287,7 +299,7 @@ theorem learnLarge_rewatch {Φ : (Nat → Bool) → Prop} {s0 : Solver} {cand : 
     fun l => rfl
   have eWw : ∀ l, ({ b with watches := P.watches } : Solver).watchesOf l = ({ u with watches := P.watches } : Solver).watchesOf l :=
     fun l => rfl
-  obtain ⟨R1, R2, R3, R4⟩ := VB.rewatch hVb hlive hnr (S := S) (N := u.clause.view) P7 (by rw [P8, hba])
+  obtain ⟨R1, R2, R3, R4, R5⟩ := VB.rewatch hVb hlive hnr (S := S) (N := u.clause.view) P7 (by rw [P8, hba])
     (fun x hx hne => by rw [hba]; rw [hrefs] at hx; exact P9 x hx hne) (by rw [P10, hba]) (by rw [P11, hba]) (by rw [P14, hba]) P12
     (by rw [U32Vec.length_view]; exact h3) P13 (hI.cnd rfl)
     (fun y hy => by rw [hcl]; exact hI.sub y (hI.csub rfl y hy))
@@ -296,7 +308,7 @@ theorem learnLarge_rewatch {Φ : (Nat → Bool) → Prop} {s0 : Solver} {cand : 
     (fun l => by rw [eW, hent]; exact P2 l) (fun l => by rw [eWw]; exact P3 l) (by rw [P4, hbw])
     (by rw [P5, hbf]) (by rw [P6, hbf])
   refine ⟨R1, R2, OFrame.of_live ((R4 cand).mpr hlive).1 (fun r hr _ => (R4 r).mpr ?_) (fun y hy => ?_)
-    (fun y hy => hbrt y ((rootTrue_congr R2.asg y).mp hy)) hI.nrt⟩
+    (fun y hy => hbrt y ((rootTrue_congr R2.asg y).mp hy)) hI.nrt, fun r hr hne => R5 r hr.1 hne⟩
   · unfold LiveRef refsL at hr ⊢; rw [hba]; exact hr
   · exact hI.sub y (hI.csub rfl y (R3.mem_iff.mp hy))
 
@@ -305,7 +317,7 @@ theorem vivifyLearnLarge_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {cand
     {implied : Lit} {conflict : Option CRef} {red : Bool} {u : Solver}
     (hI : OIn Φ s0 cand sorted implied conflict none red u) (h1 : u.clause.size ≠ 1) (h2 : u.clause.size ≠ 2)
     (hlts : u.clause.size < sorted.size) :
-    OOut Φ s0 cand u.level u (u.vivifyLearnLarge cand implied, true, conflict) := by
+    OOut Φ s0 cand u.level conflict.isSome u (u.vivifyLearnLarge cand implied, true, conflict) := by
   have hV := hI.vb
   have hs := hV.inv
   have hso : sorted.size ≤ (u.arena.size cand).toNat := by
@@ -350,8 +362,8 @@ theorem vivifyLearnLarge_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {cand
     · have hbt : u.backtrackWithoutUpdatingPhases L = u := by
         unfold backtrackWithoutUpdatingPhases; rw [ite_eq_left (by simp [hLe])]
       rw [hbt]
-      obtain ⟨R1, R2, R3⟩ := learnLarge_rewatch hI h3 hlt hV hI.nr rfl rfl rfl (fun y k1 k2 => ⟨k1, k2⟩) (fun _ h => h) _
-      exact hI.keep R1 R2 true R3
+      obtain ⟨R1, R2, R3, R4⟩ := learnLarge_rewatch hI h3 hlt hV hI.nr rfl rfl rfl (fun y k1 k2 => ⟨k1, k2⟩) (fun _ h => h) _
+      exact hI.keep R1 R2 true R3 R4
     · have hLl : L.toNat < u.level.toNat := by
         have : L.toNat ≠ u.level.toNat := fun e => hLe (UInt32.toNat_inj.mp e.symm)
         omega
@@ -360,36 +372,39 @@ theorem vivifyLearnLarge_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {cand
       have hbF : ∀ y, (u.backtrackWithoutUpdatingPhases L).IsFalse y → (u.backtrackWithoutUpdatingPhases L).lvl y = 0 →
           u.IsFalse y ∧ u.lvl y = 0 := fun y k1 k2 =>
         ⟨false_of_not_true hs.core (hB.trueTo _ (not_true_of_false hVb.inv.core k1)), by rw [← eL]; exact k2⟩
-      obtain ⟨R1, R2, R3⟩ := learnLarge_rewatch hI h3 hlt hVb (hI.nr.backtrack hB) hB.arena hB.watches
+      obtain ⟨R1, R2, R3, R4⟩ := learnLarge_rewatch hI h3 hlt hVb (hI.nr.backtrack hB) hB.arena hB.watches
         (backtrack_flags u L) hbF (fun y hy => hB.rootTrue hy) (vlPre u cand).stats
       have hba := hB.ana
       simp only [anaSide, Prod.mk.injEq] at hba
-      generalize ({ u.backtrackWithoutUpdatingPhases L with arena := (vlPre u cand).arena, watches := (vlPre u cand).watches, flags := (vlPre u cand).flags, stats := (vlPre u cand).stats } : Solver).vivifyWatchClause cand = w at R1 R2 R3
+      generalize ({ u.backtrackWithoutUpdatingPhases L with arena := (vlPre u cand).arena, watches := (vlPre u cand).watches, flags := (vlPre u cand).flags, stats := (vlPre u cand).stats } : Solver).vivifyWatchClause cand = w at R1 R2 R3 R4
       have hK := R2
       have hanaK := hK.ana
       simp only [anaSide, Prod.mk.injEq] at hanaK
       have hbits : BitsShrink w.asg u.asg := by rw [hK.asg]; intro j; left; rw [hB.bits]
-      refine ⟨fun h => (hI.confL h).1, Or.inr (Or.inr ⟨R1, hI.ana.shrink hbits (by rw [hanaK.2.1, hba.2.1]),
+      refine ⟨fun h => (hI.confL h).1, Or.inr ⟨R1, hI.ana.shrink hbits (by rw [hanaK.2.1, hba.2.1]),
         oth_shrink hI.oth hbits, hI.marks.congr (by rw [hK.marks, hB.marks]) (by rw [hanaK.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1, hba.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1]),
-        ?_, ?_, Or.inl ?_, R3⟩)⟩
+        ?_, ?_, Or.inl ?_, R3, fun r hr hne hu => ?_⟩⟩
       · rw [hanaK.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1, hba.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1]; exact hI.np
       · rw [hK.refs]; unfold refsL; rw [hB.arena]
       · rw [hK.propagate]; unfold trailL; rw [hK.asg]; exact hB.prop
+      · have hrb : (u.backtrackWithoutUpdatingPhases L).LiveRef r := by unfold LiveRef refsL at hr ⊢; rw [hB.arena]; exact hr
+        have hB' : L.toNat < u.owBound conflict.isSome := by unfold owBound; split <;> omega
+        exact ((hu.backtrack hB hB' hs.core hVb.inv.core hVb.inv.levelOK).congr hK.asg (R4 r hrb hne)) _
   · rw [ite_eq_right (by simp [hinv])]
     have h3 : 3 ≤ u.clause.size := by
       have hm := hI.cimpl rfl hinv
       have : 0 < u.clause.view.length := List.length_pos_of_mem hm
       rw [U32Vec.length_view] at this; omega
     rw [P0]
-    obtain ⟨R1, R2, R3⟩ := learnLarge_rewatch hI h3 hlt hV hI.nr rfl rfl rfl (fun y k1 k2 => ⟨k1, k2⟩) (fun _ h => h) _
-    exact hI.keep R1 R2 true R3
+    obtain ⟨R1, R2, R3, R4⟩ := learnLarge_rewatch hI h3 hlt hV hI.nr rfl rfl rfl (fun y k1 k2 => ⟨k1, k2⟩) (fun _ h => h) _
+    exact hI.keep R1 R2 true R3 R4
 
 /-- Learning the deduced clause. -/
 theorem vivifyLearn_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {cand : Ref} {sorted : Array Lit} {implied : Lit}
     {conflict : Option CRef} {red : Bool} {u : Solver}
     (hI : OIn Φ s0 cand sorted implied conflict none red u)
     (hshr : u.vivifyShrinkable sorted conflict.isSome = true) :
-    OOut Φ s0 cand u.level u (u.vivifyLearnG cand implied, true, conflict) := by
+    OOut Φ s0 cand u.level conflict.isSome u (u.vivifyLearnG cand implied, true, conflict) := by
   have hne : u.clause.size ≠ sorted.size := by
     intro e
     unfold vivifyShrinkable at hshr

@@ -9,8 +9,8 @@ shrink them (learning a shorter clause), show them subsumed, implied or asymmetr
 (and remove them), or strengthen them by instantiation.
 
 Counters of kind `METRIC` and `STATISTIC` are not kept (as everywhere in the port); only the
-`COUNTER`s are. Assertions of C that the proofs rely on are checks that stop the solver
-(`notPorted`).
+`COUNTER`s are. The assertions of C that the code relies on are proved (the certificates in the
+hooks, erased at run time).
 -/
 namespace LeanKissat
 namespace Solver
@@ -825,9 +825,10 @@ def vivifySubsumed (s : Solver) (cand : Ref) (sub : CRef) : Solver :=
       | .binConflict => s.markClauseAsGarbage cand
   s
 
-/-- The certificate of the instantiation (erased). -/
+/-- The certificate of the instantiation (erased): the level is the number of sorted literals (C
+  asserts it), and the certificate of the propagation. -/
 abbrev InstPre (s : Solver) (cand : Ref) (sorted : Array Lit) : Prop :=
-  s.level.toNat = sorted.size →
+  s.level.toNat = sorted.size ∧
     PropPre (some cand) ((s.backtrackWithoutUpdatingPhases (s.level - 1)).internalAssume sorted.back!)
 
 /-- The instantiation of `vivify_clause`: the last literal is assumed true instead; a conflict
@@ -835,18 +836,17 @@ abbrev InstPre (s : Solver) (cand : Ref) (sorted : Array Lit) : Prop :=
 def vivifyInstantiate (s : Solver) (cand : Ref) (sorted : Array Lit) (h : InstPre s cand sorted) :
     Solver × Bool × Option CRef :=
   -- C asserts that the level is above 2 (a vivified clause has at least three sorted literals)
-  -- and that it is the number of sorted literals (checked: the levels are at most as many as the
-  -- sorted literals unless every sorted literal reuses a decision of an earlier candidate that
-  -- went deeper, which needs the completeness of propagation to exclude)
-  if hl : s.level.toNat != sorted.size then ({ s with notPorted := true }, false, none) else
-  have h := h (by simpa using hl)
+  -- and that it is the number of sorted literals (`h.1`: the sorted literals are the negated
+  -- decisions, and they do not all reuse the decisions of a deeper trail, since the candidate
+  -- keeps the one-watch property until it is vivified and so is not falsified when its
+  -- assumptions start)
   let lit := sorted.back!
   -- C asserts that `lit` is false on the current level: the sorted literals are the negated
   -- decisions, and the others are on lower levels (`inst_last`); after backtracking one level it
   -- is unassigned
   let s := s.backtrackWithoutUpdatingPhases (s.level - 1)
   let s := s.internalAssume lit
-  let (s, conflict) := s.probingPropagate (some cand) true h
+  let (s, conflict) := s.probingPropagate (some cand) true h.2
   match conflict with
   | some c => (s.vivifyStrengthenAfterInstantiation cand lit, true, some c)
   | none => (s.backtrackWithoutUpdatingPhases (s.level - 2), false, none)
@@ -855,7 +855,7 @@ def vivifyInstantiate (s : Solver) (cand : Ref) (sorted : Array Lit) (h : InstPr
 abbrev OutPre (s : Solver) (cand : Ref) (sorted : Array Lit) (implied : Lit) (conflict : Option CRef)
     (subsuming : Option CRef) : Prop :=
   subsuming = none → (s.vivifyShrinkable sorted conflict.isSome = true → s.clause.size = 1 → LearnUnitPre s cand) ∧
-    (implied = INVALID_LIT → InstPre s cand sorted)
+    (s.vivifyShrinkable sorted conflict.isSome = false → implied = INVALID_LIT → InstPre s cand sorted)
 
 /-- The outcome analysis of `vivify_clause` after the deduction (without the final resets).
   Returns whether the candidate was vivified and the conflict (updated by instantiation). -/
@@ -872,7 +872,7 @@ def vivifyOutcome (s : Solver) (cand : Ref) (sorted : Array Lit) (implied : Lit)
     else if (conflict.isSome || implied != INVALID_LIT) && !s.arena.redundant cand && !redundant then
       (s.markClauseAsGarbage cand, true, conflict)
     else if hi : implied != INVALID_LIT then (s, false, conflict)
-    else s.vivifyInstantiate cand sorted ((h rfl).2 (by simpa using hi))
+    else s.vivifyInstantiate cand sorted ((h rfl).2 (by simpa using hs) (by simpa using hi))
 
 /-- The certificates of `vivify_clause` (erased; proved in `Proofs`): `Kc cand s` at the start
   gives the certificate of the assumption loop, after it the certificate of the deduction, and after
@@ -949,7 +949,6 @@ structure RoundLoopHooks (Kl : Array Ref → Solver → Prop) {Kc : Ref → Solv
     Prop where
   clause : ∀ (sch : Array Ref) (s : Solver), Kl sch s → sch.size ≠ 0 → Kc sch.back! s
   next : ∀ (counts : Array UInt32) (sch : Array Ref) (s : Solver) (h : Kl sch s) (hs : sch.size ≠ 0),
-    (s.vivifyClause hc counts sch.back! (clause sch s h hs)).1.notPorted = false →
     (s.vivifyClause hc counts sch.back! (clause sch s h hs)).1.inconsistent = false →
     Kl sch.pop { (s.vivifyClause hc counts sch.back! (clause sch s h hs)).1 with
       arena := (s.vivifyClause hc counts sch.back! (clause sch s h hs)).1.arena.setVivify sch.back! false }
@@ -970,11 +969,10 @@ def vivifyRoundLoop {Kl : Array Ref → Solver → Prop} {Kc : Ref → Solver �
     let tried := tried + 1
     let r := s.vivifyClause hc counts cand (hl.clause schedule s h _h)
     let vivified := if r.2 then vivified + 1 else vivified
-    if hn : r.1.notPorted || r.1.inconsistent then (r.1, schedule', tried, vivified) else
+    if hn : r.1.inconsistent then (r.1, schedule', tried, vivified) else
     let s' := { r.1 with arena := r.1.arena.setVivify cand false }
     vivifyRoundLoop hl limit counts schedule' tried vivified s'
-      (hl.next counts schedule s h _h (Bool.or_eq_false_iff.mp (Bool.eq_false_iff.mpr hn)).1
-        (Bool.or_eq_false_iff.mp (Bool.eq_false_iff.mpr hn)).2)
+      (hl.next counts schedule s h _h (by simpa using hn))
 termination_by schedule.size
 decreasing_by all_goals (simp [Array.size_pop]; omega)
 
@@ -1005,21 +1003,19 @@ def vivifyRound {Kl : Array Ref → Solver → Prop} {Kc : Ref → Solver → Pr
     match vivifyRoundLoop hl limit v.counts v.schedule 0 0 s
       (by have h := h (by simpa using hb); rw [hs] at h; exact h) with
     | (s, schedule, tried, vivified) =>
-      let s := if s.level != 0 && !s.notPorted then s.backtrackWithoutUpdatingPhases 0 else s
+      let s := if s.level != 0 then s.backtrackWithoutUpdatingPhases 0 else s
       (s, { v with schedule := schedule, tried := tried, vivified := vivified })
 
 /-- The certificates of `kissat_vivify` (erased; proved in `Proofs`): the invariant `Kv` between the
   rounds gives the invariant of the candidate loop after the setup of a round and is kept by a
-  round that does not stop, and by the counter and delay updates. -/
+  round, and by the counter and delay updates. -/
 structure VivHooks (Kv : Solver → Prop) (Kl : Array Ref → Solver → Prop) (Kc : Ref → Solver → Prop) :
     Prop where
   clause : ClauseHooks Kc
   loop : RoundLoopHooks Kl clause
-  setup : ∀ (s : Solver) (v : Vivifier), Kv s → s.inconsistent = false → s.notPorted = false →
-    RoundSetupPre Kl s v
+  setup : ∀ (s : Solver) (v : Vivifier), Kv s → s.inconsistent = false → RoundSetupPre Kl s v
   keep : ∀ (s : Solver) (v : Vivifier) (limit : UInt64) (h : RoundSetupPre Kl s v), Kv s →
-    s.inconsistent = false → s.notPorted = false → (s.vivifyRound loop v limit h).1.notPorted = false →
-    Kv (s.vivifyRound loop v limit h).1
+    s.inconsistent = false → Kv (s.vivifyRound loop v limit h).1
   delays : ∀ (s : Solver) (d : Delays), Kv s → Kv { s with delays := d }
   stats : ∀ s : Solver, Kv s → Kv (INC! s vivifications)
 
@@ -1034,35 +1030,32 @@ def clearVivifier (v : Vivifier) : Vivifier :=
   `total` ticks (C: `limit += (total * b) / sum; vivify_tierN (&vivifier, limit)`). -/
 def vivifyBudgetRound {Kv : Solver → Prop} {Kl : Array Ref → Solver → Prop} {Kc : Ref → Solver → Prop}
     (hk : VivHooks Kv Kl Kc) (s : Solver) (v : Vivifier) (limit total : UInt64) (sum b : Float) (run : Bool)
-    (v' : Vivifier) (h : run = true → Kv s ∧ s.inconsistent = false ∧ s.notPorted = false) :
+    (v' : Vivifier) (h : run = true → Kv s ∧ s.inconsistent = false) :
     Solver × Vivifier × UInt64 :=
   if hr : run then
     let limit := (limit.toFloat + total.toFloat * b / sum).toUInt64
-    let r := s.vivifyRound hk.loop v' limit (hk.setup s v' (h hr).1 (h hr).2.1 (h hr).2.2)
+    let r := s.vivifyRound hk.loop v' limit (hk.setup s v' (h hr).1 (h hr).2)
     (r.1, r.2, limit)
   else (s, v, limit)
 
 theorem vivifyBudgetRound_Kv {Kv : Solver → Prop} {Kl : Array Ref → Solver → Prop} {Kc : Ref → Solver → Prop}
     (hk : VivHooks Kv Kl Kc) (s : Solver) (v : Vivifier) (limit total : UInt64) (sum b : Float) (run : Bool)
-    (v' : Vivifier) (h : run = true → Kv s ∧ s.inconsistent = false ∧ s.notPorted = false) (hs : Kv s) :
-    (s.vivifyBudgetRound hk v limit total sum b run v' h).1.notPorted = false →
-      Kv (s.vivifyBudgetRound hk v limit total sum b run v' h).1 := by
+    (v' : Vivifier) (h : run = true → Kv s ∧ s.inconsistent = false) (hs : Kv s) :
+    Kv (s.vivifyBudgetRound hk v limit total sum b run v' h).1 := by
   unfold vivifyBudgetRound
   split
   · rename_i hr
-    exact hk.keep s v' _ _ (h hr).1 (h hr).2.1 (h hr).2.2
-  · intro _; exact hs
+    exact hk.keep s v' _ _ (h hr).1 (h hr).2
+  · exact hs
 
 /-- The irredundant round of `kissat_vivify` (vivify.c) after the tier rounds `r`, with the delay
   update. -/
 def vivifyRoundsIrr {Kv : Solver → Prop} {Kl : Array Ref → Solver → Prop} {Kc : Ref → Solver → Prop}
     (hk : VivHooks Kv Kl Kc) (r : Solver × Vivifier × UInt64) (total : UInt64) (sum irrBudget : Float)
-    (h : r.1.notPorted = false → Kv r.1) : Solver :=
-  if hn : r.1.notPorted then r.1 else
+    (h : Kv r.1) : Solver :=
   if hb : irrBudget != 0 && !r.1.inconsistent && !r.1.terminationFlagged then
     let r := r.1.vivifyBudgetRound hk r.2.1 r.2.2 total sum irrBudget true { clearVivifier r.2.1 with tier := 0 }
-      (fun _ => ⟨h (by simpa using hn), by simp_all, by simpa using hn⟩)
-    if r.1.notPorted then r.1 else
+      (fun _ => ⟨h, by simp_all⟩)
     let d := r.1.delays.vivifyirr
     let d := if average r.2.1.vivified r.2.1.tried < 0.01 then bumpDelay d else reduceDelay d
     { r.1 with delays := { r.1.delays with vivifyirr := d } }
@@ -1071,30 +1064,26 @@ def vivifyRoundsIrr {Kv : Solver → Prop} {Kl : Array Ref → Solver → Prop} 
 /-- The rounds of `kissat_vivify` (vivify.c) after the second tier round `r`. -/
 def vivifyRounds3 {Kv : Solver → Prop} {Kl : Array Ref → Solver → Prop} {Kc : Ref → Solver → Prop}
     (hk : VivHooks Kv Kl Kc) (r : Solver × Vivifier × UInt64) (total : UInt64) (sum tier3Budget irrBudget : Float)
-    (h : r.1.notPorted = false → Kv r.1) : Solver :=
-  if hn : r.1.notPorted then r.1 else
+    (h : Kv r.1) : Solver :=
   have hc : (tier3Budget != 0 && !r.1.inconsistent && !r.1.terminationFlagged) = true →
-      Kv r.1 ∧ r.1.inconsistent = false ∧ r.1.notPorted = false :=
-    fun _ => ⟨h (by simpa using hn), by simp_all, by simpa using hn⟩
+      Kv r.1 ∧ r.1.inconsistent = false :=
+    fun _ => ⟨h, by simp_all⟩
   vivifyRoundsIrr hk (r.1.vivifyBudgetRound hk r.2.1 r.2.2 total sum tier3Budget
     (tier3Budget != 0 && !r.1.inconsistent && !r.1.terminationFlagged) { clearVivifier r.2.1 with tier := 3 } hc)
     total sum irrBudget (vivifyBudgetRound_Kv hk r.1 r.2.1 r.2.2 total sum tier3Budget
-      (tier3Budget != 0 && !r.1.inconsistent && !r.1.terminationFlagged) { clearVivifier r.2.1 with tier := 3 } hc
-      (h (by simpa using hn)))
+      (tier3Budget != 0 && !r.1.inconsistent && !r.1.terminationFlagged) { clearVivifier r.2.1 with tier := 3 } hc h)
 
 /-- The rounds of `kissat_vivify` (vivify.c) after the first tier round `r`. -/
 def vivifyRounds2 {Kv : Solver → Prop} {Kl : Array Ref → Solver → Prop} {Kc : Ref → Solver → Prop}
     (hk : VivHooks Kv Kl Kc) (r : Solver × Vivifier × UInt64) (total : UInt64)
-    (sum tier2Budget tier3Budget irrBudget : Float) (h : r.1.notPorted = false → Kv r.1) : Solver :=
-  if hn : r.1.notPorted then r.1 else
+    (sum tier2Budget tier3Budget irrBudget : Float) (h : Kv r.1) : Solver :=
   have hc : (tier2Budget != 0 && !r.1.inconsistent && !r.1.terminationFlagged) = true →
-      Kv r.1 ∧ r.1.inconsistent = false ∧ r.1.notPorted = false :=
-    fun _ => ⟨h (by simpa using hn), by simp_all, by simpa using hn⟩
+      Kv r.1 ∧ r.1.inconsistent = false :=
+    fun _ => ⟨h, by simp_all⟩
   vivifyRounds3 hk (r.1.vivifyBudgetRound hk r.2.1 r.2.2 total sum tier2Budget
     (tier2Budget != 0 && !r.1.inconsistent && !r.1.terminationFlagged) { clearVivifier r.2.1 with tier := 2 } hc)
     total sum tier3Budget irrBudget (vivifyBudgetRound_Kv hk r.1 r.2.1 r.2.2 total sum tier2Budget
-      (tier2Budget != 0 && !r.1.inconsistent && !r.1.terminationFlagged) { clearVivifier r.2.1 with tier := 2 } hc
-      (h (by simpa using hn)))
+      (tier2Budget != 0 && !r.1.inconsistent && !r.1.terminationFlagged) { clearVivifier r.2.1 with tier := 2 } hc h)
 
 /-- The vivifier of `kissat_vivify` (vivify.c) before the first round. -/
 def initVivifier (s : Solver) : Vivifier := { counts := Array.replicate (2 * s.vars.toNat) 0 }
@@ -1103,7 +1092,7 @@ def initVivifier (s : Solver) : Vivifier := { counts := Array.replicate (2 * s.v
 def vivifyRounds {Kv : Solver → Prop} {Kl : Array Ref → Solver → Prop} {Kc : Ref → Solver → Prop}
     (hk : VivHooks Kv Kl Kc) (s : Solver) (total limit : UInt64)
     (sum tier1Budget tier2Budget tier3Budget irrBudget : Float)
-    (h : Kv s ∧ s.inconsistent = false ∧ s.notPorted = false) : Solver :=
+    (h : Kv s ∧ s.inconsistent = false) : Solver :=
   vivifyRounds2 hk (s.vivifyBudgetRound hk (initVivifier s) limit total sum tier1Budget (tier1Budget != 0)
     { initVivifier s with tier := 1 } (fun _ => h))
     total sum tier2Budget tier3Budget irrBudget (vivifyBudgetRound_Kv hk s (initVivifier s) limit total sum
@@ -1111,7 +1100,7 @@ def vivifyRounds {Kv : Solver → Prop} {Kl : Array Ref → Solver → Prop} {Kc
 
 /-- Port of `kissat_vivify` (vivify.c). -/
 def vivify {Kv : Solver → Prop} {Kl : Array Ref → Solver → Prop} {Kc : Ref → Solver → Prop}
-    (hk : VivHooks Kv Kl Kc) (s : Solver) (h : Kv s ∧ s.notPorted = false) : Solver :=
+    (hk : VivHooks Kv Kl Kc) (s : Solver) (h : Kv s) : Solver :=
   if hi : s.inconsistent then s
   else if s.options.vivify == 0 then s
   else if s.terminationFlagged then s
@@ -1121,11 +1110,9 @@ def vivify {Kv : Solver → Prop} {Kl : Array Ref → Solver → Prop} {Kc : Ref
     let delaying := d.count != 0
     let s' := if delaying then
       { s with delays := { s.delays with vivifyirr := { d with count := d.count - 1 } } } else s
-    have h' : Kv s' ∧ s'.inconsistent = false ∧ s'.notPorted = false := by
-      have h0 := h.1
-      have hn := h.2
-      refine ⟨?_, ?_, ?_⟩ <;> (dsimp only [s']; split) <;> first
-        | exact hk.delays _ _ h0 | exact h0 | simpa using hi | simpa using hn
+    have h' : Kv s' ∧ s'.inconsistent = false := by
+      refine ⟨?_, ?_⟩ <;> (dsimp only [s']; split) <;> first
+        | exact hk.delays _ _ h | exact h | simpa using hi
     let irrBudget : Float := if delaying then 0 else (UInt64.ofNat s'.options.vivifyirr).toFloat
     let noRed := s'.stats.clauses_redundant == 0
     let tier1Budget : Float := if noRed then 0 else (UInt64.ofNat s'.options.vivifytier1).toFloat
@@ -1142,7 +1129,7 @@ def vivify {Kv : Solver → Prop} {Kl : Array Ref → Solver → Prop} {Kc : Ref
       if tier1Budget != 0 && tier2Budget != 0 && s''.vivifyTier1Limit == s''.vivifyTier2Limit then
         (tier1Budget + tier2Budget, 0) else (tier1Budget, tier2Budget)
     s''.vivifyRounds hk total limit sum tier1Budget tier2Budget tier3Budget irrBudget
-      ⟨hk.stats _ h'.1, h'.2.1, h'.2.2⟩
+      ⟨hk.stats _ h'.1, h'.2⟩
 
 end Solver
 end LeanKissat

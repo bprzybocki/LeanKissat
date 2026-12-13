@@ -407,25 +407,12 @@ theorem luckyFailedRoot_eqP (s : Solver) (h : LuckyRootPre s) : s.luckyFailedRoo
 
 /-- `luckyFailed` with `analyzeP`. -/
 noncomputable def luckyFailedP (s : Solver) (c : CRef) : Option UInt32 × Solver :=
-  match s.analyzeP c with
-  | (r, s) =>
-    if r == 20 then (some 20, s)
-    else if s.overflowed || s.outOfResources || s.notPorted then (some 0, s)
-    else s.luckyFailedRootP
+  (s.analyzeP c).2.luckyFailedRootP
 
 theorem luckyFailed_eqP (s : Solver) (c : CRef) (h : LuckyFailedPre s c) :
     s.luckyFailed c h = s.luckyFailedP c := by
   unfold luckyFailed luckyFailedP
-  split
-  rename_i r t hr
-  conv => rhs; rw [← analyze_eqP s c h.1, hr]
-  dsimp only
-  by_cases h20 : (r == 20) = true
-  · rw [dif_pos h20, if_pos h20]
-  · rw [dif_neg h20, if_neg h20]
-    by_cases hf : (t.overflowed || t.outOfResources || t.notPorted) = true
-    · rw [dif_pos hf, if_pos hf]
-    · rw [dif_neg hf, if_neg hf, luckyFailedRoot_eqP]
+  rw [luckyFailedRoot_eqP, analyze_eqP]
 
 /-- `luckyFlip` with `probingPropagateG`. -/
 def luckyFlipP (s : Solver) (first : Lit) : Option UInt32 × Solver :=
@@ -495,8 +482,7 @@ theorem luckyStep_eqP (s : Solver) (eidx : Nat) (fp : Bool) (h : LuckyStepPre s 
 
 /-- The loop of the lucky phases with `luckyStepP`. -/
 noncomputable def luckySatLoopP (forward firstPositive : Bool) (n : Nat) (s : Solver) (k : Nat) : UInt32 × Solver :=
-  if s.overflowed || s.outOfResources || s.notPorted then (0, s)
-  else if k < n then
+  if k < n then
     let eidx := if forward then k else n - 1 - k
     match s.luckyStepP eidx firstPositive with
     | (some r, s) => (r, s)
@@ -507,17 +493,14 @@ termination_by n - k
 theorem luckySatLoop_eqP (fw fp : Bool) (n : Nat) (s : Solver) (k : Nat) (h : SatPre fw fp n s k) :
     luckySatLoop fw fp n s k h = luckySatLoopP fw fp n s k := by
   rw [luckySatLoop, luckySatLoopP]
-  by_cases hf : (s.overflowed || s.outOfResources || s.notPorted) = true
-  · rw [dif_pos hf, if_pos hf]
-  rw [dif_neg hf, if_neg hf]
   by_cases hk : k < n
   · rw [dif_pos hk, if_pos hk]
     dsimp only
     split
     · rename_i r t he
-      conv => rhs; rw [← luckyStep_eqP _ _ _ (h s k (.here s k) (by simpa using hf) hk), he]
+      conv => rhs; rw [← luckyStep_eqP _ _ _ (h s k (.here s k) hk), he]
     · rename_i t he
-      conv => rhs; rw [← luckyStep_eqP _ _ _ (h s k (.here s k) (by simpa using hf) hk), he]
+      conv => rhs; rw [← luckyStep_eqP _ _ _ (h s k (.here s k) hk), he]
       dsimp only
       rw [luckySatLoop_eqP]
   · rw [dif_neg hk, if_neg hk]

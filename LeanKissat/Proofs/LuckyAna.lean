@@ -268,3 +268,298 @@ theorem analyze_level1E {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} (
 
 end Solver
 end LeanKissat
+
+namespace LeanKissat
+namespace Solver
+open Arena
+
+/-! ### The analysis on decision level one returns `0` and keeps the flags
+
+C ignores the result of the analysis of a failed literal in lucky (`luckyFailed`): on decision
+level one with the trail in level order, the conflict level is one, so the analysis of a consistent
+state takes a single failed-literal round, returns `0` and sets none of the flags that stop the
+solver with `unknown` (`analyze_level1_stop`). Propagation, assumption and backtracking keep these
+flags as well, so no lucky step sets one (`luckySatLoop_spec`). -/
+
+/-- The flags that stop the solver with `unknown`. -/
+def stopFlags (s : Solver) : Bool × Bool × Bool := (s.overflowed, s.outOfResources, s.notPorted)
+
+theorem stop_of_anaSide {s t : Solver} (h : anaSide t = anaSide s) : stopFlags t = stopFlags s := by
+  simp only [anaSide, Prod.mk.injEq] at h; simp only [stopFlags, h]
+
+theorem stop_of_anaSide22 {s t : Solver} (h : (anaSide t).2.2 = (anaSide s).2.2) : stopFlags t = stopFlags s := by
+  simp only [anaSide, Prod.mk.injEq] at h; simp only [stopFlags, h]
+
+theorem markFixedLiteral_stop (s : Solver) (lit : Lit) : stopFlags (s.markFixedLiteral lit) = stopFlags s :=
+  stop_of_anaSide (markFixedLiteral_anaSide s lit)
+
+theorem assign_stop (s : Solver) (probing : Bool) (level : UInt32) (binary : Bool) (lit : Lit) (reason : UInt32) :
+    stopFlags (s.assign probing level binary lit reason) = stopFlags s := by
+  unfold Solver.assign
+  split
+  · exact markFixedLiteral_stop s lit
+  · rfl
+
+theorem backtrack_stop (s : Solver) (l : UInt32) : stopFlags (s.backtrackWithoutUpdatingPhases l) = stopFlags s :=
+  stop_of_anaSide (backtrack_anaSide s l)
+
+theorem internalAssume_stop (s : Solver) (lit : Lit) : stopFlags (s.internalAssume lit) = stopFlags s := by
+  have e : s.internalAssume lit = (({ s with level := s.level + 1 } : Solver).pushFrame lit).assign
+      (({ s with level := s.level + 1 } : Solver).pushFrame lit).probing
+      ({ s with level := s.level + 1 } : Solver).level false lit DECISION_REASON := rfl
+  rw [e, assign_stop]; rfl
+
+/-! #### Propagation -/
+
+theorem propLoop_stop (ignore : Option Ref) (beyond probing jump : Bool) (level : UInt32) (notLit : Lit) :
+    ∀ (ws : WVec) (p q : Nat) (a : Asg) (arena : Arena) (delayed : U32Vec) (s : Solver) (ticks : UInt64)
+      (res : Option CRef),
+    stopFlags (propLoop ignore beyond probing jump level notLit ws p q a arena delayed s ticks res).s = stopFlags s := by
+  intro ws p q a arena delayed s ticks res
+  fun_induction propLoop ignore beyond probing jump level notLit ws p q a arena delayed s ticks res
+  all_goals first
+    | rfl
+    | (rename_i ih; rw [ih]; done)
+    | (rename_i ih; rw [ih]; rfl)
+    | (rename_i ih; rw [ih]; dsimp (config := {zetaDelta := true}) only; split <;>
+        first | rfl | exact markFixedLiteral_stop _ _)
+
+theorem propagateLiteral_stop (s : Solver) (ig : Option Ref) (b : Bool) (lit : Lit) :
+    stopFlags (s.propagateLiteral ig b lit).1 = stopFlags s := by
+  unfold propagateLiteral
+  dsimp only
+  exact propLoop_stop _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+theorem propagateTrailLoop_stop (bound : Nat) (ignore : Option Ref) : ∀ (s : Solver) (i : Nat),
+    stopFlags (propagateTrailLoopG bound ignore s i).1 = stopFlags s := by
+  intro s i
+  fun_induction propagateTrailLoopG bound ignore s i with
+  | case1 s i hi lit s' res hpl hs => rw [← propagateLiteral_stop s ignore false lit, hpl]
+  | case2 s i hi lit s' res hpl hs ih => rw [ih, ← propagateLiteral_stop s ignore false lit, hpl]
+  | case3 => rfl
+
+theorem updateConflictsAndTrail_stop (s : Solver) (c : Option CRef) (f cc : Bool) :
+    stopFlags (s.updateConflictsAndTrail c f cc) = stopFlags s := by
+  unfold updateConflictsAndTrail
+  split
+  · dsimp only; split <;> (try split) <;> (try split) <;> rfl
+  · split <;> rfl
+
+theorem probingProp_stop (s : Solver) (ignore : Option Ref) (flush : Bool) :
+    stopFlags (s.probingPropagateG ignore flush).1 = stopFlags s := by
+  unfold probingPropagateG
+  dsimp only
+  have h := propagateTrailLoop_stop s.vars.toNat ignore { s with ticks := 0 } s.propagate
+  generalize propagateTrailLoopG s.vars.toNat ignore { s with ticks := 0 } s.propagate = R at h ⊢
+  obtain ⟨u, c, i⟩ := R
+  dsimp only
+  rw [updateConflictsAndTrail_stop]; exact h
+
+/-! #### The failed-literal analysis -/
+
+theorem failedInit_stop (c : CRef) (nf : Lit) (size : Nat) : ∀ (s : Solver) (i u : Nat),
+    stopFlags (s.failedInit c nf size i u).2.2 = stopFlags s := by
+  intro s i u
+  fun_induction failedInit s c nf size i u
+  all_goals first | rfl | (rename_i ih; rw [ih]; rfl) | (rename_i ih; exact ih)
+
+theorem failedLarge_stop (lit unit nf : Lit) (ref : Ref) (n : Nat) : ∀ (s : Solver) (j u : Nat),
+    stopFlags (s.failedLarge lit unit nf ref j n u).2.2 = stopFlags s := by
+  intro s j u
+  fun_induction failedLarge s lit unit nf ref j n u
+  all_goals first | rfl | (rename_i ih; rw [ih]; rfl) | (rename_i ih; exact ih)
+
+theorem failedResolve_stop (s : Solver) (nf lit : Lit) (u : Nat) (unit : Lit) :
+    stopFlags (resState (s.failedResolve nf lit u unit)) = stopFlags s := by
+  unfold failedResolve
+  dsimp only
+  split
+  · split
+    · rfl
+    · split <;> rfl
+  · have := failedLarge_stop lit unit nf (s.reasonIdx (IDX lit)) (s.arena.size (s.reasonIdx (IDX lit))).toNat s 0 u
+    generalize s.failedLarge lit unit nf (s.reasonIdx (IDX lit)) 0 (s.arena.size (s.reasonIdx (IDX lit))).toNat u = R at this ⊢
+    obtain ⟨stop, u', r⟩ := R
+    dsimp only at this ⊢
+    split <;> exact this
+
+theorem failedStep_stop (s : Solver) (nf : Lit) (p u : Nat) (unit : Lit) :
+    stopFlags (resState (s.failedStep nf p u unit)) = stopFlags s := by
+  unfold failedStep
+  dsimp only
+  split
+  · exact failedResolve_stop _ _ _ _ _
+  · exact failedResolve_stop _ _ _ _ _
+
+theorem failedWalk_stop (nf : Lit) : ∀ (s : Solver) (t u : Nat) (unit : Lit),
+    stopFlags (s.failedWalk nf t u unit) = stopFlags s := by
+  intro s t u unit
+  fun_induction failedWalk s nf t u unit with
+  | case1 => rfl
+  | case2 s t u unit p hp s' hs =>
+    have := failedStep_stop s nf p u unit
+    rw [hs] at this; exact this
+  | case3 s t u unit p hp s' u' unit' hs ih =>
+    have := failedStep_stop s nf p u unit
+    rw [hs] at this; rw [ih]; exact this
+
+theorem failedCollect_stop (s : Solver) (c : CRef) (nf : Lit) :
+    stopFlags (s.failedCollect c nf) = stopFlags s := by
+  unfold failedCollect
+  have := failedInit_stop c nf (s.crefSize c) s 0 0
+  generalize s.failedInit c nf (s.crefSize c) 0 0 = R at this ⊢
+  obtain ⟨done, u, r⟩ := R
+  dsimp only at this ⊢
+  split
+  · exact this
+  · rw [failedWalk_stop]; exact this
+
+theorem learnUnits_stop (n : Nat) : ∀ (s : Solver) (i : Nat), stopFlags (s.learnUnits i n) = stopFlags s := by
+  intro s i
+  fun_induction learnUnits s i n
+  all_goals first
+    | rfl
+    | (rename_i ih; rw [ih]; exact assign_stop _ _ _ _ _ _)
+
+theorem failedLearn_stop (s : Solver) : stopFlags s.failedLearn = stopFlags s := by
+  unfold failedLearn
+  dsimp only
+  have h1 : stopFlags (if !s.probing then s.updateLearned 0 1 else s) = stopFlags s := by
+    split
+    · exact stop_of_anaSide (updateLearned_quiet s 0 1).ana
+    · rfl
+  generalize (if !s.probing then s.updateLearned 0 1 else s) = s1 at h1
+  have h2 : stopFlags (s1.backtrackWithoutUpdatingPhases 0) = stopFlags s1 := backtrack_stop s1 0
+  generalize s1.backtrackWithoutUpdatingPhases 0 = s2 at h2
+  have h3 := learnUnits_stop s2.clause.size s2 0
+  generalize s2.learnUnits 0 s2.clause.size = s3 at h3
+  split <;> (show stopFlags s3 = stopFlags s; rw [h3, h2, h1])
+
+theorem analyzeFailedLiteral_stop (s : Solver) (c : CRef) :
+    stopFlags (s.analyzeFailedLiteral c) = stopFlags s := by
+  unfold analyzeFailedLiteral failedFinish
+  rw [failedLearn_stop]
+  exact failedCollect_stop s c _
+
+theorem finishAnalysis_stop (s : Solver) : stopFlags s.finishAnalysisP = stopFlags s := by
+  apply stop_of_anaSide22
+  unfold finishAnalysisP
+  split
+  · have hq : anaSide (if (!s.probing && s.options.bump != 0) = true then s.bumpAnalyzedP else s) = anaSide s := by
+      split
+      · exact (bumpAnalyzed_frame s).2.1
+      · rfl
+    generalize (if (!s.probing && s.options.bump != 0) = true then s.bumpAnalyzedP else s) = s1 at hq
+    have := (clearBitsUp_gen s1.analyzed ABits.analyzed anaBit_analyzed s1.analyzed.size s1 0).2.1
+    show (anaSide (s1.clearBitsUp s1.analyzed ABits.analyzed 0 s1.analyzed.size)).2.2 = _
+    rw [this, hq]
+  · rfl
+
+/-! #### The analysis on decision level one -/
+
+/-- On decision level one with the trail in level order, the conflict level is not the root
+  level: the conflict has a literal above the root (`conflict_level1_other`). -/
+theorem oneLiteral_level1_cl {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} (h : CPre Φ s c)
+    (h1 : s.level = 1) (hE : LvlExact s) : (s.oneLiteralOnConflictLevel c).2.1 ≠ 0 := by
+  have hs := h.inv
+  have hsz := crefSize_pos hs.ws h.conflict
+  have hall : ∀ k, k < s.crefSize c → s.level' (s.crefLit c k) ≤ s.level := by
+    intro k hk
+    have := isFalse_lvl_le hs (ConflictOK.lit_false h.conflict hk)
+    rw [UInt32.le_iff_toNat_le]; unfold level'; unfold lvl at this; exact this
+  obtain ⟨-, hmax⟩ := conflictLevelLoop_spec s c (s.crefSize c) h.levelLt hall 0 INVALID_LEVEL
+    INVALID_LEVEL 0 INVALID_LIT (Nat.zero_le _) (Or.inl ⟨rfl, rfl⟩) (by omega)
+  obtain ⟨k, hk, -, hlv⟩ := conflict_level1_other h h1 hE INVALID_LIT
+  have e : (s.oneLiteralOnConflictLevel c).2.1 =
+      (s.conflictLevelLoop c (s.crefSize c) 0 INVALID_LEVEL INVALID_LEVEL 0 INVALID_LIT).2.1 := by
+    unfold oneLiteralOnConflictLevel
+    dsimp only
+    generalize s.conflictLevelLoop c (s.crefSize c) 0 INVALID_LEVEL INVALID_LEVEL 0 INVALID_LIT = R
+    obtain ⟨jl, cl, on, fl⟩ := R
+    dsimp only
+    split
+    · rfl
+    · generalize (if cl < s.level then s.backtrackAfterConflict cl else s) = s1
+      generalize (if s.crefSize c > 2 then (s1.moveHighest c (s.crefSize c) cl 0).moveHighest c (s.crefSize c) cl 1
+        else s1) = s2
+      split
+      · rfl
+      · generalize s2.determineNewLevel jl = D
+        obtain ⟨nl, s3⟩ := D
+        cases c <;> rfl
+  rw [e]
+  intro h0
+  have hle := hmax k hk
+  rw [h0] at hle
+  apply hlv
+  show (s.level' (s.crefLit c k)).toNat = 0
+  have := UInt32.le_iff_toNat_le.mp hle
+  simp at this; omega
+
+/-- One analysis step on decision level one, with the trail in level order: a failed-literal round,
+  which keeps the flags. -/
+theorem analyzeStep_level1_stop {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} (h : AStepPre Φ s c)
+    (h1 : s.level = 1) (hE : LvlExact s) :
+    (s.analyzeStepP c).1 = .inl 1 ∧ stopFlags (s.analyzeStepP c).2 = stopFlags s := by
+  have hco := oneLiteralOnConflictLevel_spec h.cpre
+  have hnf := (oneLiteral_level1 h.cpre h1 hE).1
+  have hcl := oneLiteral_level1_cl h.cpre h1 hE
+  unfold analyzeStepP
+  generalize s.oneLiteralOnConflictLevel c = R at hco hnf hcl ⊢
+  obtain ⟨forced, cl, s1⟩ := R
+  dsimp only at hco hnf hcl ⊢
+  subst hnf
+  rw [ite_eq_right (by simp), ite_eq_right (by simpa using hcl)]
+  rcases hco with ⟨_, h0', _⟩ | ⟨hf', _⟩ | ⟨_, hpos, hap, hle⟩
+  · exact absurd h0' hcl
+  · simp at hf'
+  dsimp only at hpos hap hle
+  have h1' : cl = 1 := by
+    rw [h1] at hle
+    have h2 := UInt32.le_iff_toNat_le.mp hle
+    simp only [UInt32.toNat_one] at h2 hpos
+    exact UInt32.toNat_inj.mp (by simp only [UInt32.toNat_one]; omega)
+  rw [ite_eq_left (by simp [h1'])]
+  exact ⟨rfl, (finishAnalysis_stop _).trans ((analyzeFailedLiteral_stop s1 c).trans (stop_of_anaSide hap.ana))⟩
+
+/-- The analysis of a conflict on decision level one of a consistent state, with the trail in
+  level order, returns `0` and keeps the flags (`kissat_analyze` in `lucky.c`, whose result C
+  ignores). -/
+theorem analyze_level1_stop {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} (h : AStepPre Φ s c)
+    (h1 : s.level = 1) (hE : LvlExact s) (hi : s.inconsistent = false) :
+    (s.analyzeP c).1 = 0 ∧ stopFlags (s.analyzeP c).2 = stopFlags s := by
+  unfold analyzeP
+  rw [ite_eq_right (by simp [hi])]
+  have hq : Quiet (if !s.probing then s.updateAnalysisAverages else s) s := by
+    split
+    · exact (modifyAverages_quiet _ _).trans ((modifyAverages_quiet _ _).trans (modifyAverages_quiet _ _))
+    · exact Quiet.refl _
+  have hc01 : (if !s.probing then s.updateAnalysisAverages else s).conflictLit0 = s.conflictLit0 ∧
+      (if !s.probing then s.updateAnalysisAverages else s).conflictLit1 = s.conflictLit1 := by
+    have := hq.ana; simp only [anaSide, Prod.mk.injEq] at this
+    exact ⟨this.2.2.2.2.2.2.2.2.2.2.2.2.2.1, this.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1⟩
+  dsimp only
+  generalize (if !s.probing then s.updateAnalysisAverages else s) = s1 at hq hc01 ⊢
+  have hA1 := hq.astepPre h hc01
+  have hl1 : s1.level = 1 := by rw [hq.same.level]; exact h1
+  have hE1 : LvlExact s1 := lvlExact_of hE (by rw [hq.same.asg]) hq.same.frameTrail
+    (Or.inl (by unfold trailL; rw [hq.same.asg]))
+  obtain ⟨hr, hst⟩ := analyzeStep_level1_stop hA1 hl1 hE1
+  have hs1 : stopFlags s1 = stopFlags s := stop_of_anaSide hq.ana
+  have key : (s1.analyzeLoopP c).1 = 1 ∧ stopFlags (s1.analyzeLoopP c).2 = stopFlags s := by
+    rw [analyzeLoopP]
+    split
+    · rename_i r' t' heq
+      rw [heq] at hr hst
+      cases hr
+      exact ⟨rfl, hst.trans hs1⟩
+    · rename_i c' t' heq
+      rw [heq] at hr; cases hr
+  generalize s1.analyzeLoopP c = R at key ⊢
+  obtain ⟨r, t⟩ := R
+  dsimp only at key ⊢
+  obtain ⟨rfl, k2⟩ := key
+  exact ⟨by simp, k2⟩
+
+end Solver
+end LeanKissat

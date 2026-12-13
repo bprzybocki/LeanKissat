@@ -101,20 +101,13 @@ def luckyFailedRoot (s : Solver) (h : LuckyRootPre s) : Option UInt32 × Solver 
 
 /-- The precondition of `luckyFailed`: the analysis of the failed literal, then `LuckyRootPre`. -/
 abbrev LuckyFailedPre (s : Solver) (c : CRef) : Prop :=
-  AnaPre s c ∧ ∀ h : AnaPre s c, (s.analyze c h).1 ≠ 20 →
-    ((s.analyze c h).2.overflowed || (s.analyze c h).2.outOfResources || (s.analyze c h).2.notPorted) = false →
-    LuckyRootPre (s.analyze c h).2
+  AnaPre s c ∧ ∀ h : AnaPre s c, LuckyRootPre (s.analyze c h).2
 
-/-- A failed literal on decision level one. -/
+/-- A failed literal on decision level one. Like C, the result of the analysis is ignored: on
+  decision level one the conflict has a literal on level one, so the analysis of the consistent
+  state learns the negated decision, returns `0` and sets no flag (`analyze_level1_stop`). -/
 def luckyFailed (s : Solver) (c : CRef) (h : LuckyFailedPre s c) : Option UInt32 × Solver :=
-  match hr : s.analyze c h.1 with
-  | (r, s') =>
-    -- `r = 20` means `inconsistent` (C continues and finds the conflict again); a flagged
-    -- analysis stops with `unknown`.
-    if h20 : r == 20 then (some 20, s')
-    else if hf : s'.overflowed || s'.outOfResources || s'.notPorted then (some 0, s')
-    else s'.luckyFailedRoot (by
-      have := h.2 h.1; rw [hr] at this; exact this (by simpa using h20) (by simpa using hf))
+  (s.analyze c h.1).2.luckyFailedRoot (h.2 h.1)
 
 /-- The precondition of `luckyConflict`. -/
 abbrev LuckyConflictPre (s : Solver) (first : Lit) (c : CRef) : Prop :=
@@ -161,28 +154,25 @@ def luckyStep (s : Solver) (eidx : Nat) (firstPositive : Bool) (h : LuckyStepPre
   position `k`: `SatReach s k t j` when the loop reaches `t` at position `j`. -/
 inductive SatReach (forward firstPositive : Bool) (n : Nat) : Solver → Nat → Solver → Nat → Prop
   | here (s : Solver) (k : Nat) : SatReach forward firstPositive n s k s k
-  | step {s : Solver} {k : Nat} {s' t : Solver} {j : Nat}
-      (hf : (s.overflowed || s.outOfResources || s.notPorted) = false) (hk : k < n)
+  | step {s : Solver} {k : Nat} {s' t : Solver} {j : Nat} (hk : k < n)
       (h : LuckyStepPre s (if forward then k else n - 1 - k) firstPositive)
       (e : s.luckyStep (if forward then k else n - 1 - k) firstPositive h = (none, s')) :
       SatReach forward firstPositive n s' (k + 1) t j → SatReach forward firstPositive n s k t j
 
 /-- The precondition of the loop: `LuckyStepPre` at every step. -/
 abbrev SatPre (forward firstPositive : Bool) (n : Nat) (s : Solver) (k : Nat) : Prop :=
-  ∀ t j, SatReach forward firstPositive n s k t j → (t.overflowed || t.outOfResources || t.notPorted) = false →
-    j < n → LuckyStepPre t (if forward then j else n - 1 - j) firstPositive
+  ∀ t j, SatReach forward firstPositive n s k t j → j < n → LuckyStepPre t (if forward then j else n - 1 - j) firstPositive
 
-/-- The loop of `forward_*_satisfiable` / `backward_*_satisfiable` (lucky.c) from position `k`. -/
+/-- The loop of `forward_*_satisfiable` / `backward_*_satisfiable` (lucky.c) from position `k`.
+  Like C, it does not test the flags: `kissat_lucky` starts unflagged and no lucky step sets a
+  flag (`luckySatLoop_spec`). -/
 def luckySatLoop (forward firstPositive : Bool) (n : Nat) (s : Solver) (k : Nat)
     (h : SatPre forward firstPositive n s k) : UInt32 × Solver :=
-  -- a flagged state (`unknown`, only after a failed checked assertion) ends the lucky phases
-  if hf : s.overflowed || s.outOfResources || s.notPorted then (0, s)
-  else if hk : k < n then
+  if hk : k < n then
     let eidx := if forward then k else n - 1 - k
-    match he : s.luckyStep eidx firstPositive (h s k (.here s k) (by simpa using hf) hk) with
+    match he : s.luckyStep eidx firstPositive (h s k (.here s k) hk) with
     | (some r, s') => (r, s')
-    | (none, s') => luckySatLoop forward firstPositive n s' (k + 1)
-        (fun t j ht => h t j (.step (by simpa using hf) hk _ he ht))
+    | (none, s') => luckySatLoop forward firstPositive n s' (k + 1) (fun t j ht => h t j (.step hk _ he ht))
   else (10, s)
 termination_by n - k
 

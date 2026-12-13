@@ -227,7 +227,14 @@ Code changes for provability (behavior-preserving, difftested `--plain`, `--basi
   learns units only, `IrrMonoI`, `analyze_level1`), `no_all_*_clauses` make `luckyModel s0 pos`
   (root values, `pos` elsewhere) a model of `LModels s0` (`luckyModel_sat`), `SearchInv (LModels s0)`
   holds at the start (`SearchInv.lmodels`), and every decision is true under it (`DecT`), so a
-  conflict is impossible (`no_conflict`, from `ana_sem` in `TrailSem`).
+  conflict is impossible (`no_conflict`, from `ana_sem` in `TrailSem`). The result and flag tests
+  after the failed-literal analysis and the flag test of the phase loop were removed (2026-12-12,
+  audit D7/D10): on decision level one with the trail in level order the conflict level is one
+  (`oneLiteral_level1_cl`), so the analysis of a consistent state takes one failed-literal round,
+  returns `0` and keeps `overflowed`/`outOfResources`/`notPorted` (`analyze_level1_stop`,
+  `LuckyAna`); propagation, assumption and backtracking keep them too (`stopFlags` in `IrrMonoI`),
+  so the phases run on `LState` (search invariants, `LuckyI`, consistent, `Unflagged`) and only
+  `kissat_lucky` tests the flags, on entry.
 * Reduce (2026-11-23, done): `reduce_ok : ReduceOK Φ Solver.reduce` (`RedMain`), so
   `solveCNF_unsat_sound`/`solveCNF_sat_sound` (`Soundness`) hold under `PlainConfig` and
   `CNF.ValidVars F` alone. Files: `RadixMem` (radix sort keeps its elements), `RedFlush`

@@ -269,37 +269,151 @@ def vivifyDeduceReason (lit : Lit) (lits : Array Lit) (i : Nat) (subsumes : Bool
   else (s, subsumes)
 termination_by lits.size - i
 
+/-- `vivifyDeduceReason` keeps the number of variables. -/
+theorem vivifyDeduceReason_vars (lit : Lit) (lits : Array Lit) (i : Nat) (subsumes : Bool) (s : Solver) :
+    (vivifyDeduceReason lit lits i subsumes s).1.vars = s.vars := by
+  fun_induction vivifyDeduceReason lit lits i subsumes s <;> first | rfl | (rename_i ih; exact ih)
+
+open Std.Do in
+set_option linter.deprecated.syntax false in
+/-- `kissat_recompute_and_promote` keeps the number of variables. -/
+theorem recomputeAndPromote_vars (s : Solver) (r : Ref) : (s.recomputeAndPromote r).vars = s.vars := by
+  have h : (s.recomputeGlue r (s.arena.glue r)).2.vars = s.vars := by
+    generalize hR : s.recomputeGlue r (s.arena.glue r) = R
+    apply Id.of_wp_run_eq hR
+    mvcgen invariants
+    · ⇓⟨_, st⟩ => ⌜st.1.vars = s.vars⌝
+    · ⇓⟨_, st⟩ => ⌜st.vars = s.vars⌝
+  unfold recomputeAndPromote
+  dsimp only
+  split
+  · unfold promoteClause; split <;> exact h
+  · exact h
+
+/-- A large reason `reason` of `lit` in the analysis loop of `vivify_deduce`: the unanalyzed literals
+  of the reason are analyzed and a redundant reason is promoted. Returns whether the reason
+  subsumes the candidate. -/
+def vivifyDeduceLarge (s : Solver) (lit : Lit) (reason : Ref) : Solver × Bool :=
+  let r := vivifyDeduceReason lit (s.arena.lits reason) 0 true s
+  (if s.arena.redundant reason then r.1.recomputeAndPromote reason else r.1, r.2)
+
+theorem vivifyDeduceLarge_vars (s : Solver) (lit : Lit) (reason : Ref) :
+    (s.vivifyDeduceLarge lit reason).1.vars = s.vars := by
+  unfold vivifyDeduceLarge
+  dsimp only
+  split
+  · rw [recomputeAndPromote_vars, vivifyDeduceReason_vars]
+  · rw [vivifyDeduceReason_vars]
+
+/-! The analysis loop of `vivify_deduce` has no bound (B23): it ends because every iteration
+  consumes an analyzed literal and a variable is analyzed at most once, so at most `vars` literals
+  are analyzed. It takes the certificate `VDOK` (erased at runtime) that this bound holds on the
+  states the loop visits, and recurses on `vars − i`. -/
+
+/-- The states of the analysis loop of `vivify_deduce`: `VDReach i s j t` when the loop at `(i, s)`
+  gets to `(j, t)` (one constructor per recursive call). -/
+inductive VDReach : Nat → Solver → Nat → Solver → Prop
+  | here (i : Nat) (s : Solver) : VDReach i s i s
+  | dec {i : Nat} {s : Solver} {j : Nat} {t : Solver} (hi : i < s.analyzed.size)
+      (hd : (s.reasonIdx (IDX (NOT (s.analyzed.get! i))) == DECISION_REASON) = true) :
+      VDReach (i + 1) { s with clause := s.clause.push (s.analyzed.get! i) } j t → VDReach i s j t
+  | binSkip {i : Nat} {s : Solver} {j : Nat} {t : Solver} (hi : i < s.analyzed.size)
+      (hd : (s.reasonIdx (IDX (NOT (s.analyzed.get! i))) == DECISION_REASON) = false)
+      (hb : s.isBinaryReason (IDX (NOT (s.analyzed.get! i))) = true)
+      (ha : s.isAnalyzed (IDX (s.reasonIdx (IDX (NOT (s.analyzed.get! i))))) = true) :
+      VDReach (i + 1) s j t → VDReach i s j t
+  | binAna {i : Nat} {s : Solver} {j : Nat} {t : Solver} (hi : i < s.analyzed.size)
+      (hd : (s.reasonIdx (IDX (NOT (s.analyzed.get! i))) == DECISION_REASON) = false)
+      (hb : s.isBinaryReason (IDX (NOT (s.analyzed.get! i))) = true)
+      (ha : s.isAnalyzed (IDX (s.reasonIdx (IDX (NOT (s.analyzed.get! i))))) = false) :
+      VDReach (i + 1) (s.vivifyAnalyze (s.reasonIdx (IDX (NOT (s.analyzed.get! i))))) j t → VDReach i s j t
+  | large {i : Nat} {s : Solver} {j : Nat} {t : Solver} (hi : i < s.analyzed.size)
+      (hd : (s.reasonIdx (IDX (NOT (s.analyzed.get! i))) == DECISION_REASON) = false)
+      (hb : s.isBinaryReason (IDX (NOT (s.analyzed.get! i))) = false) :
+      VDReach (i + 1)
+        (s.vivifyDeduceLarge (NOT (s.analyzed.get! i)) (s.reasonIdx (IDX (NOT (s.analyzed.get! i))))).1 j t →
+      VDReach i s j t
+
+/-- The certificate of the analysis loop of `vivify_deduce` (erased; proved in `Proofs`): on every
+  state the loop reaches, at most `vars` literals are analyzed. -/
+def VDOK (i : Nat) (s : Solver) : Prop := ∀ j t, VDReach i s j t → t.analyzed.size ≤ t.vars.toNat
+
+theorem VDOK.cap {i : Nat} {s : Solver} (h : VDOK i s) : s.analyzed.size ≤ s.vars.toNat := h i s (.here i s)
+
+/-- The measure of the analysis loop decreases when a step keeps the number of variables. -/
+theorem VDOK.lt {i : Nat} {s t : Solver} (h : VDOK i s) (hi : i < s.analyzed.size) (ht : t.vars = s.vars) :
+    t.vars.toNat - (i + 1) < s.vars.toNat - i := by
+  have := h.cap
+  rw [ht]
+  omega
+
 /-- The analysis loop of `vivify_deduce` over `solver->analyzed` from position `i`. Returns the
-  subsuming clause, if any, and whether a redundant reason was used.
-  -- FUEL: every iteration consumes an analyzed literal and each variable is analyzed at most
-  once, so `vars + 1` iterations suffice; running out of fuel is a failed check. -/
-def vivifyDeduceLoop (cand : Ref) (redundant : Bool) (i : Nat) (s : Solver) :
-    Nat → Solver × Option CRef × Bool
-  | 0 => ({ s with notPorted := true }, none, redundant)
-  | fuel + 1 =>
-    if i < s.analyzed.size then
-      let notLit := s.analyzed.get! i
-      let lit := NOT notLit
-      let idx := IDX lit
-      let reason := s.reasonIdx idx
-      if reason == DECISION_REASON then
-        vivifyDeduceLoop cand redundant (i + 1) { s with clause := s.clause.push notLit } fuel
-      else if s.isBinaryReason idx then
-        let other := reason
-        if vPos (s.mark lit) && vPos (s.mark other) then
-          ({ s with conflictLit0 := lit, conflictLit1 := other }, some .binConflict, false)
-        else if s.isAnalyzed (IDX other) then vivifyDeduceLoop cand redundant (i + 1) s fuel
-        else vivifyDeduceLoop cand redundant (i + 1) (s.vivifyAnalyze other) fuel
+  subsuming clause, if any, and whether a redundant reason was used. -/
+def vivifyDeduceLoop (cand : Ref) (redundant : Bool) (i : Nat) (s : Solver) (h : VDOK i s) :
+    Solver × Option CRef × Bool :=
+  if hi : i < s.analyzed.size then
+    let notLit := s.analyzed.get! i
+    let lit := NOT notLit
+    let idx := IDX lit
+    let reason := s.reasonIdx idx
+    if hd : reason == DECISION_REASON then
+      vivifyDeduceLoop cand redundant (i + 1) { s with clause := s.clause.push notLit }
+        (fun j t r => h j t (.dec hi hd r))
+    else if hb : s.isBinaryReason idx then
+      let other := reason
+      if vPos (s.mark lit) && vPos (s.mark other) then
+        ({ s with conflictLit0 := lit, conflictLit1 := other }, some .binConflict, false)
+      else if ha : s.isAnalyzed (IDX other) then
+        vivifyDeduceLoop cand redundant (i + 1) s
+          (fun j t r => h j t (.binSkip hi (Bool.eq_false_iff.mpr hd) hb ha r))
       else
-        -- C asserts that the candidate is not a reason: no assignment above the root has the
-        -- candidate as reason (`NRc`)
-        let red := s.arena.redundant reason
-        let redundant := redundant || red
-        let (s, subsumes) := vivifyDeduceReason lit (s.arena.lits reason) 0 true s
-        let s := if red then s.recomputeAndPromote reason else s
-        if subsumes then (s, some (.large reason), false)
-        else vivifyDeduceLoop cand redundant (i + 1) s fuel
-    else (s, none, redundant)
+        vivifyDeduceLoop cand redundant (i + 1) (s.vivifyAnalyze other)
+          (fun j t r => h j t (.binAna hi (Bool.eq_false_iff.mpr hd) hb (Bool.eq_false_iff.mpr ha) r))
+    else
+      -- C asserts that the candidate is not a reason: no assignment above the root has the
+      -- candidate as reason (`NRc`)
+      let redundant := redundant || s.arena.redundant reason
+      let r := s.vivifyDeduceLarge lit reason
+      if r.2 then (r.1, some (.large reason), false)
+      else
+        vivifyDeduceLoop cand redundant (i + 1) r.1
+          (fun j t r' => h j t (.large hi (Bool.eq_false_iff.mpr hd) (Bool.eq_false_iff.mpr hb) r'))
+  else (s, none, redundant)
+termination_by s.vars.toNat - i
+decreasing_by
+  all_goals first
+    | exact VDOK.lt h hi rfl
+    | exact VDOK.lt h hi (vivifyDeduceLarge_vars _ _ _)
+
+/-- Induction along the analysis loop of `vivify_deduce`: a property of the states kept by its steps
+  holds at its end. -/
+theorem vivifyDeduceLoop_induct (P : Solver → Prop)
+    (hclause : ∀ (s : Solver) (l : Lit), P s → P { s with clause := s.clause.push l })
+    (hana : ∀ (s : Solver) (l : Lit), P s → P (s.vivifyAnalyze l))
+    (hbin : ∀ (s : Solver) (a b : Lit), P s → P { s with conflictLit0 := a, conflictLit1 := b })
+    (hlarge : ∀ (s : Solver) (l : Lit) (r : Ref), P s → P (s.vivifyDeduceLarge l r).1)
+    (cand : Ref) (red : Bool) (i : Nat) (s : Solver) (h : VDOK i s) (hs : P s) :
+    P (vivifyDeduceLoop cand red i s h).1 := by
+  rw [vivifyDeduceLoop]
+  split
+  · dsimp only
+    split
+    · exact vivifyDeduceLoop_induct P hclause hana hbin hlarge cand _ _ _ _ (hclause _ _ hs)
+    split
+    · split
+      · exact hbin _ _ _ hs
+      split
+      · exact vivifyDeduceLoop_induct P hclause hana hbin hlarge cand _ _ _ _ hs
+      · exact vivifyDeduceLoop_induct P hclause hana hbin hlarge cand _ _ _ _ (hana _ _ hs)
+    split
+    · exact hlarge _ _ _ hs
+    · exact vivifyDeduceLoop_induct P hclause hana hbin hlarge cand _ _ _ _ (hlarge _ _ _ hs)
+  · exact hs
+termination_by s.vars.toNat - i
+decreasing_by
+  all_goals first
+    | exact VDOK.lt h (by assumption) rfl
+    | exact VDOK.lt h (by assumption) (vivifyDeduceLarge_vars _ _ _)
 
 /-- The literals of the conflict or candidate clause at the start of `vivify_deduce` from position
   `i`: the literals not false at the root are analyzed; returns whether all of them are marked. -/
@@ -313,27 +427,41 @@ def vivifyDeduceStart (lits : Array Lit) (i : Nat) (subsumes : Bool) (s : Solver
   else (s, subsumes)
 termination_by lits.size - i
 
+/-- The promotion of a redundant conflict at the start of `vivify_deduce` (C: `reason != candidate &&
+  reason->redundant`; the binary conflict is irredundant). -/
+def vivifyDeducePromote (s : Solver) (conflict : Option CRef) (reason : CRef) : Solver :=
+  match reason with
+  | .large r => if conflict.isSome && s.arena.redundant r then s.recomputeAndPromote r else s
+  | .binConflict => s
+
+/-- The certificate of `vivify_deduce` (erased; proved in `Proofs`): the certificate of its analysis
+  loop at the start, from the implied literal or from the conflict or candidate clause. -/
+def VDPre (s : Solver) (cand : Ref) (conflict : Option CRef) (implied : Lit) : Prop :=
+  ((implied != INVALID_LIT) = true → VDOK 0
+    { s.vivifyAnalyze (NOT implied) with clause := (s.vivifyAnalyze (NOT implied)).clause.push implied }) ∧
+  ((implied != INVALID_LIT) = false → VDOK 0
+    ((vivifyDeduceStart (s.crefLits (conflict.getD (.large cand))) 0 true s).1.vivifyDeducePromote conflict
+      (conflict.getD (.large cand))))
+
 /-- Port of `vivify_deduce` (vivify.c). Returns the subsuming clause, if any, and whether the
   derivation used a redundant clause; the deduced clause is in `solver->clause`. -/
-def vivifyDeduce (s : Solver) (cand : Ref) (conflict : Option CRef) (implied : Lit) :
-    Solver × Option CRef × Bool :=
+def vivifyDeduce (s : Solver) (cand : Ref) (conflict : Option CRef) (implied : Lit)
+    (h : VDPre s cand conflict implied) : Solver × Option CRef × Bool :=
   -- C asserts that `solver->clause` and `solver->analyzed` are empty (proved: `VC.clauseEmpty`,
   -- `VC.anaEmpty`, used by `vivifyDeduce_spec`)
-  if implied != INVALID_LIT then
+  if hi : implied != INVALID_LIT then
     let notImplied := NOT implied
     let s := s.vivifyAnalyze notImplied
     let s := { s with clause := s.clause.push implied }
-    vivifyDeduceLoop cand false 0 s (s.vars.toNat + 1)
+    vivifyDeduceLoop cand false 0 s (h.1 hi)
   else
     let reason := conflict.getD (.large cand)
     let redundant := s.crefRedundant reason
-    let (s, allMarked) := vivifyDeduceStart (s.crefLits reason) 0 true s
-    let subsumes := conflict.isSome && allMarked
-    let s := match reason with
-      | .large r => if conflict.isSome && s.arena.redundant r then s.recomputeAndPromote r else s
-      | .binConflict => s
+    let r := vivifyDeduceStart (s.crefLits reason) 0 true s
+    let subsumes := conflict.isSome && r.2
+    let s := r.1.vivifyDeducePromote conflict reason
     if subsumes then (s, some reason, false)
-    else vivifyDeduceLoop cand redundant 0 s (s.vars.toNat + 1)
+    else vivifyDeduceLoop cand redundant 0 s (h.2 (Bool.eq_false_iff.mpr hi))
 
 /-- `reset_vivify_analyzed` (vivify.c). -/
 def resetVivifyAnalyzed (s : Solver) : Solver :=
@@ -747,13 +875,22 @@ def vivifyOutcome (s : Solver) (cand : Ref) (sorted : Array Lit) (implied : Lit)
     else s.vivifyInstantiate cand sorted ((h rfl).2 (by simpa using hi))
 
 /-- The certificates of `vivify_clause` (erased; proved in `Proofs`): `Kc cand s` at the start
-  gives the certificate of the assumption loop and, after the deduction, of the outcome analysis. -/
+  gives the certificate of the assumption loop, after it the certificate of the deduction, and after
+  the deduction the certificates of the outcome analysis. -/
 structure ClauseHooks (Kc : Ref → Solver → Prop) : Prop where
   start : ∀ (s : Solver) (counts : Array UInt32) (cand : Ref) (sorted : Array Lit), Kc cand s →
     s.vivifyRootLits (s.arena.lits cand) = some sorted → sorted.size ≠ 2 →
     AssumePre cand (Sorting.sortArray (moreOccurrences counts) sorted) 0 0
       (((INC! s vivify_checks).vivifyReasonBacktrack cand (s.arena.lits cand)).vivifyMarkSorted
         (Sorting.sortArray (moreOccurrences counts) sorted))
+  deduce : ∀ (s : Solver) (counts : Array UInt32) (cand : Ref) (sorted : Array Lit) (hc : Kc cand s)
+    (hr : s.vivifyRootLits (s.arena.lits cand) = some sorted) (h2 : sorted.size ≠ 2),
+    let sorted' := Sorting.sortArray (moreOccurrences counts) sorted
+    let A := vivifyAssumeLoop cand sorted' 0 0
+      (((INC! s vivify_checks).vivifyReasonBacktrack cand (s.arena.lits cand)).vivifyMarkSorted sorted')
+      (start s counts cand sorted hc hr h2)
+    let implied := if A.implied != INVALID_LIT then A.s.vivifyBetterImplied sorted' else INVALID_LIT
+    VDPre A.s cand A.conflict implied
   mid : ∀ (s : Solver) (counts : Array UInt32) (cand : Ref) (sorted : Array Lit) (hc : Kc cand s)
     (hr : s.vivifyRootLits (s.arena.lits cand) = some sorted) (h2 : sorted.size ≠ 2),
     let sorted' := Sorting.sortArray (moreOccurrences counts) sorted
@@ -761,19 +898,16 @@ structure ClauseHooks (Kc : Ref → Solver → Prop) : Prop where
       (((INC! s vivify_checks).vivifyReasonBacktrack cand (s.arena.lits cand)).vivifyMarkSorted sorted')
       (start s counts cand sorted hc hr h2)
     let implied := if A.implied != INVALID_LIT then A.s.vivifyBetterImplied sorted' else INVALID_LIT
-    (A.s.vivifyDeduce cand A.conflict implied).1.notPorted = false →
-      OutPre ((A.s.vivifyDeduce cand A.conflict implied).1.vivifyUnmarkSorted sorted') cand sorted' implied A.conflict
-        (A.s.vivifyDeduce cand A.conflict implied).2.1
+    let D := A.s.vivifyDeduce cand A.conflict implied (deduce s counts cand sorted hc hr h2)
+    OutPre (D.1.vivifyUnmarkSorted sorted') cand sorted' implied A.conflict D.2.1
 
 /-- The end of `vivify_clause` (vivify.c) after the deduction. -/
 def vivifyClauseEnd (s : Solver) (cand : Ref) (sorted : Array Lit) (implied : Lit) (conflict : Option CRef)
     (levelAfter : UInt32) (subsuming : Option CRef) (redundant : Bool)
-    (h : s.notPorted = false → OutPre (s.vivifyUnmarkSorted sorted) cand sorted implied conflict subsuming) :
+    (h : OutPre (s.vivifyUnmarkSorted sorted) cand sorted implied conflict subsuming) :
     Solver × Bool :=
-  -- a failed check in the deduction stops the search
-  if hn : s.notPorted then (s, false) else
   let s' := s.vivifyUnmarkSorted sorted
-  match s'.vivifyOutcome cand sorted implied conflict subsuming redundant (h (by simpa using hn)) with
+  match s'.vivifyOutcome cand sorted implied conflict subsuming redundant h with
   | (s, res, conflict) =>
   let s := s.resetVivifyAnalyzed
   let s := if conflict.isSome && s.level == levelAfter then
@@ -803,7 +937,7 @@ def vivifyClause {Kc : Ref → Solver → Prop} (hk : ClauseHooks Kc) (s : Solve
     let s := A.s
     let implied := if A.implied != INVALID_LIT then s.vivifyBetterImplied sorted' else INVALID_LIT
     let levelAfter := s.level
-    let D := s.vivifyDeduce cand A.conflict implied
+    let D := s.vivifyDeduce cand A.conflict implied (by exact hk.deduce s0 counts cand sorted h hr h2)
     vivifyClauseEnd D.1 cand sorted' implied A.conflict levelAfter D.2.1 D.2.2
       (by exact hk.mid s0 counts cand sorted h hr h2)
 

@@ -210,11 +210,16 @@ theorem vivifyOutcome_eqG (s : Solver) (cand : Ref) (sorted : Array Lit) (implie
           · rfl
           · rw [vivifyInstantiate_eqG]
 
+theorem vivifyDeduce_eqG (s : Solver) (cand : Ref) (conflict : Option CRef) (implied : Lit)
+    (h : VDPre s cand conflict implied) :
+    s.vivifyDeduce cand conflict implied h = s.vivifyDeduceG cand conflict implied := by
+  unfold vivifyDeduceG
+  rw [dif_pos h]
+
 theorem vivifyClauseEnd_eqG (s : Solver) (cand : Ref) (sorted : Array Lit) (implied : Lit) (conflict : Option CRef)
     (levelAfter : UInt32) (subsuming : Option CRef) (redundant : Bool)
-    (h : s.notPorted = false → OutPre (s.vivifyUnmarkSorted sorted) cand sorted implied conflict subsuming) :
+    (h : OutPre (s.vivifyUnmarkSorted sorted) cand sorted implied conflict subsuming) :
     vivifyClauseEnd s cand sorted implied conflict levelAfter subsuming redundant h =
-      if s.notPorted then (s, false) else
       let s := s.vivifyUnmarkSorted sorted
       let (s, res, conflict) := s.vivifyOutcomeG cand sorted implied conflict subsuming redundant
       let s := s.resetVivifyAnalyzed
@@ -224,11 +229,8 @@ theorem vivifyClauseEnd_eqG (s : Solver) (cand : Ref) (sorted : Array Lit) (impl
       let s := if res then INC! s vivified else s
       (s, res) := by
   unfold vivifyClauseEnd
-  by_cases hn : s.notPorted = true
-  · rw [dite_eq_left_of_eq_true (eq_true hn), ite_eq_left_of_eq_true _ _ (eq_true hn)]
-  · rw [dite_eq_right_of_eq_false (eq_false hn), ite_eq_right_of_eq_false _ _ (eq_false hn)]
-    dsimp only
-    rw [vivifyOutcome_eqG]
+  dsimp only
+  rw [vivifyOutcome_eqG]
 
 theorem vivifyClause_eqG {Kc : Ref → Solver → Prop} (hk : ClauseHooks Kc) (s : Solver) (counts : Array UInt32)
     (cand : Ref) (h : Kc cand s) : s.vivifyClause hk counts cand h = s.vivifyClauseG counts cand := by
@@ -243,7 +245,7 @@ theorem vivifyClause_eqG {Kc : Ref → Solver → Prop} (hk : ClauseHooks Kc) (s
     · rw [dite_eq_left_of_eq_true (eq_true h2), ite_eq_left_of_eq_true _ _ (eq_true h2)]
     · rw [dite_eq_right_of_eq_false (eq_false h2), ite_eq_right_of_eq_false _ _ (eq_false h2)]
       rw [← vivifyAssumeLoop_eqG _ _ _ _ _ (hk.start s counts cand sorted h hr (by simpa using h2)),
-        vivifyClauseEnd_eqG]
+        ← vivifyDeduce_eqG _ _ _ _ (hk.deduce s counts cand sorted h hr (by simpa using h2)), vivifyClauseEnd_eqG]
 
 theorem vivifyRoundLoop_eqG {Kl : Array Ref → Solver → Prop} {Kc : Ref → Solver → Prop} {hc : ClauseHooks Kc}
     (hl : RoundLoopHooks Kl hc) (limit : UInt64) (counts : Array UInt32) (schedule : Array Ref)

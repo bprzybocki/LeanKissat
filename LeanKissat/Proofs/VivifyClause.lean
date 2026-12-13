@@ -505,6 +505,22 @@ theorem DL.clause_ne {Φ : (Nat → Bool) → Prop} {s0 s : Solver} (hV : VB Φ 
     · omega
     · exact step y hyf (hbef hyl0) hz
 
+/-- The certificate of the deduction after the assumptions. -/
+theorem ded_vdpre {Φ : (Nat → Bool) → Prop} {s0 S : Solver} {cand : Ref} {sorted : Array Lit} {A : VivifyAssume}
+    (hA : VAOut Φ s0 S cand sorted.toList A) (hlive : S.LiveRef cand)
+    (hcov : ∀ l ∈ S.clauseL cand, l ∈ sorted.toList ∨ (S.IsFalse l ∧ S.lvl l = 0))
+    (hnroot : ∀ l ∈ sorted.toList, ¬ (S.IsFalse l ∧ S.lvl l = 0) ∧ ¬ (S.IsTrue l ∧ S.lvl l = 0))
+    (hsub : ∀ l ∈ sorted.toList, l ∈ S.clauseL cand)
+    (hcl0 : S.clause.size = 0) (han0 : S.analyzed.size = 0) :
+    let implied := if A.implied != INVALID_LIT then A.s.vivifyBetterImplied sorted else INVALID_LIT
+    VDPre A.s cand A.conflict implied := by
+  intro implied
+  obtain ⟨V, -, -, P1, P2, P3, P4, -, -⟩ := ded_pre hA hlive hcov hnroot hsub
+  obtain ⟨hV, hR, hNR, -, -⟩ := hA
+  exact vivifyDeduce_pre hV V cand A.conflict implied (fun v => hR.clean v _ anaBit_analyzed)
+    (fun h => let p := P1 h; ⟨p.2.1, p.2.2.1, p.2.2.2.1⟩) P2 (fun c hc => ⟨(P4 c hc).1, (P4 c hc).2.1⟩) P3 hNR
+    (by rw [hR.clause]; exact hcl0) (by rw [hR.analyzed]; exact han0)
+
 /-- The outcome input from the deduction. -/
 theorem ded_oin {Φ : (Nat → Bool) → Prop} {s0 S t2 : Solver} {cand : Ref} {sorted : Array Lit} {A : VivifyAssume}
     (hA : VAOut Φ s0 S cand sorted.toList A) (hcS : S.Core)
@@ -515,26 +531,28 @@ theorem ded_oin {Φ : (Nat → Bool) → Prop} {s0 S t2 : Solver} {cand : Ref} {
     (hsnd : sorted.toList.Nodup)
     (hnroot : ∀ l ∈ sorted.toList, ¬ (S.IsFalse l ∧ S.lvl l = 0) ∧ ¬ (S.IsTrue l ∧ S.lvl l = 0))
     (hssz : 3 ≤ sorted.size) (hMK : ∀ x, vPos (S.mark x) = true → x ∈ sorted.toList)
-    (hcl0 : S.clause.size = 0) (han0 : S.analyzed.size = 0) :
+    (hcl0 : S.clause.size = 0) (han0 : S.analyzed.size = 0) (hnpS : S.notPorted = false) :
     let implied := if A.implied != INVALID_LIT then A.s.vivifyBetterImplied sorted else INVALID_LIT
-    (A.s.vivifyDeduce cand A.conflict implied).1.notPorted = false →
-    OIn Φ s0 cand sorted implied A.conflict (A.s.vivifyDeduce cand A.conflict implied).2.1
-      (A.s.vivifyDeduce cand A.conflict implied).2.2
-      ((A.s.vivifyDeduce cand A.conflict implied).1.vivifyUnmarkSorted sorted) ∧
-    ((A.s.vivifyDeduce cand A.conflict implied).1.vivifyUnmarkSorted sorted).level = A.s.level ∧
-    ((A.s.vivifyDeduce cand A.conflict implied).1.vivifyUnmarkSorted sorted).refsL = S.refsL ∧
-    (∀ x, ((A.s.vivifyDeduce cand A.conflict implied).1.vivifyUnmarkSorted sorted).LiveRef x ↔ S.LiveRef x) := by
-  intro implied hnp
+    ∀ hD : VDPre A.s cand A.conflict implied,
+    OIn Φ s0 cand sorted implied A.conflict (A.s.vivifyDeduce cand A.conflict implied hD).2.1
+      (A.s.vivifyDeduce cand A.conflict implied hD).2.2
+      ((A.s.vivifyDeduce cand A.conflict implied hD).1.vivifyUnmarkSorted sorted) ∧
+    ((A.s.vivifyDeduce cand A.conflict implied hD).1.vivifyUnmarkSorted sorted).level = A.s.level ∧
+    ((A.s.vivifyDeduce cand A.conflict implied hD).1.vivifyUnmarkSorted sorted).refsL = S.refsL ∧
+    (∀ x, ((A.s.vivifyDeduce cand A.conflict implied hD).1.vivifyUnmarkSorted sorted).LiveRef x ↔ S.LiveRef x) := by
+  intro implied hDp
   obtain ⟨V, hVle, hVT, P1, P2, P3, P4, P5, P6⟩ := ded_pre hA hlive hcov hnroot hsub
   obtain ⟨hV, hR, hNR, hPOS, -⟩ := hA
   have hs := hV.inv
   have hc := hs.core
   have D := vivifyDeduce_spec hV V cand A.conflict implied (fun v => hR.clean v _ anaBit_analyzed)
     (fun h => let p := P1 h; ⟨p.2.1, p.2.2.1, p.2.2.2.1⟩) P2 (fun c hc => ⟨(P4 c hc).1, (P4 c hc).2.1⟩) P3 hNR
-    (by rw [hR.clause]; exact hcl0) (by rw [hR.analyzed]; exact han0)
-  have hLV := vivifyDeduce_levels A.s cand A.conflict implied
-  have hSHV := vivifyDeduce_shrinkable A.s cand A.conflict implied
-  generalize A.s.vivifyDeduce cand A.conflict implied = R at D hnp hLV hSHV ⊢
+    (by rw [hR.clause]; exact hcl0) (by rw [hR.analyzed]; exact han0) hDp
+  have hLV := vivifyDeduce_levels A.s cand A.conflict implied hDp
+  have hSHV := vivifyDeduce_shrinkable A.s cand A.conflict implied hDp
+  have hnp : (A.s.vivifyDeduce cand A.conflict implied hDp).1.notPorted = false := by
+    rw [vivifyDeduce_notPorted, hR.notPorted]; exact hnpS
+  generalize A.s.vivifyDeduce cand A.conflict implied hDp = R at D hnp hLV hSHV ⊢
   obtain ⟨r, sub, red⟩ := R
   dsimp only at D hnp hLV hSHV ⊢
   have hliveA : A.s.LiveRef cand := (hR.db.live cand).mpr hlive
@@ -875,17 +893,17 @@ theorem vivifyClause_spec {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (hC : V
     unfold IsTrue lvl binOf isBinaryReason abit abits reasonOf reasonIdx at *; rw [e3.1] at *; exact this hl h0 hb
   have hAout := assumeLoop_spec hlive3 hsub3 hMK hsz 0 0 t3 rfl (Nat.zero_le _) hAI hnr3
   generalize vivifyAssumeLoopG cand sorted 0 0 t3 = A at hAout ⊢
+  have hD := ded_vdpre hAout hlive3 hcov3 hnroot3 hsub3 (by rw [← ht3]; exact hC2.clauseEmpty)
+    (by rw [← ht3]; exact hC2.anaEmpty)
   have hOI := ded_oin hAout hc3 (by rw [← ht3]) (by rw [← ht3]; rfl) hC2.marks hlive3 hsub3 hcov3 hsnd hnroot3 hssz hMK
-    (by rw [← ht3]; exact hC2.clauseEmpty) (by rw [← ht3]; exact hC2.anaEmpty)
-  dsimp only at hOI ⊢
+    (by rw [← ht3]; exact hC2.clauseEmpty) (by rw [← ht3]; exact hC2.anaEmpty) (by rw [← ht3]; exact P.np) hD
+  dsimp only at hD hOI ⊢
+  rw [← vivifyDeduce_eqG _ _ _ _ hD]
   generalize A.s.vivifyDeduce cand A.conflict
-    (if (A.implied != INVALID_LIT) = true then A.s.vivifyBetterImplied sorted else INVALID_LIT) = R at hOI ⊢
+    (if (A.implied != INVALID_LIT) = true then A.s.vivifyBetterImplied sorted else INVALID_LIT) hD = R at hOI ⊢
   obtain ⟨r, subsuming, red⟩ := R
   dsimp only at hOI ⊢
-  by_cases hnpr : r.notPorted = true
-  · rw [ite_eq_left hnpr]; exact Or.inl hnpr
-  rw [ite_eq_right hnpr]
-  obtain ⟨hI, hlv, hrf, hlf⟩ := hOI (by simpa using hnpr)
+  obtain ⟨hI, hlv, hrf, hlf⟩ := hOI
   have hO := vivifyOutcome_spec hI
   rw [hlv] at hO
   have hT := vivifyTail_spec (cand := cand) hO

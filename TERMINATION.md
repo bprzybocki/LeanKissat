@@ -174,3 +174,6 @@ decisions and propagations keep `warming` and `stable`) down to the walk and the
   with the wrapped counter (with `limit = 2^64 − 1` it never reaches the limit).
 * `waitUntil` (`--time`, audit B47): a timer task (`sleepMs`, on the remaining milliseconds)
   and `IO.waitAny` replace the polling loop with its 10^9-poll fuel.
+* `vivifyDeduceLoop` (`vivify_deduce`, audit B23): every iteration consumes an analyzed literal
+  and a variable is analyzed at most once, so the loop takes `VDOK` (at most `vars` analyzed
+  literals on every reached state) and recurses on `vars − i`.

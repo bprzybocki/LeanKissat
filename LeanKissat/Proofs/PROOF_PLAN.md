@@ -117,9 +117,18 @@ for all options, assuming `CNF.ValidVars F`.
   only assigns; `decide_unasg`, `pbc_unasg` in `Exec/Hooks.lean`); `warmupLoop_induct` is its
   induction principle. The Tarjan search of substitution (`drWork`, B27) recurses on
   `(unmarked literals, work stack size)` with the erased certificate `DRAct` (the active literals
-  are below `2 * vars < 2^31`) and the local invariant `DWInv`. A few loops still have fuel
-  (`minimizeBinary`, `vivifyDeduceLoop`, `elimLoop`); they are being moved to invariant
-  arguments.
+  are below `2 * vars < 2^31`) and the local invariant `DWInv`. The analysis loop of `vivify_deduce`
+  (`vivifyDeduceLoop`, B23) takes
+  `VDOK i s` (on every state it reaches, `VDReach`, at most `vars` literals are analyzed) and
+  recurses on `vars − i`; `vivifyDeduce` takes `VDPre` (`VDOK` at the start of the loop) from
+  `ClauseHooks.deduce`, proved in `Proofs/VivHooksC.lean` (`deduce_preV`, from `vivifyDeduce_pre`:
+  the analysis invariant `DL` holds on the reached states, `vdReach_dl`, and its analyzed literals
+  are false with distinct variables, `DL.size_le`). The deduction no longer stops the solver, so
+  `vivify_clause` has no `notPorted` test after it (as in C). The proofs reason about the model
+  `vivifyDeduceG` (`Proofs/CallG.lean`: the certified deduction if `VDPre` holds, noncomputable,
+  as are its callers in the models), equal to the code by `vivifyDeduce_eqG`; the frame lemmas use
+  `vivifyDeduceLoop_induct`/`vivifyDeduce_induct`. A few loops still have fuel (`minimizeBinary`,
+  `elimLoop`); they are being moved to invariant arguments.
 * Search loop (`Exec/Loop.lean`, 2026-12-05): no cap and no step bound. The measure is
   `(2^64 − CONFLICTS, budget, unassigned)`, and the invariants are an erased argument
   (`¬ Flagged s → LoopInv s`). Documented change: the loop stops with `unknown` when

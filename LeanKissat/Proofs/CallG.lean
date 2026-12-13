@@ -267,6 +267,17 @@ def vivifyOutcomeG (s : Solver) (cand : Ref) (sorted : Array Lit) (implied : Lit
     else if implied != INVALID_LIT then (s, false, conflict)
     else s.vivifyInstantiateG cand sorted
 
+/-! The models from here on call the model of the deduction `vivifyDeduceG` (B23), which is not
+  computable; they are only used in proofs (inside the `noncomputable section` above). -/
+
+open Classical in
+/-- The model of `vivify_deduce` (B23): the deduction with its certificate if the certificate
+  holds (it does in every vivification, `ded_vdpre`), else a stop. -/
+def vivifyDeduceG (s : Solver) (cand : Ref) (conflict : Option CRef) (implied : Lit) :
+    Solver × Option CRef × Bool :=
+  if h : VDPre s cand conflict implied then s.vivifyDeduce cand conflict implied h
+  else ({ s with notPorted := true }, none, false)
+
 def vivifyClauseG (s : Solver) (counts : Array UInt32) (cand : Ref) : Solver × Bool :=
   let lits := s.arena.lits cand
   match s.vivifyRootLits lits with
@@ -284,9 +295,7 @@ def vivifyClauseG (s : Solver) (counts : Array UInt32) (cand : Ref) : Solver × 
     let s := A.s
     let implied := if A.implied != INVALID_LIT then s.vivifyBetterImplied sorted else INVALID_LIT
     let levelAfter := s.level
-    let (s, subsuming, redundant) := s.vivifyDeduce cand A.conflict implied
-    -- a failed check in the deduction stops the search
-    if s.notPorted then (s, false) else
+    let (s, subsuming, redundant) := s.vivifyDeduceG cand A.conflict implied
     let s := s.vivifyUnmarkSorted sorted
     let (s, res, conflict) := s.vivifyOutcomeG cand sorted implied A.conflict subsuming redundant
     let s := s.resetVivifyAnalyzed

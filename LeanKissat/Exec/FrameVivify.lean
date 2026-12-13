@@ -160,63 +160,17 @@ theorem vivifyDeduceStart_sk (lits : Array Lit) : ∀ (i : Nat) (sub : Bool) (s 
     | rfl
     | (rename_i ih; exact ih)
 
-theorem vivifyDeduceLoop_sk (cand : Ref) : ∀ (fuel : Nat) (red : Bool) (i : Nat) (s : Solver),
-    SKey (vivifyDeduceLoop cand red i s fuel).1 = SKey s := by
-  intro fuel
-  induction fuel with
-  | zero => intro _ _ _; rfl
-  | succ n ih =>
-    intro red i s
-    unfold vivifyDeduceLoop
-    split
-    · dsimp only
-      split
-      · exact ih _ _ _
-      split
-      · split
-        · rfl
-        split
-        · exact ih _ _ _
-        · exact (ih _ _ _).trans (vivifyAnalyze_sk _ _)
-      have h := vivifyDeduceReason_sk (NOT (s.analyzed.get! i))
-        (s.arena.lits (s.reasonIdx (IDX (NOT (s.analyzed.get! i))))) 0 true s
-      generalize vivifyDeduceReason _ _ 0 true s = R at h ⊢
-      obtain ⟨u, sub⟩ := R
-      dsimp only at h ⊢
-      have h2 : SKey (if s.arena.redundant (s.reasonIdx (IDX (NOT (s.analyzed.get! i)))) = true then
-          u.recomputeAndPromote (s.reasonIdx (IDX (NOT (s.analyzed.get! i)))) else u) = SKey s := by
-        split
-        · rw [recomputeAndPromote_sk, h]
-        · exact h
-      generalize (if s.arena.redundant _ = true then _ else u) = u2 at h2 ⊢
-      split
-      · exact h2
-      · exact (ih _ _ _).trans h2
-    · rfl
+theorem vivifyDeduce_sk (s : Solver) (cand : Ref) (c : Option CRef) (implied : Lit) (h : VDPre s cand c implied) :
+    SKey (s.vivifyDeduce cand c implied h).1 = SKey s :=
+  vivifyDeduce_induct (fun t => SKey t = SKey s) (fun _ _ e => e) (fun _ _ e => e) (fun _ _ _ e => e)
+    (fun t r e => (recomputeAndPromote_sk t r).trans e) s cand c implied h rfl
 
-theorem vivifyDeduce_sk (s : Solver) (cand : Ref) (c : Option CRef) (implied : Lit) :
-    SKey (s.vivifyDeduce cand c implied).1 = SKey s := by
-  unfold vivifyDeduce
+theorem vivifyDeduceG_sk (s : Solver) (cand : Ref) (c : Option CRef) (implied : Lit) :
+    SKey (s.vivifyDeduceG cand c implied).1 = SKey s := by
+  unfold vivifyDeduceG
   split
-  · exact vivifyDeduceLoop_sk _ _ _ _ _
-  dsimp only
-  have h := vivifyDeduceStart_sk (s.crefLits (c.getD (.large cand))) 0 true s
-  generalize vivifyDeduceStart _ 0 true s = R at h ⊢
-  obtain ⟨u, am⟩ := R
-  dsimp only at h ⊢
-  split
-  · dsimp only
-    split
-    · split
-      · rw [recomputeAndPromote_sk, h]
-      · exact h
-    · exact h
-  · rw [vivifyDeduceLoop_sk]
-    split
-    · split
-      · rw [recomputeAndPromote_sk, h]
-      · exact h
-    · exact h
+  · exact vivifyDeduce_sk _ _ _ _ _
+  · rfl
 
 theorem resetVivifyAnalyzed_sk (s : Solver) : SKey s.resetVivifyAnalyzed = SKey s := by
   have key : ∀ (an : U32Vec) (L : List Nat) (t : Solver),
@@ -469,12 +423,10 @@ theorem vivifyClause_sk (s : Solver) (counts : Array UInt32) (cand : Ref) :
   generalize hA : vivifyAssumeLoopG cand _ 0 0 _ = A
   have h1 : SKey A.s = SKey s := by
     rw [← hA, vivifyAssumeLoop_sk, vivifyMarkSorted_sk, vivifyReasonBacktrack_sk]; exact SKey.stats_eq _ _
-  generalize hD : A.s.vivifyDeduce cand A.conflict _ = D
-  have h2 : SKey D.1 = SKey s := by rw [← hD, vivifyDeduce_sk]; exact h1
+  generalize hD : A.s.vivifyDeduceG cand A.conflict _ = D
+  have h2 : SKey D.1 = SKey s := by rw [← hD, vivifyDeduceG_sk]; exact h1
   obtain ⟨s5, sub, red⟩ := D
   dsimp only at h2 ⊢
-  split
-  · exact h2
   generalize hO : vivifyOutcomeG _ _ _ _ _ _ _ = O
   have h3 : SKey O.1 = SKey s := by rw [← hO, vivifyOutcome_sk, vivifyUnmarkSorted_sk]; exact h2
   obtain ⟨s7, res, conf⟩ := O

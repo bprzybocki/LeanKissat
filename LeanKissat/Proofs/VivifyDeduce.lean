@@ -38,92 +38,99 @@ theorem vivifyDeduceStart_shrinkable (lits : Array Lit) (i : Nat) (sub : Bool) (
     (vivifyDeduceStart lits i sub u).1.shrinkable = u.shrinkable := by
   fun_induction vivifyDeduceStart lits i sub u <;> first | rfl | (rename_i ih; exact ih)
 
-theorem vivifyDeduceLoop_levels (cand : Ref) : ∀ (fuel i : Nat) (red : Bool) (u : Solver),
-    (vivifyDeduceLoop cand red i u fuel).1.levels = u.levels := by
-  intro fuel
-  induction fuel with
-  | zero => intro i red u; rfl
-  | succ fuel ih =>
-    intro i red u
-    unfold vivifyDeduceLoop
-    dsimp only
-    split
-    · split
-      · exact ih _ _ _
-      · split
-        · split
-          · rfl
-          · split <;> exact ih _ _ _
-        · have hR := vivifyDeduceReason_levels (NOT (u.analyzed.get! i)) (u.arena.lits (u.reasonIdx (IDX (NOT (u.analyzed.get! i))))) 0 true u
-          generalize vivifyDeduceReason _ _ 0 true u = R at hR ⊢
-          obtain ⟨r, b⟩ := R
-          dsimp only at hR ⊢
-          split
-          · split
-            · rw [recomputeAndPromote_levels]; exact hR
-            · exact hR
-          · rw [ih]; split
-            · rw [recomputeAndPromote_levels]; exact hR
-            · exact hR
-    · rfl
-theorem vivifyDeduceLoop_shrinkable (cand : Ref) : ∀ (fuel i : Nat) (red : Bool) (u : Solver),
-    (vivifyDeduceLoop cand red i u fuel).1.shrinkable = u.shrinkable := by
-  intro fuel
-  induction fuel with
-  | zero => intro i red u; rfl
-  | succ fuel ih =>
-    intro i red u
-    unfold vivifyDeduceLoop
-    dsimp only
-    split
-    · split
-      · exact ih _ _ _
-      · split
-        · split
-          · rfl
-          · split <;> exact ih _ _ _
-        · have hR := vivifyDeduceReason_shrinkable (NOT (u.analyzed.get! i)) (u.arena.lits (u.reasonIdx (IDX (NOT (u.analyzed.get! i))))) 0 true u
-          generalize vivifyDeduceReason _ _ 0 true u = R at hR ⊢
-          obtain ⟨r, b⟩ := R
-          dsimp only at hR ⊢
-          split
-          · split
-            · rw [recomputeAndPromote_shrinkable]; exact hR
-            · exact hR
-          · rw [ih]; split
-            · rw [recomputeAndPromote_shrinkable]; exact hR
-            · exact hR
-    · rfl
+/-! ### Frames of the deduction -/
 
-theorem vivifyDeduce_levels (s : Solver) (cand : Ref) (c : Option CRef) (implied : Lit) :
-    (s.vivifyDeduce cand c implied).1.levels = s.levels := by
+section Frames
+variable (P : Solver → Prop)
+
+theorem vivifyDeduceReason_induct (hana : ∀ (s : Solver) (l : Lit), P s → P (s.vivifyAnalyze l))
+    (lit : Lit) (lits : Array Lit) (i : Nat) (sub : Bool) (u : Solver) (hu : P u) :
+    P (vivifyDeduceReason lit lits i sub u).1 := by
+  fun_induction vivifyDeduceReason lit lits i sub u with
+  | case1 i sub u h other sub' he ih => exact ih hu
+  | case2 i sub u h other sub' he h0 ih => exact ih hu
+  | case3 i sub u h other sub' he h0 ha ih => exact ih hu
+  | case4 i sub u h other sub' he h0 ha ih => exact ih (hana _ _ hu)
+  | case5 i sub u h => exact hu
+
+theorem vivifyDeduceStart_induct (hana : ∀ (s : Solver) (l : Lit), P s → P (s.vivifyAnalyze l))
+    (lits : Array Lit) (i : Nat) (sub : Bool) (u : Solver) (hu : P u) : P (vivifyDeduceStart lits i sub u).1 := by
+  fun_induction vivifyDeduceStart lits i sub u with
+  | case1 i sub u h other hn ih => exact ih hu
+  | case2 i sub u h other hn u' ih => exact ih (hana _ _ hu)
+  | case3 i sub u h => exact hu
+
+theorem vivifyDeduceLarge_induct (hana : ∀ (s : Solver) (l : Lit), P s → P (s.vivifyAnalyze l))
+    (hprom : ∀ (s : Solver) (r : Ref), P s → P (s.recomputeAndPromote r))
+    (u : Solver) (lit : Lit) (r : Ref) (hu : P u) : P (u.vivifyDeduceLarge lit r).1 := by
+  unfold vivifyDeduceLarge
+  dsimp only
+  have h := vivifyDeduceReason_induct P hana lit (u.arena.lits r) 0 true u hu
+  split
+  · exact hprom _ _ h
+  · exact h
+
+theorem vivifyDeducePromote_induct (hprom : ∀ (s : Solver) (r : Ref), P s → P (s.recomputeAndPromote r))
+    (u : Solver) (c : Option CRef) (r : CRef) (hu : P u) : P (u.vivifyDeducePromote c r) := by
+  unfold vivifyDeducePromote
+  split
+  · split
+    · exact hprom _ _ hu
+    · exact hu
+  · exact hu
+
+/-- A property of the states kept by the steps of `vivify_deduce` holds at its end. -/
+theorem vivifyDeduce_induct
+    (hclause : ∀ (s : Solver) (l : Lit), P s → P { s with clause := s.clause.push l })
+    (hana : ∀ (s : Solver) (l : Lit), P s → P (s.vivifyAnalyze l))
+    (hbin : ∀ (s : Solver) (a b : Lit), P s → P { s with conflictLit0 := a, conflictLit1 := b })
+    (hprom : ∀ (s : Solver) (r : Ref), P s → P (s.recomputeAndPromote r))
+    (s : Solver) (cand : Ref) (c : Option CRef) (implied : Lit) (h : VDPre s cand c implied) (hs : P s) :
+    P (s.vivifyDeduce cand c implied h).1 := by
+  have hlarge := vivifyDeduceLarge_induct P hana hprom
   unfold vivifyDeduce
+  split
+  · exact vivifyDeduceLoop_induct P hclause hana hbin hlarge _ _ _ _ _ (hclause _ _ (hana _ _ hs))
+  · dsimp only
+    have h1 := vivifyDeducePromote_induct P hprom _ c (c.getD (.large cand))
+      (vivifyDeduceStart_induct P hana (s.crefLits (c.getD (.large cand))) 0 true s hs)
+    split
+    · exact h1
+    · exact vivifyDeduceLoop_induct P hclause hana hbin hlarge _ _ _ _ _ h1
+
+end Frames
+
+theorem vivifyDeduce_levels (s : Solver) (cand : Ref) (c : Option CRef) (implied : Lit) (h : VDPre s cand c implied) :
+    (s.vivifyDeduce cand c implied h).1.levels = s.levels :=
+  vivifyDeduce_induct (fun t => t.levels = s.levels) (fun _ _ e => e) (fun _ _ e => e) (fun _ _ _ e => e)
+    (fun t r e => (recomputeAndPromote_levels t r).trans e) s cand c implied h rfl
+
+theorem vivifyDeduce_shrinkable (s : Solver) (cand : Ref) (c : Option CRef) (implied : Lit)
+    (h : VDPre s cand c implied) : (s.vivifyDeduce cand c implied h).1.shrinkable = s.shrinkable :=
+  vivifyDeduce_induct (fun t => t.shrinkable = s.shrinkable) (fun _ _ e => e) (fun _ _ e => e) (fun _ _ _ e => e)
+    (fun t r e => (recomputeAndPromote_shrinkable t r).trans e) s cand c implied h rfl
+
+open Std.Do in
+set_option linter.deprecated.syntax false in
+theorem recomputeAndPromote_notPorted (s : Solver) (r : Ref) :
+    (s.recomputeAndPromote r).notPorted = s.notPorted := by
+  have h : (s.recomputeGlue r (s.arena.glue r)).2.notPorted = s.notPorted := by
+    generalize hR : s.recomputeGlue r (s.arena.glue r) = R
+    apply Id.of_wp_run_eq hR
+    mvcgen invariants
+    · ⇓⟨_, st⟩ => ⌜st.1.notPorted = s.notPorted⌝
+    · ⇓⟨_, st⟩ => ⌜st.notPorted = s.notPorted⌝
+  unfold recomputeAndPromote
   dsimp only
   split
-  · rw [vivifyDeduceLoop_levels]; rfl
-  · have hS := vivifyDeduceStart_levels (s.crefLits (c.getD (.large cand))) 0 true s
-    generalize vivifyDeduceStart _ 0 true s = R at hS ⊢
-    obtain ⟨r, b⟩ := R
-    dsimp only at hS ⊢
-    split
-    · split <;> (try split) <;> simp_all [recomputeAndPromote_levels]
-    · rw [vivifyDeduceLoop_levels]
-      split <;> (try split) <;> simp_all [recomputeAndPromote_levels]
-theorem vivifyDeduce_shrinkable (s : Solver) (cand : Ref) (c : Option CRef) (implied : Lit) :
-    (s.vivifyDeduce cand c implied).1.shrinkable = s.shrinkable := by
-  unfold vivifyDeduce
-  dsimp only
-  split
-  · rw [vivifyDeduceLoop_shrinkable]; rfl
-  · have hS := vivifyDeduceStart_shrinkable (s.crefLits (c.getD (.large cand))) 0 true s
-    generalize vivifyDeduceStart _ 0 true s = R at hS ⊢
-    obtain ⟨r, b⟩ := R
-    dsimp only at hS ⊢
-    split
-    · split <;> (try split) <;> simp_all [recomputeAndPromote_shrinkable]
-    · rw [vivifyDeduceLoop_shrinkable]
-      split <;> (try split) <;> simp_all [recomputeAndPromote_shrinkable]
+  · unfold promoteClause; split <;> exact h
+  · exact h
 
+/-- The deduction does not stop the solver. -/
+theorem vivifyDeduce_notPorted (s : Solver) (cand : Ref) (c : Option CRef) (implied : Lit)
+    (h : VDPre s cand c implied) : (s.vivifyDeduce cand c implied h).1.notPorted = s.notPorted :=
+  vivifyDeduce_induct (fun t => t.notPorted = s.notPorted) (fun _ _ e => e) (fun _ _ e => e) (fun _ _ _ e => e)
+    (fun t r e => (recomputeAndPromote_notPorted t r).trans e) s cand c implied h rfl
 
 /-! ### Transfer of the invariant -/
 
@@ -786,72 +793,102 @@ theorem DLR.mono {s : Solver} {V : Nat} {cand : Ref} {K B : List Lit} {r1 r2 : B
   · exact Or.inr (Or.inr (Or.inl h))
   · exact Or.inr (Or.inr (Or.inr h))
 
-theorem vDeduceLoop_spec {Φ : (Nat → Bool) → Prop} {s0 s : Solver} (hV : VB Φ s0 s) (V : Nat) (cand : Ref)
-    (K B : List Lit) (hnr : ∀ l, s.IsTrue l → 0 < s.lvl l → s.binOf l = false → s.reasonOf l ≠ cand) : ∀ (fuel i : Nat) (red : Bool) (u : Solver), DL s V cand K B i red u →
-    DLR s V cand K B red (vivifyDeduceLoop cand red i u fuel) := by
+/-! ### Steps of the analysis loop -/
+
+section DLSteps2
+variable {Φ : (Nat → Bool) → Prop} {s0 s : Solver} {V : Nat} {cand : Ref} {K B : List Lit} {i : Nat}
+  {red : Bool} {u : Solver}
+
+/-- The literal the analysis loop processes at position `i`: its negation is assigned above the root
+  with a reason, which the loop reads from the analysis state. -/
+theorem DL.atLit (hV : VB Φ s0 s) (hD : DL s V cand K B i red u) (hi : i < u.analyzed.size) :
+    s.IsTrue (NOT (u.analyzed.get! i)) ∧ 0 < s.lvl (NOT (u.analyzed.get! i)) ∧
+    s.ReasonAt (NOT (u.analyzed.get! i)) ∧
+    u.reasonIdx (IDX (NOT (u.analyzed.get! i))) = s.reasonOf (NOT (u.analyzed.get! i)) ∧
+    u.isBinaryReason (IDX (NOT (u.analyzed.get! i))) = s.binOf (NOT (u.analyzed.get! i)) ∧ u.mark = s.mark := by
   have hs := hV.inv
   have hc := hs.core
-  intro fuel
-  induction fuel with
-  | zero => intro i red u _; exact Or.inl rfl
-  | succ fuel ih =>
-  intro i red u hD
-  unfold vivifyDeduceLoop
-  by_cases hge : u.analyzed.size ≤ i
-  · rw [ite_eq_right (by omega)]
-    have e : i = u.analyzed.size := by have := hD.iLe; omega
-    subst e
-    exact Or.inr (Or.inl ⟨rfl, hD, id⟩)
-  have hi : i < u.analyzed.size := by omega
-  rw [ite_eq_left hi]
-  dsimp only
-  generalize hx : u.analyzed.get! i = x
-  have hxA : x ∈ u.analyzed.view := by rw [← hx]; exact U32Vec.get!_mem_view _ _ hi
-  have hxt : u.analyzed.view.take (i + 1) = u.analyzed.view.take i ++ [x] := by rw [view_take_succ _ hi, hx]
-  obtain ⟨hxf, hx0, hxV⟩ := hD.afal x hxA
-  have hnt : s.IsTrue (NOT x) := by
-    have := (hc.valCons (NOT x)).1; rw [NOT_NOT] at this; exact this.mpr hxf
-  have hnl : s.lvl (NOT x) = s.lvl x := by rw [hc.lvlVar]
-  have hR := hs.reasons (NOT x) hnt (by rw [hnl]; exact hx0)
-  have eR : u.reasonIdx (IDX (NOT x)) = s.reasonOf (NOT x) := by
-    show u.reasonOf (NOT x) = _; rw [hD.af.reasonOf]
-  have eB : u.isBinaryReason (IDX (NOT x)) = s.binOf (NOT x) := by
-    show u.binOf (NOT x) = _; rw [hD.af.binOf]
-  rw [eR, eB]
-  have em : u.mark = s.mark := by funext l; unfold mark; rw [hD.af.marks]
-  by_cases hd : s.reasonOf (NOT x) = DECISION_REASON
-  · rw [ite_eq_left (by simpa using hd)]
-    exact ih _ _ _ (hD.dec hi hx hd (dec_not_bin hs hR hd))
-  rw [ite_eq_right (by simpa using hd)]
-  by_cases hb : s.binOf (NOT x) = true
-  · rw [ite_eq_left hb]
-    have hante : s.Ante (NOT x) (s.reasonOf (NOT x)) ∧ 0 < s.lvl (s.reasonOf (NOT x)) := by
-      rcases hR with ⟨hb', _⟩ | ⟨_, h1, h2, _⟩ | ⟨hb', _⟩
-      · rw [hb] at hb'; simp at hb'
-      · exact ⟨h1, h2⟩
-      · rw [hb] at hb'; simp at hb'
-    by_cases hm : (vPos (u.mark (NOT x)) && vPos (u.mark (s.reasonOf (NOT x)))) = true
-    · rw [ite_eq_left hm]
-      simp only [Bool.and_eq_true] at hm
-      rw [em] at hm
-      refine Or.inr (Or.inr (Or.inl ⟨rfl, u, hD.af, hD.ana, hD.oth, rfl, ?_, hm.1, hm.2⟩))
-      exact hV.bok (NOT x) hnt (by rw [hnl]; exact hx0) hb
-    rw [ite_eq_right hm]
-    by_cases ha : u.isAnalyzed (IDX (s.reasonOf (NOT x))) = true
-    · rw [ite_eq_left ha]
-      exact ih _ _ _ (hD.binSkip hi hx hb hd (hD.ana _ ha))
-    · rw [ite_eq_right ha]
-      exact ih _ _ _ (hD.binAna hc hi hx hb hd hante.1 hante.2 (by simpa using ha)
-        (idx_lt_bits hs hD.af (validLit_of_false hs.rsizes hante.1.1)))
-  rw [ite_eq_right hb]
-  have hb' : s.binOf (NOT x) = false := by simpa using hb
+  obtain ⟨hxf, hx0, -⟩ := hD.afal _ (U32Vec.get!_mem_view _ _ hi)
+  have hnt : s.IsTrue (NOT (u.analyzed.get! i)) := by
+    have := (hc.valCons (NOT (u.analyzed.get! i))).1; rw [NOT_NOT] at this; exact this.mpr hxf
+  have hnl : 0 < s.lvl (NOT (u.analyzed.get! i)) := by rw [hc.lvlVar]; exact hx0
+  refine ⟨hnt, hnl, hs.reasons _ hnt hnl, ?_, ?_, ?_⟩
+  · show u.reasonOf _ = _; rw [hD.af.reasonOf]
+  · show u.binOf _ = _; rw [hD.af.binOf]
+  · funext l; unfold mark; rw [hD.af.marks]
+
+theorem DL.stepDec (hV : VB Φ s0 s) (hD : DL s V cand K B i red u) (hi : i < u.analyzed.size)
+    (hd : (u.reasonIdx (IDX (NOT (u.analyzed.get! i))) == DECISION_REASON) = true) :
+    DL s V cand K B (i + 1) red { u with clause := u.clause.push (u.analyzed.get! i) } := by
+  obtain ⟨-, -, hR, eR, -, -⟩ := hD.atLit hV hi
+  have hd' : s.reasonOf (NOT (u.analyzed.get! i)) = DECISION_REASON := by rw [← eR]; simpa using hd
+  exact hD.dec hi rfl hd' (dec_not_bin hV.inv hR hd')
+
+theorem DL.stepBinSkip (hV : VB Φ s0 s) (hD : DL s V cand K B i red u) (hi : i < u.analyzed.size)
+    (hd : (u.reasonIdx (IDX (NOT (u.analyzed.get! i))) == DECISION_REASON) = false)
+    (hb : u.isBinaryReason (IDX (NOT (u.analyzed.get! i))) = true)
+    (ha : u.isAnalyzed (IDX (u.reasonIdx (IDX (NOT (u.analyzed.get! i))))) = true) :
+    DL s V cand K B (i + 1) red u := by
+  obtain ⟨-, -, -, eR, eB, -⟩ := hD.atLit hV hi
+  rw [eR] at hd ha; rw [eB] at hb
+  exact hD.binSkip hi rfl hb (by simpa using hd) (hD.ana _ ha)
+
+theorem DL.stepBinAna (hV : VB Φ s0 s) (hD : DL s V cand K B i red u) (hi : i < u.analyzed.size)
+    (hd : (u.reasonIdx (IDX (NOT (u.analyzed.get! i))) == DECISION_REASON) = false)
+    (hb : u.isBinaryReason (IDX (NOT (u.analyzed.get! i))) = true)
+    (ha : u.isAnalyzed (IDX (u.reasonIdx (IDX (NOT (u.analyzed.get! i))))) = false) :
+    DL s V cand K B (i + 1) red (u.vivifyAnalyze (u.reasonIdx (IDX (NOT (u.analyzed.get! i))))) := by
+  have hs := hV.inv
+  obtain ⟨-, -, hR, eR, eB, -⟩ := hD.atLit hV hi
+  rw [eR] at hd ha ⊢; rw [eB] at hb
+  have hante : s.Ante (NOT (u.analyzed.get! i)) (s.reasonOf (NOT (u.analyzed.get! i))) ∧
+      0 < s.lvl (s.reasonOf (NOT (u.analyzed.get! i))) := by
+    rcases hR with ⟨hb', _⟩ | ⟨_, h1, h2, _⟩ | ⟨hb', _⟩
+    · rw [hb] at hb'; simp at hb'
+    · exact ⟨h1, h2⟩
+    · rw [hb] at hb'; simp at hb'
+  exact hD.binAna hs.core hi rfl hb (by simpa using hd) hante.1 hante.2 ha
+    (idx_lt_bits hs hD.af (validLit_of_false hs.rsizes hante.1.1))
+
+theorem DL.stepBinSub (hV : VB Φ s0 s) (hD : DL s V cand K B i red u) (hi : i < u.analyzed.size)
+    (hb : u.isBinaryReason (IDX (NOT (u.analyzed.get! i))) = true)
+    (hm : (vPos (u.mark (NOT (u.analyzed.get! i))) &&
+      vPos (u.mark (u.reasonIdx (IDX (NOT (u.analyzed.get! i)))))) = true) :
+    DLR s V cand K B red
+      ({ u with conflictLit0 := NOT (u.analyzed.get! i),
+                conflictLit1 := u.reasonIdx (IDX (NOT (u.analyzed.get! i))) }, some .binConflict, false) := by
+  obtain ⟨hnt, hnl, -, eR, eB, em⟩ := hD.atLit hV hi
+  rw [eB] at hb
+  rw [em] at hm
+  simp only [Bool.and_eq_true] at hm
+  refine Or.inr (Or.inr (Or.inl ⟨rfl, u, hD.af, hD.ana, hD.oth, rfl, ?_, hm.1, hm.2⟩))
+  show BinDer s.BinWatched (NOT (u.analyzed.get! i)) (u.reasonIdx (IDX (NOT (u.analyzed.get! i))))
+  rw [eR]; exact hV.bok _ hnt hnl hb
+
+theorem DL.stepLarge (hV : VB Φ s0 s)
+    (hnr : ∀ l, s.IsTrue l → 0 < s.lvl l → s.binOf l = false → s.reasonOf l ≠ cand)
+    (hD : DL s V cand K B i red u) (hi : i < u.analyzed.size)
+    (hd : (u.reasonIdx (IDX (NOT (u.analyzed.get! i))) == DECISION_REASON) = false)
+    (hb : u.isBinaryReason (IDX (NOT (u.analyzed.get! i))) = false) :
+    ((u.vivifyDeduceLarge (NOT (u.analyzed.get! i)) (u.reasonIdx (IDX (NOT (u.analyzed.get! i))))).2 = true →
+      DLR s V cand K B red
+        ((u.vivifyDeduceLarge (NOT (u.analyzed.get! i)) (u.reasonIdx (IDX (NOT (u.analyzed.get! i))))).1,
+          some (.large (u.reasonIdx (IDX (NOT (u.analyzed.get! i))))), false)) ∧
+    DL s V cand K B (i + 1) (red || u.arena.redundant (u.reasonIdx (IDX (NOT (u.analyzed.get! i)))))
+      (u.vivifyDeduceLarge (NOT (u.analyzed.get! i)) (u.reasonIdx (IDX (NOT (u.analyzed.get! i))))).1 := by
+  have hs := hV.inv
+  have hc := hs.core
+  obtain ⟨hnt, hnl, hR, eR, eB, em⟩ := hD.atLit hV hi
+  rw [eR] at hd ⊢; rw [eB] at hb
+  generalize hx : u.analyzed.get! i = x at hnt hnl hR hd hb ⊢
+  have hd' : s.reasonOf (NOT x) ≠ DECISION_REASON := by simpa using hd
   obtain ⟨hlive, _, hall⟩ : s.LiveRef (s.reasonOf (NOT x)) ∧ NOT x ∈ (s.clauseL (s.reasonOf (NOT x))).take 2 ∧
       ∀ y ∈ s.clauseL (s.reasonOf (NOT x)), y ≠ NOT x → s.Ante (NOT x) y := by
     rcases hR with ⟨_, h⟩ | ⟨h, _⟩ | ⟨_, h1, h2, h3, _⟩
-    · exact absurd h hd
-    · rw [hb'] at h; simp at h
+    · exact absurd h hd'
+    · rw [hb] at h; simp at h
     · exact ⟨h1, h2, h3⟩
-  have hcand : s.reasonOf (NOT x) ≠ cand := hnr (NOT x) hnt (by rw [hnl]; exact hx0) hb'
+  have hcand : s.reasonOf (NOT x) ≠ cand := hnr (NOT x) hnt hnl hb
   have hr : s.reasonOf (NOT x) ∈ s.arena.chain 0 s.arena.sizeWards := hlive.1
   have hlits : (u.arena.lits (s.reasonOf (NOT x))).toList = s.clauseL (s.reasonOf (NOT x)) := by
     rw [lits_toList, ← clauseL_eq_litsL, hD.af.clauseL _ hlive.1]
@@ -859,15 +896,15 @@ theorem vDeduceLoop_spec {Φ : (Nat → Bool) → Prop} {s0 s : Solver} (hV : VB
   have hANR := deduceReason_anr (NOT x) (u.arena.lits (s.reasonOf (NOT x))) 0 true u hD.anr (by
     intro y hy; rw [hlits] at hy
     exact idx_lt_bits hs hD.af ((hs.ws.live _ hlive).2.2.2.2.2.2 y hy))
+  have hredu : u.arena.redundant (s.reasonOf (NOT x)) = s.arena.redundant (s.reasonOf (NOT x)) :=
+    (hD.af.arena.flags hr).2.1
+  unfold vivifyDeduceLarge
+  dsimp only
+  rw [hredu]
   generalize vivifyDeduceReason (NOT x) (u.arena.lits (s.reasonOf (NOT x))) 0 true u = R at hDR hANR
   obtain ⟨u1, sb⟩ := R
   dsimp only
   have hA1 : AF u1 s := hDR.1.trans hD.af
-  have hred : u1.arena.redundant (s.reasonOf (NOT x)) = s.arena.redundant (s.reasonOf (NOT x)) :=
-    (hA1.arena.flags hr).2.1
-  have hredu : u.arena.redundant (s.reasonOf (NOT x)) = s.arena.redundant (s.reasonOf (NOT x)) :=
-    (hD.af.arena.flags hr).2.1
-  rw [hredu]
   -- the promotion of a redundant reason
   have hP : ∃ u2, (if s.arena.redundant (s.reasonOf (NOT x)) = true then u1.recomputeAndPromote (s.reasonOf (NOT x))
       else u1) = u2 ∧ AF u2 u1 ∧ u2.clause = u1.clause ∧ u2.analyzed = u1.analyzed ∧ u2.asg = u1.asg := by
@@ -878,21 +915,94 @@ theorem vDeduceLoop_spec {Φ : (Nat → Bool) → Prop} {s0 s : Solver} (hV : VB
     · exact ⟨u1, rfl, AF.refl u1, rfl, rfl, rfl⟩
   obtain ⟨u2, e2, hu2, hcl2, han2, hasg2⟩ := hP
   rw [e2]
-  by_cases hsb : sb = true
-  · rw [ite_eq_left hsb]
-    obtain ⟨_, hmk⟩ := hDR.2.2.2.2.2.2 hsb
-    have hA2 : AF u2 s := hu2.trans hA1
-    refine Or.inr (Or.inr (Or.inr ⟨_, rfl, hA2, fun v hv => ?_, fun v b hb1 hb2 => ?_, hlive, hcand,
-      fun y hy => ?_⟩))
-    · have hv' : u1.isAnalyzed v = true := by unfold isAnalyzed abit abits at hv ⊢; rw [← hasg2]; exact hv
-      rw [han2]; exact hDR.2.2.1 v hv'
-    · have : u2.abit v b = u1.abit v b := by unfold abit abits; rw [hasg2]
-      rw [this, hDR.2.2.2.1 v b hb1 hb2]; exact hD.oth v b hb1 hb2
-    · rw [← em]; rw [← hlits] at hy; exact hmk y (by simpa using hy)
-  · rw [ite_eq_right hsb]
-    exact (ih _ _ _ (hD.large hc hi hx hb' hd hcand hall hlits hDR hu2 hcl2 han2 hasg2 _
-      (fun h => by simp only [Bool.or_eq_false_iff] at h; exact ⟨h.2, h.1⟩) hANR)).mono
-      (fun h => by simp only [Bool.or_eq_false_iff] at h; exact h.1)
+  refine ⟨fun hsb => ?_, hD.large hc hi hx hb hd' hcand hall hlits hDR hu2 hcl2 han2 hasg2 _
+    (fun h => by simp only [Bool.or_eq_false_iff] at h; exact ⟨h.2, h.1⟩) hANR⟩
+  obtain ⟨_, hmk⟩ := hDR.2.2.2.2.2.2 hsb
+  have hA2 : AF u2 s := hu2.trans hA1
+  refine Or.inr (Or.inr (Or.inr ⟨_, rfl, hA2, fun v hv => ?_, fun v b hb1 hb2 => ?_, hlive, hcand,
+    fun y hy => ?_⟩))
+  · have hv' : u1.isAnalyzed v = true := by unfold isAnalyzed abit abits at hv ⊢; rw [← hasg2]; exact hv
+    rw [han2]; exact hDR.2.2.1 v hv'
+  · have : u2.abit v b = u1.abit v b := by unfold abit abits; rw [hasg2]
+    rw [this, hDR.2.2.2.1 v b hb1 hb2]; exact hD.oth v b hb1 hb2
+  · rw [← em]; rw [← hlits] at hy; exact hmk y (by simpa using hy)
+
+end DLSteps2
+
+theorem vDeduceLoop_spec {Φ : (Nat → Bool) → Prop} {s0 s : Solver} (hV : VB Φ s0 s) (V : Nat) (cand : Ref)
+    (K B : List Lit) (hnr : ∀ l, s.IsTrue l → 0 < s.lvl l → s.binOf l = false → s.reasonOf l ≠ cand)
+    (i : Nat) (red : Bool) (u : Solver) (h : VDOK i u) (hD : DL s V cand K B i red u) :
+    DLR s V cand K B red (vivifyDeduceLoop cand red i u h) := by
+  rw [vivifyDeduceLoop]
+  by_cases hi : i < u.analyzed.size
+  · rw [dite_eq_left hi]
+    dsimp only
+    by_cases hd : (u.reasonIdx (IDX (NOT (u.analyzed.get! i))) == DECISION_REASON) = true
+    · rw [dite_eq_left hd]
+      exact vDeduceLoop_spec hV V cand K B hnr _ _ _ _ (hD.stepDec hV hi hd)
+    rw [dite_eq_right hd]
+    have hd' := Bool.eq_false_iff.mpr hd
+    by_cases hb : u.isBinaryReason (IDX (NOT (u.analyzed.get! i))) = true
+    · rw [dite_eq_left hb]
+      by_cases hm : (vPos (u.mark (NOT (u.analyzed.get! i))) &&
+          vPos (u.mark (u.reasonIdx (IDX (NOT (u.analyzed.get! i)))))) = true
+      · rw [ite_eq_left hm]; exact hD.stepBinSub hV hi hb hm
+      rw [ite_eq_right hm]
+      by_cases ha : u.isAnalyzed (IDX (u.reasonIdx (IDX (NOT (u.analyzed.get! i))))) = true
+      · rw [dite_eq_left ha]
+        exact vDeduceLoop_spec hV V cand K B hnr _ _ _ _ (hD.stepBinSkip hV hi hd' hb ha)
+      · rw [dite_eq_right ha]
+        exact vDeduceLoop_spec hV V cand K B hnr _ _ _ _ (hD.stepBinAna hV hi hd' hb (Bool.eq_false_iff.mpr ha))
+    rw [dite_eq_right hb]
+    obtain ⟨hsub, hD'⟩ := hD.stepLarge hV hnr hi hd' (Bool.eq_false_iff.mpr hb)
+    by_cases hs : (u.vivifyDeduceLarge (NOT (u.analyzed.get! i)) (u.reasonIdx (IDX (NOT (u.analyzed.get! i))))).2 = true
+    · rw [ite_eq_left hs]; exact hsub hs
+    · rw [ite_eq_right hs]
+      exact (vDeduceLoop_spec hV V cand K B hnr _ _ _ _ hD').mono
+        (fun h => by simp only [Bool.or_eq_false_iff] at h; exact h.1)
+  · rw [dite_eq_right hi]
+    have e : i = u.analyzed.size := by have := hD.iLe; omega
+    subst e
+    exact Or.inr (Or.inl ⟨rfl, hD, id⟩)
+termination_by u.vars.toNat - i
+decreasing_by
+  all_goals first
+    | exact VDOK.lt h hi rfl
+    | exact VDOK.lt h hi (vivifyDeduceLarge_vars _ _ _)
+
+/-! ### The certificate of the analysis loop -/
+
+/-- The analysis invariant holds on every state the analysis loop reaches. -/
+theorem vdReach_dl {Φ : (Nat → Bool) → Prop} {s0 s : Solver} (hV : VB Φ s0 s) (V : Nat) (cand : Ref)
+    (K B : List Lit) (hnr : ∀ l, s.IsTrue l → 0 < s.lvl l → s.binOf l = false → s.reasonOf l ≠ cand)
+    {i : Nat} {u : Solver} {j : Nat} {t : Solver} (r : VDReach i u j t) :
+    ∀ red, DL s V cand K B i red u → ∃ red', DL s V cand K B j red' t := by
+  induction r with
+  | here => exact fun red hD => ⟨red, hD⟩
+  | dec hi hd _ ih => exact fun red hD => ih red (hD.stepDec hV hi hd)
+  | binSkip hi hd hb ha _ ih => exact fun red hD => ih red (hD.stepBinSkip hV hi hd hb ha)
+  | binAna hi hd hb ha _ ih => exact fun red hD => ih red (hD.stepBinAna hV hi hd hb ha)
+  | large hi hd hb _ ih => exact fun red hD => ih _ (hD.stepLarge hV hnr hi hd hb).2
+
+/-- At most `vars` literals are analyzed: their variables are distinct and valid. -/
+theorem DL.size_le {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInv Φ s) {V : Nat} {cand : Ref} {K B : List Lit}
+    {i : Nat} {red : Bool} {u : Solver} (hD : DL s V cand K B i red u) : u.analyzed.size ≤ u.vars.toNat := by
+  have := nodup_length_le s.vars.toNat ((u.analyzed.view.map IDX).map UInt32.toNat)
+    (List.Pairwise.map UInt32.toNat (fun a b hab e => hab (UInt32.toNat_inj.mp e)) hD.anr.2)
+    (by
+      intro x hx
+      simp only [List.map_map, List.mem_map, Function.comp] at hx
+      obtain ⟨l, hl, rfl⟩ := hx
+      exact validLit_of_false hs.rsizes (hD.afal l hl).1)
+  rw [hD.af.vars]
+  simpa using this
+
+/-- The certificate of the analysis loop from its invariant. -/
+theorem vdok_of_dl {Φ : (Nat → Bool) → Prop} {s0 s : Solver} (hV : VB Φ s0 s) {V : Nat} {cand : Ref}
+    {K B : List Lit} (hnr : ∀ l, s.IsTrue l → 0 < s.lvl l → s.binOf l = false → s.reasonOf l ≠ cand)
+    {i : Nat} {red : Bool} {u : Solver} (hD : DL s V cand K B i red u) : VDOK i u := fun _ _ r => by
+  obtain ⟨_, hD'⟩ := vdReach_dl hV V cand K B hnr r red hD
+  exact hD'.size_le hV.inv
 
 /-! ### `vivify_deduce` -/
 
@@ -916,32 +1026,38 @@ def DOK (s : Solver) (V : Nat) (cand : Ref) (conflict : Option CRef) (implied : 
     (∀ v b, AnaBit b → b ≠ ABits.analyzed → R.1.abit v b = s.abit v b) ∧
     s.LiveRef r ∧ r ≠ cand ∧ ∀ y ∈ s.clauseL r, vPos (s.mark y) = true ∨ (s.IsFalse y ∧ s.lvl y = 0))
 
-/-- The analysis loop after the start of `vivify_deduce` from the conflict or candidate clause. -/
-theorem startLoop_dok {Φ : (Nat → Bool) → Prop} {s0 s : Solver} (hV : VB Φ s0 s) (V : Nat) (cand : Ref)
+/-- The invariant of the analysis loop at its start from the conflict or candidate clause. -/
+theorem vdl_start {Φ : (Nat → Bool) → Prop} {s0 s : Solver} (hV : VB Φ s0 s) (V : Nat) (cand : Ref)
     (conflict : Option CRef) (hS : ∀ y ∈ (s.crefLits (conflict.getD (.large cand))).toList, s.IsFalse y ∧ s.lvl y ≤ V)
     {u : Solver} (hA : AF u s) (hana : ANA u) (hoth : ∀ v b, AnaBit b → b ≠ ABits.analyzed → u.abit v b = s.abit v b)
     (hview : u.analyzed.view = (s.crefLits (conflict.getD (.large cand))).toList.filter (fun y => !vNeg (s.fixedValue y)))
-    (hcl : u.clause.view = []) (hanr : ANR u) (hnr : ∀ l, s.IsTrue l → 0 < s.lvl l → s.binOf l = false → s.reasonOf l ≠ cand) (fuel : Nat) :
-    DOK s V cand conflict INVALID_LIT
-      (vivifyDeduceLoop cand (s.crefRedundant (conflict.getD (.large cand))) 0 u fuel) := by
-  have hc := hV.inv.core
-  generalize hL : (s.crefLits (conflict.getD (.large cand))).toList = L at hS hview
-  have hD : DL s V cand [] (L.filter (fun y => !vNeg (s.fixedValue y))) 0
+    (hcl : u.clause.view = []) (hanr : ANR u) :
+    DL s V cand [] ((s.crefLits (conflict.getD (.large cand))).toList.filter (fun y => !vNeg (s.fixedValue y))) 0
       (s.crefRedundant (conflict.getD (.large cand))) u := by
-    refine ⟨hA, fun z hz => by rw [hview]; exact hz, hana, hoth, fun y hy => ?_, Nat.zero_le _,
-      fun y hy => by simp at hy, fun y hy => by rw [hcl] at hy; simp at hy, fun y hy => by simp at hy,
-      fun y hy => by simp at hy, fun _ y hy => by simp at hy, fun y hy => by simp at hy,
-      hanr, fun y hy => by simp at hy, by rw [hcl]; exact List.nodup_nil, fun y hy => by rw [hcl] at hy; simp at hy⟩
-    rw [hview] at hy
-    obtain ⟨hy1, hy2⟩ := List.mem_filter.mp hy
-    obtain ⟨hf, hlv⟩ := hS y hy1
-    have h0 : s.lvl y ≠ 0 := fun e => by
-      have := (fixedNeg hc y).mpr ⟨hf, e⟩; rw [this] at hy2; exact absurd hy2 (by simp)
-    exact ⟨hf, Nat.pos_of_ne_zero h0, hlv⟩
-  rcases vDeduceLoop_spec hV V cand [] _ hnr fuel 0 _ u hD with h | ⟨h1, h2, h3⟩ | h | h
+  have hc := hV.inv.core
+  refine ⟨hA, fun z hz => by rw [hview]; exact hz, hana, hoth, fun y hy => ?_, Nat.zero_le _,
+    fun y hy => by simp at hy, fun y hy => by rw [hcl] at hy; simp at hy, fun y hy => by simp at hy,
+    fun y hy => by simp at hy, fun _ y hy => by simp at hy, fun y hy => by simp at hy,
+    hanr, fun y hy => by simp at hy, by rw [hcl]; exact List.nodup_nil, fun y hy => by rw [hcl] at hy; simp at hy⟩
+  rw [hview] at hy
+  obtain ⟨hy1, hy2⟩ := List.mem_filter.mp hy
+  obtain ⟨hf, hlv⟩ := hS y hy1
+  have h0 : s.lvl y ≠ 0 := fun e => by
+    have := (fixedNeg hc y).mpr ⟨hf, e⟩; rw [this] at hy2; exact absurd hy2 (by simp)
+  exact ⟨hf, Nat.pos_of_ne_zero h0, hlv⟩
+
+/-- The analysis loop after the start of `vivify_deduce` from the conflict or candidate clause. -/
+theorem startLoop_dok {Φ : (Nat → Bool) → Prop} {s0 s : Solver} (hV : VB Φ s0 s) (V : Nat) (cand : Ref)
+    (conflict : Option CRef) {u : Solver}
+    (hD : DL s V cand [] ((s.crefLits (conflict.getD (.large cand))).toList.filter (fun y => !vNeg (s.fixedValue y))) 0
+      (s.crefRedundant (conflict.getD (.large cand))) u)
+    (hnr : ∀ l, s.IsTrue l → 0 < s.lvl l → s.binOf l = false → s.reasonOf l ≠ cand) (h : VDOK 0 u) :
+    DOK s V cand conflict INVALID_LIT
+      (vivifyDeduceLoop cand (s.crefRedundant (conflict.getD (.large cand))) 0 u h) := by
+  have hc := hV.inv.core
+  rcases vDeduceLoop_spec hV V cand [] _ hnr 0 _ u h hD with h | ⟨h1, h2, h3⟩ | h | h
   · exact Or.inl h
   · refine Or.inr (Or.inl ⟨h1, [], _, h2, fun h => absurd rfl h, fun _ => ⟨rfl, fun y hy => ?_, h3⟩⟩)
-    rw [hL] at hy
     by_cases hn : vNeg (s.fixedValue y) = true
     · exact Or.inl ((fixedNeg hc y).mp hn)
     · exact Or.inr (h2.base y (List.mem_filter.mpr ⟨hy, by simp only [Bool.not_eq_true'] ; simpa using hn⟩))
@@ -953,6 +1069,118 @@ theorem startLoop_dok {Φ : (Nat → Bool) → Prop} {s0 s : Solver} (hV : VB Φ
   · obtain ⟨r, h1, a1, a2, a3, a4, a5, a6⟩ := h
     exact Or.inr (Or.inr (Or.inr ⟨r, h1, a1, a2, a3, a4, a5, fun y hy => Or.inl (a6 y hy)⟩))
 
+/-- The promotion of a redundant conflict at the start of `vivify_deduce` is an analysis frame. -/
+theorem deducePromote_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInv Φ s) (cand : Ref)
+    (conflict : Option CRef) (hconf : ∀ c, conflict = some c → ConflictOK s s c ∧ c ≠ .large cand)
+    {u : Solver} (hA : AF u s) :
+    AF (u.vivifyDeducePromote conflict (conflict.getD (.large cand))) u ∧
+      (u.vivifyDeducePromote conflict (conflict.getD (.large cand))).clause = u.clause ∧
+      (u.vivifyDeducePromote conflict (conflict.getD (.large cand))).analyzed = u.analyzed ∧
+      (u.vivifyDeducePromote conflict (conflict.getD (.large cand))).asg = u.asg := by
+  cases conflict with
+  | none => exact ⟨AF.refl u, rfl, rfl, rfl⟩
+  | some c =>
+    cases c with
+    | binConflict => exact ⟨AF.refl u, rfl, rfl, rfl⟩
+    | large r =>
+      have hr : r ∈ s.arena.chain 0 s.arena.sizeWards := (hconf _ rfl).1.1.1
+      unfold vivifyDeducePromote
+      simp only [Option.getD_some, Option.isSome_some, Bool.true_and]
+      split
+      · have hl1 := hA.arena.layout hs.layout
+        have hr1 : r ∈ u.arena.chain 0 u.arena.sizeWards := by rw [hA.arena.chain]; exact hr
+        exact recomputeAndPromote_spec u r hl1 hr1
+      · exact ⟨AF.refl u, rfl, rfl, rfl⟩
+
+/-- The invariant of the analysis loop at its start from the conflict or candidate clause, after
+  the promotion. -/
+theorem deduceStart_dl {Φ : (Nat → Bool) → Prop} {s0 s : Solver} (hV : VB Φ s0 s) (V : Nat) (cand : Ref)
+    (conflict : Option CRef) (hcl : ∀ v, s.abit v ABits.analyzed = false)
+    (hS : ∀ y ∈ (s.crefLits (conflict.getD (.large cand))).toList, s.IsFalse y ∧ s.lvl y ≤ V)
+    (hconf : ∀ c, conflict = some c → ConflictOK s s c ∧ c ≠ .large cand)
+    (hndS : ((s.crefLits (conflict.getD (.large cand))).toList.map IDX).Nodup)
+    (hc0 : s.clause.size = 0) (ha0 : s.analyzed.size = 0) :
+    DL s V cand [] ((s.crefLits (conflict.getD (.large cand))).toList.filter (fun y => !vNeg (s.fixedValue y))) 0
+      (s.crefRedundant (conflict.getD (.large cand)))
+      ((vivifyDeduceStart (s.crefLits (conflict.getD (.large cand))) 0 true s).1.vivifyDeducePromote conflict
+        (conflict.getD (.large cand))) := by
+  have hs := hV.inv
+  have ev : s.analyzed.view = [] := List.eq_nil_of_length_eq_zero (by simp [ha0])
+  have evc : s.clause.view = [] := List.eq_nil_of_length_eq_zero (by simp [hc0])
+  have hA0 : ANA s := fun v hv => by unfold isAnalyzed at hv; rw [hcl v] at hv; exact absurd hv (by simp)
+  obtain ⟨d1, d2, d3, d4, d5, -⟩ := deduceStart_spec (s.crefLits (conflict.getD (.large cand))) 0 true s hA0
+  rw [ev, List.nil_append, List.drop_zero] at d5
+  have hszL : ∀ y ∈ (s.crefLits (conflict.getD (.large cand))).toList, (IDX y).toNat < s.asg.aBits.size :=
+    fun y hy => idx_lt_bits hs (AF.refl s) (validLit_of_false hs.rsizes (hS y hy).1)
+  have hanr1 : ANR (vivifyDeduceStart (s.crefLits (conflict.getD (.large cand))) 0 true s).1 :=
+    ⟨deduceStart_anaRev _ 0 true s (by rw [ev]; simp) hszL,
+      by rw [d5]; exact hndS.sublist (List.filter_sublist.map IDX)⟩
+  generalize vivifyDeduceStart (s.crefLits (conflict.getD (.large cand))) 0 true s = R at d1 d2 d3 d4 d5 hanr1 ⊢
+  obtain ⟨u, am⟩ := R
+  dsimp only at d1 d2 d3 d4 d5 hanr1 ⊢
+  obtain ⟨p1, p2, p3, p4⟩ := deducePromote_spec hs cand conflict hconf d1
+  generalize u.vivifyDeducePromote conflict (conflict.getD (.large cand)) = u2 at p1 p2 p3 p4 ⊢
+  have eAbit : ∀ v b, u2.abit v b = u.abit v b := by intro v b; unfold abit abits; rw [p4]
+  refine vdl_start hV V cand conflict hS (p1.trans d1) (fun v hv => ?_) (fun v b hb1 hb2 => ?_) (by rw [p3, d5])
+    (by rw [p2, d2, evc]) ⟨fun z hz => ?_, by rw [p3]; exact hanr1.2⟩
+  · have hv' : u.isAnalyzed v = true := by unfold isAnalyzed; rw [← eAbit]; exact hv
+    rw [p3]; exact d3 v hv'
+  · rw [eAbit]; exact d4 v b hb1 hb2
+  · rw [p3] at hz; unfold isAnalyzed; rw [eAbit]; exact hanr1.1 z hz
+
+/-- The invariant of the analysis loop at its start from the implied literal. -/
+theorem dl_implied {Φ : (Nat → Bool) → Prop} {s0 s : Solver} (hV : VB Φ s0 s) (V : Nat) (cand : Ref)
+    (implied : Lit) (hcl : ∀ v, s.abit v ABits.analyzed = false)
+    (hit : s.IsTrue implied) (hi0 : 0 < s.lvl implied) (hiV : s.lvl implied ≤ V)
+    (hc0 : s.clause.size = 0) (ha0 : s.analyzed.size = 0) :
+    DL s V cand [implied] [NOT implied] 0 false
+      { s.vivifyAnalyze (NOT implied) with clause := (s.vivifyAnalyze (NOT implied)).clause.push implied } := by
+  have hs := hV.inv
+  have hc := hs.core
+  have ev : s.analyzed.view = [] := List.eq_nil_of_length_eq_zero (by simp [ha0])
+  have evc : s.clause.view = [] := List.eq_nil_of_length_eq_zero (by simp [hc0])
+  have hA0 : ANA s := fun v hv => by unfold isAnalyzed at hv; rw [hcl v] at hv; exact absurd hv (by simp)
+  have eA : (s.vivifyAnalyze (NOT implied)).analyzed.view = [NOT implied] := by
+    rw [vivifyAnalyze_analyzed, ev]; rfl
+  refine ⟨(af_with_clause _ _).trans (vivifyAnalyze_af s _), fun z hz => by show z ∈ _; rw [eA]; exact hz,
+    vivifyAnalyze_ana hA0 _, fun v b hb1 hb2 => vivifyAnalyze_oth s _ v hb1 hb2, fun y hy => ?_, Nat.zero_le _,
+    fun y hy => ?_, fun y hy => ?_, fun y hy => by simp at hy, fun y hy => by simp at hy,
+    fun _ y hy => by simp at hy, fun y hy => by simp at hy, ?_, fun y hy => by simp at hy; rw [hy]; exact hit,
+    ?_, fun y hy => ?_⟩
+  · have hy' : y ∈ [NOT implied] := by rw [← eA]; exact hy
+    simp at hy'; rw [hy']
+    refine ⟨(hc.valCons implied).1.mp hit, by rw [hc.lvlVar]; exact hi0, by rw [hc.lvlVar]; exact hiV⟩
+  · simp at hy; rw [hy]
+    show implied ∈ ((s.vivifyAnalyze (NOT implied)).clause.push implied).view
+    rw [U32Vec.view_push]; simp
+  · have hy' : y ∈ ((s.vivifyAnalyze (NOT implied)).clause.push implied).view := hy
+    rw [U32Vec.view_push, show (s.vivifyAnalyze (NOT implied)).clause = s.clause from rfl, evc] at hy'
+    exact Or.inl hy'
+  · have hsz := idx_lt_bits hs (AF.refl s) (validLit_of_false hs.rsizes ((hc.valCons implied).1.mp hit))
+    have hA0' : ANR s := ⟨fun z hz => by rw [ev] at hz; simp at hz, by rw [ev]; simp⟩
+    exact vivifyAnalyze_anr hA0' hsz (hcl _)
+  · show ((s.vivifyAnalyze (NOT implied)).clause.push implied).view.Nodup
+    rw [U32Vec.view_push, show (s.vivifyAnalyze (NOT implied)).clause = s.clause from rfl, evc]; simp
+  · have hy' : y ∈ ((s.vivifyAnalyze (NOT implied)).clause.push implied).view := hy
+    rw [U32Vec.view_push, show (s.vivifyAnalyze (NOT implied)).clause = s.clause from rfl, evc] at hy'
+    exact Or.inl hy'
+
+/-- The certificate of `vivify_deduce` (`VDPre`) from the facts at its start (as `vivifyDeduce_spec`). -/
+theorem vivifyDeduce_pre {Φ : (Nat → Bool) → Prop} {s0 s : Solver} (hV : VB Φ s0 s) (V : Nat) (cand : Ref)
+    (conflict : Option CRef) (implied : Lit) (hcl : ∀ v, s.abit v ABits.analyzed = false)
+    (hI : implied ≠ INVALID_LIT → s.IsTrue implied ∧ 0 < s.lvl implied ∧ s.lvl implied ≤ V)
+    (hS : implied = INVALID_LIT →
+      ∀ y ∈ (s.crefLits (conflict.getD (.large cand))).toList, s.IsFalse y ∧ s.lvl y ≤ V)
+    (hconf : ∀ c, conflict = some c → ConflictOK s s c ∧ c ≠ .large cand)
+    (hndS : implied = INVALID_LIT → ((s.crefLits (conflict.getD (.large cand))).toList.map IDX).Nodup)
+    (hnr : ∀ l, s.IsTrue l → 0 < s.lvl l → s.binOf l = false → s.reasonOf l ≠ cand)
+    (hc0 : s.clause.size = 0) (ha0 : s.analyzed.size = 0) : VDPre s cand conflict implied := by
+  refine ⟨fun hi => ?_, fun hi => ?_⟩
+  · obtain ⟨hit, hi0, hiV⟩ := hI (by simpa using hi)
+    exact vdok_of_dl hV hnr (dl_implied hV V cand implied hcl hit hi0 hiV hc0 ha0)
+  · have hi' : implied = INVALID_LIT := by simpa using hi
+    exact vdok_of_dl hV hnr (deduceStart_dl hV V cand conflict hcl (hS hi') hconf (hndS hi') hc0 ha0)
+
 theorem vivifyDeduce_spec {Φ : (Nat → Bool) → Prop} {s0 s : Solver} (hV : VB Φ s0 s) (V : Nat) (cand : Ref)
     (conflict : Option CRef) (implied : Lit) (hcl : ∀ v, s.abit v ABits.analyzed = false)
     (hI : implied ≠ INVALID_LIT → s.IsTrue implied ∧ 0 < s.lvl implied ∧ s.lvl implied ≤ V)
@@ -961,131 +1189,56 @@ theorem vivifyDeduce_spec {Φ : (Nat → Bool) → Prop} {s0 s : Solver} (hV : V
     (hconf : ∀ c, conflict = some c → ConflictOK s s c ∧ c ≠ .large cand)
     (hndS : implied = INVALID_LIT → ((s.crefLits (conflict.getD (.large cand))).toList.map IDX).Nodup)
     (hnr : ∀ l, s.IsTrue l → 0 < s.lvl l → s.binOf l = false → s.reasonOf l ≠ cand)
-    (hc0 : s.clause.size = 0) (ha0 : s.analyzed.size = 0) :
-    DOK s V cand conflict implied (s.vivifyDeduce cand conflict implied) := by
+    (hc0 : s.clause.size = 0) (ha0 : s.analyzed.size = 0) (h : VDPre s cand conflict implied) :
+    DOK s V cand conflict implied (s.vivifyDeduce cand conflict implied h) := by
   have hs := hV.inv
   have hc := hs.core
   unfold vivifyDeduce
-  have ev : s.analyzed.view = [] := List.eq_nil_of_length_eq_zero (by simp [ha0])
-  have evc : s.clause.view = [] := List.eq_nil_of_length_eq_zero (by simp [hc0])
-  have hA0 : ANA s := fun v hv => by unfold isAnalyzed at hv; rw [hcl v] at hv; exact absurd hv (by simp)
   by_cases hi : implied = INVALID_LIT
-  · rw [ite_eq_right (by simpa using hi)]
+  · rw [dite_eq_right (by simp [hi])]
     subst hi
-    have hS' := hS rfl
-    have hDS := deduceStart_spec (s.crefLits (conflict.getD (.large cand))) 0 true s hA0
-    obtain ⟨d1, d2, d3, d4, d5, d6⟩ := hDS
-    rw [ev, List.nil_append, List.drop_zero] at d5
-    have d4' : ∀ v b, AnaBit b → b ≠ ABits.analyzed →
-        (vivifyDeduceStart (s.crefLits (conflict.getD (.large cand))) 0 true s).1.abit v b = s.abit v b := d4
-    have hcl1 : (vivifyDeduceStart (s.crefLits (conflict.getD (.large cand))) 0 true s).1.clause.view = [] := by
-      rw [d2, evc]
-    have hszL : ∀ y ∈ (s.crefLits (conflict.getD (.large cand))).toList, (IDX y).toNat < s.asg.aBits.size :=
-      fun y hy => idx_lt_bits hs (AF.refl s) (validLit_of_false hs.rsizes (hS' y hy).1)
-    have hanr1 : ANR (vivifyDeduceStart (s.crefLits (conflict.getD (.large cand))) 0 true s).1 :=
-      ⟨deduceStart_anaRev _ 0 true s (by rw [ev]; simp) hszL,
-        by rw [d5]; exact (hndS rfl).sublist (List.filter_sublist.map IDX)⟩
+    dsimp only
+    have hD := deduceStart_dl hV V cand conflict hcl (hS rfl) hconf (hndS rfl) hc0 ha0
+    have hA0 : ANA s := fun v hv => by unfold isAnalyzed at hv; rw [hcl v] at hv; exact absurd hv (by simp)
+    obtain ⟨d1, -, d3, d4, -, d6⟩ := deduceStart_spec (s.crefLits (conflict.getD (.large cand))) 0 true s hA0
     cases conflict with
     | none =>
-      dsimp only
       rw [ite_eq_right (by simp)]
-      exact startLoop_dok hV V cand none hS' d1 d3 d4' d5 hcl1 hanr1 hnr _
+      exact startLoop_dok hV V cand none hD hnr _
     | some c =>
-      dsimp only
       obtain ⟨hcok, hcne⟩ := hconf c rfl
-      simp only [Option.getD_some, Option.isSome_some, Bool.true_and] at hS' d1 d2 d3 d4 d4' d5 d6 hcl1 hanr1 ⊢
-      cases c with
-      | binConflict =>
-        dsimp only
-        by_cases ham : (vivifyDeduceStart (s.crefLits CRef.binConflict) 0 true s).2 = true
-        · rw [ite_eq_left ham]
-          obtain ⟨_, hmk⟩ := d6 ham
-          refine Or.inr (Or.inr (Or.inl ⟨rfl, _, d1, d3, d4', rfl, ?_, fun y hy => ?_⟩))
-          · show BinDer s.BinWatched (vivifyDeduceStart _ 0 true s).1.conflictLit0 (vivifyDeduceStart _ 0 true s).1.conflictLit1
+      simp only [Option.getD_some, Option.isSome_some, Bool.true_and] at hD d1 d3 d4 d6 ⊢
+      by_cases ham : (vivifyDeduceStart (s.crefLits c) 0 true s).2 = true
+      · rw [ite_eq_left ham]
+        obtain ⟨_, hmk⟩ := d6 ham
+        cases c with
+        | binConflict =>
+          refine Or.inr (Or.inr (Or.inl ⟨rfl, _, d1, d3, d4, rfl, ?_, fun y hy => ?_⟩))
+          · show BinDer s.BinWatched (vivifyDeduceStart _ 0 true s).1.conflictLit0
+              (vivifyDeduceStart _ 0 true s).1.conflictLit1
             rw [d1.c0, d1.c1]; exact BinDer.of_bin hcok.1
           · show _ = true ∨ _
             have hy' : y ∈ (s.crefLits CRef.binConflict).toList := by
-              rw [d1.c0, d1.c1] at hy; simpa [crefLits] using hy
+              have e0 : (vivifyDeduceStart (s.crefLits CRef.binConflict) 0 true s).1.vivifyDeducePromote
+                  (some CRef.binConflict) CRef.binConflict = (vivifyDeduceStart (s.crefLits CRef.binConflict) 0 true s).1 := rfl
+              rw [e0, d1.c0, d1.c1] at hy; simpa [crefLits] using hy
             by_cases hn : vNeg (s.fixedValue y) = true
             · exact Or.inr ((fixedNeg hc y).mp hn)
             · exact Or.inl (hmk y (by simpa using hy') (by simpa using hn))
-        · rw [ite_eq_right ham]
-          exact startLoop_dok hV V cand (some .binConflict) hS' d1 d3 d4' d5 hcl1 hanr1 hnr _
-      | large r =>
-        dsimp only
-        have hr : r ∈ s.arena.chain 0 s.arena.sizeWards := hcok.1.1
-        have hP : ∃ u2, (if (vivifyDeduceStart (s.crefLits (CRef.large r)) 0 true s).1.arena.redundant r = true then
-            (vivifyDeduceStart (s.crefLits (CRef.large r)) 0 true s).1.recomputeAndPromote r
-            else (vivifyDeduceStart (s.crefLits (CRef.large r)) 0 true s).1) = u2 ∧
-            AF u2 (vivifyDeduceStart (s.crefLits (CRef.large r)) 0 true s).1 ∧
-            u2.clause = (vivifyDeduceStart (s.crefLits (CRef.large r)) 0 true s).1.clause ∧
-            u2.analyzed = (vivifyDeduceStart (s.crefLits (CRef.large r)) 0 true s).1.analyzed ∧
-            u2.asg = (vivifyDeduceStart (s.crefLits (CRef.large r)) 0 true s).1.asg := by
-          split
-          · have hl1 := d1.arena.layout hs.layout
-            have hr1 : r ∈ (vivifyDeduceStart (s.crefLits (CRef.large r)) 0 true s).1.arena.chain 0
-                (vivifyDeduceStart (s.crefLits (CRef.large r)) 0 true s).1.arena.sizeWards := by
-              rw [d1.arena.chain]; exact hr
-            exact ⟨_, rfl, recomputeAndPromote_spec _ r hl1 hr1⟩
-          · exact ⟨_, rfl, AF.refl _, rfl, rfl, rfl⟩
-        obtain ⟨u2, e2, hu2, hcl2, han2, hasg2⟩ := hP
-        have hA2 : AF u2 s := hu2.trans d1
-        have hana2 : ANA u2 := fun v hv => by
-          have hv' : (vivifyDeduceStart (s.crefLits (CRef.large r)) 0 true s).1.isAnalyzed v = true := by
-            unfold isAnalyzed abit abits at hv ⊢; rw [← hasg2]; exact hv
-          rw [han2]; exact d3 v hv'
-        have hoth2 : ∀ v b, AnaBit b → b ≠ ABits.analyzed → u2.abit v b = s.abit v b := by
-          intro v b hb1 hb2
-          have : u2.abit v b = (vivifyDeduceStart (s.crefLits (CRef.large r)) 0 true s).1.abit v b := by
-            unfold abit abits; rw [hasg2]
-          rw [this]; exact d4' v b hb1 hb2
-        rw [e2]
-        by_cases ham : (vivifyDeduceStart (s.crefLits (CRef.large r)) 0 true s).2 = true
-        · rw [ite_eq_left ham]
-          obtain ⟨_, hmk⟩ := d6 ham
-          refine Or.inr (Or.inr (Or.inr ⟨r, rfl, hA2, hana2, hoth2, hcok.1, fun e => hcne (by rw [e]), fun y hy => ?_⟩))
+        | large r =>
+          refine Or.inr (Or.inr (Or.inr ⟨r, rfl, hD.af, hD.ana, hD.oth, hcok.1, fun e => hcne (by rw [e]),
+            fun y hy => ?_⟩))
           have hy' : y ∈ (s.crefLits (CRef.large r)).toList := by
             simp only [crefLits]; rw [lits_toList, ← clauseL_eq_litsL]; exact hy
           by_cases hn : vNeg (s.fixedValue y) = true
           · exact Or.inr ((fixedNeg hc y).mp hn)
           · exact Or.inl (hmk y (by simpa using hy') (by simpa using hn))
-        · rw [ite_eq_right ham]
-          have hv2 : u2.analyzed.view = (s.crefLits ((some (CRef.large r)).getD (CRef.large cand))).toList.filter
-              (fun y => !vNeg (s.fixedValue y)) := by rw [han2, d5]; rfl
-          have hanr2 : ANR u2 := ⟨fun z hz => by
-              have : u2.isAnalyzed (IDX z) = (vivifyDeduceStart (s.crefLits (CRef.large r)) 0 true s).1.isAnalyzed (IDX z) := by
-                unfold isAnalyzed abit abits; rw [hasg2]
-              rw [this]; rw [han2] at hz; exact hanr1.1 z hz, by rw [han2]; exact hanr1.2⟩
-          exact startLoop_dok hV V cand (some (.large r)) hS' hA2 hana2 hoth2 hv2 (by rw [hcl2]; exact hcl1) hanr2 hnr _
-  · rw [ite_eq_left (by simpa using hi)]
+      · rw [ite_eq_right ham]
+        exact startLoop_dok hV V cand (some c) hD hnr _
+  · rw [dite_eq_left (by simpa using hi)]
     obtain ⟨hit, hi0, hiV⟩ := hI hi
-    have eA : (s.vivifyAnalyze (NOT implied)).analyzed.view = [NOT implied] := by
-      rw [vivifyAnalyze_analyzed, ev]; rfl
-    have hD : DL s V cand [implied] [NOT implied] 0 false
-        { s.vivifyAnalyze (NOT implied) with clause := (s.vivifyAnalyze (NOT implied)).clause.push implied } := by
-      refine ⟨(af_with_clause _ _).trans (vivifyAnalyze_af s _), fun z hz => by show z ∈ _; rw [eA]; exact hz,
-        vivifyAnalyze_ana hA0 _, fun v b hb1 hb2 => vivifyAnalyze_oth s _ v hb1 hb2, fun y hy => ?_, Nat.zero_le _,
-        fun y hy => ?_, fun y hy => ?_, fun y hy => by simp at hy, fun y hy => by simp at hy,
-        fun _ y hy => by simp at hy, fun y hy => by simp at hy, ?_, fun y hy => by simp at hy; rw [hy]; exact hit,
-        ?_, fun y hy => ?_⟩
-      · have hy' : y ∈ [NOT implied] := by rw [← eA]; exact hy
-        simp at hy'; rw [hy']
-        refine ⟨(hc.valCons implied).1.mp hit, by rw [hc.lvlVar]; exact hi0, by rw [hc.lvlVar]; exact hiV⟩
-      · simp at hy; rw [hy]
-        show implied ∈ ((s.vivifyAnalyze (NOT implied)).clause.push implied).view
-        rw [U32Vec.view_push]; simp
-      · have hy' : y ∈ ((s.vivifyAnalyze (NOT implied)).clause.push implied).view := hy
-        rw [U32Vec.view_push, show (s.vivifyAnalyze (NOT implied)).clause = s.clause from rfl, evc] at hy'
-        exact Or.inl hy'
-      · have hsz := idx_lt_bits hs (AF.refl s) (validLit_of_false hs.rsizes ((hc.valCons implied).1.mp hit))
-        have hA0' : ANR s := ⟨fun z hz => by rw [ev] at hz; simp at hz, by rw [ev]; simp⟩
-        exact vivifyAnalyze_anr hA0' hsz (hcl _)
-      · show ((s.vivifyAnalyze (NOT implied)).clause.push implied).view.Nodup
-        rw [U32Vec.view_push, show (s.vivifyAnalyze (NOT implied)).clause = s.clause from rfl, evc]; simp
-      · have hy' : y ∈ ((s.vivifyAnalyze (NOT implied)).clause.push implied).view := hy
-        rw [U32Vec.view_push, show (s.vivifyAnalyze (NOT implied)).clause = s.clause from rfl, evc] at hy'
-        exact Or.inl hy'
-    rcases vDeduceLoop_spec hV V cand [implied] [NOT implied] hnr _ 0 false _ hD with h | ⟨h1, h2, _⟩ | h | h
+    have hD := dl_implied hV V cand implied hcl hit hi0 hiV hc0 ha0
+    rcases vDeduceLoop_spec hV V cand [implied] [NOT implied] hnr 0 false _ _ hD with h | ⟨h1, h2, _⟩ | h | h
     · exact Or.inl h
     · exact Or.inr (Or.inl ⟨h1, [implied], _, h2, fun _ => ⟨rfl, h2.base _ (by simp)⟩, fun h => absurd h hi⟩)
     · obtain ⟨h1, u', a1, a2, a3, a4, a5, a6, a7⟩ := h

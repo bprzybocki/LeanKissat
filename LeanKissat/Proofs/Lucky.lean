@@ -422,7 +422,7 @@ theorem searchPropagate_trailExt {Φ : (Nat → Bool) → Prop} {s : Solver} (hs
   rw [searchPropFinish_eq, spTail_trailL _ _ _ (by show s2.level ≠ 0; rw [hfr.level]; exact h0)]
   exact ⟨ext, hext⟩
 
-/-! ### Lucky assignments are complete (audit A21)
+/-! ### Lucky assignments are complete
 
 C answers `SAT` after the lucky phases without checking that every variable is assigned. Each step
 of the phases assigns the variable of its import or skips it as inactive or assigned, and no step

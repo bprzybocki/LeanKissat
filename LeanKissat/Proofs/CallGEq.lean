@@ -1,7 +1,7 @@
 import LeanKissat.Proofs.CallG
 
 /-!
-# The callers of the propagation equal their models (B13)
+# The callers of the propagation equal their models
 
 For all certificates, the code of `Search/` computes the same as its models in
 `Proofs/CallG.lean`; the models of the propagation are those of `Proofs/PropG.lean`.
@@ -59,7 +59,11 @@ theorem rephase_eqG {I K W : Solver → Prop} (hk : RephaseHooks I K W) (hkG : R
     (hs : s.stable = true) (h : I s) : s.rephase hk hs h = s.rephaseG hkG hs h := by
   unfold rephase rephaseG
   simp only [resetPhases_eqG]
-  exact resetPhasesG_congr _ (by rw [backtrackPropagateAndFlushTrail_eqG]) _ _ _ _
+  have e := backtrackPropagateAndFlushTrail_eqG s (hk.bpre s h)
+  by_cases hn : s.backtrackPropagateAndFlushTrailG.notPorted = true
+  · rw [if_pos (by rw [e]; exact hn), if_pos hn, e]
+  · rw [if_neg (by rw [e]; exact hn), if_neg hn]
+    exact resetPhasesG_congr _ (by rw [e]) _ _ _ _
 
 theorem resumeSparseModeElim_eqG (s : Solver) (h : ResumeElimPre s) :
     s.resumeSparseModeElim h = s.resumeSparseModeElimG := by

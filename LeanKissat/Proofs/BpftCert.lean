@@ -5,7 +5,7 @@ import LeanKissat.Proofs.Warmup
 import LeanKissat.Proofs.ElimSpec
 
 /-!
-# The certificates of `kissat_backtrack_propagate_and_flush_trail` and `kissat_walk` (B13)
+# The certificates of `kissat_backtrack_propagate_and_flush_trail` and `kissat_walk`
 
 The propagation after backtracking to the root level runs on a state with the search invariant,
 which bounds the trail by the number of variables (`propPre_of_sinv`). After it, the state is

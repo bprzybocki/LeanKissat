@@ -2,7 +2,7 @@ import LeanKissat.Proofs.ProbeSpec
 import LeanKissat.Proofs.PropCert
 
 /-!
-# The certificates of backbone computation and transitive reduction (B13)
+# The certificates of backbone computation and transitive reduction
 
 The code hooks `BBHooks` and `TRHooks` of `Search/Probe.lean` for the invariants of the proofs on
 the models (`KbI`, `KtI`, `KStI` of `Proofs/ProbeSpec.lean`). The propagations of learned units

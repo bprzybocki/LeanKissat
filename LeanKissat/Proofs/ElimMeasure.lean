@@ -1,7 +1,7 @@
 import LeanKissat.Proofs.ElimVarSpec
 
 /-!
-# The measure of the elimination loop (B36)
+# The measure of the elimination loop
 
 The elimination loop of a round (`elimLoop`) recurses on `elimMeasure`, ordered
 lexicographically: the free trail slots plus the variables that are not eliminated

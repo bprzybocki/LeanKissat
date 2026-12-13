@@ -62,7 +62,7 @@ def weakenLoop (lit : Lit) (push : Bool) (ws : WVec) (p : Nat) (s : Solver) : So
   else s
 termination_by ws.size - p
 
-/-- The erased certificates of `eliminate_variable` (B34): `V s idx` at the start gives `W` for the
+/-- The erased certificates of `eliminate_variable`: `V s idx` at the start gives `W` for the
   clauses of the eliminated literal, which gives the certificate of dense propagation at the flush
   of `weaken_clauses`. -/
 structure VarHooks (K : Solver → Nat → Prop) (W : Solver → Lit → Prop) (V : Solver → UInt32 → Prop) : Prop where
@@ -142,17 +142,17 @@ def scheduleVariables (s : Solver) : Solver :=
     else if f &&& VarFlags.eliminate == 0 then s
     else s.updateAfterRemovingVariable idx) s
 
-/-- The measure of the elimination loop (B36), first component: the free trail slots plus the
+/-- The measure of the elimination loop, first component: the free trail slots plus the
   variables that are not eliminated. -/
 def elimSlots (s : Solver) : Nat :=
   s.vars.toNat - s.asg.trail.size +
     (List.range s.vars.toNat).countP (fun v => s.flags.get! v &&& VarFlags.eliminated == 0)
 
-/-- The measure of the elimination loop (B36), second component: the live large clauses. -/
+/-- The measure of the elimination loop, second component: the live large clauses. -/
 def liveClauses (s : Solver) : Nat :=
   (s.arena.chain 0 s.arena.sizeWards).countP (fun r => !s.arena.garbage r)
 
-/-- The measure of the elimination loop (B36), ordered lexicographically (`MLt`): every iteration
+/-- The measure of the elimination loop, ordered lexicographically (`MLt`): every iteration
   pops a variable from the schedule (third component), an attempt to eliminate a variable does not
   increase the measure (`ElimLe`, proof in `Proofs/ElimMeasure.lean`). -/
 def elimMeasure (s : Solver) : Nat × Nat × Nat :=
@@ -192,10 +192,9 @@ theorem mle_lex {a b c : Nat × Nat × Nat} (h1 : ElimLe a b) (h2 : MLt b c) (h3
   · exact Prod.Lex.right _ (Prod.Lex.left _ _ h1)
   · exact Prod.Lex.right _ (Prod.Lex.right _ (by omega))
 
-/-- The erased certificates of the elimination loop (B34): the loop invariant `Lp` gives `V` for
+/-- The erased certificates of the elimination loop: the loop invariant `Lp` gives `V` for
   the eliminated variable and the certificate of dense propagation at the flush after it, is kept
-  by the steps, and an attempt to eliminate a variable does not increase `elimMeasure` (`dec`,
-  B36). -/
+  by the steps, and an attempt to eliminate a variable does not increase `elimMeasure` (`dec`). -/
 structure LoopHooks (K : Solver → Nat → Prop) (W : Solver → Lit → Prop) (V : Solver → UInt32 → Prop)
     (Lp : Solver → Prop) : Prop where
   var : VarHooks K W V
@@ -242,7 +241,7 @@ theorem not_left_of_or {a b : Bool} (h : ¬ (a || b) = true) : ¬ a = true := fu
     (hk.next s1 idx hs1 hi hce hi2) (mle_lex (hk.dec s1 idx hs1 hi hce hi2) hlt ⟨rfl, rfl⟩)
 
 /-- The elimination loop of a round of `eliminate_variables` (eliminate.c): whether the round is
-  still complete and the number of eliminated variables. It terminates on `elimMeasure` (B36). -/
+  still complete and the number of eliminated variables. It terminates on `elimMeasure`. -/
 def elimLoop {K : Solver → Nat → Prop} {W : Solver → Lit → Prop} {V : Solver → UInt32 → Prop} {Lp : Solver → Prop}
     (hk : LoopHooks K W V Lp) (limit : UInt64) (complete : Bool) (eliminated : Nat) (s : Solver) (hs : Lp s) :
     Bool × Nat × Solver :=
@@ -250,7 +249,7 @@ def elimLoop {K : Solver → Nat → Prop} {W : Solver → Lit → Prop} {V : So
 termination_by elimMeasure s
 decreasing_by assumption
 
-/-- The erased certificates of the rounds of `eliminate_variables` (B34): the round invariant `R`
+/-- The erased certificates of the rounds of `eliminate_variables`: the round invariant `R`
   gives `F` for forward subsumption, the certificate of dense propagation at the flush after it,
   the invariant `Lp` of the elimination loop, and is restored after the loop. -/
 structure RoundHooks (K : Solver → Nat → Prop) (C : Solver → Ref → Prop) (L : Array Ref → Nat → Nat → Solver → Prop)
@@ -350,7 +349,7 @@ def updateEliminateLimit (s : Solver) : Solver :=
   let (lim, s) := s.conflictsPlus delta
   { s with limits := { s.limits with eliminateConflicts := lim } }
 
-/-- The erased certificates of `kissat_eliminate` (B34, B13): `Pe` at the start gives `Pc` for
+/-- The erased certificates of `kissat_eliminate`: `Pe` at the start gives `Pc` for
   `eliminate`, which gives the certificate of the backtrack, the round invariant `R` in dense mode
   and the certificate of the propagation after resuming the sparse mode. -/
 structure ElimHooks (K : Solver → Nat → Prop) (C : Solver → Ref → Prop) (L : Array Ref → Nat → Nat → Solver → Prop)

@@ -1,7 +1,7 @@
 import LeanKissat.Search.Analyze
 
 /-!
-# Proof models of minimization and shrinking (B9)
+# Proof models of minimization and shrinking
 
 The executable minimization and shrinking functions take erased certificates (`MinCert`,
 `ReasonPre`, `BlockOK`, `ShrinkPre`, `MinDedPre`, `CorePre`). The proofs reason about the

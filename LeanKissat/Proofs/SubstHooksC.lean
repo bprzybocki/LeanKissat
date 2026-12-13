@@ -3,7 +3,7 @@ import LeanKissat.Proofs.PropCert
 import LeanKissat.Proofs.CallGEq
 
 /-!
-# The certificates of substitution (B13)
+# The certificates of substitution
 
 The code hooks `SubstHooks` of `Search/Substitute.lean`. The propagations of the units of
 substitution (`assign_and_propagate_units`) run on states with the search invariant, either the

@@ -4,7 +4,7 @@ import LeanKissat.Proofs.BpftCert
 import LeanKissat.Proofs.ElimMeasure
 
 /-!
-# The hooks of elimination (B34)
+# The hooks of elimination
 
 The certificates of the elimination code (`DenseHooks`, `DupHooks`, `FscHooks`, `CandHooks`,
 `FsdeHooks`, `VarHooks`, `LoopHooks`, `RoundHooks`, `ElimHooks`), instantiated with the invariants

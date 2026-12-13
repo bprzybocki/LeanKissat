@@ -40,7 +40,7 @@ def finishMinimizeStack (s : Solver) (saved : Nat) (res : Bool) : Solver :=
   let s := s.markMinimizeStack res saved s.minimize.size
   { s with minimize := s.minimize.shrink saved }
 
-/-! ### The certificate of minimization (B9)
+/-! ### The certificate of minimization
 
 C follows the binary reason chain of `minimize_binary` without a bound
 (`for (unsigned next = lit;;)`). It ends because the chain only continues from a false literal

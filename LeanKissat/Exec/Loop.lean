@@ -104,7 +104,7 @@ theorem notPorted_of_bool {s : Solver} (hf : ¬ (s.overflowed || s.outOfResource
   · rfl
   · exact absurd (by simp [h]) hf
 
-/-- The certificate of the propagation of the search loop (B13): the trail stays within `vars`. -/
+/-- The certificate of the propagation of the search loop: the trail stays within `vars`. -/
 theorem loopPropPre {s : Solver} (h : LoopInv s) : PropPre none s := by
   obtain ⟨⟨Φ, hS⟩, -⟩ := h
   exact propPre_of_sinv hS.inv hS.invS

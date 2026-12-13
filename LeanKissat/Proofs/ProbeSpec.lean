@@ -257,7 +257,7 @@ theorem BBI.lcwOK {Φ : (Nat → Bool) → Prop} {S x : Solver} (h : BBI Φ S x)
     have := congrArg Solver.vars h.strip; unfold stripBB at this; exact this
   intro e; rw [h.lcw] at e; rw [e1, e2]; exact hl e
 
-/-- The certificate of the backbone analyses of a round (A41-A43). -/
+/-- The certificate of the backbone analyses of a round. -/
 theorem kbI_ana {s : Solver} {c : Array Lit} {f : Nat} {u : Array Lit} (hk : KbI s c f u) : BBCandPre c s := by
   obtain ⟨Φ, s0, hR, hC, -, -, hl⟩ := hk
   have hS := hR.inv

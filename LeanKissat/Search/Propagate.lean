@@ -286,7 +286,7 @@ def updateSearchPropagationStatistics (s : Solver) (savedPropagate : Nat) : Solv
   -- ticks, search_propagations, {stable,focused}_{propagations,ticks}: METRIC/STATISTIC
   ADD! s search_ticks t
 
-/-! ### The propagation loops without a bound (B13)
+/-! ### The propagation loops without a bound
 
 C's propagation loops end because the trail holds at most `vars` literals (each assignment
 pushes an unassigned variable; `kissat_push_trail` writes into an array of `vars` entries). The

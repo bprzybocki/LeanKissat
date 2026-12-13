@@ -2,7 +2,7 @@ import LeanKissat.Proofs.ElimG
 import LeanKissat.Proofs.CallGEq
 
 /-!
-# The elimination code equals its models (B34)
+# The elimination code equals its models
 
 For all certificates, the ports of `Search/ElimDense.lean`, `Search/Forward.lean` and
 `Search/Eliminate.lean` compute the same as their models in `Proofs/ElimG.lean`. For the loop of

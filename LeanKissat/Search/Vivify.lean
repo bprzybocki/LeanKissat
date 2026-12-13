@@ -305,7 +305,7 @@ theorem vivifyDeduceLarge_vars (s : Solver) (lit : Lit) (reason : Ref) :
   · rw [recomputeAndPromote_vars, vivifyDeduceReason_vars]
   · rw [vivifyDeduceReason_vars]
 
-/-! The analysis loop of `vivify_deduce` has no bound (B23): it ends because every iteration
+/-! The analysis loop of `vivify_deduce` has no bound: it ends because every iteration
   consumes an analyzed literal and a variable is analyzed at most once, so at most `vars` literals
   are analyzed. It takes the certificate `VDOK` (erased at runtime) that this bound holds on the
   states the loop visits, and recurses on `vars − i`. -/

@@ -109,7 +109,7 @@ lexicographic measure `(2^64 − CONFLICTS, budget, unassigned)`:
 * **A conflict increases `CONFLICTS`.** Documented change: when the counter wraps past 2^64
   the loop stops with `unknown` (`overflowed`), and a limit addition that would wrap does the
   same (`conflictsPlus`). C keeps running with wrapped limits and can then loop forever
-  without a conflict (see the audit).
+  without a conflict.
 * **`budget` counts the events that can still fire before the next conflict:** iterate,
   reduce, mode switches (two in focused mode), restart, reorder, rephase, probe and
   eliminate. A scheduled procedure moves its own limit past `CONFLICTS` (`delta ≥ 1` from the
@@ -140,7 +140,7 @@ precondition and recurse on a measure, without fuel:
   write to the previous link does not touch the rest of the chain (`cqStep_pre`). The
   precondition comes from `kissat_reduce` (`ReducePre`: after flushing, the queue links the
   active variables, `DecF.ql`), through queue frames of the collection steps (`ReduceHooks`).
-* `reassignLoop` (`kissat_reassign_queue_stamps`, 2026-12-09, audit B20): `ChainPre next first`;
+* `reassignLoop` (`kissat_reassign_queue_stamps`, 2026-12-09): `ChainPre next first`;
   the measure is the number of steps to `DISCONNECT`. It runs from `enqueue` (at the stamp
   overflow), so `enqueue`, `moveToFront` and their callers take erased preconditions
   (`EnqueuePre`, `MoveToFrontPre`, from `Queue.QL` by `QL.enqueuePre`/`QL.moveToFrontPre`):
@@ -160,30 +160,30 @@ decisions and propagations keep `warming` and `stable`) down to the walk and the
 `Exec/Hooks.lean` proves the hooks for the search loop.
 
 ## Further loops without fuel (2026-12-12)
-* `warmupLoop` (audit B30): on the number of unassigned variables (`WarmHooks.lt`: a decision
+* `warmupLoop`: on the number of unassigned variables (`WarmHooks.lt`: a decision
   assigns its variable and propagation only assigns).
-* `quickSort` (audit A29): `L < I ≤ R` is proved (`quickSortStep_range`), so the C assertion is
-  no longer a runtime test. `scanDown` (B45) takes `L ≤ J` as an erased argument and recurses
+* `quickSort`: `L < I ≤ R` is proved (`quickSortStep_range`), so the C assertion is
+  no longer a runtime test. `scanDown` takes `L ≤ J` as an erased argument and recurses
   on `J − L`.
-* `readLoop` (parser, audit B48): every chunk read is non-empty, so the loop recurses on
+* `readLoop` (parser): every chunk read is non-empty, so the loop recurses on
   `2^64 − bytes`. Documented change: it stops with "input too large" once `2^64` bytes have
   been read, where C's `uint64_t bytes` counter wraps; C reads until end-of-file (forever on an
   infinite input).
-* `walkRound` (audit B33): every step adds at least two to `walk_steps`, so `st < steps`
+* `walkRound`: every step adds at least two to `walk_steps`, so `st < steps`
   fails exactly at the 64-bit wrap. Documented change: the round stops there; C keeps walking
   with the wrapped counter (with `limit = 2^64 − 1` it never reaches the limit).
-* `waitUntil` (`--time`, audit B47): a timer task (`sleepMs`, on the remaining milliseconds)
+* `waitUntil` (`--time`): a timer task (`sleepMs`, on the remaining milliseconds)
   and `IO.waitAny` replace the polling loop with its 10^9-poll fuel.
-* `vivifyDeduceLoop` (`vivify_deduce`, audit B23): every iteration consumes an analyzed literal
+* `vivifyDeduceLoop` (`vivify_deduce`): every iteration consumes an analyzed literal
   and a variable is analyzed at most once, so the loop takes `VDOK` (at most `vars` analyzed
   literals on every reached state) and recurses on `vars − i`.
-* `minimizeBinaryChain` (`minimize.c`, audit B9): each step follows a binary reason to a false
+* `minimizeBinaryChain` (`minimize.c`): each step follows a binary reason to a false
   literal strictly earlier on the trail (`MinCert`), so the mutual minimization block recurses
   on `(maxDepth + 2 − depth, 1, trailIdx next)` without fuel.
-* `elimLoop` (`eliminate.c`, audit B36): lexicographic measure `elimMeasure` = (free trail
+* `elimLoop` (`eliminate.c`): lexicographic measure `elimMeasure` = (free trail
   slots + non-eliminated variables, or 0 once inconsistent; live clauses; schedule size). Each
   pop shrinks the schedule, and an elimination attempt plus flush never increases the measure
   (`LoopHooks.dec`, `elim_dec` in `Proofs/ElimMeasure.lean`).
-* `backboneAnalyzeLoop` (`backbone.c`, audits A41-A43): recurses on the trail position `t`
+* `backboneAnalyzeLoop` (`backbone.c`): recurses on the trail position `t`
   with the erased certificate `BBAnaAt s t` (two analyzed literals stay in `[d, t)` until the
   UIP), so it never walks past the start of the trail and has no `| 0` case.

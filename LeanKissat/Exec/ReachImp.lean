@@ -304,7 +304,7 @@ theorem addClauseBody_specG {Φ : (Nat → Bool) → Prop} {base s : Solver} {c 
 
 
 
-/-- The certificate of propagating an original unit (B13): the unit is valid and unassigned, so
+/-- The certificate of propagating an original unit: the unit is valid and unassigned, so
   the state after assigning it has the invariant. -/
 theorem unit_pre {Φ : (Nat → Bool) → Prop} {base s : Solver} {P : List (Literal Nat)} (hb : ImpBase Φ base)
     (h : LitPhase base s P) (himp0 : Implied Φ s.clause.view) (h1 : s.clause.size = 1) :

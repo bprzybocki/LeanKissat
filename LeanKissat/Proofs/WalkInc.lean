@@ -1,7 +1,7 @@
 import LeanKissat.Proofs.Walk
 
 /-!
-# The warm-up and the walk never clear `inconsistent` (B13)
+# The warm-up and the walk never clear `inconsistent`
 
 Copies of the `notPorted` lemmas of `Proofs/Walk.lean` for `inconsistent`, needing no invariants.
 They make the certificate of `kissat_walk` hold vacuously after a conflict of

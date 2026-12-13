@@ -1,7 +1,7 @@
 import LeanKissat.Proofs.SearchProp
 
 /-!
-# The certificates of the propagation loops (B13)
+# The certificates of the propagation loops
 
 The propagation loops of `Search/Propagate.lean` take the certificate `PropOK` (erased): on the
 states the loop visits, the trail holds at most `vars` literals. It follows from the invariant of

@@ -428,6 +428,9 @@ theorem rephase_prog {I K W : Solver → Prop} (hk : RephaseHooksG I K W) (s : S
     rw [ite_eq_right c3] at hf hcons ⊢
     exact key _ _ ((rephaseConstant_tk u _).trans hu) hf hcons
   unfold rephaseG at hf hcons ⊢
+  by_cases hn : s.backtrackPropagateAndFlushTrailG.notPorted = true
+  · rw [if_pos hn] at hf; exact absurd (Or.inr (Or.inr hn)) hf
+  rw [if_neg hn] at hf hcons ⊢
   exact main _ _ _ (show TKey (INC! s.backtrackPropagateAndFlushTrailG rephased) = TKey s from bpft_tk s) hf hcons
 
 end Solver

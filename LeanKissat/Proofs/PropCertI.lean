@@ -3,7 +3,7 @@ import LeanKissat.Proofs.PropIgnore
 import LeanKissat.Proofs.PropBeyond
 
 /-!
-# The certificate of the propagation with an ignored clause (B13)
+# The certificate of the propagation with an ignored clause
 
 As `PropCert`, from the invariant of `propagateTrailLoopI_spec` (`propLitI_step`).
 -/

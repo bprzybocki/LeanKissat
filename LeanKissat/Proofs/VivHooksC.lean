@@ -4,7 +4,7 @@ import LeanKissat.Proofs.PropCert
 import LeanKissat.Proofs.PropCertI
 
 /-!
-# The certificates of vivification (B13)
+# The certificates of vivification
 
 The code hooks `VivHooks` of `Search/Vivify.lean` for the invariants of the proofs on the models:
 between the rounds the probing invariant (`PGood`), in the candidate loop the round invariant

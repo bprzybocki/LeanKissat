@@ -1,7 +1,7 @@
 import LeanKissat.Search.Api
 
 /-!
-# The propagation loops with the trail bound (models, B13)
+# The propagation loops with the trail bound (models)
 
 The code's propagation loops (`Search/Propagate.lean`) have no bound: they take the certificate
 `PropOK` and recurse on `vars − i`. The proofs reason about these models of the earlier code,

@@ -2,11 +2,11 @@ import LeanKissat.Search.Eliminate
 import LeanKissat.Proofs.CallG
 
 /-!
-# The elimination code without the certificates of B34 (proof-only models)
+# The elimination code without its certificates (proof-only models)
 
 The ports in `Search/ElimDense.lean`, `Search/Forward.lean` and `Search/Eliminate.lean` take erased
 certificates (`DenseHooks`, `FscHooks`, ..., `ElimHooks`) so that the loop of dense propagation
-recurses on `vars - i` without a guard (B34). The proofs of elimination are about the models
+recurses on `vars - i` without a guard. The proofs of elimination are about the models
 below: the same code without the certificates, the dense loop with the bound `i < bound` (never
 reached under the certificate). `Proofs/ElimGEq.lean` proves that the ports equal the models, for
 all certificates. The models are not executed.

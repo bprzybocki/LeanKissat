@@ -110,7 +110,7 @@ def densePropagateLiteral (s : Solver) (lit : Lit) : Bool × Solver :=
   let notLit := NOT lit
   denseWatchLoop notLit (s.watchesOf notLit) 0 s
 
-/-- The erased certificate of the loop of `kissat_dense_propagate` (B34): `K s i` bounds the trail
+/-- The erased certificate of the loop of `kissat_dense_propagate`: `K s i` bounds the trail
   by the number of variables and is kept by propagating the literal at position `i` without a
   conflict. C relies on the same fact (every variable is assigned at most once, so the trail never
   passes its capacity `vars`). -/

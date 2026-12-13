@@ -1,10 +1,10 @@
 import LeanKissat.Proofs.PropG
 
 /-!
-# Models of the callers of the propagation (B13)
+# Models of the callers of the propagation
 
 The code (`Search/`) passes the certificates of the propagation (`PropPre`, erased at runtime)
-from its callers. The proofs reason about the models below: verbatim copies of the code before B13,
+from its callers. The proofs reason about the models below: verbatim copies of the code without these certificates,
 calling the models of the propagation of `Proofs/PropG.lean` (suffix `G`). The equations
 `*_eqG` of `Proofs/CallGEq.lean` show that code and model compute the same.
 -/
@@ -98,6 +98,7 @@ structure RephaseHooksG (I K W : Solver → Prop) : Prop where
 def rephaseG {I K W : Solver → Prop} (hk : RephaseHooksG I K W) (s : Solver) (hs : s.stable = true)
     (h : I s) : Solver :=
   let t := s.backtrackPropagateAndFlushTrailG
+  if t.notPorted then t else
   let t := INC! t rephased
   t.resetPhasesG hk.warm (by show s.backtrackPropagateAndFlushTrailG.stable = true; rw [hk.bpft]; exact hs)
     (hk.pre s h)
@@ -267,11 +268,11 @@ def vivifyOutcomeG (s : Solver) (cand : Ref) (sorted : Array Lit) (implied : Lit
     else if implied != INVALID_LIT then (s, false, conflict)
     else s.vivifyInstantiateG cand sorted
 
-/-! The models from here on call the model of the deduction `vivifyDeduceG` (B23), which is not
+/-! The models from here on call the model of the deduction `vivifyDeduceG`, which is not
   computable; they are only used in proofs (inside the `noncomputable section` above). -/
 
 open Classical in
-/-- The model of `vivify_deduce` (B23): the deduction with its certificate if the certificate
+/-- The model of `vivify_deduce`: the deduction with its certificate if the certificate
   holds (it does in every vivification, `ded_vdpre`), else a stop. -/
 def vivifyDeduceG (s : Solver) (cand : Ref) (conflict : Option CRef) (implied : Lit) :
     Solver × Option CRef × Bool :=

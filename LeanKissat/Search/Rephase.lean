@@ -84,10 +84,15 @@ structure RephaseHooks (I K W : Solver → Prop) : Prop where
       (INC! (s.backtrackPropagateAndFlushTrail (bpre s h)) rephased).warmup warm hs (pre s h)
     else INC! (s.backtrackPropagateAndFlushTrail (bpre s h)) rephased)
 
-/-- Port of `kissat_rephase` (rephase.c), called in stable mode. -/
+/-- Port of `kissat_rephase` (rephase.c), called in stable mode.
+  DEVIATION: C asserts `!solver->inconsistent` after
+  `kissat_backtrack_propagate_and_flush_trail` (rephase.c:128). That assertion can fail. Here bpft
+  sets `notPorted` on that conflict, and rephasing stops so that the search loop stops with
+  `unknown`. -/
 def rephase {I K W : Solver → Prop} (hk : RephaseHooks I K W) (s : Solver) (hs : s.stable = true)
     (h : I s) : Solver :=
   let t := s.backtrackPropagateAndFlushTrail (hk.bpre s h)
+  if t.notPorted then t else
   let t : Solver := INC! t rephased
   have hst : t.stable = true := by
     show (s.backtrackPropagateAndFlushTrail (hk.bpre s h)).stable = true; rw [hk.bpft]; exact hs

@@ -11,8 +11,9 @@ namespace Solver
   backtracking to the root level. -/
 abbrev BpftPre (s : Solver) : Prop := s.level ≠ 0 → PropPre none (s.backtrackInConsistentState 0)
 
-/-- Port of `kissat_backtrack_propagate_and_flush_trail` (backtrack.c). C asserts that
-  propagation does not find a conflict (checked). -/
+/-- Port of `kissat_backtrack_propagate_and_flush_trail` (backtrack.c).
+  DEVIATION: C asserts that propagation finds no conflict (backtrack.c:172). That assertion
+  can fail. Here a conflict sets `notPorted`, so the solver stops with `unknown`. -/
 def backtrackPropagateAndFlushTrail (s : Solver) (h : BpftPre s) : Solver :=
   if hl : s.level != 0 then
     let t := s.backtrackInConsistentState 0

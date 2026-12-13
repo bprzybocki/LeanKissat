@@ -93,7 +93,7 @@ for all options, assuming `CNF.ValidVars F`.
   instantiates the predicates from the specifications (`KD`: `DI` up to the extension stack, since
   `weaken_clauses` flushes after pushing the pivot's entries and before marking it eliminated).
   The search and probing propagation loops (`searchPropagateLoop`, its fused fast version,
-  `propagateTrailLoop`) also stop only at `i < trail.size` (B13): they take `PropOK ignore s i`
+  `propagateTrailLoop`) also stop only at `i < trail.size`: they take `PropOK ignore s i`
   (on every state the loop reaches, `PropReach`, the trail has at most `vars` literals and `vars`
   is kept) and recurse on `vars − i`; `searchPropagate`/`probingPropagate` take `PropPre`. Every
   caller passes it: the search loop (`loopPropPre` from `LoopInv`), `BpftPre`
@@ -102,7 +102,7 @@ for all options, assuming `CNF.ValidVars F`.
   sparse mode), `UnitPre` (imported units), the units of substitution (`UnitsReach`/`UnitsPre`,
   `DRPre`, `SBPre`, `SCPre`, `RoundPre`, `SubstHooks`), vivification (`AssumeReach`/`AssumePre`,
   `OutPre`, `ClauseHooks`, `RoundLoopHooks`, `VivHooks`), and the learned units of backbone
-  computation and transitive reduction (`BBHooks.endPre`, `TRHooks.pre`). As for B34, the proofs
+  computation and transitive reduction (`BBHooks.endPre`, `TRHooks.pre`). As for elimination, the proofs
   run on verbatim models of the old code (`Proofs/PropG.lean`, `Proofs/CallG.lean`, suffix `G`),
   `Proofs/CallGEq.lean` proves certified code = model for every certificate, and the certificates
   come from `SInv` with the watch invariant of the DB (`propPre_of_sinv`, `Proofs/PropCert.lean`;
@@ -112,13 +112,13 @@ for all options, assuming `CNF.ValidVars F`.
   transitive), `Proofs/SubstHooksC.lean`, `Proofs/VivHooksC.lean`. After a root-level conflict
   `kissat_backtrack_propagate_and_flush_trail` leaves an inconsistent state, so the walk
   certificate holds vacuously there (`Proofs/WalkInc.lean`); otherwise the walk runs on an empty
-  trail at the root (`walkingPre_root`). The warm-up loop (`warmupLoop`, B30) recurses on the
+  trail at the root (`walkingPre_root`). The warm-up loop (`warmupLoop`) recurses on the
   number of unassigned variables: `WarmHooks.lt` (each decision assigns its variable, propagation
   only assigns; `decide_unasg`, `pbc_unasg` in `Exec/Hooks.lean`); `warmupLoop_induct` is its
-  induction principle. The Tarjan search of substitution (`drWork`, B27) recurses on
+  induction principle. The Tarjan search of substitution (`drWork`) recurses on
   `(unmarked literals, work stack size)` with the erased certificate `DRAct` (the active literals
   are below `2 * vars < 2^31`) and the local invariant `DWInv`. The analysis loop of `vivify_deduce`
-  (`vivifyDeduceLoop`, B23) takes
+  (`vivifyDeduceLoop`) takes
   `VDOK i s` (on every state it reaches, `VDReach`, at most `vars` literals are analyzed) and
   recurses on `vars − i`; `vivifyDeduce` takes `VDPre` (`VDOK` at the start of the loop) from
   `ClauseHooks.deduce`, proved in `Proofs/VivHooksC.lean` (`deduce_preV`, from `vivifyDeduce_pre`:
@@ -128,7 +128,7 @@ for all options, assuming `CNF.ValidVars F`.
   `vivifyDeduceG` (`Proofs/CallG.lean`: the certified deduction if `VDPre` holds, noncomputable,
   as are its callers in the models), equal to the code by `vivifyDeduce_eqG`; the frame lemmas use
   `vivifyDeduceLoop_induct`/`vivifyDeduce_induct`.
-  The binary chain of clause minimization (`minimizeBinaryChain`, B9)
+  The binary chain of clause minimization (`minimizeBinaryChain`)
   follows binary reasons like C's `for (next = lit;;)`, without fuel: the mutual block of
   `Search/Minimize.lean` takes the erased certificate `MinCert` (for a false literal above the
   root, a binary reason literal is false and earlier on the trail, the other literals of a large
@@ -139,7 +139,7 @@ for all options, assuming `CNF.ValidVars F`.
   `minimizeDeduced_spec`, `corePre_of`, `anaReach_pre` prove the preconditions; the proofs run on
   models of the old callers (`Proofs/MinimizeP.lean`, suffix `P`, with `_eqP` lemmas).
   No executed loop of the port has fuel any more (`Arena.chain` is a specification function).
-* Elimination loop (`elimLoop`, B36, 2026-12-12): no fuel. It recurses on `elimMeasure` =
+* Elimination loop (`elimLoop`, 2026-12-12): no fuel. It recurses on `elimMeasure` =
   (free trail slots + non-eliminated variables, or 0 once inconsistent; live large clauses;
   schedule size), lexicographic (`MLt`). Each pop shrinks the schedule (`elimMeasure_pop`), and the
   erased fact `LoopHooks.dec` (`elim_dec`, `Proofs/ElimMeasure.lean`) says that an attempt
@@ -248,17 +248,16 @@ Code changes for provability (behavior-preserving, difftested `--plain`, `--basi
   `activateCore`, `markFlagBit`, `U32Vec.toArray` via `Array.ofFn`.
   Checked assertions added: lucky (complete assignment before `SAT`), flagged states end lucky /
   clause addition. The lucky decision preconditions and the root-conflict check were removed
-  (2026-12-09, audit A18/A19): `LuckyI` (the trail is propagated and `LvlExact`, every literal's
+  (2026-12-09): `LuckyI` (the trail is propagated and `LvlExact`, every literal's
   level is at least its push level, so backtracking keeps nothing), `analyze_level1`, and
   `SearchPre` records level 0 with a propagated trail (`Stage.root`). The conflict check of the
-  uniform assignment was removed (2026-12-09, audit A20; `LuckySem`): with no live redundant large
+  uniform assignment was removed (2026-12-09; `LuckySem`): with no live redundant large
   clause (`first_reducible` invalid: import adds irredundant clauses only, `ImpBase.fr`, and lucky
   learns units only, `IrrMonoI`, `analyze_level1`), `no_all_*_clauses` make `luckyModel s0 pos`
   (root values, `pos` elsewhere) a model of `LModels s0` (`luckyModel_sat`), `SearchInv (LModels s0)`
   holds at the start (`SearchInv.lmodels`), and every decision is true under it (`DecT`), so a
   conflict is impossible (`no_conflict`, from `ana_sem` in `TrailSem`). The result and flag tests
-  after the failed-literal analysis and the flag test of the phase loop were removed (2026-12-12,
-  audit D7/D10): on decision level one with the trail in level order the conflict level is one
+  after the failed-literal analysis and the flag test of the phase loop were removed (2026-12-12): on decision level one with the trail in level order the conflict level is one
   (`oneLiteral_level1_cl`), so the analysis of a consistent state takes one failed-literal round,
   returns `0` and keeps `overflowed`/`outOfResources`/`notPorted` (`analyze_level1_stop`,
   `LuckyAna`); propagation, assumption and backtracking keep them too (`stopFlags` in `IrrMonoI`),
@@ -288,7 +287,7 @@ Code changes for provability (behavior-preserving, difftested `--plain`, `--basi
   `ColPre.uf`, `SwPre.upos`; the reduce entry receives `level = 0 → unflushed = 0`).
   Checked conditions (`notPorted`, unknown; never fail in reachable states): propagation after backtracking
   has no conflict (C assert).
-  Reason updates of the sweep (A25/A26, 2026-12-12): `sweepBinary`/`sweepLarge` update the
+  Reason updates of the sweep (2026-12-12): `sweepBinary`/`sweepLarge` update the
   reason of `forced` whenever the reason bit is set, as C does, without checking that the clause is
   that reason. Proof: the new `XInv` field `RClr` (no live clause has its reason bit set) holds
   outside reduce's mark→sweep window; every arena writer keeps the bit of the live clauses
@@ -510,11 +509,11 @@ Code changes for provability (behavior-preserving, difftested `--plain`, `--basi
       the root (`BBI.root`) the stale levels, reasons and binary bits of unassigned variables do not
       matter (`withLR_searchInv`). `bbCandLoop_spec`, `learnBB_spec`, `backboneRounds_spec`,
       `computeBackbone_spec`, `backbone_ok`.
-    * Backbone analysis without checks (A41-A43, `ProbeBBLev.lean`): `backboneAnalyzeLoop` takes
+    * Backbone analysis without checks (`ProbeBBLev.lean`): `backboneAnalyzeLoop` takes
       `BBAnaAt` (a position `d` with two analyzed literals in `[d, t)` and the reason of every
-      literal above `d` in `[d, j)`) and recurses on `t`, so `t > BEGIN_ARRAY(trail)` (A41) and the
-      reasons it reads are trail literals, never UNIT or DECISION (A42); `bbForced` assigns the
-      negated UIP without a test (A43). The certificate `BBCandPre` (`BBHooks.ana`, `kbI_ana`):
+      literal above `d` in `[d, j)`) and recurses on `t`, so `t > BEGIN_ARRAY(trail)` and the
+      reasons it reads are trail literals, never UNIT or DECISION; `bbForced` assigns the
+      negated UIP without a test. The certificate `BBCandPre` (`BBHooks.ana`, `kbI_ana`):
       with `d` the trail size before the last decision, propagation keeps the reasons above `d`
       and the closure of the binary watches below `d` (`bbPropagate_lev`, using the binaries-first
       watch lists `LcwOK` of `ProbeBF.lean` when `largeClausesWatchedAfterBinaryClauses` is set), so
@@ -587,8 +586,8 @@ Code changes for provability (behavior-preserving, difftested `--plain`, `--basi
     --vivifytier2=0 --vivifytier3=0 --probeinit=10 --probeint=10` (alone, with `--transitivekeep=0`,
     and with compaction) on instances where a metrics build of C Kissat reports backbone units and
     transitive reductions.
-    Vivification port checks (C asserts): the deduction loop terminates without fuel (B23), and the
-    instantiation requires `level == SIZE (sorted)` (needs propagation completeness, see A22). The
+    Vivification port checks (C asserts): the deduction loop terminates without fuel, and the
+    instantiation requires `level == SIZE (sorted)` (needs propagation completeness, which C does not guarantee). The
     other vivification asserts are proved instead of checked: the candidate is live and not a
     reason, `solver->clause` and `solver->analyzed` are empty before the deduction (`VC.anaEmpty`;
     the analyzed stack is empty between analyses, `SearchInv.anaEmpty`), a learned unit is
@@ -609,7 +608,7 @@ Code changes for provability (behavior-preserving, difftested `--plain`, `--basi
     representatives (the Tarjan search without fuel, as above), and
     `remove_representative_equivalences` over the variables chosen before `substitute_binaries`
     (equivalent: substituted variables stay unassigned). C's assert that a component containing
-    both literals of a variable has made the solver inconsistent is proven (A44, `clash_incons`:
+    both literals of a variable has made the solver inconsistent is proven (`clash_incons`:
     the last unit reaches both literals, and the propagated root state is closed under the binary
     clauses), not checked. C's bound on the positions of eliminated variables is proven
     (`ExtS.bnd`), not checked. Options are clamped to
@@ -657,7 +656,7 @@ Code changes for provability (behavior-preserving, difftested `--plain`, `--basi
     well: the dense collection moves the clauses, so a stale watch there would dangle.
     Port checks and port changes (unreachable in C, or C stops): a watch list with `2 ^ 32` or more
     entries (C aborts in `enlarge_vectors`) stops `occurrencesLiteral` with `notPorted`; the
-    elimination loop terminates on `elimMeasure` (B36, no fuel), the rounds stop on C's
+    elimination loop terminates on `elimMeasure` (no fuel), the rounds stop on C's
     `round == eliminaterounds` (`UInt32` round counter); a full arena
     (C aborts) leaves the resolvent out and sets `outOfResources`; a conflict of the propagation at
     the start of `eliminate` (C asserts there is none) stops with `notPorted`; general definitions

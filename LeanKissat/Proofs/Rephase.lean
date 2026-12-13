@@ -207,6 +207,9 @@ theorem rephase_ok {Φ : (Nat → Bool) → Prop} {I K W : Solver → Prop} (hk 
           obtain ⟨p, hp'⟩ := rephaseConstant_eq u u.initialPhaseValue
           rw [hp']; exact phase u p hu'
   unfold rephaseG
+  by_cases hn : s.backtrackPropagateAndFlushTrailG.notPorted = true
+  · rw [if_pos hn]; exact Or.inl (Or.inr (Or.inr hn))
+  rw [if_neg hn]
   apply main
   obtain ⟨g1, g2⟩ := bpft_spec h hp
   have g3 := bpft_unflushed s hu0

@@ -305,8 +305,9 @@ theorem probePreStep (s : Solver) (h : StepInv s) : J0I s.probeStart := by
 
 /-! ### The warm-up hooks
 
-The warm-up runs on the state after `kissat_backtrack_propagate_and_flush_trail`, which may have
-found a conflict (the `notPorted` path; C asserts none). Its states keep `SInv` with the watch
+The warm-up runs on the state after `kissat_backtrack_propagate_and_flush_trail`. The hooks are
+stated for every such state, including one where it found a conflict (the `notPorted` path),
+although `rephase` skips the warm-up there. Its states keep `SInv` with the watch
 invariant at pointer `0` (`WarmW`). After a decision taken with the propagation pointer behind
 the end of the trail, `SInv` holds for the state with the pointer at the end of the trail
 (`BeyK`), which caps the trail by `vars` during the propagation beyond conflicts. -/

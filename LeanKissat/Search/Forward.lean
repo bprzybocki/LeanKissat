@@ -64,7 +64,7 @@ def dupStep (p : Array Lit × Solver) (i : Nat) : Array Lit × Solver :=
   let (units, s) := s.removeDuplicatedBinaries lit units
   s.removeDuplicatedBinaries (NOT lit) units
 
-/-- The erased certificates of `remove_all_duplicated_binary_clauses` (B34): `D` at the start gives
+/-- The erased certificates of `remove_all_duplicated_binary_clauses`: `D` at the start gives
   the certificate of dense propagation at the flush of the units. -/
 structure DupHooks (K : Solver → Nat → Prop) (D : Solver → Prop) : Prop where
   dense : DenseHooks K
@@ -243,7 +243,7 @@ def fwdPairLoop (c : Ref) (remove : Lit) (n : Nat) (i : Nat) (first second : Lit
   else (first, second, s)
 termination_by n - i
 
-/-- The erased certificates of `forward_subsumed_clause` (B34): `C s c` for the candidate `c` gives
+/-- The erased certificates of `forward_subsumed_clause`: `C s c` for the candidate `c` gives
   the certificate of dense propagation at the flushes of the two kinds of learned units. -/
 structure FscHooks (K : Solver → Nat → Prop) (C : Solver → Ref → Prop) : Prop where
   dense : DenseHooks K
@@ -340,7 +340,7 @@ def connectSubsuming (s : Solver) (occlim : Nat) (c : Ref) : Solver :=
   | some (minLit, minOccs) =>
     if minOccs > occlim then s else s.connectLiteral minLit c
 
-/-- The erased certificates of the candidate loop of `forward_subsume_all_clauses` (B34): the loop
+/-- The erased certificates of the candidate loop of `forward_subsume_all_clauses`: the loop
   invariant `L` gives the certificate of the candidate and is kept by the steps. -/
 structure CandHooks (K : Solver → Nat → Prop) (C : Solver → Ref → Prop)
     (L : Array Ref → Nat → Nat → Solver → Prop) : Prop where
@@ -377,7 +377,7 @@ def reactivateSubsume (p : Solver × Nat) (lit : Lit) : Solver × Nat :=
   if s.varFlags idx &&& VarFlags.subsume != 0 then (s, n)
   else (s.setVarFlag idx VarFlags.subsume true, n + 1)
 
-/-- The erased certificates of `kissat_forward_subsume_during_elimination` (B34): `F` at the start
+/-- The erased certificates of `kissat_forward_subsume_during_elimination`: `F` at the start
   gives `D` for the duplicated binary clauses and then `A` for the candidates, whose start gives
   the invariant `L` of the candidate loop. -/
 structure FsdeHooks (K : Solver → Nat → Prop) (C : Solver → Ref → Prop) (L : Array Ref → Nat → Nat → Solver → Prop)

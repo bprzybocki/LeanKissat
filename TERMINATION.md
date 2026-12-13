@@ -180,3 +180,7 @@ decisions and propagations keep `warming` and `stable`) down to the walk and the
 * `minimizeBinaryChain` (`minimize.c`, audit B9): each step follows a binary reason to a false
   literal strictly earlier on the trail (`MinCert`), so the mutual minimization block recurses
   on `(maxDepth + 2 − depth, 1, trailIdx next)` without fuel.
+* `elimLoop` (`eliminate.c`, audit B36): lexicographic measure `elimMeasure` = (free trail
+  slots + non-eliminated variables, or 0 once inconsistent; live clauses; schedule size). Each
+  pop shrinks the schedule, and an elimination attempt plus flush never increases the measure
+  (`LoopHooks.dec`, `elim_dec` in `Proofs/ElimMeasure.lean`).

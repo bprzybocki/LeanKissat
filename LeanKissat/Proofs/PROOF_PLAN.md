@@ -138,7 +138,17 @@ for all options, assuming `CNF.ValidVars F`.
   certificate comes from `DBase` (`minCert_of`: `ReasonAtA` and the trail positions `TPos`), and
   `minimizeDeduced_spec`, `corePre_of`, `anaReach_pre` prove the preconditions; the proofs run on
   models of the old callers (`Proofs/MinimizeP.lean`, suffix `P`, with `_eqP` lemmas).
-  The only loop that still has fuel is `elimLoop`; it is being moved to an invariant argument.
+  No executed loop of the port has fuel any more (`Arena.chain` is a specification function).
+* Elimination loop (`elimLoop`, B36, 2026-12-12): no fuel. It recurses on `elimMeasure` =
+  (free trail slots + non-eliminated variables, or 0 once inconsistent; live large clauses;
+  schedule size), lexicographic (`MLt`). Each pop shrinks the schedule (`elimMeasure_pop`), and the
+  erased fact `LoopHooks.dec` (`elim_dec`, `Proofs/ElimMeasure.lean`) says that an attempt
+  (`eliminate_variable` + flush) does not increase the measure (`ElimLe`): a success eliminates
+  the pivot, a failure with a new unit takes a trail slot, a failure without a unit (the flush is
+  a no-op) either kills a clause that was live or pushes nothing on the schedule (only
+  `eliminate_clause` of a large clause pushes; the binaries that `occurrences_literal` removes are
+  satisfied by a fixed literal). The model `elimLoopG` has no hooks, so it tests `ElimLe` and stops
+  `notPorted` otherwise; `elimLoop_eqG` shows the test holds on the code's states.
 * Search loop (`Exec/Loop.lean`, 2026-12-05): no cap and no step bound. The measure is
   `(2^64 − CONFLICTS, budget, unassigned)`, and the invariants are an erased argument
   (`¬ Flagged s → LoopInv s`). Documented change: the loop stops with `unknown` when
@@ -564,7 +574,7 @@ Code changes for provability (behavior-preserving, difftested `--plain`, `--basi
     --vivifytier2=0 --vivifytier3=0 --probeinit=10 --probeint=10` (alone, with `--transitivekeep=0`,
     and with compaction) on instances where a metrics build of C Kissat reports backbone units and
     transitive reductions.
-    Vivification port checks (C asserts): the deduction loop terminates within its fuel, and the
+    Vivification port checks (C asserts): the deduction loop terminates without fuel (B23), and the
     instantiation requires `level == SIZE (sorted)` (needs propagation completeness, see A22). The
     other vivification asserts are proved instead of checked: the candidate is live and not a
     reason, `solver->clause` and `solver->analyzed` are empty before the deduction (`VC.anaEmpty`;
@@ -634,7 +644,7 @@ Code changes for provability (behavior-preserving, difftested `--plain`, `--basi
     well: the dense collection moves the clauses, so a stale watch there would dangle.
     Port checks and port changes (unreachable in C, or C stops): a watch list with `2 ^ 32` or more
     entries (C aborts in `enlarge_vectors`) stops `occurrencesLiteral` with `notPorted`; the
-    elimination loop has a fuel bound (running out is a failed check), the rounds stop on C's
+    elimination loop terminates on `elimMeasure` (B36, no fuel), the rounds stop on C's
     `round == eliminaterounds` (`UInt32` round counter); a full arena
     (C aborts) leaves the resolvent out and sets `outOfResources`; a conflict of the propagation at
     the start of `eliminate` (C asserts there is none) stops with `notPorted`; general definitions

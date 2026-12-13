@@ -171,24 +171,30 @@ def eliminateVariableG (s : Solver) (idx : UInt32) : Bool × Solver :=
     let s := INC! s eliminated
     (true, s.markEliminatedVariable idx)
 
+instance (a b : Nat × Nat × Nat) : Decidable (ElimLe a b) := by unfold ElimLe; infer_instance
+
 /-- The elimination loop of a round of `eliminate_variables` (eliminate.c): whether the round is
-  still complete and the number of eliminated variables.
-  -- FUEL: every iteration pops a variable from the schedule, and a variable is only pushed again
-  after a clause with it was removed (at most once per clause literal), so the size of the
-  arena, the watches and the number of variables bound the number of iterations. -/
-def elimLoopG (limit : UInt64) (complete : Bool) (eliminated : Nat) (s : Solver) : Nat → Bool × Nat × Solver
-  | 0 => (complete, eliminated, { s with notPorted := true })
-  | fuel + 1 =>
-    if s.inconsistent || s.schedule.isEmpty then (complete, eliminated, s)
-    else if s.terminationFlagged then (false, eliminated, s) else
-    let (idx, h) := s.schedule.popMax
-    let s := { s with schedule := h }
-    if !s.canEliminateVariable idx then elimLoopG limit complete eliminated s fuel
-    else if s.stats.eliminate_resolutions > limit then (false, eliminated, s) else
-    let (r, s) := s.eliminateVariableG idx
-    let eliminated := if r then eliminated + 1 else eliminated
-    if s.inconsistent then (complete, eliminated, s) else
-    elimLoopG limit complete eliminated s.flushUnitsWhileConnectedG fuel
+  still complete and the number of eliminated variables. The model has no hooks, so it tests that
+  the measure does not increase (`ElimLe`, true on the states of the proofs: `LoopHooks.dec`), and
+  stops otherwise, marking the state `notPorted`. -/
+def elimLoopG (limit : UInt64) (complete : Bool) (eliminated : Nat) (s : Solver) : Bool × Nat × Solver :=
+  if h1 : s.inconsistent || s.schedule.isEmpty then (complete, eliminated, s)
+  else if s.terminationFlagged then (false, eliminated, s) else
+  let p := s.schedule.popMax
+  let idx := p.1
+  let s1 := { s with schedule := p.2 }
+  if !s1.canEliminateVariable idx then elimLoopG limit complete eliminated s1
+  else if s1.stats.eliminate_resolutions > limit then (false, eliminated, s1) else
+  let R := s1.eliminateVariableG idx
+  let eliminated := if R.1 then eliminated + 1 else eliminated
+  if R.2.inconsistent then (complete, eliminated, R.2) else
+  let t := R.2.flushUnitsWhileConnectedG
+  if _hd : ElimLe (elimMeasure t) (elimMeasure s1) then elimLoopG limit complete eliminated t
+  else (complete, eliminated, { t with notPorted := true })
+termination_by elimMeasure s
+decreasing_by
+  · exact elimMeasure_pop h1
+  · exact mle_lex _hd (elimMeasure_pop h1) ⟨rfl, rfl⟩
 
 /-- The rounds of `eliminate_variables` (eliminate.c) after round `round` (C: `int round`, at most
   `rounds`). `rounds` is `GET_OPTION (eliminaterounds)`, read once (the options do not change during
@@ -211,7 +217,7 @@ def elimRoundsG (limit : UInt64) (forward : Bool) (rounds round : UInt32) (s : S
   | .inl s => s
   | .inr (complete, s) =>
     let s := s.scheduleVariables
-    let (complete, eliminated, s) := elimLoopG limit complete 0 s (elimFuel s)
+    let (complete, eliminated, s) := elimLoopG limit complete 0 s
     let complete := if eliminated != 0 then false else complete
     let s := if !s.inconsistent then s.flushLargeConnected.denseCollect else s
     if s.inconsistent then s else
@@ -247,7 +253,7 @@ def rndPost (limit : UInt64) (forward : Bool) (rounds round : UInt32) (r : Solve
   | .inl s => s
   | .inr (complete, s) =>
     let s := s.scheduleVariables
-    let (complete, eliminated, s) := elimLoopG limit complete 0 s (elimFuel s)
+    let (complete, eliminated, s) := elimLoopG limit complete 0 s
     let complete := if eliminated != 0 then false else complete
     let s := if !s.inconsistent then s.flushLargeConnected.denseCollect else s
     if s.inconsistent then s else

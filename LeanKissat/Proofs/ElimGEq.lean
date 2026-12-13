@@ -107,17 +107,58 @@ theorem eliminateVariable_eqG {K : Solver → Nat → Prop} {W : Solver → Lit 
   · rename_i lit res t heq; rw [heq]; rfl
 
 theorem elimLoop_eqG {K : Solver → Nat → Prop} {W : Solver → Lit → Prop} {V : Solver → UInt32 → Prop}
-    {Lp : Solver → Prop} (hk : LoopHooks K W V Lp) (limit : UInt64) :
-    ∀ fuel complete eliminated s hs, elimLoop hk limit complete eliminated s hs fuel = elimLoopG limit complete eliminated s fuel := by
-  intro fuel
-  induction fuel with
-  | zero => intro _ _ _ _; rfl
-  | succ fuel ih =>
-    intro complete eliminated s hs
-    rw [elimLoop, elimLoopG]
-    unfold elimLoopStep
-    simp only [ih, eliminateVariable_eqG, flush_eqG, dite_eq_ite]
+    {Lp : Solver → Prop} (hk : LoopHooks K W V Lp) (limit : UInt64) (complete : Bool) (eliminated : Nat)
+    (s : Solver) (hs : Lp s) : elimLoop hk limit complete eliminated s hs = elimLoopG limit complete eliminated s := by
+  fun_induction elimLoopG limit complete eliminated s
+  all_goals rw [elimLoop]; unfold elimLoopStep
+  · rename_i h1; rw [dite_eq_left h1]
+  · rename_i h1 h2; rw [dite_eq_right h1, ite_eq_left h2]
+  · rename_i h1 h2 p idx s1 hce ih
+    rw [dite_eq_right h1, ite_eq_right h2]
+    dsimp only
+    rw [dite_eq_left hce]
+    exact ih _
+  · rename_i h1 h2 p idx s1 hce hlim
+    rw [dite_eq_right h1, ite_eq_right h2]
+    dsimp only
+    rw [dite_eq_right hce, ite_eq_left hlim]
+  · rename_i h1 h2 p idx s1 hce hlim R e hi2
+    rw [dite_eq_right h1, ite_eq_right h2]
+    dsimp only
+    have hi2' : (s1.eliminateVariable hk.var idx
+        (hk.v s1 idx (hk.sched _ _ hs) (not_left_of_or h1) (bool_of_not_not hce))).2.inconsistent = true := by
+      have hR : s1.eliminateVariableG idx = R := rfl
+      rw [eliminateVariable_eqG, hR]; exact hi2
+    rw [dite_eq_right hce, ite_eq_right hlim, dite_eq_left hi2']
+    simp only [eliminateVariable_eqG]
     rfl
+  · -- the test of the model holds (`LoopHooks.dec`)
+    rename_i h1 h2 p idx s1 hce hlim R e hi2 t hd ih
+    have key : ∀ (e0 : Nat) (X : Solver) (hX : Lp X), X = t → e0 = e →
+        elimLoop hk limit complete e0 X hX = elimLoopG limit complete e t := by
+      intro e0 X hX hXe he; subst hXe; rw [he]; exact ih hX
+    rw [dite_eq_right h1, ite_eq_right h2]
+    dsimp only
+    have hi2' : ¬ (s1.eliminateVariable hk.var idx
+        (hk.v s1 idx (hk.sched _ _ hs) (not_left_of_or h1) (bool_of_not_not hce))).2.inconsistent = true := by
+      have hR : s1.eliminateVariableG idx = R := rfl
+      rw [eliminateVariable_eqG, hR]; exact hi2
+    rw [dite_eq_right hce, ite_eq_right hlim, dite_eq_right hi2']
+    have hR : s1.eliminateVariableG idx = R := rfl
+    apply key
+    · rw [flush_eqG, eliminateVariable_eqG, hR]
+    · rw [eliminateVariable_eqG, hR]; exact dite_eq_ite.symm
+  · -- the test of the model fails: impossible by `LoopHooks.dec`
+    rename_i h1 h2 p idx s1 hce hlim R e hi2 t hd
+    exfalso; apply hd
+    have hi2' : ¬ (s1.eliminateVariable hk.var idx
+        (hk.v s1 idx (hk.sched _ _ hs) (not_left_of_or h1) (bool_of_not_not hce))).2.inconsistent = true := by
+      have hR : s1.eliminateVariableG idx = R := rfl
+      rw [eliminateVariable_eqG, hR]; exact hi2
+    have := hk.dec s1 idx (hk.sched _ _ hs) (not_left_of_or h1) (bool_of_not_not hce) hi2'
+    have hR : s1.eliminateVariableG idx = R := rfl
+    rw [flush_eqG, eliminateVariable_eqG, hR] at this
+    exact this
 
 theorem elimRoundStart_eqG {K : Solver → Nat → Prop} {C : Solver → Ref → Prop} {L : Array Ref → Nat → Nat → Solver → Prop}
     {A D F : Solver → Prop} {W : Solver → Lit → Prop} {V : Solver → UInt32 → Prop} {Lp R : Solver → Prop}

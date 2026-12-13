@@ -947,32 +947,27 @@ theorem scheduleVariables_sk (s : Solver) : SKey s.scheduleVariables = SKey s :=
     · rfl
     · exact updateAfterRemovingVariable_sk _ _), sk_schedule]
 
-theorem elimLoop_sk (limit : UInt64) : ∀ (fuel : Nat) (c : Bool) (e : Nat) (s : Solver),
-    SKey (elimLoopG limit c e s fuel).2.2 = SKey s := by
-  intro fuel
-  induction fuel with
-  | zero => intro c e s; exact sk_notPorted _ _
-  | succ n ih =>
-    intro c e s
-    unfold elimLoopG
-    split
-    · rfl
-    split
-    · rfl
-    generalize s.schedule.popMax = P
-    obtain ⟨idx, h⟩ := P
-    dsimp only
-    split
-    · exact ih _ _ _
-    split
-    · rfl
-    have h1 := eliminateVariable_sk ({ s with schedule := h } : Solver) idx
-    generalize ({ s with schedule := h } : Solver).eliminateVariableG idx = R at h1 ⊢
-    obtain ⟨r, t2⟩ := R
-    dsimp only at h1 ⊢
-    split
-    · exact h1
-    · exact (ih _ _ _).trans ((flushUnitsWhileConnected_sk _).trans h1)
+theorem elimLoop_sk (limit : UInt64) (c : Bool) (e : Nat) (s : Solver) :
+    SKey (elimLoopG limit c e s).2.2 = SKey s := by
+  fun_induction elimLoopG limit c e s
+  · rfl
+  · rfl
+  · rename_i ih; exact ih
+  · rfl
+  · rename_i h1 h2 p idx s1 hce hlim R e hi2
+    have hR : s1.eliminateVariableG idx = R := rfl
+    have h3 := eliminateVariable_sk s1 idx
+    rw [hR] at h3; exact h3
+  · rename_i h1 h2 p idx s1 hce hlim R e hi2 t hd ih
+    have hR : s1.eliminateVariableG idx = R := rfl
+    have h3 := eliminateVariable_sk s1 idx
+    rw [hR] at h3
+    exact ih.trans ((flushUnitsWhileConnected_sk _).trans h3)
+  · rename_i h1 h2 p idx s1 hce hlim R e hi2 t hd
+    have hR : s1.eliminateVariableG idx = R := rfl
+    have h3 := eliminateVariable_sk s1 idx
+    rw [hR] at h3
+    exact (sk_notPorted _ _).trans ((flushUnitsWhileConnected_sk _).trans h3)
 
 /-- The solver after `rndPre` keeps `SKey`. -/
 def RPS (s : Solver) : Solver ⊕ (Bool × Solver) → Prop
@@ -1019,8 +1014,8 @@ theorem elimRounds_sk (limit : UInt64) (fw : Bool) (rounds : UInt32) : ∀ (roun
       dsimp only
       have h2 := scheduleVariables_sk s1
       generalize s1.scheduleVariables = s2 at h2 ⊢
-      have h3 := elimLoop_sk limit (elimFuel s2) c 0 s2
-      generalize elimLoopG limit c 0 s2 (elimFuel s2) = R at h3 ⊢
+      have h3 := elimLoop_sk limit c 0 s2
+      generalize elimLoopG limit c 0 s2 = R at h3 ⊢
       obtain ⟨c2, e2, u⟩ := R
       dsimp only at h3 ⊢
       have h4 : SKey (if !u.inconsistent then u.flushLargeConnected.denseCollect else u) = SKey s := by

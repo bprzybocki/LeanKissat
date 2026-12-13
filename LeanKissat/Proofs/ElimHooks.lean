@@ -1,6 +1,7 @@
 import LeanKissat.Proofs.ElimSpec
 import LeanKissat.Proofs.ElimGEq
 import LeanKissat.Proofs.BpftCert
+import LeanKissat.Proofs.ElimMeasure
 
 /-!
 # The hooks of elimination (B34)
@@ -436,6 +437,15 @@ theorem loopHooks : LoopHooks KD WW VE LE where
     refine ⟨Φ, S0, s0, hocc, hsub, I2.flush hc2, fun e => ?_⟩
     obtain ⟨FL, -⟩ := flushUnits_spec D
     exact (FL e).2.1
+  dec s idx h hi hce hi2 := by
+    rw [flush_eqG]
+    rw [eliminateVariable_eqG] at hi2 ⊢
+    obtain ⟨Φ2, S2, s2, -, -, -, D2⟩ := le_elim h hi hce hi2
+    obtain ⟨Φ, S0, s0, hocc, -, EL, hpr⟩ := h
+    have hc : s.inconsistent = false := Bool.eq_false_iff.mpr hi
+    have D := EL.di hc
+    have hact := canEliminate_act hce
+    exact elim_dec D (hpr hc) (EL.clean hc) (by rw [EL.opts hc]; exact hocc) (D.shd.act.core.bound _ hact) hact D2
 
 
 /-! ### The rounds -/
@@ -518,13 +528,13 @@ theorem roundHooks : RoundHooks KD CF LC AFw DF AFw WW VE LE RE where
   nstart s h := el_start h false rfl
   next limit c0 t h := by
     intro u hu
-    have eu : u = (elimLoopG limit c0 0 t (elimFuel t)).2.2 := by
-      show (elimLoop loopHooks limit c0 0 t h (elimFuel t)).2.2 = _; rw [elimLoop_eqG]
+    have eu : u = (elimLoopG limit c0 0 t).2.2 := by
+      show (elimLoop loopHooks limit c0 0 t h).2.2 = _; rw [elimLoop_eqG]
     rw [eu] at hu ⊢
     obtain ⟨Φ, S0, s0, hocc, hsub, EL, hpr⟩ := h
-    have EL2 := elimLoop_spec hocc limit (elimFuel t) c0 0 t EL
-    have EP := elimLoop_prop hocc limit (elimFuel t) c0 0 t EL hpr
-    generalize (elimLoopG limit c0 0 t (elimFuel t)).2.2 = w at EL2 EP hu ⊢
+    have EL2 := elimLoop_spec hocc limit c0 0 t EL
+    have EP := elimLoop_prop hocc limit c0 0 t EL hpr
+    generalize (elimLoopG limit c0 0 t).2.2 = w at EL2 EP hu ⊢
     cases hcw : w.inconsistent
     · obtain ⟨RI, hd⟩ := rnd_after EL2 hcw rfl rfl id (EP hcw)
       simp only [hcw, Bool.not_false, ite_true] at hu ⊢

@@ -142,9 +142,60 @@ def scheduleVariables (s : Solver) : Solver :=
     else if f &&& VarFlags.eliminate == 0 then s
     else s.updateAfterRemovingVariable idx) s
 
+/-- The measure of the elimination loop (B36), first component: the free trail slots plus the
+  variables that are not eliminated. -/
+def elimSlots (s : Solver) : Nat :=
+  s.vars.toNat - s.asg.trail.size +
+    (List.range s.vars.toNat).countP (fun v => s.flags.get! v &&& VarFlags.eliminated == 0)
+
+/-- The measure of the elimination loop (B36), second component: the live large clauses. -/
+def liveClauses (s : Solver) : Nat :=
+  (s.arena.chain 0 s.arena.sizeWards).countP (fun r => !s.arena.garbage r)
+
+/-- The measure of the elimination loop (B36), ordered lexicographically (`MLt`): every iteration
+  pops a variable from the schedule (third component), an attempt to eliminate a variable does not
+  increase the measure (`ElimLe`, proof in `Proofs/ElimMeasure.lean`). -/
+def elimMeasure (s : Solver) : Nat × Nat × Nat :=
+  (if s.inconsistent then 0 else s.elimSlots, s.liveClauses, s.schedule.sizeHeap)
+
+/-- The non-strict lexicographic order of `elimMeasure`. -/
+def ElimLe (a b : Nat × Nat × Nat) : Prop :=
+  a.1 < b.1 ∨ (a.1 = b.1 ∧ (a.2.1 < b.2.1 ∨ (a.2.1 = b.2.1 ∧ a.2.2 ≤ b.2.2)))
+
+/-- The strict lexicographic order of `elimMeasure` (the order of `termination_by`). -/
+abbrev MLt (a b : Nat × Nat × Nat) : Prop := Prod.Lex (· < ·) (Prod.Lex (· < ·) (· < ·)) a b
+
+/-- Popping from the non-empty schedule decreases the measure. -/
+theorem elimMeasure_pop {s : Solver} (h1 : ¬ (s.inconsistent || s.schedule.isEmpty) = true) :
+    MLt (elimMeasure { s with schedule := s.schedule.popMax.2 }) (elimMeasure s) := by
+  have hne : 0 < s.schedule.stack.size := by
+    have : s.schedule.isEmpty = false := by cases e : s.schedule.isEmpty <;> simp_all
+    unfold Heap.isEmpty at this; simp at this; omega
+  have e := Heap.size_popMax s.schedule hne
+  unfold elimMeasure
+  apply Prod.Lex.right
+  apply Prod.Lex.right
+  show s.schedule.popMax.2.stack.size < s.schedule.stack.size
+  omega
+
+theorem mle_lex {a b c : Nat × Nat × Nat} (h1 : ElimLe a b) (h2 : MLt b c) (h3 : b.1 = c.1 ∧ b.2.1 = c.2.1) :
+    MLt a c := by
+  obtain ⟨a1, a2, a3⟩ := a; obtain ⟨b1, b2, b3⟩ := b; obtain ⟨c1, c2, c3⟩ := c
+  simp only at h3; obtain ⟨rfl, rfl⟩ := h3
+  unfold ElimLe at h1; simp only at h1
+  rcases h2 with _ | ⟨_, h2⟩
+  · omega
+  rcases h2 with _ | ⟨_, h2⟩
+  · omega
+  rcases h1 with h1 | ⟨rfl, h1 | ⟨rfl, h1⟩⟩
+  · exact Prod.Lex.left _ _ h1
+  · exact Prod.Lex.right _ (Prod.Lex.left _ _ h1)
+  · exact Prod.Lex.right _ (Prod.Lex.right _ (by omega))
+
 /-- The erased certificates of the elimination loop (B34): the loop invariant `Lp` gives `V` for
-  the eliminated variable and the certificate of dense propagation at the flush after it, and is
-  kept by the steps. -/
+  the eliminated variable and the certificate of dense propagation at the flush after it, is kept
+  by the steps, and an attempt to eliminate a variable does not increase `elimMeasure` (`dec`,
+  B36). -/
 structure LoopHooks (K : Solver → Nat → Prop) (W : Solver → Lit → Prop) (V : Solver → UInt32 → Prop)
     (Lp : Solver → Prop) : Prop where
   var : VarHooks K W V
@@ -156,48 +207,48 @@ structure LoopHooks (K : Solver → Nat → Prop) (W : Solver → Lit → Prop) 
   next : ∀ (s : Solver) (idx : UInt32) (h : Lp s) (hi : ¬ s.inconsistent = true) (hc : s.canEliminateVariable idx = true)
     (hi2 : ¬ (s.eliminateVariable var idx (v s idx h hi hc)).2.inconsistent = true),
     Lp ((s.eliminateVariable var idx (v s idx h hi hc)).2.flushUnitsWhileConnected var.dense (flush s idx h hi hc hi2))
+  dec : ∀ (s : Solver) (idx : UInt32) (h : Lp s) (hi : ¬ s.inconsistent = true) (hc : s.canEliminateVariable idx = true)
+    (hi2 : ¬ (s.eliminateVariable var idx (v s idx h hi hc)).2.inconsistent = true),
+    ElimLe (elimMeasure ((s.eliminateVariable var idx (v s idx h hi hc)).2.flushUnitsWhileConnected var.dense
+      (flush s idx h hi hc hi2))) (elimMeasure s)
 
 theorem bool_of_not_not {b : Bool} (h : ¬ (!b) = true) : b = true := by cases b <;> simp_all
 
 theorem not_left_of_or {a b : Bool} (h : ¬ (a || b) = true) : ¬ a = true := fun e => h (by rw [e]; rfl)
 
 /-- The body of the elimination loop of a round of `eliminate_variables` (eliminate.c), with the
-  rest of the loop `loop` (inlined into `elimLoop`). -/
+  rest of the loop `loop` (inlined into `elimLoop`), called on states of smaller measure. -/
 @[inline] def elimLoopStep {K : Solver → Nat → Prop} {W : Solver → Lit → Prop} {V : Solver → UInt32 → Prop}
     {Lp : Solver → Prop} (hk : LoopHooks K W V Lp) (limit : UInt64) (complete : Bool) (eliminated : Nat)
-    (s : Solver) (hs : Lp s) (loop : Bool → Nat → (t : Solver) → Lp t → Bool × Nat × Solver) : Bool × Nat × Solver :=
+    (s : Solver) (hs : Lp s)
+    (loop : Bool → Nat → (t : Solver) → Lp t → MLt (elimMeasure t) (elimMeasure s) → Bool × Nat × Solver) :
+    Bool × Nat × Solver :=
   if h1 : s.inconsistent || s.schedule.isEmpty then (complete, eliminated, s)
   else if s.terminationFlagged then (false, eliminated, s) else
-  let (idx, h) := s.schedule.popMax
-  let s := { s with schedule := h }
-  have hs : Lp s := hk.sched _ h hs
-  have hi : ¬ s.inconsistent = true := not_left_of_or h1
-  if hce : !s.canEliminateVariable idx then loop complete eliminated s hs
-  else if s.stats.eliminate_resolutions > limit then (false, eliminated, s) else
-  have hce : s.canEliminateVariable idx = true := bool_of_not_not hce
-  let R := s.eliminateVariable hk.var idx (hk.v s idx hs hi hce)
+  let p := s.schedule.popMax
+  let idx := p.1
+  let s1 := { s with schedule := p.2 }
+  have hs1 : Lp s1 := hk.sched _ p.2 hs
+  have hi : ¬ s1.inconsistent = true := not_left_of_or h1
+  have hlt : MLt (elimMeasure s1) (elimMeasure s) := elimMeasure_pop h1
+  if hce : !s1.canEliminateVariable idx then loop complete eliminated s1 hs1 hlt
+  else if s1.stats.eliminate_resolutions > limit then (false, eliminated, s1) else
+  have hce : s1.canEliminateVariable idx = true := bool_of_not_not hce
+  let R := s1.eliminateVariable hk.var idx (hk.v s1 idx hs1 hi hce)
   let s' := R.2
   let eliminated := if R.1 then eliminated + 1 else eliminated
   if hi2 : s'.inconsistent then (complete, eliminated, s') else
-  loop complete eliminated (s'.flushUnitsWhileConnected hk.var.dense (hk.flush s idx hs hi hce hi2))
-    (hk.next s idx hs hi hce hi2)
+  loop complete eliminated (s'.flushUnitsWhileConnected hk.var.dense (hk.flush s1 idx hs1 hi hce hi2))
+    (hk.next s1 idx hs1 hi hce hi2) (mle_lex (hk.dec s1 idx hs1 hi hce hi2) hlt ⟨rfl, rfl⟩)
 
 /-- The elimination loop of a round of `eliminate_variables` (eliminate.c): whether the round is
-  still complete and the number of eliminated variables.
-  -- FUEL: every iteration pops a variable from the schedule, and a variable is only pushed again
-  after a clause with it was removed (at most once per clause literal), so the size of the
-  arena, the watches and the number of variables bound the number of iterations. -/
+  still complete and the number of eliminated variables. It terminates on `elimMeasure` (B36). -/
 def elimLoop {K : Solver → Nat → Prop} {W : Solver → Lit → Prop} {V : Solver → UInt32 → Prop} {Lp : Solver → Prop}
     (hk : LoopHooks K W V Lp) (limit : UInt64) (complete : Bool) (eliminated : Nat) (s : Solver) (hs : Lp s) :
-    Nat → Bool × Nat × Solver
-  | 0 => (complete, eliminated, { s with notPorted := true })
-  | fuel + 1 => elimLoopStep hk limit complete eliminated s hs (fun c e t ht => elimLoop hk limit c e t ht fuel)
-
-/-- The fuel of `elimLoop`: an upper bound on the number of pushes on the schedule. -/
-def elimFuel (s : Solver) : Nat :=
-  let occs := s.watches.foldl (fun n ws => n + ws.size) 0
-  4 * (s.arena.words.size + occs + s.vars.toNat + 1) * (s.options.eliminateclslim + 2) *
-    (s.options.eliminateocclim + s.bounds.eliminateAdditionalClauses.toNat + 2)
+    Bool × Nat × Solver :=
+  elimLoopStep hk limit complete eliminated s hs (fun c e t ht _ => elimLoop hk limit c e t ht)
+termination_by elimMeasure s
+decreasing_by assumption
 
 /-- The erased certificates of the rounds of `eliminate_variables` (B34): the round invariant `R`
   gives `F` for forward subsumption, the certificate of dense propagation at the flush after it,
@@ -218,7 +269,7 @@ structure RoundHooks (K : Solver → Nat → Prop) (C : Solver → Ref → Prop)
     ¬ u.inconsistent = true → Lp u.scheduleVariables
   nstart : ∀ (s : Solver), R s → Lp s.connectIrredundantLargeClauses.scheduleVariables
   next : ∀ (limit : UInt64) (c0 : Bool) (t : Solver) (h : Lp t),
-    let u := (elimLoop loop limit c0 0 t h (elimFuel t)).2.2
+    let u := (elimLoop loop limit c0 0 t h).2.2
     ¬ (if !u.inconsistent then u.flushLargeConnected.denseCollect else u).inconsistent = true →
     R { (if !u.inconsistent then u.flushLargeConnected.denseCollect else u) with
       schedule := (if !u.inconsistent then u.flushLargeConnected.denseCollect else u).schedule.release }
@@ -255,7 +306,7 @@ def elimRounds {K : Solver → Nat → Prop} {C : Solver → Ref → Prop} {L : 
   | .inl s => s
   | .inr ⟨(complete, s), hl⟩ =>
     let s := s.scheduleVariables
-    let q := elimLoop hk.loop limit complete 0 s hl (elimFuel s)
+    let q := elimLoop hk.loop limit complete 0 s hl
     let eliminated := q.2.1
     let s := q.2.2
     let complete := if eliminated != 0 then false else q.1

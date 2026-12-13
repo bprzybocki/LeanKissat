@@ -69,46 +69,48 @@ theorem canEliminate_act {t : Solver} {idx : UInt32} (h : t.canEliminateVariable
   simp only [Bool.and_eq_true] at h
   exact h.1
 
-theorem elimLoop_spec {S0 s0 : Solver} (hocc : s0.options.eliminateocclim < 2 ^ 31) (limit : UInt64) :
-    ∀ fuel complete eliminated t, ELInv Φ S0 s0 t → ELInv Φ S0 s0 (elimLoopG limit complete eliminated t fuel).2.2 := by
-  intro fuel
-  induction fuel with
-  | zero => intro complete eliminated t h; exact h.notPorted
-  | succ fuel ih =>
-    intro complete eliminated t h
-    unfold elimLoopG
-    split
-    · exact h
-    split
-    · exact h
-    rename_i h1 _
-    have hc : t.inconsistent = false := by simp at h1; cases e : t.inconsistent <;> simp_all
-    dsimp only
-    generalize t.schedule.popMax = ph
-    obtain ⟨idx, hp⟩ := ph
-    dsimp only
-    have h2 := h.schedule hp
-    split
-    · exact ih _ _ _ h2
-    split
-    · exact h2
-    rename_i hce _
-    have hce' : ({ t with schedule := hp } : Solver).canEliminateVariable idx = true := by simpa using hce
-    have D2 := h2.di hc
-    have hact := canEliminate_act hce'
-    have hidx : idx.toNat < ({ t with schedule := hp } : Solver).vars.toNat := D2.shd.act.core.bound _ hact
-    have E := eliminateVariable_spec (S0 := S0) D2 (h2.cov hc) (h2.clean hc)
-      (by rw [h2.opts hc]; exact hocc) hidx hact
-    generalize ({ t with schedule := hp } : Solver).eliminateVariableG idx = re at E
-    obtain ⟨r, t2⟩ := re
-    dsimp only at E ⊢
-    have I2 : ELInv Φ S0 s0 t2 := by
-      refine ⟨E.unsat, E.di, E.cov, E.clean, fun e => (E.vars e).trans (h2.vars hc),
-        fun e => (E.opts e).trans (h2.opts hc), fun e o => E.oor e (h2.oor hc o)⟩
-    split
-    · exact I2
-    · rename_i hc2
-      exact ih _ _ _ (I2.flush (by simpa using hc2))
+/-- A consistent `eliminate_variable` keeps the invariant. -/
+theorem ELInv.elim {S0 s0 t : Solver} (hocc : s0.options.eliminateocclim < 2 ^ 31) (h : ELInv Φ S0 s0 t)
+    (hc : t.inconsistent = false) {idx : UInt32} (hce : t.canEliminateVariable idx = true) :
+    ELInv Φ S0 s0 (t.eliminateVariableG idx).2 := by
+  have D2 := h.di hc
+  have hact := canEliminate_act hce
+  have hidx : idx.toNat < t.vars.toNat := D2.shd.act.core.bound _ hact
+  have E := eliminateVariable_spec (S0 := S0) D2 (h.cov hc) (h.clean hc) (by rw [h.opts hc]; exact hocc) hidx hact
+  exact ⟨E.unsat, E.di, E.cov, E.clean, fun e => (E.vars e).trans (h.vars hc),
+    fun e => (E.opts e).trans (h.opts hc), fun e o => E.oor e (h.oor hc o)⟩
+
+theorem elimLoop_spec {S0 s0 : Solver} (hocc : s0.options.eliminateocclim < 2 ^ 31) (limit : UInt64)
+    (complete : Bool) (eliminated : Nat) (t : Solver) (h : ELInv Φ S0 s0 t) :
+    ELInv Φ S0 s0 (elimLoopG limit complete eliminated t).2.2 := by
+  fun_induction elimLoopG limit complete eliminated t
+  · exact h
+  · exact h
+  · rename_i h1 h2 p idx s1 hce ih; exact ih (h.schedule _)
+  · exact h.schedule _
+  · rename_i h1 h2 p idx s1 hce hlim R e hi2
+    have hR : s1.eliminateVariableG idx = R := rfl
+    have hs1 : ELInv Φ S0 s0 s1 := h.schedule _
+    have hc1 : s1.inconsistent = false := Bool.eq_false_iff.mpr (not_left_of_or h1)
+    have hce1 : s1.canEliminateVariable idx = true := bool_of_not_not hce
+    have I2 : ELInv Φ S0 s0 (s1.eliminateVariableG idx).2 := hs1.elim hocc hc1 hce1
+    rw [hR] at I2; exact I2
+  · rename_i h1 h2 p idx s1 hce hlim R e hi2 t hd ih
+    have hR : s1.eliminateVariableG idx = R := rfl
+    have hs1 : ELInv Φ S0 s0 s1 := h.schedule _
+    have hc1 : s1.inconsistent = false := Bool.eq_false_iff.mpr (not_left_of_or h1)
+    have hce1 : s1.canEliminateVariable idx = true := bool_of_not_not hce
+    have I2 : ELInv Φ S0 s0 (s1.eliminateVariableG idx).2 := hs1.elim hocc hc1 hce1
+    rw [hR] at I2
+    exact ih (I2.flush (Bool.eq_false_iff.mpr hi2))
+  · rename_i h1 h2 p idx s1 hce hlim R e hi2 t hd
+    have hR : s1.eliminateVariableG idx = R := rfl
+    have hs1 : ELInv Φ S0 s0 s1 := h.schedule _
+    have hc1 : s1.inconsistent = false := Bool.eq_false_iff.mpr (not_left_of_or h1)
+    have hce1 : s1.canEliminateVariable idx = true := bool_of_not_not hce
+    have I2 : ELInv Φ S0 s0 (s1.eliminateVariableG idx).2 := hs1.elim hocc hc1 hce1
+    rw [hR] at I2
+    exact (I2.flush (Bool.eq_false_iff.mpr hi2)).notPorted
 
 
 /-- The options are clamped: the occurrence limit fits into an `int`. -/

@@ -440,7 +440,8 @@ theorem ilP_spec {Φ : (Nat → Bool) → Prop} {p : Solver} (hs : SInv Φ p) {c
     (ilP p cand remove).arena.garbage cand = p.arena.garbage cand ∧
     (ilP p cand remove).arena.redundant cand = p.arena.redundant cand ∧
     (ilP p cand remove).arena.litsL cand = ifl p cand remove 0 (p.arena.size cand).toNat ∧
-    (ilP p cand remove).arena.searched cand = 2 := by
+    (ilP p cand remove).arena.searched cand = 2 ∧
+    (ilP p cand remove).arena.reason cand = p.arena.reason cand := by
   have hW := hs.ws
   have hl := hs.layout
   have hR : cand ∈ p.arena.chain 0 p.arena.sizeWards := hc.1
@@ -491,10 +492,10 @@ theorem ilP_spec {Φ : (Nat → Bool) → Prop} {p : Solver} (hs : SInv Φ p) {c
       exact r4 k hk
     · rename_i hk
       unfold Arena.lit; exact hout _ (fun k' hk' e => by have := litPos_inj e; omega)
-  obtain ⟨T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12⟩ := vlTail_spec hs hc
+  obtain ⟨T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13⟩ := vlTail_spec hs hc
     (!p.arena.redundant cand) _ hmlt r5 (by rw [r6, e1f]) (by rw [r7, e1f]) d3 w3 l3
     (P := ilP p cand remove) (by unfold ilP; rw [e1a])
-  refine ⟨hm, hmlt, T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, ?_, T12⟩
+  refine ⟨hm, hmlt, T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, ?_, T12, T13⟩
   rw [T11]
   apply List.ext_getElem (by simp [hm])
   intro k h1 h2
@@ -572,7 +573,7 @@ theorem instLarge_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {cand : Ref}
   have hliveP : p.LiveRef cand := (hD.live cand).mpr hI.live
   obtain ⟨Q1, Q2⟩ := inst_lits hI hsz hlit hll hVp hD hpl hfd hfdn hrF
   have hrem : lit ∈ p.clauseL cand := (hD.perm cand hI.live).mem_iff.mpr (hI.sub lit hlit)
-  obtain ⟨L0, _, L2, L3, L4, L5, L6, L7, L8, L9, L10, L11, L12, L13, L14⟩ := ilP_spec hs hliveP hrem
+  obtain ⟨L0, _, L2, L3, L4, L5, L6, L7, L8, L9, L10, L11, L12, L13, L14, L15⟩ := ilP_spec hs hliveP hrem
   rw [largeStrengthen_eq]
   have hPl : (ilP p cand lit).level = p.level := by rw [L2]
   rw [hPl, L2, backtrack_comm]
@@ -619,7 +620,7 @@ theorem instLarge_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {cand : Ref}
   obtain ⟨R1, R2, R3, R4⟩ := VB.rewatch hVb hlive hnb (S := (ilP p cand lit).stats)
     (N := ifl p cand lit 0 (p.arena.size cand).toNat) L8 (by rw [L9, hB.arena])
     (fun y hy hne => by rw [hB.arena]; rw [hbrefs] at hy; exact L10 y hy hne) (by rw [L11, hB.arena])
-    (by rw [L12, hB.arena]) L13 (by rw [← L0]; omega) L14 hnd
+    (by rw [L12, hB.arena]) (by rw [L15, hB.arena]) L13 (by rw [← L0]; omega) L14 hnd
     (fun y hy => by rw [hbcl]; exact ((hmemK y).mp hy).1)
     (fun y hy hf => ((hmemK y).mp hy).2.2
       ⟨false_of_not_true hc (hB.trueTo _ (not_true_of_false hVb.inv.core hf.1)), by rw [← eLb]; exact hf.2⟩)

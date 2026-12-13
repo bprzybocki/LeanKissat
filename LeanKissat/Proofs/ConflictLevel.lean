@@ -790,7 +790,7 @@ theorem oneLiteralOnConflictLevel_spec {Φ : (Nat → Bool) → Prop} {s : Solve
       hum.trans hmk4, fun hl => hl.congr (hul.trans hll4) (by unfold refsL at *; rw [hua]; exact hrf4),
       fun r hr => by unfold refsL at *; rw [hua]; rw [hrf4]; exact hr, fun _ ha => hau (hact4 ha),
       fun hx => (hx4 hx).of_new (anaSide_li hana) (LiveSub.of_arena hua) (fun x hx => by unfold refsL at *; rw [hua]; exact hx)
-        (fun d hd => Or.inl ((hdb d).mp hd)),
+        (fun d hd => Or.inl ((hdb d).mp hd)) (rsn_of_arena hua),
       hus.trans (hst4.trans (d1.hq.2.2.1.trans (hstT2.trans hstT)))⟩,
       ?_, ?_, ?_⟩
     · by_cases hE : ExcC s t2 c cl d

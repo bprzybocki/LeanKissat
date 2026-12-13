@@ -93,24 +93,18 @@ theorem stripC_stats {a b : Solver} (h : stripC b = stripC a) (x y : Counters) :
   have : stripC { b with stats := x } = stripC b := rfl
   rw [this, h]; rfl
 
-theorem reasonMoves_congr {a b : Solver} (h : stripC b = stripC a) (f : Lit) (o : Ref) :
-    b.reasonMoves f o = a.reasonMoves f o := by
-  unfold reasonMoves isBinaryReason reasonIdx abit abits; rw [stripC_asg h, stripC_vars h]
-
 /-- The statistics prefix of `sweepBinary`. -/
 def sbPre (s : Solver) (dst : Ref) : Solver :=
   let s := INC! s clauses_binary
   if s.arena.redundant dst then DEC! s clauses_redundant else DEC! s clauses_irredundant
 
 /-- The rest of `sweepBinary`. -/
-def sbTail (u : Solver) (dst src : Ref) (L : SweepLits) : Solver :=
+def sbTail (u : Solver) (dst _src : Ref) (L : SweepLits) : Solver :=
   let u := u.watchBinary L.mfirst L.msecond
   if u.arena.reason dst then
-    if u.reasonMoves L.forced src && L.other != INVALID_LIT then
-      let fidx := IDX L.forced
-      let u := u.setABit fidx ABits.binary true
-      { u with asg := { u.asg with aReason := u.asg.aReason.set! fidx.toNat L.other } }
-    else { u with notPorted := true }
+    let fidx := IDX L.forced
+    let u := u.setABit fidx ABits.binary true
+    { u with asg := { u.asg with aReason := u.asg.aReason.set! fidx.toNat L.other } }
   else u
 
 theorem sweepBinary_split (s : Solver) (dst src : Ref) (L : SweepLits) :
@@ -147,42 +141,35 @@ theorem sbTail_couple {m : Lit → Lit} {mv : Lit → Prop} {ua ub : Solver} {ds
   have hW2 := hW.watchBinary hM hv1 hv2
   have hs2 : stripC (ub.watchBinary (m La.mfirst) (m La.msecond)) = stripC (ua.watchBinary La.mfirst La.msecond) := by
     rw [stripC_watchBinary, stripC_watchBinary]; exact h
-  have hrm := reasonMoves_congr hs2 La.forced src
   have ea : (ua.watchBinary La.mfirst La.msecond).arena = ua.arena := (watchBinary_fields _ _ _).1
   have eb : (ub.watchBinary (m La.mfirst) (m La.msecond)).arena = ub.arena := (watchBinary_fields _ _ _).1
   have hr2 : (ub.watchBinary (m La.mfirst) (m La.msecond)).arena.reason dst =
       (ua.watchBinary La.mfirst La.msecond).arena.reason dst := by rw [ea, eb]; exact hrea
   unfold sbTail
   rw [hm1, hm2, hf, ho]
-  generalize ua.watchBinary La.mfirst La.msecond = va at hW2 hs2 hrm hr2 ea
-  generalize ub.watchBinary (m La.mfirst) (m La.msecond) = vb at hW2 hs2 hrm hr2 eb
+  generalize ua.watchBinary La.mfirst La.msecond = va at hW2 hs2 hr2 ea
+  generalize ub.watchBinary (m La.mfirst) (m La.msecond) = vb at hW2 hs2 hr2 eb
   have hasg : vb.asg = va.asg := stripC_asg hs2
   by_cases hr : va.arena.reason dst = true
-  · rw [ite_eq_left hr, ite_eq_left (hr2.trans hr), hrm]
-    by_cases hg : (va.reasonMoves La.forced src && La.other != INVALID_LIT) = true
-    · rw [ite_eq_left hg, ite_eq_left hg]
-      refine ⟨?_, eb, ea, hW2.congr rfl rfl⟩
-      have e : ∀ x : Solver, stripC { x.setABit (IDX La.forced) ABits.binary true with
-          asg := { (x.setABit (IDX La.forced) ABits.binary true).asg with
-            aReason := (x.setABit (IDX La.forced) ABits.binary true).asg.aReason.set! (IDX La.forced).toNat La.other } } =
-          { stripC x with asg := { (x.setABit (IDX La.forced) ABits.binary true).asg with
-            aReason := (x.setABit (IDX La.forced) ABits.binary true).asg.aReason.set! (IDX La.forced).toNat La.other } } :=
-        fun _ => rfl
-      rw [e, e, hs2]
-      have : vb.setABit (IDX La.forced) ABits.binary true = { vb with asg := (va.setABit (IDX La.forced) ABits.binary true).asg } := by
-        unfold setABit abits; rw [hasg]
-      rw [this]
-    · rw [ite_eq_right hg, ite_eq_right hg]
-      refine ⟨?_, eb, ea, hW2.congr rfl rfl⟩
-      show { stripC vb with notPorted := true } = { stripC va with notPorted := true }
-      rw [hs2]
+  · rw [ite_eq_left hr, ite_eq_left (hr2.trans hr)]
+    refine ⟨?_, eb, ea, hW2.congr rfl rfl⟩
+    have e : ∀ x : Solver, stripC { x.setABit (IDX La.forced) ABits.binary true with
+        asg := { (x.setABit (IDX La.forced) ABits.binary true).asg with
+          aReason := (x.setABit (IDX La.forced) ABits.binary true).asg.aReason.set! (IDX La.forced).toNat La.other } } =
+        { stripC x with asg := { (x.setABit (IDX La.forced) ABits.binary true).asg with
+          aReason := (x.setABit (IDX La.forced) ABits.binary true).asg.aReason.set! (IDX La.forced).toNat La.other } } :=
+      fun _ => rfl
+    rw [e, e, hs2]
+    have : vb.setABit (IDX La.forced) ABits.binary true = { vb with asg := (va.setABit (IDX La.forced) ABits.binary true).asg } := by
+      unfold setABit abits; rw [hasg]
+    rw [this]
   · rw [ite_eq_right hr, ite_eq_right (by rw [hr2]; exact hr)]
     exact ⟨hs2, eb, ea, hW2⟩
 
 
 /-- The reason update of `sweepLarge`. -/
-def slReason (u : Solver) (dst src : Ref) (f : Lit) : Solver :=
-  if u.arena.reason dst then u.updateLargeReasonFrom f src dst else u
+def slReason (u : Solver) (dst _src : Ref) (f : Lit) : Solver :=
+  if u.arena.reason dst then u.updateLargeReason f dst else u
 
 /-- The end of `sweepLarge`. -/
 def slEnd (u : Solver) (dst : Ref) (st : SweepState) : Solver × SweepState :=
@@ -203,9 +190,6 @@ theorem stripC_notPorted {a b : Solver} (h : stripC b = stripC a) (v : Bool) :
     stripC { b with notPorted := v } = stripC { a with notPorted := v } := by
   show { stripC b with notPorted := v } = { stripC a with notPorted := v }; rw [h]
 
-theorem reasonMoves_arena (x : Solver) (A : Arena) (f : Lit) (o : Ref) :
-    ({ x with arena := A } : Solver).reasonMoves f o = x.reasonMoves f o := rfl
-
 /-- The reason update of `sweepLarge` on related states. -/
 theorem slReason_couple {ua ub : Solver} {dst src : Ref} {f : Lit} (h : stripC ub = stripC ua)
     (hr : ub.arena.reason dst = ua.arena.reason dst) :
@@ -213,29 +197,22 @@ theorem slReason_couple {ua ub : Solver} {dst src : Ref} {f : Lit} (h : stripC u
     (slReason ub dst src f).watches = ub.watches ∧ (slReason ua dst src f).watches = ua.watches ∧
     ∃ c : Bool, (slReason ua dst src f).arena = (if c then ua.arena.setReason dst false else ua.arena) ∧
       (slReason ub dst src f).arena = (if c then ub.arena.setReason dst false else ub.arena) := by
-  have hrm := reasonMoves_congr h f src
   have hasg := stripC_asg h
   unfold slReason
   by_cases e1 : ua.arena.reason dst = true
   · rw [ite_eq_left e1, ite_eq_left (hr.trans e1)]
-    unfold updateLargeReasonFrom
-    rw [hrm]
-    by_cases e2 : ua.reasonMoves f src = true
-    · rw [ite_eq_left e2, ite_eq_left e2]
-      unfold updateLargeReason
-      have hri : ub.reasonIdx (IDX f) = ua.reasonIdx (IDX f) := by unfold reasonIdx; rw [hasg]
-      dsimp only
-      rw [hri]
-      by_cases e3 : (ua.reasonIdx (IDX f) != dst) = true
-      · rw [ite_eq_left e3, ite_eq_left e3]
-        refine ⟨?_, rfl, rfl, true, rfl, rfl⟩
-        show { stripC ub with asg := { ub.asg with aReason := ub.asg.aReason.set! (IDX f).toNat dst } } =
-          { stripC ua with asg := { ua.asg with aReason := ua.asg.aReason.set! (IDX f).toNat dst } }
-        rw [h, hasg]
-      · rw [ite_eq_right e3, ite_eq_right e3]
-        exact ⟨h, rfl, rfl, true, rfl, rfl⟩
-    · rw [ite_eq_right e2, ite_eq_right e2]
-      exact ⟨stripC_notPorted h true, rfl, rfl, false, rfl, rfl⟩
+    unfold updateLargeReason
+    have hri : ub.reasonIdx (IDX f) = ua.reasonIdx (IDX f) := by unfold reasonIdx; rw [hasg]
+    dsimp only
+    rw [hri]
+    by_cases e3 : (ua.reasonIdx (IDX f) != dst) = true
+    · rw [ite_eq_left e3, ite_eq_left e3]
+      refine ⟨?_, rfl, rfl, true, rfl, rfl⟩
+      show { stripC ub with asg := { ub.asg with aReason := ub.asg.aReason.set! (IDX f).toNat dst } } =
+        { stripC ua with asg := { ua.asg with aReason := ua.asg.aReason.set! (IDX f).toNat dst } }
+      rw [h, hasg]
+    · rw [ite_eq_right e3, ite_eq_right e3]
+      exact ⟨h, rfl, rfl, true, rfl, rfl⟩
   · rw [ite_eq_right e1, ite_eq_right (by rw [hr]; exact e1)]
     exact ⟨h, rfl, rfl, false, rfl, rfl⟩
 

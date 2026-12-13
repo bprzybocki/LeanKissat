@@ -220,6 +220,7 @@ structure LgRel (s t : Solver) (R : Ref) (uip w l1 : Lit) (F : List Lit) : Prop 
   refs : t.refsL = s.refsL
   garb : ∀ x ∈ s.refsL, t.arena.garbage x = s.arena.garbage x
   red : ∀ x ∈ s.refsL, t.arena.redundant x = s.arena.redundant x
+  rsn : ∀ x ∈ s.refsL, t.arena.reason x = s.arena.reason x
   cl : ∀ x ∈ s.refsL, x ≠ R → t.clauseL x = s.clauseL x
   sz : ∀ x ∈ s.refsL, x ≠ R → t.arena.size x = s.arena.size x ∧ t.arena.searched x = s.arena.searched x
   permR : (t.clauseL R).Perm (w :: F)
@@ -259,9 +260,9 @@ theorem large_rel {s : Solver} (hW : s.WatchStruct) (hl : s.arena.Layout) {R : R
     have := hW.varsBound; simp [INVALID_LIT] at hv; omega
   obtain ⟨k1, k2, k3, k4, k5⟩ := large_lits g2 hn (by omega) hw01 hw
   rw [← hF] at k1 k2 k3 k4
-  obtain ⟨⟨a1, a2, a3, a4⟩, a5, a6, a7, a8, a9, a10, a11, a12⟩ :=
+  obtain ⟨⟨a1, a2, a3, a4⟩, a5, a6, a7, a8, a9, a10, a11, a12, a13⟩ :=
     large_arena (s := s) (uip := uip) hl hR.1 hn (by omega) hw01 hvalid hF hF2 hw
-  rw [ht] at a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12
+  rw [ht] at a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13
   have hRb : R.toNat < 2 ^ 31 := by
     have := hl.mem_bounds hR.1; have := hl.bound; have := wardsOfClause_pos (s.arena.ext R); omega
   -- the new second literal
@@ -293,8 +294,8 @@ theorem large_rel {s : Solver} (hW : s.WatchStruct) (hl : s.arena.Layout) {R : R
   rw [ht] at hact
   have hfx := large_fxS s R uip
   rw [ht] at hfx
-  refine ⟨⟨hlf, hact, hfx, a1, ?_, fun x hx => ?_, fun x hx => ?_, fun x hx hne => ?_, fun x hx hne => ?_,
-    a11, a10, rfl, a5, a6, a12, w1, w2, w3⟩, k1, k2, k3, k4, hl1F⟩
+  refine ⟨⟨hlf, hact, hfx, a1, ?_, fun x hx => ?_, fun x hx => ?_, fun x hx => ?_, fun x hx hne => ?_,
+    fun x hx hne => ?_, a11, a10, rfl, a5, a6, a12, w1, w2, w3⟩, k1, k2, k3, k4, hl1F⟩
   · unfold refsL; rw [a3]
   · by_cases e : x = R
     · subst e; exact a7
@@ -302,6 +303,9 @@ theorem large_rel {s : Solver} (hW : s.WatchStruct) (hl : s.arena.Layout) {R : R
   · by_cases e : x = R
     · subst e; exact a8
     · obtain ⟨b0, _⟩ := a4 x hx e; unfold redundant flag; rw [b0]
+  · by_cases e : x = R
+    · subst e; exact a13
+    · obtain ⟨b0, _⟩ := a4 x hx e; unfold Arena.reason Arena.flag; rw [b0]
   · obtain ⟨_, _, b2, _⟩ := a4 x hx hne; exact b2
   · obtain ⟨_, b1, _, b3, _⟩ := a4 x hx hne; exact ⟨b1, b3⟩
 
@@ -953,7 +957,7 @@ theorem large_next {Φ : (Nat → Bool) → Prop} {s : Solver} {L P p : Nat} {ui
     · exact ⟨_, (inDB_iff _ _).mpr (Or.inl ⟨R, hlive, rfl⟩), (hDsub x hx).1⟩
     · exact ⟨c, hc', hx⟩
   · refine hx.of_new (lfTuple_li H.lf) (fun r hr => ⟨(hlive' r).mp hr, H.red _ ((hlive' r).mp hr).1⟩)
-      (fun x hx => by rw [H.refs]; exact hx) (fun d hd => ?_)
+      (fun x hx => by rw [H.refs]; exact hx) (fun d hd => ?_) (fun r hr => H.rsn _ ((hlive' r).mp hr).1)
     · rcases hInDB d hd with rfl | hd'
       · exact Or.inr ((hx.taut R hlive).sub (fun y hy => (hDsub y hy).1))
       · exact Or.inl hd'

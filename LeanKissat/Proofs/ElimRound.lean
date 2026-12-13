@@ -288,14 +288,14 @@ theorem DI.limits {S : Solver → Prop} {P : Nat} {conn : Bool} {t : Solver} (h 
   have hf : SFr ({ dsh t with limits := L } : Solver) (dsh t) := by sf_rfl
   refine ⟨hf.searchInv h.shd, h.lay, h.level, h.incons, h.dense, h.p0, h.pconn, h.occ, h.hiw, h.live, h.db, h.act,
     h.ract, h.conn, h.good, h.red, h.cov.trans (TRel.of_tau (fun _ hτ => ⟨hτ.neg, fun d hd => hτ.irr d hd,
-      fun y hy => hτ.roots y hy⟩) rfl rfl rfl), h.li, h.fr, h.taut, h.btaut⟩
+      fun y hy => hτ.roots y hy⟩) rfl rfl rfl), h.li, h.fr, h.taut, h.btaut, h.rclr⟩
 
 theorem DI.bounds {S : Solver → Prop} {P : Nat} {conn : Bool} {t : Solver} (h : DI Φ S P conn t) (B : Bounds) :
     DI Φ S P conn { t with bounds := B } := by
   have hf : SFr ({ dsh t with bounds := B } : Solver) (dsh t) := by sf_rfl
   refine ⟨hf.searchInv h.shd, h.lay, h.level, h.incons, h.dense, h.p0, h.pconn, h.occ, h.hiw, h.live, h.db, h.act,
     h.ract, h.conn, h.good, h.red, h.cov.trans (TRel.of_tau (fun _ hτ => ⟨hτ.neg, fun d hd => hτ.irr d hd,
-      fun y hy => hτ.roots y hy⟩) rfl rfl rfl), h.li, h.fr, h.taut, h.btaut⟩
+      fun y hy => hτ.roots y hy⟩) rfl rfl rfl), h.li, h.fr, h.taut, h.btaut, h.rclr⟩
 
 /-- A state differing from `t` in fields outside the invariant of dense mode (keeping the dense
   invariant, the watches, the coverage and the frame). -/

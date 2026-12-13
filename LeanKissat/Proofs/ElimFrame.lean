@@ -24,7 +24,7 @@ theorem DI.marks {S : Solver → Prop} {P : Nat} {conn : Bool} {t : Solver} (h :
     rw [zm_eq hm]; rfl
   refine ⟨by rw [hd]; exact h.shd, h.lay, h.level, h.incons, h.dense, h.p0, h.pconn, h.occ, h.hiw, h.live, h.db,
     h.act, h.ract, h.conn, h.good, h.red, h.cov.trans (TRel.of_tau (fun _ hτ => ⟨hτ.neg, fun d hd => hτ.irr d hd,
-      fun y hy => hτ.roots y hy⟩) rfl rfl rfl), h.li, h.fr, h.taut, h.btaut⟩
+      fun y hy => hτ.roots y hy⟩) rfl rfl rfl), h.li, h.fr, h.taut, h.btaut, h.rclr⟩
 
 /-- Flags with the same `active`, `fixed` and `eliminated` bits, and other statistics. -/
 theorem DI.flagsStats {S : Solver → Prop} {P : Nat} {conn : Bool} {t : Solver} (h : DI Φ S P conn t) (f : U32Vec)
@@ -39,7 +39,7 @@ theorem DI.flagsStats {S : Solver → Prop} {P : Nat} {conn : Bool} {t : Solver}
   refine ⟨hY, h.lay, h.level, h.incons, h.dense, h.p0, h.pconn, h.occ, h.hiw, h.live, h.db,
     fun r hr hred y hy => ?_, fun r hr y hy => ?_,
     h.conn, h.good, h.red, h.cov.trans (TRel.of_tau (fun _ hτ => ⟨hτ.neg, fun d hd => hτ.irr d hd,
-      fun y hy => hτ.roots y hy⟩) rfl rfl rfl), h.li, h.fr, h.taut, h.btaut⟩
+      fun y hy => hτ.roots y hy⟩) rfl rfl rfl), h.li, h.fr, h.taut, h.btaut, h.rclr⟩
   · show nvF f t.asg _ = false
     rw [hnv]; exact h.act r hr hred y hy
   · show nvF f t.asg _ = false ∨ elimF f _ = true

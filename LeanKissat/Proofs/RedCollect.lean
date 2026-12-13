@@ -97,6 +97,12 @@ structure ColPre (Φ : (Nat → Bool) → Prop) (u : Solver) (start : Ref) (P Q 
   empty : ∀ l, ¬ (IDX l).toNat < u.vars.toNat → u.entries l = []
   /-- the trail is flushed (`kissat_mark_reason_clauses` asserts `!solver->unflushed`) -/
   uf : u.asg.unflushed = 0
+  /-- a marked clause is the reason of a true literal: `kissat_mark_reason_clauses` marks the reasons
+    from `start` on, and no other clause is marked (`RClr`) -/
+  rbr : ∀ r ∈ Q, u.arena.garbage r = false → u.arena.reason r = true →
+    ∃ l, u.IsTrue l ∧ 0 < u.lvl l ∧ u.binOf l = false ∧ u.reasonOf l = r
+  /-- the clauses before `start` are not marked -/
+  rbP : ∀ r ∈ P, u.arena.garbage r = false → u.arena.reason r = false
 
 theorem fixedValue_not_true {s : Solver} {l : Lit} (h : s.IsTrue l ∧ 0 < s.lvl l ∨ s.IsFalse l) :
     vTrue (s.fixedValue l) = false := by
@@ -182,7 +188,7 @@ theorem swPre_of {Φ : (Nat → Bool) → Prop} {u : Solver} {start : Ref} {P Q 
     by rw [e3]; exact hW.varsBound, by rw [e3, e2]; exact ⟨hRS.1, hRS.2.1⟩,
     ⟨P, by rw [e1]; exact h.lp, by unfold refsL; rw [e1]; exact h.refs⟩,
     fun l hl => by rw [hL]; exact flushed_lvl_pos hRS h.uf l (by simpa [trailL, e2] using hl),
-    fun r hr hg => ?_⟩
+    fun r hr hg => ?_, fun r hr hg => ?_⟩
   · rw [e1] at hg
     have hl : u.LiveRef r := ⟨by rw [h.refs]; simp [hr], hg⟩
     obtain ⟨_, hnd, _, _, _, _, hv⟩ := hW.live r hl
@@ -209,6 +215,10 @@ theorem swPre_of {Φ : (Nat → Bool) → Prop} {u : Solver} {start : Ref} {P Q 
     · obtain ⟨x, hx, hxt⟩ := hs
       exact Or.inl ⟨x, by rw [hcl]; exact hx, by rw [hrT]; exact hxt⟩
     · right; unfold filt; rw [hcl]; simp only [hrF]; exact hs
+  · rw [e1] at hg ⊢
+    intro hrb
+    obtain ⟨l, h1, h2, h3, h4⟩ := h.rbr r hr hg hrb
+    exact ⟨l, (hT l).mpr h1, by rw [hL]; exact h2, by rw [hBo]; exact h3, by rw [hRo]; exact h4⟩
 
 /-! ### The state after the collection -/
 
@@ -272,6 +282,8 @@ structure CollOut (u : Solver) (start : Ref) (P Q N : List Ref) (f : Solver) : P
   levels : f.levels = u.levels
   shrinkable : f.shrinkable = u.shrinkable
   analyzed : f.analyzed = u.analyzed
+  /-- the moved clauses are not marked (`update_large_reason`) -/
+  rbN : ∀ n ∈ N, f.arena.reason n = false
 
 theorem _root_.LeanKissat.Arena.LayoutTo.congr_hdr {a b : Arena} : ∀ {r : Ref} {e : Nat} {refs : List Ref}, LayoutTo a r e refs →
     (∀ x ∈ refs, a.word0 x = b.word0 x ∧ a.size x = b.size x ∧ a.shrunken x = false) → LayoutTo b r e refs := by
@@ -549,7 +561,8 @@ theorem collOut_of {Φ : (Nat → Bool) → Prop} {u : Solver} {start : Ref} {P 
     by rw [← hll]; have := congrArg Solver.lastLearned hR.frame; exact this, hactF, hfxF,
     ⟨hSF.queue, hSF.scores, hSF.stable⟩, hSF.units,
     fun n hn => by unfold Arena.shrunken; rw [flag_eq_of_word0 (hR.done n hn).1]; exact hO.shr n hn, hbcnt,
-    fun n hn hnr => ?_, fun hv x hx hxr hxs => ?_, fun n hn hnr => ?_, ?_, hdecF, hSF.frameUsed, hSF.levels, hSF.shrinkable, hSF.analyzed⟩
+    fun n hn hnr => ?_, fun hv x hx hxr hxs => ?_, fun n hn hnr => ?_, ?_, hdecF, hSF.frameUsed, hSF.levels, hSF.shrinkable, hSF.analyzed,
+    fun n hn => by unfold Arena.reason; rw [flag_eq_of_word0 (hR.done n (by simp [hn])).1]; exact hO.rb n hn⟩
   rotate_right 4
   · rw [hfli]; rw [hfred n hn] at hnr; exact hK.liv n hn hnr
   · rw [hfli] at hv ⊢
@@ -1171,7 +1184,7 @@ theorem CollOut.final (hC : CollOut u start P Q N f) (h : ColPre Φ u start P Q)
     · exact hdb _ ((inDB_iff _ _).mpr (Or.inr ⟨_, _, h1, rfl⟩))
 
 /-- The database facts after the collection, if no live redundant clause precedes `start`. -/
-theorem CollOut.xinv (hC : CollOut u start P Q N f) (h : ColPre Φ u start P Q) (hx : XInv u)
+theorem CollOut.xinv (hC : CollOut u start P Q N f) (h : ColPre Φ u start P Q) (hx : XInv0 u)
     (hst : ∀ c, u.LiveRef c → u.arena.redundant c = true → start ≤ c) : XInv f := by
   have hPN : ∀ r, f.LiveRef r → r ∈ P ∨ r ∈ N := fun r hr => by
     have := hr.1; rw [hC.refs] at this; exact List.mem_append.mp this
@@ -1181,7 +1194,7 @@ theorem CollOut.xinv (hC : CollOut u start P Q N f) (h : ColPre Φ u start P Q) 
     · rfl
     · have h1 := UInt32.le_iff_toNat_le.mp (hst c (l1.mp hl) (by rw [← l6]; exact e))
       have := CollOut.P_lt h hc; omega
-  refine ⟨fun r hr hrr => ?_, ⟨fun c hc hcr => ?_, ?_⟩, fun r hr => ?_, fun a b hab => ?_⟩
+  refine ⟨fun r hr hrr => ?_, ⟨fun c hc hcr => ?_, ?_⟩, fun r hr => ?_, fun a b hab => ?_, fun r hr => ?_⟩
   · rcases hPN r hr with hrP | hrN
     · obtain ⟨l1, -, -, -, -, l6⟩ := hC.liveP h hrP
       by_cases hv : f.lastIrredundant = INVALID_REF
@@ -1209,6 +1222,11 @@ theorem CollOut.xinv (hC : CollOut u start P Q N f) (h : ColPre Φ u start P Q) 
       have hnt := (hx.taut o hlo).sub (fun y hy => filt_sub hy)
       intro e2
       rcases h2 with e | e <;> (rw [e] at hnt; exact hnt a (by simp) (by rw [← e2]; simp))
+  · rcases hPN r hr with hrP | hrN
+    · obtain ⟨v0, -⟩ := hC.pv r hrP
+      have hlu := ((hC.liveP h hrP).1.mp hr)
+      unfold Arena.reason; rw [flag_eq_of_word0 v0]; exact h.rbP r hrP hlu.2
+    · exact hC.rbN r hrN
 
 end Final
 

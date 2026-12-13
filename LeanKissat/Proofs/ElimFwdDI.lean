@@ -114,7 +114,8 @@ theorem DI.replaceC {S : Solver → Prop} {P : Nat} {t : Solver} (h : DI Φ S P 
     (hch : A.chain 0 A.sizeWards = t.arena.chain 0 t.arena.sizeWards)
     (hoth : ∀ x ∈ t.arena.chain 0 t.arena.sizeWards, x ≠ c →
       A.word0 x = t.arena.word0 x ∧ A.size x = t.arena.size x ∧ A.litsL x = t.arena.litsL x)
-    (hgc : A.garbage c = false) (hrc : A.redundant c = false) {K : List Lit} (hK : A.litsL c = K)
+    (hgc : A.garbage c = false) (hrc : A.redundant c = false) (hrsc : A.reason c = t.arena.reason c)
+    {K : List Lit} (hK : A.litsL c = K)
     (h3 : 3 ≤ K.length) (hnd : K.Nodup) (hsub : ∀ y ∈ K, y ∈ t.clauseL c) (himp : Implied Φ K)
     (hnf : ∀ y ∈ K, ¬ t.IsFalse y) :
     DI Φ S P false { t with arena := A } ∧ TRel (bv t) (bv { t with arena := A }) := by
@@ -185,7 +186,12 @@ theorem DI.replaceC {S : Solver → Prop} {P : Nat} {t : Solver} (h : DI Φ S P 
     fun x hx => ?_, fun x hx => ?_, fun x hx hrd y hy => ?_, fun x hx y hy => ?_, fun e => by simp at e,
     fun x hx hrd => ?_, fun x hx hrd => ?_, h.cov.trans hTR, fun x hx hrd => ?_, h.fr.mono (by rw [hsh]) hLS,
     fun x hx => ?_,
-    fun a b hab => h.btaut a b (by unfold DBin watchesOf at hab ⊢; rw [hwt] at hab; exact hab)⟩
+    fun a b hab => h.btaut a b (by unfold DBin watchesOf at hab ⊢; rw [hwt] at hab; exact hab),
+    h.rclr.mono (fun x hx => ⟨hlive x hx, by
+      rw [hua]
+      by_cases e : x = c
+      · subst e; exact hrsc
+      · exact Arena.flag_eq_of_word0 (hoth x (hlive x hx).1 e).1 _⟩)⟩
   · rw [hv] at hl
     have hw' : w ∈ (t.watchesOf l).data.toList := by unfold watchesOf at hw ⊢; rw [← hwt]; exact hw
     obtain ⟨o1, o2, o3⟩ := h.occ l hl w hw' hb

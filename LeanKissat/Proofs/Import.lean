@@ -1344,6 +1344,8 @@ theorem newLargeClause_xinv {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SI
     (fun x hx => by rw [hRr]; exact List.mem_append_left _ hx) (by rw [hRr]; simp) hli hfr
     (fun x hx' => by unfold clauseL at *; rw [hSa]; exact w4 x hx')
     (by unfold clauseL at *; rw [hSa]; rw [w5]; exact hnt) (fun a c hac => (w2 a c).mp ?_)
+    (fun x hx => by rw [hSa, f2]; unfold Arena.reason Arena.flag; rw [(hA.oldReads hs.layout hx.1).1])
+    (by rw [hSa, f2]; exact hA.newReason)
   unfold BinWatched entries watchesOf at hac ⊢; rw [← hSw]; exact hac
 
 end Solver

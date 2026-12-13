@@ -29,15 +29,9 @@ theorem sweepBinary_impK (s : Solver) (dst src : Ref) (L : SweepLits) :
 theorem updateLargeReason_impK (u : Solver) (f : Lit) (d : Ref) : impK (u.updateLargeReason f d) = impK u := by
   cases h : (u.reasonIdx (IDX f) != d) <;> simp [updateLargeReason, h, impK]
 
-theorem updateLargeReasonFrom_impK (u : Solver) (f : Lit) (o d : Ref) :
-    impK (u.updateLargeReasonFrom f o d) = impK u := by
-  unfold updateLargeReasonFrom; split
-  · exact updateLargeReason_impK _ _ _
-  · rfl
-
 theorem slReason_impK (u : Solver) (dst src : Ref) (f : Lit) : impK (slReason u dst src f) = impK u := by
   unfold slReason; split
-  · exact updateLargeReasonFrom_impK _ _ _ _
+  · exact updateLargeReason_impK _ _ _
   · rfl
 
 theorem slEnd_fst (u : Solver) (dst : Ref) (st : SweepState) : (slEnd u dst st).1 = u := rfl
@@ -56,8 +50,8 @@ theorem scTail_impK (s : Solver) (first : Ref) (st : SweepState) (src : Ref) (r 
   split
   · dsimp only; split <;> rfl
   · dsimp only; split
-    · exact (sweepBinary_impK _ _ _ _).trans rfl
-    · exact (sweepLarge_impK _ _ _ _ _ _).trans rfl
+    · exact (sweepBinary_impK _ _ src _).trans rfl
+    · exact (sweepLarge_impK _ _ src _ _ _).trans rfl
 
 theorem sweepClause_impK (s : Solver) (m : Lit → Lit) (first : Ref) (st : SweepState) (src : Ref) :
     impK (s.sweepClause m first st src).1 = impK s := by

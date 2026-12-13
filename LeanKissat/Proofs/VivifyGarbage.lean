@@ -171,6 +171,12 @@ structure GFacts (t u : Solver) (cand : Ref) : Prop where
   act : actF u.flags = actF t.flags
   fx : fxS u.flags = fxS t.flags
 
+/-- Marking a clause as garbage keeps the reason bits of the live clauses. -/
+theorem GFacts.rsn {t u : Solver} {cand : Ref} (G : GFacts t u cand) :
+    ∀ r, u.LiveRef r → u.arena.reason r = t.arena.reason r := fun r hr => by
+  have h := (G.live r).mp hr
+  unfold Arena.reason Arena.flag; rw [G.word0 r h.1.1 h.2]
+
 theorem garbage_facts {t : Solver} (hl : t.arena.Layout) {cand : Ref} (hc : cand ∈ t.refsL) :
     GFacts t (t.markClauseAsGarbage cand) cand := by
   obtain ⟨m1, m2, m3, m4⟩ := markClauseAsGarbage_lf t cand
@@ -228,7 +234,7 @@ theorem VB.garbage {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (h : VB Φ s0 
   refine h.arena_sub f1 G.watches f6 f12 f3 f4 f5 (lf_frameDecision G.lf) (lf_frameUsed G.lf) (lf_levels G.lf) (lf_shrinkable G.lf) G.flg G.layout G.refs G.arena
     (fun r hr => ((G.live r).mp hr).1) (fun l hl hl0 hb hnd => ?_) hact f8 hcont
     (h.x.of_new (lfTuple_li G.lf) (fun r hr => ⟨((G.live r).mp hr).1, G.red r ((G.live r).mp hr).1.1⟩)
-      (fun x hx => by rw [G.refs]; exact hx) (fun c hc => Or.inl (hInDB c hc)))
+      (fun x hx => by rw [G.refs]; exact hx) (fun c hc => Or.inl (hInDB c hc)) G.rsn)
   obtain ⟨_, hlive, _⟩ : t.binOf l = false ∧ t.LiveRef (t.reasonOf l) ∧ _ := by
     rcases hs.reasons l hl hl0 with ⟨_, e⟩ | ⟨e, _⟩ | ⟨e, hlv, rest⟩
     · exact absurd e hnd
@@ -584,12 +590,18 @@ theorem vivifySubsumed_spec {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (h : 
     refine XInv.of_li h.x (LIOK.promote h.x.li hrl hrr hlay2.bound hrn
       (by rw [P5]; show updLI u1.lastIrredundant r A2.sizeWards = _; rw [LKey.li hk1])
       (fun x hx hxr hne => ⟨(hwl x hx).1, by rw [← hwr x hx hne]; exact hxr⟩)) ⟨fun c hc hcr => ?_, ?_⟩
-      (fun c hc => Or.inl (hInDB c hc))
+      (fun c hc => Or.inl (hInDB c hc)) (fun x hx => ?_)
     · have hne : c ≠ r := by intro e; subst e; rw [wA, hrA'] at hcr; exact absurd hcr (by simp)
       rw [P6]; show u1.firstReducible ≠ INVALID_REF ∧ u1.firstReducible ≤ c; rw [LKey.fr hk1]
       exact h.x.fr.le c (hwl c hc).1 (by rw [← hwr c hc hne]; exact hcr)
     · rw [P6]; show u1.firstReducible = INVALID_REF ∨ u1.firstReducible ∈ w.refsL
       rw [LKey.fr hk1, wrefs]; exact h.x.fr.bnd
+    · have hu := (wlive x).mp hx
+      have ht := ((G.live x).mp hu).1
+      rw [← h.x.rclr x ht, ← G.rsn x hu, wA]
+      by_cases e : x = r
+      · subst e; unfold Arena.reason Arena.flag; rw [H0, rs_setRed]
+      · unfold Arena.reason Arena.flag; rw [H.word0 x (hu1r x ht.1) e]
   refine ⟨h.arena_sub wa ww wd wv wl wft wp wfd wfu wlv wsh wf (by rw [wA]; exact H.layout) wrefs wcl
     (fun x hx => ((G.live x).mp ((wlive x).mp hx)).1) (fun l hl hl0 hb hnd => ?_) hact wll hcont hxw,
     ⟨wa, wan, wm, wl, wp, wft, wrefs⟩, fun x hx hne => (wlive x).mpr ((G.live x).mpr ⟨hx, hne⟩),

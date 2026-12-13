@@ -277,8 +277,8 @@ theorem learnLarge_rewatch {Φ : (Nat → Bool) → Prop} {s0 : Solver} {cand : 
     VB Φ s0 (({ b with arena := (vlPre u cand).arena, watches := (vlPre u cand).watches, flags := (vlPre u cand).flags, stats := S } : Solver).vivifyWatchClause cand) ∧
     KeepA b (({ b with arena := (vlPre u cand).arena, watches := (vlPre u cand).watches, flags := (vlPre u cand).flags, stats := S } : Solver).vivifyWatchClause cand) ∧
     OFrame cand u (({ b with arena := (vlPre u cand).arena, watches := (vlPre u cand).watches, flags := (vlPre u cand).flags, stats := S } : Solver).vivifyWatchClause cand) := by
-  obtain ⟨_, _, P2, P3, P4, P5, P6, P7, P8, P9, P10, P11, P12, P13⟩ := vlPre_spec hI.vb.inv hI.live hlt rfl
-  generalize vlPre u cand = P at P2 P3 P4 P5 P6 P7 P8 P9 P10 P11 P12 P13 ⊢
+  obtain ⟨_, _, P2, P3, P4, P5, P6, P7, P8, P9, P10, P11, P12, P13, P14⟩ := vlPre_spec hI.vb.inv hI.live hlt rfl
+  generalize vlPre u cand = P at P2 P3 P4 P5 P6 P7 P8 P9 P10 P11 P12 P13 P14 ⊢
   have hent : ∀ l, b.entries l = u.entries l := by intro l; unfold Solver.entries watchesOf; rw [hbw]
   have hrefs : b.refsL = u.refsL := by unfold refsL; rw [hba]
   have hcl : b.clauseL cand = u.clauseL cand := by unfold clauseL; rw [hba]
@@ -288,7 +288,7 @@ theorem learnLarge_rewatch {Φ : (Nat → Bool) → Prop} {s0 : Solver} {cand : 
   have eWw : ∀ l, ({ b with watches := P.watches } : Solver).watchesOf l = ({ u with watches := P.watches } : Solver).watchesOf l :=
     fun l => rfl
   obtain ⟨R1, R2, R3, R4⟩ := VB.rewatch hVb hlive hnr (S := S) (N := u.clause.view) P7 (by rw [P8, hba])
-    (fun x hx hne => by rw [hba]; rw [hrefs] at hx; exact P9 x hx hne) (by rw [P10, hba]) (by rw [P11, hba]) P12
+    (fun x hx hne => by rw [hba]; rw [hrefs] at hx; exact P9 x hx hne) (by rw [P10, hba]) (by rw [P11, hba]) (by rw [P14, hba]) P12
     (by rw [U32Vec.length_view]; exact h3) P13 (hI.cnd rfl)
     (fun y hy => by rw [hcl]; exact hI.sub y (hI.csub rfl y hy))
     (fun y hy hf => (hI.nroot y (hI.csub rfl y hy)).1 (hbF y hf.1 hf.2))
@@ -312,7 +312,7 @@ theorem vivifyLearnLarge_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {cand
     have := List.Nodup.length_le_of_subset hI.snd (fun y hy => hI.sub y hy)
     rw [clauseL_eq_litsL, length_litsL] at this; simpa using this
   have hlt : u.clause.size < (u.arena.size cand).toNat := by omega
-  obtain ⟨P0, P1, -, -, -, -, -, -, -, -, -, -, -, -⟩ := vlPre_spec hs hI.live hlt rfl
+  obtain ⟨P0, P1, -, -, -, -, -, -, -, -, -, -, -, -, -⟩ := vlPre_spec hs hI.live hlt rfl
   have hPl : (vlPre u cand).level = u.level := by rw [P0]
   have hsm := hs.level_small
   rw [learnLarge_eq, P1]

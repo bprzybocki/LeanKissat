@@ -494,7 +494,7 @@ theorem body_main {Φ : (Nat → Bool) → Prop} {base s : Solver} {c : CNF.Clau
       have hnt : NoTaut [a, b] := by rw [← hv2]; exact h.noTaut
       have hta : t.arena = s.arena := by rw [← hT]; exact (newBinaryClauseAux_aux s true true a b).2.2
       refine hxs.of_new (anaSide_li (hq.ana.trans n5)) (LiveSub.of_arena hta)
-        (fun x hx => by unfold refsL at *; rw [hta]; exact hx) (fun d hd => ?_)
+        (fun x hx => by unfold refsL at *; rw [hta]; exact hx) (fun d hd => ?_) (rsn_of_arena hta)
       · rcases (n2 d).mp ((hTS.inDB d).mp hd) with hold | rfl | rfl
         · exact Or.inl hold
         · exact Or.inr hnt

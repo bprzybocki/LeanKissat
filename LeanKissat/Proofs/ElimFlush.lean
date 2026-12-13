@@ -41,7 +41,7 @@ theorem DI.setWatches {S : Solver → Prop} {P : Nat} {conn : Bool} {t : Solver}
   ⟨by rw [dsh_watches t W hb]; exact h.shd, h.lay, h.level, h.incons, h.dense, h.p0, h.pconn, hocc, hiw, h.live,
     h.db, h.act, h.ract, hconn, h.good, h.red, by rw [bv_watches t W hb]; exact h.cov, h.li, h.fr, h.taut,
     fun a b hab => h.btaut a b ((dsh_bin t a b).mp (by
-      rw [← dsh_watches t W hb]; exact (dsh_bin _ a b).mpr hab))⟩
+      rw [← dsh_watches t W hb]; exact (dsh_bin _ a b).mpr hab)), h.rclr⟩
 
 theorem mcg_garbage_mono {t : Solver} (hlay : t.arena.Layout) {r : Ref} (hr : r ∈ t.refsL) {x : Ref}
     (hx : x ∈ t.refsL) (hg : t.arena.garbage x = true ∨ x = r) :

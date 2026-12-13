@@ -17,7 +17,8 @@ variable {Φ : (Nat → Bool) → Prop}
 theorem DI.arenaHdr {S : Solver → Prop} {P : Nat} {conn : Bool} {t : Solver} (h : DI Φ S P conn t) {A : Arena}
     (hlay : A.Layout) (hch : A.chain 0 A.sizeWards = t.arena.chain 0 t.arena.sizeWards)
     (hx : ∀ x ∈ t.arena.chain 0 t.arena.sizeWards, A.size x = t.arena.size x ∧ A.litsL x = t.arena.litsL x ∧
-      A.garbage x = t.arena.garbage x ∧ A.redundant x = t.arena.redundant x) :
+      A.garbage x = t.arena.garbage x ∧ A.redundant x = t.arena.redundant x)
+    (hrs : ∀ x ∈ t.arena.chain 0 t.arena.sizeWards, A.reason x = t.arena.reason x) :
     DI Φ S P conn { t with arena := A } := by
   generalize hu : ({ t with arena := A } : Solver) = u
   have hua : u.arena = A := by rw [← hu]
@@ -66,7 +67,8 @@ theorem DI.arenaHdr {S : Solver → Prop} {P : Nat} {conn : Bool} {t : Solver} (
     fun x hx' => ?_, fun x hx' => ?_, fun x hx' hrd y hy => ?_, fun x hx' y hy => ?_, fun e x hx' hrd y hy => ?_,
     fun x hx' hrd => ?_, fun x hx' hrd => ?_, h.cov.trans hTR, fun x hx' hrd => ?_,
     h.fr.mono (t := u) (by rw [hsh]) (fun r hr => ⟨(hlive r).mp hr, (hO r ((hlive r).mp hr).1).2.1⟩), fun x hx' => ?_,
-    fun a b hab => h.btaut a b (by unfold DBin watchesOf at hab ⊢; rw [hwt] at hab; exact hab)⟩
+    fun a b hab => h.btaut a b (by unfold DBin watchesOf at hab ⊢; rw [hwt] at hab; exact hab),
+    h.rclr.mono (fun x hx => ⟨(hlive x).mp hx, by rw [hua]; exact hrs x ((hlive x).mp hx).1⟩)⟩
   · rw [hv] at hl
     have hw' : w ∈ (t.watchesOf l).data.toList := by unfold watchesOf at hw ⊢; rw [← hwt]; exact hw
     obtain ⟨o1, o2, o3⟩ := h.occ l hl w hw' hb
@@ -125,7 +127,8 @@ theorem setSubsume_hdr {a : Arena} (hl : a.Layout) {c : Ref} (hc : c ∈ a.chain
     (a.setSubsume c false).chain 0 (a.setSubsume c false).sizeWards = a.chain 0 a.sizeWards ∧
     ∀ x ∈ a.chain 0 a.sizeWards, (a.setSubsume c false).size x = a.size x ∧
       (a.setSubsume c false).litsL x = a.litsL x ∧ (a.setSubsume c false).garbage x = a.garbage x ∧
-      (a.setSubsume c false).redundant x = a.redundant x ∧ (x ≠ c → (a.setSubsume c false).word0 x = a.word0 x) := by
+      (a.setSubsume c false).redundant x = a.redundant x ∧ (x ≠ c → (a.setSubsume c false).word0 x = a.word0 x) ∧
+      (a.setSubsume c false).reason x = a.reason x := by
   have hw : (a.setSubsume c false).words.size = a.words.size := by
     simp [Arena.setSubsume, Arena.setFlag, Arena.setWord0]
   have hget : ∀ j, j ≠ Arena.base c → (a.setSubsume c false).words.get! j = a.words.get! j := by
@@ -157,7 +160,9 @@ theorem setSubsume_hdr {a : Arena} (hl : a.Layout) {c : Ref} (hc : c ∈ a.chain
     · exact Arena.flag_eq_of_word0 (hoth x hx e) _
   obtain ⟨hch, hlay⟩ := Arena.chain_of_hdr hl hw (fun j hj => hget j (hj c hc))
     (fun x hx => hflag x hx _ (Or.inr (Or.inr rfl)))
-  refine ⟨hlay, hch, fun x hx => ⟨?_, ?_, hflag x hx _ (Or.inl rfl), hflag x hx _ (Or.inr (Or.inl rfl)), hoth x hx⟩⟩
+  refine ⟨hlay, hch, fun x hx => ⟨?_, ?_, hflag x hx _ (Or.inl rfl), hflag x hx _ (Or.inr (Or.inl rfl)), hoth x hx, ?_⟩⟩
+  rotate_left 2
+  · exact Arena.setFlag_reason _ _ (by simp only [ClauseHeader.subsumeBit, ClauseHeader.reasonBit]; decide) _ x
   · exact hget _ (fun e => (Arena.header_ne hl hc hx).2.1 e.symm)
   · unfold Arena.litsL
     have hs : (a.setSubsume c false).size x = a.size x := hget _ (fun e => (Arena.header_ne hl hc hx).2.1 e.symm)
@@ -224,6 +229,7 @@ theorem candLoop_spec {S : Solver → Prop} {P : Nat} (last : Ref) (clslim : Nat
       have D1 : DI Φ S P false s1 := by
         rw [hs1]
         exact D.arenaHdr H1 H2 (fun x hx => ⟨(H3 x hx).1, (H3 x hx).2.1, (H3 x hx).2.2.1, (H3 x hx).2.2.2.1⟩)
+          (fun x hx => (H3 x hx).2.2.2.2.2)
       have hs1a : s1.arena = s.arena.setSubsume c false := by rw [hs1]
       have hr1 : s1.refsL = s.refsL := by unfold refsL; rw [hs1a, H2]
       have hw1 : ∀ r, ¬ Watched s1 r := fun r h => hw r (by rw [hs1] at h; exact h)

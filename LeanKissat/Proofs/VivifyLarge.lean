@@ -178,7 +178,8 @@ theorem vlTail_spec {Φ : (Nat → Bool) → Prop} {u : Solver} (hs : SInv Φ u)
     (∀ x ∈ u.refsL, x ≠ cand → P.arena.word0 x = u.arena.word0 x ∧ P.arena.size x = u.arena.size x ∧
       P.arena.litsL x = u.arena.litsL x ∧ P.arena.searched x = u.arena.searched x) ∧
     P.arena.garbage cand = u.arena.garbage cand ∧ P.arena.redundant cand = u.arena.redundant cand ∧
-    P.arena.litsL cand = (List.range m).map f ∧ P.arena.searched cand = 2 := by
+    P.arena.litsL cand = (List.range m).map f ∧ P.arena.searched cand = 2 ∧
+    P.arena.reason cand = u.arena.reason cand := by
   have hW := hs.ws
   have hl := hs.layout
   have hR : cand ∈ u.arena.chain 0 u.arena.sizeWards := hc.1
@@ -302,7 +303,7 @@ theorem vlTail_spec {Φ : (Nat → Bool) → Prop} {u : Solver} (hs : SInv Φ u)
       have hk : k < m := by rw [length_litsL, szP] at h1; exact h1
       rw [lP1 k (by omega), ite_eq_left hk]; simp
   refine ⟨?_, fun l => ?_, fun l => ?_, by rw [hPw, U3], hPf.1, hPf.2, b1, b3, fun x hx hne => ?_, gg, gr,
-    hlits, seP⟩
+    hlits, seP, gr_reason grP⟩
   · have e := eq_of_stripAF hstr
     rw [U0] at e; rw [hPw]; exact e
   · have := U1 l; rw [U0] at this; rw [hPw]; exact this
@@ -324,7 +325,8 @@ theorem vlPre_spec {Φ : (Nat → Bool) → Prop} {u : Solver} (hs : SInv Φ u) 
     (∀ x ∈ u.refsL, x ≠ cand → P.arena.word0 x = u.arena.word0 x ∧ P.arena.size x = u.arena.size x ∧
       P.arena.litsL x = u.arena.litsL x ∧ P.arena.searched x = u.arena.searched x) ∧
     P.arena.garbage cand = u.arena.garbage cand ∧ P.arena.redundant cand = u.arena.redundant cand ∧
-    P.arena.litsL cand = u.clause.view ∧ P.arena.searched cand = 2 := by
+    P.arena.litsL cand = u.clause.view ∧ P.arena.searched cand = 2 ∧
+    P.arena.reason cand = u.arena.reason cand := by
   have hW := hs.ws
   have hl := hs.layout
   have hR : cand ∈ u.arena.chain 0 u.arena.sizeWards := hc.1
@@ -383,14 +385,14 @@ theorem vlPre_spec {Φ : (Nat → Bool) → Prop} {u : Solver} (hs : SInv Φ u) 
   obtain ⟨e4s, e4a, e4f, e4x⟩ := f4 s3 irr
   rw [← e4a] at d3 w3 sz3 se3 l3
   generalize vlS4 s3 cand irr = s4 at hP d3 w3 sz3 se3 l3 e4s e4a e4f e4x
-  obtain ⟨T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12⟩ := vlTail_spec hs hc irr u.clause.get! hlt
+  obtain ⟨T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13⟩ := vlTail_spec hs hc irr u.clause.get! hlt
     (e4s.trans (e3s.trans f2s)) (e4f.trans (by rw [e3f]; exact f2f)) (e4x.trans (by rw [e3f]; exact f2x)) d3 w3 l3 hP
   have hview : (List.range u.clause.size).map u.clause.get! = u.clause.view := by
     apply List.ext_getElem (by simp)
     intro k h1 h2
     simp only [List.getElem_map, List.getElem_range]
     rw [U32Vec.get!_eq_view, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem h2, Option.getD_some]
-  exact ⟨T0, f2c', T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, by rw [T11, hview], T12⟩
+  exact ⟨T0, f2c', T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, by rw [T11, hview], T12, T13⟩
 
 end Solver
 end LeanKissat

@@ -274,7 +274,7 @@ theorem scRw_spec {u : Solver} (hlay : u.arena.Layout) {c : Ref}
     (∀ x ∈ u.arena.chain 0 u.arena.sizeWards, x ≠ c → P.arena.word0 x = u.arena.word0 x ∧
       P.arena.size x = u.arena.size x ∧ P.arena.litsL x = u.arena.litsL x ∧ P.arena.searched x = u.arena.searched x) ∧
     P.arena.garbage c = u.arena.garbage c ∧ P.arena.redundant c = u.arena.redundant c ∧
-    P.arena.litsL c = kept.toList ∧ P.arena.searched c = 2 := by
+    P.arena.litsL c = kept.toList ∧ P.arena.searched c = 2 ∧ P.arena.reason c = u.arena.reason c := by
   have hl := hlay
   have hbnd := hl.mem_bounds hR
   have hfit := fits_ext' u.arena c
@@ -380,7 +380,7 @@ theorem scRw_spec {u : Solver} (hlay : u.arena.Layout) {c : Ref}
       rw [getElem_litsL]
       have hk : k < kept.size := by rw [length_litsL, szP] at h1; exact h1
       rw [lP1 k (by omega), ite_eq_left hk, getElem!_pos kept k hk]; simp
-  refine ⟨?_, b1, b3, fun x hx hne => ?_, gg, gr, hlits, seP⟩
+  refine ⟨?_, b1, b3, fun x hx hne => ?_, gg, gr, hlits, seP, gr_reason grP⟩
   · rw [e5, e3, e2, e1]
   · obtain ⟨a1, a2, a3, a4, _, _⟩ := b4 x hx hne
     exact ⟨a1, a2, a3, a4⟩
@@ -411,11 +411,12 @@ theorem scRewrite_spec {u : Solver} (hlay : u.arena.Layout) {c : Ref}
       (u.scRewrite c lits).arena.searched x = u.arena.searched x) ∧
     (u.scRewrite c lits).arena.garbage c = u.arena.garbage c ∧
     (u.scRewrite c lits).arena.redundant c = u.arena.redundant c ∧
-    (u.scRewrite c lits).arena.litsL c = lits.toList := by
+    (u.scRewrite c lits).arena.litsL c = lits.toList ∧
+    (u.scRewrite c lits).arena.reason c = u.arena.reason c := by
   by_cases hlt : lits.size < (u.arena.size c).toNat
   · rw [scRewrite_eq_lt u c lits hlt]
-    obtain ⟨a1, a2, a3, a4, a5, a6, a7, -⟩ := scRw_spec hlay hR hvalid hlt rfl
-    exact ⟨a1, a2, a3, a4, a5, a6, a7⟩
+    obtain ⟨a1, a2, a3, a4, a5, a6, a7, -, a9⟩ := scRw_spec hlay hR hvalid hlt rfl
+    exact ⟨a1, a2, a3, a4, a5, a6, a7, a9⟩
   · rw [scRewrite_eq_ge u c lits hlt]
     have hl := hlay
     have hbnd := hl.mem_bounds hR
@@ -430,7 +431,7 @@ theorem scRewrite_spec {u : Solver} (hlay : u.arena.Layout) {c : Ref}
       (by unfold Arena.shrunken Arena.flag; rw [w1]) sz1 (hl.termOK hR)
       (fun j hj _ => d1.out _ (Or.inr (by unfold litPos at *; omega)))
     obtain ⟨b1, _, b3, b4⟩ := shrink_layout hl hR d1.size (d1.outEq hsle) he hT
-    refine ⟨rfl, b1, b3, fun x hx hne => ?_, garbage_of_word0 w1, redundant_of_word0 w1, ?_⟩
+    refine ⟨rfl, b1, b3, fun x hx hne => ?_, garbage_of_word0 w1, redundant_of_word0 w1, ?_, flag_eq_of_word0 w1 _⟩
     · obtain ⟨a1, a2, a3, a4, _, _⟩ := b4 x hx hne
       exact ⟨a1, a2, a3, a4⟩
     · have hsz : (B.size c).toNat = lits.size := by rw [sz1]; omega

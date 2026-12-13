@@ -116,6 +116,11 @@ theorem DCorr.flags {A a : Arena} {r n : Ref} (h : DCorr A a r n) :
   rw [h.w0]
   exact ⟨f2, f1, f3⟩
 
+theorem DCorr.reason {A a : Arena} {r n : Ref} (h : DCorr A a r n) : a.reason n = A.reason r := by
+  unfold Arena.reason Arena.flag
+  rw [h.w0]
+  exact (Solver.flags_clear_shrunken (A.word0 r)).2.2.2.1
+
 theorem DCorr.ext {A a : Arena} {r n : Ref} (h : DCorr A a r n) : a.ext n = (A.size r).toNat := by
   rw [ext_of_not_shrunken a n h.flags.2.2, h.size]
 
@@ -391,12 +396,13 @@ namespace Arena
 
 theorem DenseOut.fwd {A F : Arena} {first last : Option Ref} {P : List (Ref × Ref)} (h : DenseOut A F first last P) {n : Ref}
     (hn : n ∈ F.chain 0 F.sizeWards) : ∃ r, r ∈ A.chain 0 A.sizeWards ∧ A.garbage r = false ∧
-      F.garbage n = false ∧ F.redundant n = A.redundant r ∧ F.size n = A.size r ∧ F.litsL n = A.litsL r := by
+      F.garbage n = false ∧ F.redundant n = A.redundant r ∧ F.size n = A.size r ∧ F.litsL n = A.litsL r ∧
+      F.reason n = A.reason r := by
   rw [h.chain] at hn
   obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hn
   obtain ⟨k1, k2, k3⟩ := h.corr p hp
   obtain ⟨f1, f2, -⟩ := k3.flags
-  exact ⟨p.1, k1, k2, by rw [f1, k2], f2, k3.size, k3.lits⟩
+  exact ⟨p.1, k1, k2, by rw [f1, k2], f2, k3.size, k3.lits, k3.reason⟩
 
 theorem DenseOut.bwd {A F : Arena} {first last : Option Ref} {P : List (Ref × Ref)} (h : DenseOut A F first last P) {r : Ref}
     (hr : r ∈ A.chain 0 A.sizeWards) (hg : A.garbage r = false) : ∃ n, n ∈ F.chain 0 F.sizeWards ∧
@@ -522,7 +528,7 @@ theorem DI.denseCollect {S : Solver → Prop} {P : Nat} {t : Solver} (h : DI Φ 
   have eL : ∀ n, T.LiveRef n → ∃ r, t.LiveRef r ∧ T.arena.redundant n = t.arena.redundant r ∧
       T.clauseL n = t.clauseL r ∧ T.arena.size n = t.arena.size r := by
     rintro n ⟨hn, -⟩
-    obtain ⟨r, k1, k2, -, k4, k5, k6⟩ := hO.fwd hn
+    obtain ⟨r, k1, k2, -, k4, k5, k6, -⟩ := hO.fwd hn
     exact ⟨r, ⟨k1, k2⟩, k4, k6, k5⟩
   have eR : ∀ r, t.LiveRef r → ∃ n, T.LiveRef n ∧ T.arena.redundant n = t.arena.redundant r ∧
       T.clauseL n = t.clauseL r ∧ T.arena.size n = t.arena.size r := by
@@ -567,7 +573,7 @@ theorem DI.denseCollect {S : Solver → Prop} {P : Nat} {t : Solver} (h : DI Φ 
   refine ⟨⟨hshd, hO.lay, h.level, h.incons, h.dense, h.p0, h.pconn, fun l _ w hw hb => ?_, h.hiw,
     fun n hn => ?_, fun n hn => ?_, fun n hn hred x hx => ?_, fun n hn x hx => ?_, fun e => absurd e (by simp),
     fun n hn hred => ?_, fun n hn hred => ?_, h.cov.trans hTR, fun n hn hred => ?_, fun n hn hred => ?_,
-    fun n hn => ?_, h.btaut⟩,
+    fun n hn => ?_, h.btaut, fun n hn => ?_⟩,
     hTR, F, fr, li, rfl⟩
   · rw [hB l w hw] at hb; simp at hb
   · obtain ⟨r, hr, -, e2, e3⟩ := eL n hn
@@ -612,6 +618,9 @@ theorem DI.denseCollect {S : Solver → Prop} {P : Nat} {t : Solver} (h : DI Φ 
     omega
   · obtain ⟨r, hr, -, e2, -⟩ := eL n hn
     rw [e2]; exact h.taut r hr
+  · obtain ⟨r, k1, k2, -, -, -, -, k7⟩ := hO.fwd hn.1
+    show F.reason n = false
+    rw [k7]; exact h.rclr r ⟨k1, k2⟩
 
 /-- `schedule_variables` only changes the schedule. -/
 theorem scheduleVariables_sched (s : Solver) : SchedOnly s.scheduleVariables s := by

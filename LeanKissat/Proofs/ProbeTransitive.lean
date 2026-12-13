@@ -185,7 +185,8 @@ theorem SearchInv.of_watches {Φ : (Nat → Bool) → Prop} {s : Solver} (W : Ar
     fun c hc => hS.inv.db c (hdb c hc), hS.inv.binImp⟩, fun c hc => hS.invS c (hdb c hc), hS.clean, hS.clauseEmpty,
     hS.incons, hS.watching, hS.imp, hS.marks, hS.ll,
     ActInv.of_memA hS.act rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl (fun c hc _ hx => ⟨c, hdb c hc, hx⟩),
-    hS.x.of_new (t := { s with watches := W }) rfl (LiveSub.of_arena rfl) (fun x hx => hx) (fun c hc => Or.inl (hdb c hc)),
+    hS.x.of_new (t := { s with watches := W }) rfl (LiveSub.of_arena rfl) (fun x hx => hx) (fun c hc => Or.inl (hdb c hc))
+      (rsn_of_arena rfl),
     hS.levelsEmpty, hS.shrinkEmpty, hS.anaEmpty⟩
 
 /-! ### `prioritize_binaries` keeps the invariants -/

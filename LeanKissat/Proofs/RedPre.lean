@@ -22,7 +22,7 @@ theorem RF.refl (s : Solver) : RF s s := ⟨rfl, Arena.Same.refl _⟩
 theorem RF.trans {a b c : Solver} (h1 : RF a b) (h2 : RF b c) : RF a c :=
   ⟨h1.strip.trans h2.strip, h2.arena.trans h1.arena⟩
 
-theorem RF.af {t s : Solver} (h : RF t s) : AF t s := by
+theorem RF.af {t s : Solver} (h : RF t s) : AF0 t s := by
   have e : ∀ {α : Type} (g : Solver → α), (∀ x, g (stripRF x) = g x) → g t = g s := by
     intro α g hg; rw [← hg t, ← hg s, h.strip]
   refine ⟨e (fun x => x.asg.values) (fun _ => rfl), e (fun x => x.asg.trail) (fun _ => rfl),
@@ -56,15 +56,15 @@ theorem RF.fields {t s : Solver} (h : RF t s) : t.asg = s.asg ∧ t.clause = s.c
     e (fun x => x.outOfResources) (fun _ => rfl), e (fun x => x.watches) (fun _ => rfl),
     e (fun x => x.level) (fun _ => rfl), e (fun x => x.propagate) (fun _ => rfl), e (fun x => x.vars) (fun _ => rfl)⟩
 
-theorem RF.searchInv {Φ : (Nat → Bool) → Prop} {t s : Solver} (h : RF t s) (hs : SearchInv Φ s) :
-    SearchInv Φ t := by
+theorem RF.searchInvW {Φ : (Nat → Bool) → Prop} {t s : Solver} (h : RF t s) (hs : SearchInvW Φ s) :
+    SearchInvW Φ t := by
   have hA := h.af
   obtain ⟨f1, f2, _, _, _, _, _, f8, _⟩ := h.fields
   have hflg := hA.flg
   refine ⟨hA.sinv hs.inv, fun c hc => ?_, fun i b hb => ?_, by rw [f2]; exact hs.clauseEmpty,
     fun e => hs.incons (by rw [← Flg.inconsistent hflg]; exact e), by rw [Flg.watching hflg]; exact hs.watching,
     hs.imp.flg hflg, hs.marks.congr hA.marks hA.vars,
-    hs.ll.congr hA.ll hA.refsL, ActInv.of_key hA.actKey hs.act, XInv.of_af hA hs.x,
+    hs.ll.congr hA.ll hA.refsL, ActInv.of_key hA.actKey hs.act, XInv0.of_af0 hA hs.x,
     by have e : (stripRF t).levels = (stripRF s).levels := congrArg Solver.levels h.strip
        exact (show t.levels = s.levels from e) ▸ hs.levelsEmpty,
     by have e : (stripRF t).shrinkable = (stripRF s).shrinkable := congrArg Solver.shrinkable h.strip
@@ -73,6 +73,22 @@ theorem RF.searchInv {Φ : (Nat → Bool) → Prop} {t s : Solver} (h : RF t s) 
        exact (show t.analyzed = s.analyzed from e) ▸ hs.anaEmpty⟩
   · unfold InvS; rw [hA.invSAt, f8]; exact hs.invS c ((hA.inDB c).mp hc)
   · unfold abit abits; rw [f1]; exact hs.clean i b hb
+
+/-- `RF` keeping the reason bits keeps the search invariants. -/
+theorem RF.searchInv {Φ : (Nat → Bool) → Prop} {t s : Solver} (h : RF t s)
+    (hr : ∀ x ∈ s.arena.chain 0 s.arena.sizeWards, t.arena.reason x = s.arena.reason x) (hs : SearchInv Φ s) :
+    SearchInv Φ t :=
+  (h.searchInvW hs.w).full (hs.x.rclr.of_af ⟨h.af, hr⟩)
+
+theorem SFr.searchInvW {Φ : (Nat → Bool) → Prop} {s t : Solver} (h : SFr t s) (hs : SearchInvW Φ s) :
+    SearchInvW Φ t := by
+  refine ⟨h.same.sinv hs.inv, fun c hc => ?_, fun i b hb => ?_, by rw [h.clause]; exact hs.clauseEmpty,
+    fun e => hs.incons (by rw [← (Flg.inconsistent h.flg)]; exact e), by rw [(Flg.watching h.flg)]; exact hs.watching,
+    hs.imp.flg h.flg, hs.marks.congr h.marks h.same.vars,
+    hs.ll.congr h.ll (by unfold refsL; rw [h.same.arena]), hs.act.of_dec h.act h.same.asg h.same.vars h.same.inDB h.dec h.fx h.ukey,
+    hs.x.congr h.same.arena h.same.watches h.li, by rw [h.same.levels]; exact hs.levelsEmpty, by rw [h.same.shrinkable]; exact hs.shrinkEmpty, by rw [h.same.analyzed]; exact hs.anaEmpty⟩
+  · unfold InvS; rw [h.same.invSAt, h.same.propagate]; exact hs.invS c ((h.same.inDB c).mp hc)
+  · unfold abit abits; rw [h.bits]; exact hs.clean i b hb
 
 theorem RF.flagged {t s : Solver} (h : RF t s) (hf : Flagged s) : Flagged t := by
   obtain ⟨_, _, f3, f4, f5, _⟩ := h.fields
@@ -105,9 +121,9 @@ theorem RFN.rf {t s : Solver} (h : RFN t s) : RF { t with notPorted := s.notPort
 
 theorem sfr_notPorted (t : Solver) (b : Bool) : SFr t { t with notPorted := b } := by sf_rfl
 
-theorem RFN.searchInv {Φ : (Nat → Bool) → Prop} {t s : Solver} (h : RFN t s) (hs : SearchInv Φ s) :
-    SearchInv Φ t :=
-  (sfr_notPorted t s.notPorted).searchInv (h.rf.searchInv hs)
+theorem RFN.searchInvW {Φ : (Nat → Bool) → Prop} {t s : Solver} (h : RFN t s) (hs : SearchInvW Φ s) :
+    SearchInvW Φ t :=
+  (sfr_notPorted t s.notPorted).searchInvW (h.rf.searchInvW hs)
 
 theorem RFN.irrMono {t s : Solver} (h : RFN t s) : IrrMono s t :=
   h.rf.af.irrMono.trans (sfr_notPorted t s.notPorted).irrMono
@@ -134,13 +150,17 @@ theorem markReasonLoop_spec {Φ : (Nat → Bool) → Prop} (start : Ref) (mark :
     (hs : SInv Φ s0) (hn : n ≤ s0.asg.trail.size) (hpos : ∀ l ∈ s0.trailL, 0 < s0.lvl l) :
     ∀ s i, RFN s s0 → (∀ j l, j < i → s0.trailL[j]? = some l → MarkedR s0 start l →
       s.arena.reason (s0.reasonOf l) = mark) →
+    (∀ x ∈ s0.arena.chain 0 s0.arena.sizeWards, s.arena.reason x = s0.arena.reason x ∨
+      ∃ (j : Nat) (l : Lit), s0.trailL[j]? = some l ∧ MarkedR s0 start l ∧ s0.reasonOf l = x) →
     RFN (markReasonLoop start mark n s i) s0 ∧
-    ∀ j l, j < n → s0.trailL[j]? = some l → MarkedR s0 start l →
-      (markReasonLoop start mark n s i).arena.reason (s0.reasonOf l) = mark := by
+    (∀ j l, j < n → s0.trailL[j]? = some l → MarkedR s0 start l →
+      (markReasonLoop start mark n s i).arena.reason (s0.reasonOf l) = mark) ∧
+    (∀ x ∈ s0.arena.chain 0 s0.arena.sizeWards, (markReasonLoop start mark n s i).arena.reason x = s0.arena.reason x ∨
+      ∃ (j : Nat) (l : Lit), s0.trailL[j]? = some l ∧ MarkedR s0 start l ∧ s0.reasonOf l = x) := by
   intro s i
   induction s, i using markReasonLoop.induct start mark n with
   | case1 s i hi idx ref s' ih =>
-    intro hR hP
+    intro hR hP hQ
     rw [markReasonLoop, ite_eq_left hi]
     dsimp only
     have ha := hR.asg
@@ -155,12 +175,15 @@ theorem markReasonLoop_spec {Φ : (Nat → Bool) → Prop} (start : Ref) (mark :
         (s0.asg.aBits.get! (IDX (s.asg.trail.get! i)).toNat &&& _ != 0)
       rw [ha]
     -- the state after the step
-    have hstep : RFN s' s0 ∧ ∀ j l, j < i + 1 → s0.trailL[j]? = some l → MarkedR s0 start l →
-        s'.arena.reason (s0.reasonOf l) = mark := by
+    have hQw := hQ
+    have hstep : RFN s' s0 ∧ (∀ j l, j < i + 1 → s0.trailL[j]? = some l → MarkedR s0 start l →
+        s'.arena.reason (s0.reasonOf l) = mark) ∧
+        (∀ x ∈ s0.arena.chain 0 s0.arena.sizeWards, s'.arena.reason x = s0.arena.reason x ∨
+          ∃ (j : Nat) (l : Lit), s0.trailL[j]? = some l ∧ MarkedR s0 start l ∧ s0.reasonOf l = x) := by
       simp only [s']
       split
       · rename_i hc
-        refine ⟨hR, fun j l hj hjl hm => ?_⟩
+        refine ⟨hR, fun j l hj hjl hm => ?_, hQw⟩
         by_cases e : j = i
         · subst e; rw [hlit] at hjl; cases hjl
           exfalso
@@ -184,7 +207,15 @@ theorem markReasonLoop_spec {Φ : (Nat → Bool) → Prop} (start : Ref) (mark :
         have hlayS : s.arena.Layout := hR.arena.layout hs.layout
         have hchS : s.reasonIdx idx ∈ s.arena.chain 0 s.arena.sizeWards := by rw [hR.arena.chain, hrf]; exact hch
         refine ⟨⟨by rw [← hR.strip]; rfl, hR.arena.trans (setReason_same hlayS hchS mark)⟩,
-          fun j l hj hjl hm => ?_⟩
+          fun j l hj hjl hm => ?_, fun x hx => ?_⟩
+        rotate_left
+        · have hx' : x ∈ s.arena.chain 0 s.arena.sizeWards := by rw [hR.arena.chain]; exact hx
+          show (s.arena.setReason (s.reasonIdx idx) mark).reason x = _ ∨ _
+          rw [setReason_reason _ hlayS hchS hx']
+          split
+          · rename_i e
+            exact Or.inr ⟨i, s.asg.trail.get! i, hlit, hmi, by rw [← hrf]; exact e.symm⟩
+          · exact hQw x hx
         have hmemj : l ∈ s0.trailL := List.mem_of_getElem? hjl
         have hchj : s0.reasonOf l ∈ s.arena.chain 0 s.arena.sizeWards := by
           rw [hR.arena.chain]; exact markedR_chain hs hmemj hm
@@ -196,20 +227,26 @@ theorem markReasonLoop_spec {Φ : (Nat → Bool) → Prop} (start : Ref) (mark :
           by_cases e : j = i
           · subst e; rw [hlit] at hjl; cases hjl; exact absurd hrf.symm hne
           · exact hP j l (by omega) hjl hm
-    exact ih hstep.1 hstep.2
+    exact ih hstep.1 hstep.2.1 hstep.2.2
   | case2 s i hi =>
-    intro hR hP
+    intro hR hP hQ
     rw [markReasonLoop, ite_eq_right hi]
-    exact ⟨hR, fun j l hj hjl hm => hP j l (by omega) hjl hm⟩
+    exact ⟨hR, fun j l hj hjl hm => hP j l (by omega) hjl hm, hQ⟩
 
 theorem markReasonClauses_spec {Φ : (Nat → Bool) → Prop} (s : Solver) (start : Ref) (mark : Bool)
     (hs : SInv Φ s) (huf : s.asg.unflushed = 0) :
     RFN (s.markReasonClauses start mark) s ∧
-    ∀ l, s.IsTrue l → MarkedR s start l → (s.markReasonClauses start mark).arena.reason (s.reasonOf l) = mark := by
-  obtain ⟨h1, h2⟩ := markReasonLoop_spec start mark s.asg.trail.size s hs (Nat.le_refl _)
+    (∀ l, s.IsTrue l → MarkedR s start l → (s.markReasonClauses start mark).arena.reason (s.reasonOf l) = mark) ∧
+    (∀ x ∈ s.arena.chain 0 s.arena.sizeWards, (s.markReasonClauses start mark).arena.reason x = s.arena.reason x ∨
+      ∃ l, s.IsTrue l ∧ MarkedR s start l ∧ s.reasonOf l = x) := by
+  obtain ⟨h1, h2, h3⟩ := markReasonLoop_spec start mark s.asg.trail.size s hs (Nat.le_refl _)
     (flushed_lvl_pos hs.rsizes huf) s 0 (RFN.refl s)
-    (fun j l hj => absurd hj (by omega))
-  refine ⟨h1, fun l ht hm => ?_⟩
+    (fun j l hj => absurd hj (by omega)) (fun x _ => Or.inl rfl)
+  refine ⟨h1, fun l ht hm => ?_, fun x hx => ?_⟩
+  rotate_left
+  · rcases h3 x hx with h | ⟨j, l, hjl, hm, e⟩
+    · exact Or.inl h
+    · exact Or.inr ⟨l, hs.core.trailTrue l (List.mem_of_getElem? hjl), hm, e⟩
   rcases hs.core.trueOnTrail l ht with hl | hl
   · obtain ⟨j, hj⟩ := List.getElem?_of_mem hl
     have hb : j < s.trailL.length := (List.getElem?_eq_some_iff.mp hj).1
@@ -740,7 +777,7 @@ theorem gsame_colPre {Φ : (Nat → Bool) → Prop} {u v : Solver} {start : Ref}
   refine ⟨⟨hsv, fun c hc => ?_, by rw [eP, hTr]; exact h.prop,
     h.lp.congr_ss (fun x hx => h2.ext hl x (hwP x hx)), by rw [eRefs]; exact h.refs,
     ?_, fun l ht hl' hb hd hst => ?_, fun l hl' => by rw [eE]; exact h.empty l (by rw [← ev]; exact hl'),
-    by rw [ea]; exact h.uf⟩,
+    by rw [ea]; exact h.uf, fun r hr hg hre => ?_, fun r hr hg => ?_⟩,
     ?_, fun i b _ => by unfold abit abits; rw [ea], eCl, hflg, hdbV⟩
   · unfold InvS; rw [hInvS, eP]; exact h.invS c (hdbV c hc)
   · have hsw : v.arena.sizeWards = u.arena.sizeWards := by simp [sizeWards, h2.wsize]
@@ -750,6 +787,19 @@ theorem gsame_colPre {Φ : (Nat → Bool) → Prop} {u v : Solver} {start : Ref}
     have := h.rb l ht hl' hb hd hst
     have hm := (reason_live hs.reasons ht hl' hb hd).1
     rw [(h2.flags hm).2.2.1]; exact this
+  · have hy := hwQ r hr
+    have hgu : u.arena.garbage r = false := by
+      cases e : u.arena.garbage r
+      · rfl
+      · rw [(h2.flags hy).2.2.2.1 e] at hg; exact absurd hg (by simp)
+    rw [(h2.flags hy).2.2.1] at hre
+    rw [hT, hL, hBo, hRo]; exact h.rbr r hr hgu hre
+  · have hy := hwP r hr
+    have hgu : u.arena.garbage r = false := by
+      cases e : u.arena.garbage r
+      · rfl
+      · rw [(h2.flags hy).2.2.2.1 e] at hg; exact absurd hg (by simp)
+    rw [(h2.flags hy).2.2.1]; exact h.rbP r hr hgu
   · refine ⟨fun d hd => Or.inr ⟨d, ?_, fun _ h => Or.inl h⟩, fun l hl' => ?_⟩
     · rcases hd with ⟨r, hr, hred, rfl⟩ | ⟨a, b, hab, rfl⟩
       · refine Or.inl ⟨r, ⟨by rw [eRefs]; exact hr.1, ?_⟩, by rw [(hview r hr.1).2.2.2.1]; exact hred,

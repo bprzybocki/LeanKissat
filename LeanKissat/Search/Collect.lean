@@ -6,9 +6,8 @@ Garbage collection of the clause arena (`collect.c`). The non-compacting functio
 (`compact = false`) are kept separate from the compacting variants (suffix `Map`,
 `compact = true`, used together with `compact.c`, see `Compact.lean`).
 
-The non-compacting functions are written as recursive loops (for the proofs). Checked
-preconditions (C `assert`s, or facts implied by the C invariants) set `notPorted`
-when they fail, so the solver stops with `unknown`.
+The non-compacting functions are written as recursive loops (for the proofs). The C
+`assert`s are not checked; they are proved (see `Proofs/RedSweep.lean`, `Proofs/RedMove.lean`).
 -/
 namespace LeanKissat
 namespace Solver
@@ -72,16 +71,6 @@ def updateLargeReason (s : Solver) (forced : Lit) (dst : Ref) : Solver :=
       { s with asg := { s.asg with aReason := s.asg.aReason.set! fidx.toNat dst } }
     else s
   { s with arena := s.arena.setReason dst false }
-
-/-- Checked precondition of moving the reason of `forced` away from the clause at `old`:
-  C asserts `forced != INVALID_LIT` and `!a->binary`, and the reason is `old`. -/
-@[inline] def reasonMoves (s : Solver) (forced : Lit) (old : Ref) : Bool :=
-  forced != INVALID_LIT && IDX forced < s.vars &&
-    !s.isBinaryReason (IDX forced) && s.reasonIdx (IDX forced) == old
-
-/-- `update_large_reason` for a reason clause moved from `old` to `dst` (checked). -/
-def updateLargeReasonFrom (s : Solver) (forced : Lit) (old dst : Ref) : Solver :=
-  if s.reasonMoves forced old then s.updateLargeReason forced dst else { s with notPorted := true }
 
 /-- Loop of `get_forced` (collect.c). -/
 def getForcedLoop (s : Solver) (dst : Ref) (n : Nat) (i : Nat) : Lit :=
@@ -162,25 +151,25 @@ def sweepLits (s : Solver) (m : Lit → Lit) (srcBase n : Nat) (L : SweepLits) (
   else (true, L)
 termination_by n - i
 
-/-- A swept clause that became binary (collect.c). -/
-def sweepBinary (s : Solver) (dst src : Ref) (L : SweepLits) : Solver :=
+/-- A swept clause that became binary (collect.c). A marked clause is the reason of its only
+  true literal `forced` (C asserts `forced != INVALID_LIT`, `other != INVALID_LIT` and
+  `!a->binary`; proved, `SwPre.rbr`). -/
+def sweepBinary (s : Solver) (dst _src : Ref) (L : SweepLits) : Solver :=
   let s := INC! s clauses_binary
   let s := if s.arena.redundant dst then DEC! s clauses_redundant else DEC! s clauses_irredundant
   let s := s.watchBinary L.mfirst L.msecond
   if s.arena.reason dst then
-    -- C asserts `other != INVALID_LIT`, `forced != INVALID_LIT` and `!a->binary`
-    if s.reasonMoves L.forced src && L.other != INVALID_LIT then
-      let fidx := IDX L.forced
-      let s := s.setABit fidx ABits.binary true
-      { s with asg := { s.asg with aReason := s.asg.aReason.set! fidx.toNat L.other } }
-    else { s with notPorted := true }
+    let fidx := IDX L.forced
+    let s := s.setABit fidx ABits.binary true
+    { s with asg := { s.asg with aReason := s.asg.aReason.set! fidx.toNat L.other } }
   else s
 
-/-- A swept clause that stays large (collect.c; it has at least three literals, as C asserts). -/
-def sweepLarge (s : Solver) (dst src : Ref) (newSize : Nat) (L : SweepLits) (st : SweepState) :
+/-- A swept clause that stays large (collect.c; it has at least three literals, as C asserts). A
+  marked clause is the reason of `forced` (`update_large_reason`). -/
+def sweepLarge (s : Solver) (dst _src : Ref) (newSize : Nat) (L : SweepLits) (st : SweepState) :
     Solver × SweepState :=
   let s := { s with arena := ((s.arena.setSize dst (UInt32.ofNat newSize)).setShrunken dst false).setSearched dst 2 }
-  let s := if s.arena.reason dst then s.updateLargeReasonFrom L.forced src dst else s
+  let s := if s.arena.reason dst then s.updateLargeReason L.forced dst else s
   let nextDst := s.arena.nextClause dst
   let st := if s.arena.redundant dst then
       { st with firstReducible := if st.firstReducible.isNone then some dst else st.firstReducible,

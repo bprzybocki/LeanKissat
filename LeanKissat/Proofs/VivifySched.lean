@@ -98,7 +98,7 @@ theorem NW.garbage {Φ : (Nat → Bool) → Prop} {S t : Solver} (h : NW Φ S t)
     · exact absurd rfl ((G.live c).mp ⟨by rw [G.refs]; exact hc.1, hg⟩).2
     · rfl
   refine h.of_lf (h.x.of_new (lfTuple_li G.lf) (fun r hr => ⟨((G.live r).mp hr).1, G.red r ((G.live r).mp hr).1.1⟩)
-      (fun x hx => by rw [G.refs]; exact hx) (fun c hc => Or.inl (hInDB c hc)))
+      (fun x hx => by rw [G.refs]; exact hx) (fun c hc => Or.inl (hInDB c hc)) G.rsn)
     G.lf G.act G.fx G.layout (fun l => ?_) (fun l b r hm => ?_) (fun a b hab => ?_)
     (by rw [G.watches]; exact h.watchesSize) (fun a b => by rw [hE, hE]; exact h.binCnt a b)
     (fun a b hab => h.binRoot a b ((hB a b).mp hab)) (fun r hr => ?_) (fun r hr => ?_)
@@ -198,7 +198,7 @@ theorem NW.addBin {Φ : (Nat → Bool) → Prop} {S t : Solver} (h : NW Φ S t) 
       rcases hInDB c hc with h1 | rfl | rfl
       · exact Or.inl h1
       · exact Or.inr (NoTaut.pair hnt)
-      · exact Or.inr (NoTaut.pair (fun e => hnt (by rw [e, NOT_NOT]))))
+      · exact Or.inr (NoTaut.pair (fun e => hnt (by rw [e, NOT_NOT])))) (rsn_of_arena F1)
   refine h.of_lf hxu hlf F3 F4 (by rw [F1]; exact h.layout) (fun l => ?_)
     (fun l x r hm => ?_) (fun x y hxy => ?_) (by rw [F2, W3]; exact h.watchesSize) (fun x y => ?_)
     (fun x y hxy hfy => ?_) (fun r hr => ?_) (fun r hr => ?_) (fun c hc => ?_)
@@ -298,11 +298,11 @@ theorem NW.shrink {Φ : (Nat → Bool) → Prop} {S t : Solver} (h : NW Φ S t) 
   have hlv := h.live c hc
   have hvalid : ∀ k, k < (t.arena.size c).toNat → t.arena.lit c k ≠ INVALID_LIT := fun k hk' =>
     h.lit_valid (hlv.2.2 _ (by rw [clauseL_eq_litsL]; exact lit_mem_litsL _ _ _ hk'))
-  obtain ⟨e, L1, L2, L3, L4, L5, L6, _⟩ := scArena_spec h.layout hc.1 hvalid hlt rfl
-  generalize scArena t c kept (t.arena.size c).toNat = P at e L1 L2 L3 L4 L5 L6 ⊢
+  obtain ⟨e, L1, L2, L3, L4, L5, L6, -, -, L9⟩ := scArena_spec h.layout hc.1 hvalid hlt rfl
+  generalize scArena t c kept (t.arena.size c).toNat = P at e L1 L2 L3 L4 L5 L6 L9 ⊢
   refine ⟨?_, L2, by rw [e]⟩
   rw [e]
-  generalize P.arena = A at L1 L2 L3 L4 L5 L6 ⊢
+  generalize P.arena = A at L1 L2 L3 L4 L5 L6 L9 ⊢
   have hgar : ∀ r ∈ t.refsL, A.garbage r = t.arena.garbage r := by
     intro r hr
     by_cases e : r = c
@@ -326,7 +326,13 @@ theorem NW.shrink {Φ : (Nat → Bool) → Prop} {S t : Solver} (h : NW Φ S t) 
   have hcDB : t.InDB (t.clauseL c) := (inDB_iff _ _).mpr (Or.inl ⟨c, hc, rfl⟩)
   have hxu : XInv ({ t with arena := A } : Solver) := by
     refine h.x.of_new rfl (fun r hr => ⟨(hLive r).mp hr, hred r ((hLive r).mp hr).1⟩)
-      (fun x hx => by show x ∈ A.chain 0 A.sizeWards; rw [L2]; exact hx) (fun d hd => ?_)
+      (fun x hx => by show x ∈ A.chain 0 A.sizeWards; rw [L2]; exact hx) (fun d hd => ?_) (fun r hr => ?_)
+    rotate_left
+    · have hr' := ((hLive r).mp hr).1
+      by_cases e : r = c
+      · rw [e]; exact L9
+      · show A.reason r = t.arena.reason r
+        unfold Arena.reason Arena.flag; rw [(L3 r hr' e).1]
     rcases (inDB_iff _ _).mp hd with ⟨r, hr, rfl⟩ | ⟨a, b, hab, rfl⟩
     · have hr' := (hLive r).mp hr
       by_cases e : r = c
@@ -514,19 +520,21 @@ theorem simplify_spec {Φ : (Nat → Bool) → Prop} {S t : Solver} (h : NW Φ S
   obtain ⟨N, R, P⟩ := h.shrink hc hk hKnd (by omega) (by omega)
   have hvalid : ∀ k, k < (t.arena.size c).toNat → t.arena.lit c k ≠ INVALID_LIT := fun k hk' =>
     h.lit_valid (hlv.2.2 _ (by rw [clauseL_eq_litsL]; exact lit_mem_litsL _ _ _ hk'))
-  obtain ⟨_, _, _, L3, L4, _, _, _, L8⟩ := scArena_spec h.layout hc.1 hvalid (kept := K) (by omega) rfl
+  obtain ⟨_, _, _, L3, L4, _, _, _, L8, _⟩ := scArena_spec h.layout hc.1 hvalid (kept := K) (by omega) rfl
   exact ⟨N, R, by rw [P]; exact hnp, fun d hd hne => (L3 d hd hne).1, fun _ => ⟨by rw [L4]; exact hc.2, L8⟩⟩
 
 theorem NW.setVivify {Φ : (Nat → Bool) → Prop} {S t : Solver} (h : NW Φ S t) {r : Ref} (hr : r ∈ t.refsL) (b : Bool) :
     NW Φ S { t with arena := t.arena.setVivify r b } ∧
     ({ t with arena := t.arena.setVivify r b } : Solver).refsL = t.refsL := by
   have hA := APerm.of_same (Arena.setVivify_same h.layout hr b) h.layout
+    (fun x _ => Arena.setFlag_reason _ _ (by simp only [ClauseHeader.vivifyBit, ClauseHeader.reasonBit]; decide) _ x)
   exact ⟨h.arenaPerm hA, hA.chain⟩
 
 theorem setVivify_af (t : Solver) (r : Ref) (b : Bool) (hl : t.arena.Layout) (hr : r ∈ t.arena.chain 0 t.arena.sizeWards) :
     AF { t with arena := t.arena.setVivify r b } t :=
-  ⟨rfl, rfl, rfl, rfl, rfl, fun _ => rfl, rfl, setVivify_same hl hr b, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-    rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun h => h, rfl⟩
+  ⟨⟨rfl, rfl, rfl, rfl, rfl, fun _ => rfl, rfl, setVivify_same hl hr b, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
+    rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun h => h, rfl⟩,
+    fun x _ => Arena.setFlag_reason _ _ (by simp only [ClauseHeader.vivifyBit, ClauseHeader.reasonBit]; decide) _ x⟩
 
 theorem schedLayoutFrom_sorted {a : Arena} : ∀ (L : List Ref) (r : Ref), LayoutFrom a r L →
     (∀ x ∈ L, r.toNat ≤ x.toNat) ∧ L.Pairwise (fun x y => x.toNat < y.toNat) := by

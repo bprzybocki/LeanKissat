@@ -142,17 +142,17 @@ theorem analyzeLiteral_spec (s : Solver) (lit : Lit) (hsz : (IDX lit).toNat < s.
     have hl' : s.lvl lit ≠ s.level.toNat := fun h => hl (by rw [l2]; exact (levelIdx_eq_level s lit).mpr h)
     split
     · rename_i hu
-      refine ⟨AF.trans_left f2 ⟨rfl, rfl, rfl, rfl, rfl, fun _ => rfl, rfl, Arena.Same.refl _, rfl, rfl, rfl, rfl,
+      refine ⟨AF.trans_left f2 ⟨⟨rfl, rfl, rfl, rfl, rfl, fun _ => rfl, rfl, Arena.Same.refl _, rfl, rfl, rfl, rfl,
         rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
         rfl, rfl, rfl, rfl, rfl, by simp, usedIn_set _ _ rfl (fun _ h => h)
-          (fun _ hU => hU _ (by simpa [frameUsedAt] using hu)), rfl⟩, by simp [hl'],
+          (fun _ hU => hU _ (by simpa [frameUsedAt] using hu)), rfl⟩, fun _ _ => rfl⟩, by simp [hl'],
         by simp [h0', ha', hl']; rw [c2], hanal, hother, fun y hy => by show y ∈ s2.levels.view; rw [v2]; exact hy,
         fun hU _ _ _ => f2.uin hU (s.levelIdx (IDX lit)).toNat (by simpa [frameUsedAt] using hu)⟩
-    · refine ⟨AF.trans_left f2 ⟨rfl, rfl, rfl, rfl, rfl, fun _ => rfl, rfl, Arena.Same.refl _, rfl, rfl, rfl, rfl,
+    · refine ⟨AF.trans_left f2 ⟨⟨rfl, rfl, rfl, rfl, rfl, fun _ => rfl, rfl, Arena.Same.refl _, rfl, rfl, rfl, rfl,
         rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
         rfl, rfl, rfl, rfl, rfl, by simp, usedIn_set _ _ rfl
           (fun y hy => by rw [U32Vec.view_push]; exact List.mem_append_left _ hy)
-          (fun _ _ => by rw [U32Vec.view_push]; simp), rfl⟩, by simp [hl'], by simp [h0', ha', hl']; rw [c2], hanal, hother,
+          (fun _ _ => by rw [U32Vec.view_push]; simp), rfl⟩, fun _ _ => rfl⟩, by simp [hl'], by simp [h0', ha', hl']; rw [c2], hanal, hother,
         fun y hy => by show y ∈ (s2.levels.push _).view; rw [U32Vec.view_push, v2]; exact List.mem_append_left _ hy,
         fun _ _ _ _ => by show _ ∈ (s2.levels.push _).view.map _; rw [U32Vec.view_push]; simp [lvl, levelIdx]⟩
 
@@ -221,10 +221,10 @@ theorem AF.of_frame {t s : Solver} (h : frameOf t = frameOf s) : AF t s := by
   simp only [frameOf, Prod.mk.injEq] at h
   obtain ⟨ha, har, hw, hd, hv, hl, hf, hp, ho, hi, hc, h0, h1, _, hwa, hpr, hib, hmk, hll, hfl, hq, hsc, hst, hex, hun, hfd,
     he1, he2, he3, he4, hfu, hlv, _, he5, he6⟩ := h
-  exact ⟨by rw [ha], by rw [ha], by rw [ha], by rw [ha], by rw [ha], fun _ => by rw [ha], by rw [ha],
+  exact ⟨⟨by rw [ha], by rw [ha], by rw [ha], by rw [ha], by rw [ha], fun _ => by rw [ha], by rw [ha],
     by rw [har]; exact Arena.Same.refl _, hw, hd, hv, hl, hf, hp, ho, hi, hc, h0, h1, hwa, hpr, hib, hmk, hll, by rw [ha],
     by rw [hfl], hq, hsc, hst, hex, by rw [hfl], hun, hfd, he1, he2, he3, he4, Prod.ext he5 he6, by rw [hfu],
-    UsedIn.congr hfu hlv, by rw [ha]⟩
+    UsedIn.congr hfu hlv, by rw [ha]⟩, fun _ _ => by rw [har]⟩
 
 theorem recomputeGlue_frame (s : Solver) (ref : Ref) (limit : UInt32) :
     frameOf (s.recomputeGlue ref limit).2 = frameOf s := by
@@ -530,7 +530,12 @@ theorem markClauseAsUsed_af (s : Solver) (ref : Ref) (hl : s.arena.Layout)
     · exact setUsed_same hl hr _
     · have h1 := setUsed_same hl hr MAX_USED
       exact h1.trans (setGlue_same (h1.layout hl) (by rw [h1.chain]; exact hr) g)
-  exact ⟨by rw [e1], by rw [e1], by rw [e1], by rw [e1], by rw [e1], fun _ => by rw [e1], by rw [e1],
+  have hrs : ∀ x, (s.markClauseAsUsed ref).arena.reason x = s.arena.reason x := by
+    intro x
+    rcases markClauseAsUsed_cases s ref with h | h | ⟨g, h⟩ <;> rw [h]
+    · exact Arena.setUsed_reason _ _ _ x
+    · rw [Arena.setGlue_reason, Arena.setUsed_reason]
+  refine ⟨⟨by rw [e1], by rw [e1], by rw [e1], by rw [e1], by rw [e1], fun _ => by rw [e1], by rw [e1],
     hsame, markClauseAsUsed_watches s ref, markClauseAsUsed_delayed s ref, markClauseAsUsed_vars s ref,
     markClauseAsUsed_level s ref, markClauseAsUsed_frameTrail s ref, markClauseAsUsed_propagate s ref,
     markClauseAsUsed_options s ref, markClauseAsUsed_importLit s ref, markClauseAsUsed_inconsistent s ref,
@@ -542,7 +547,7 @@ theorem markClauseAsUsed_af (s : Solver) (ref : Ref) (hl : s.arena.Layout)
     markClauseAsUsed_frameDecision s ref, (markClauseAsUsed_ext4 s ref).1, (markClauseAsUsed_ext4 s ref).2.1,
     (markClauseAsUsed_ext4 s ref).2.2.1, (markClauseAsUsed_ext4 s ref).2.2.2, markClauseAsUsed_lkey s ref,
     by rw [markClauseAsUsed_frameUsed], UsedIn.congr (markClauseAsUsed_frameUsed s ref) (markClauseAsUsed_levels s ref),
-    by rw [e1]⟩
+    by rw [e1]⟩, fun x _ => hrs x⟩
 
 end Solver
 end LeanKissat

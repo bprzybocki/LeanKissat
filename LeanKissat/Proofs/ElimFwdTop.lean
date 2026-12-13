@@ -72,7 +72,7 @@ theorem DI.overflowed {S : Solver → Prop} {P : Nat} {conn : Bool} {t : Solver}
   have hf : SFr ({ dsh t with overflowed := b } : Solver) (dsh t) := by sf_rfl
   refine ⟨hf.searchInv h.shd, h.lay, h.level, h.incons, h.dense, h.p0, h.pconn, h.occ, h.hiw, h.live, h.db, h.act,
     h.ract, h.conn, h.good, h.red, h.cov.trans (TRel.of_tau (fun _ hτ => ⟨hτ.neg, fun d hd => hτ.irr d hd,
-      fun y hy => hτ.roots y hy⟩) rfl rfl rfl), h.li, h.fr, h.taut, h.btaut⟩
+      fun y hy => hτ.roots y hy⟩) rfl rfl rfl), h.li, h.fr, h.taut, h.btaut, h.rclr⟩
 
 theorem foldl_fo_pair {α : Type} (g : Solver × Nat → α → Solver × Nat) (hg : ∀ q a, FO (g q a).1 q.1) :
     ∀ (L : List α) (q : Solver × Nat), FO (L.foldl g q).1 q.1 := by

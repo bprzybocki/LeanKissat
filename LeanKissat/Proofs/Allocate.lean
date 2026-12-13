@@ -194,6 +194,26 @@ theorem Alloc.newFlags {a b : Arena} {r : Ref} {red : Bool} {glue : UInt32} {lit
   have := alloc_flags red glue
   unfold shrunken garbage flag; rw [h.word0, this.1, this.2]; simp
 
+theorem alloc_reasonBit (red : Bool) (glue : UInt32) :
+    (((if red then min MAX_GLUE glue else 0) ||| (if red then ClauseHeader.redundantBit else 0)) &&&
+      ClauseHeader.reasonBit) = 0 := by
+  cases red <;> simp only [ite_true, Bool.false_eq_true, ite_false]
+  · decide
+  · have hm : (min MAX_GLUE glue).toNat < 2 ^ 19 := by
+      rw [UInt32.min_def]; split
+      · decide
+      · rename_i h; simp only [MAX_GLUE, UInt32.le_iff_toNat_le] at h; simp only [UInt32.reduceShiftLeft,
+          UInt32.reduceSub, UInt32.reduceToNat] at h; omega
+    generalize min MAX_GLUE glue = m at hm ⊢
+    have b21 : m.toBitVec.getLsbD 21 = false := Nat.testBit_lt_two_pow (by simp; omega)
+    unfold ClauseHeader.reasonBit ClauseHeader.redundantBit
+    bv_k
+
+/-- A new clause is not marked as a reason. -/
+theorem Alloc.newReason {a b : Arena} {r : Ref} {red : Bool} {glue : UInt32} {lits : U32Vec}
+    (h : Alloc a b r red glue lits) : b.reason r = false := by
+  unfold reason flag; rw [h.word0, alloc_reasonBit]; simp
+
 theorem Alloc.layoutFrom {a b : Arena} {r : Ref} {red : Bool} {glue : UInt32} {lits : U32Vec}
     (h : Alloc a b r red glue lits) (hl : a.Layout) (hn : lits.size < 2 ^ 32) :
     ∀ (refs : List Ref) (x : Ref), (∀ y ∈ refs, y ∈ a.chain 0 a.sizeWards) → LayoutFrom a x refs →

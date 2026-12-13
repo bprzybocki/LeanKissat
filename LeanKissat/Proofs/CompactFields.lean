@@ -25,23 +25,15 @@ theorem sweepBinary_impQ (s : Solver) (dst src : Ref) (L : SweepLits) :
     else DEC! (INC! s clauses_binary) clauses_irredundant).watchBinary L.mfirst L.msecond = w
   have hq : impQ w = impQ s := by rw [← hw]; split <;> rfl
   split
-  · split
-    · exact hq
-    · exact hq
+  · exact hq
   · exact hq
 
 theorem updateLargeReason_impQ (u : Solver) (f : Lit) (d : Ref) : impQ (u.updateLargeReason f d) = impQ u := by
   cases h : (u.reasonIdx (IDX f) != d) <;> simp [updateLargeReason, h, impQ]
 
-theorem updateLargeReasonFrom_impQ (u : Solver) (f : Lit) (o d : Ref) :
-    impQ (u.updateLargeReasonFrom f o d) = impQ u := by
-  unfold updateLargeReasonFrom; split
-  · exact updateLargeReason_impQ _ _ _
-  · rfl
-
 theorem slReason_impQ (u : Solver) (dst src : Ref) (f : Lit) : impQ (slReason u dst src f) = impQ u := by
   unfold slReason; split
-  · exact updateLargeReasonFrom_impQ _ _ _ _
+  · exact updateLargeReason_impQ _ _ _
   · rfl
 
 
@@ -56,8 +48,8 @@ theorem scTail_impQ (s : Solver) (first : Ref) (st : SweepState) (src : Ref) (r 
   split
   · dsimp only; split <;> rfl
   · dsimp only; split
-    · exact (sweepBinary_impQ _ _ _ _).trans rfl
-    · exact (sweepLarge_impQ _ _ _ _ _ _).trans rfl
+    · exact (sweepBinary_impQ _ _ src _).trans rfl
+    · exact (sweepLarge_impQ _ _ src _ _ _).trans rfl
 
 theorem sweepClause_impQ (s : Solver) (m : Lit → Lit) (first : Ref) (st : SweepState) (src : Ref) :
     impQ (s.sweepClause m first st src).1 = impQ s := by

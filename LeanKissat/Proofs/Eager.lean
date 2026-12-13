@@ -45,6 +45,19 @@ theorem GSet.flags (h : GSet a b) {x : Ref} (hx : x ∈ a.chain 0 a.sizeWards) :
     rw [e, f1, f2, f3]
     exact ⟨rfl, rfl, fun _ => rfl⟩
 
+theorem garbageBit_or_reason (w : UInt32) :
+    ((w ||| ClauseHeader.garbageBit) &&& ClauseHeader.reasonBit != 0) = (w &&& ClauseHeader.reasonBit != 0) := by
+  simp only [ClauseHeader.reasonBit, ClauseHeader.garbageBit]
+  have k : ∀ (x y : UInt32), (x = 0 ↔ y = 0) → (x != 0) = (y != 0) := by
+    intro x y h; cases h1 : (x != 0) <;> cases h2 : (y != 0) <;> simp_all
+  exact k _ _ (by constructor <;> intro h <;> bv_k)
+
+theorem GSet.reason (h : GSet a b) {x : Ref} (hx : x ∈ a.chain 0 a.sizeWards) : b.reason x = a.reason x := by
+  unfold Arena.reason Arena.flag
+  rcases h.hdr x hx with e | e
+  · rw [e]
+  · rw [e, garbageBit_or_reason]
+
 theorem GSet.size (h : GSet a b) (hl : a.Layout) {x : Ref} (hx : x ∈ a.chain 0 a.sizeWards) :
     b.size x = a.size x ∧ b.searched x = a.searched x ∧ b.litsL x = a.litsL x := by
   have hne : ∀ y ∈ a.chain 0 a.sizeWards, base y ≠ base x + 1 ∧ base y ≠ base x + 2 ∧
@@ -105,8 +118,8 @@ theorem markClauseAsGarbage_red_eq (s : Solver) (r : Ref) (hred : s.arena.redund
   rfl
 
 /-- Marking clauses garbage keeps the database facts. -/
-theorem XInv.of_gset {s t : Solver} (hl : s.arena.Layout) (G : GSet s.arena t.arena) (hw : t.watches = s.watches)
-    (hli : LKey t = LKey s) (hx : XInv s) : XInv t := by
+theorem XInv0.of_gset {s t : Solver} (hl : s.arena.Layout) (G : GSet s.arena t.arena) (hw : t.watches = s.watches)
+    (hli : LKey t = LKey s) (hx : XInv0 s) : XInv0 t := by
   have hch := G.chain hl
   have hlive : ∀ r, t.LiveRef r → s.LiveRef r := fun r ⟨h1, h2⟩ => by
     have h1' : r ∈ s.arena.chain 0 s.arena.sizeWards := by unfold refsL at h1; rw [hch] at h1; exact h1
@@ -121,6 +134,20 @@ theorem XInv.of_gset {s t : Solver} (hl : s.arena.Layout) (G : GSet s.arena t.ar
     have e : t.clauseL r = s.clauseL r := (G.size hl hr'.1).2.2
     rw [e]; exact hx.taut r hr'
   · unfold BinWatched entries watchesOf at hab ⊢; rw [← hw]; exact hab
+
+/-- Marking clauses garbage keeps the live clauses' reason bits. -/
+theorem RClr.of_gset {s t : Solver} (hl : s.arena.Layout) (G : GSet s.arena t.arena) (hx : RClr s) : RClr t := by
+  have hch := G.chain hl
+  refine hx.mono (fun r ⟨h1, h2⟩ => ?_)
+  have h1' : r ∈ s.arena.chain 0 s.arena.sizeWards := by unfold refsL at h1; rw [hch] at h1; exact h1
+  refine ⟨⟨h1', ?_⟩, G.reason h1'⟩
+  cases e : s.arena.garbage r
+  · rfl
+  · have := (G.flags h1').2.2 e; rw [h2] at this; exact absurd this (by simp)
+
+theorem XInv.of_gset {s t : Solver} (hl : s.arena.Layout) (G : GSet s.arena t.arena) (hw : t.watches = s.watches)
+    (hli : LKey t = LKey s) (hx : XInv s) : XInv t :=
+  (XInv0.of_gset hl G hw hli hx.x0).x (hx.rclr.of_gset hl G)
 
 /-- Marking a redundant clause that is no reason as garbage keeps the invariants. -/
 theorem garbage_step {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInv Φ s) (hinv : ∀ c, s.InDB c → s.InvS c)

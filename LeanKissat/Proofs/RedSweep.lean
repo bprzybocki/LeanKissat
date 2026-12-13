@@ -36,6 +36,10 @@ structure SwPre (w : Solver) (start : Ref) (Q : List Ref) : Prop where
   /-- a live clause is satisfied at the root level or keeps both watches (C asserts `2 < new_size`
     for the swept clauses that stay large) -/
   two : ∀ r ∈ Q, w.arena.garbage r = false → SatW w r ∨ 2 ≤ (filt w r).length
+  /-- a marked live clause is the (large) reason of a true literal (`kissat_mark_reason_clauses`
+    is the only writer of reason bits, and they are clear before it) -/
+  rbr : ∀ r ∈ Q, w.arena.garbage r = false → w.arena.reason r = true →
+    ∃ l, w.IsTrue l ∧ 0 < w.lvl l ∧ w.binOf l = false ∧ w.reasonOf l = r
 
 /-- Status of the reason of a true literal `l` during the sweep. -/
 def RS (w : Solver) (start : Ref) (s : Solver) (rest N : List Ref) (l : Lit) : Prop :=
@@ -101,6 +105,9 @@ structure SwI (w : Solver) (start : Ref) (Q : List Ref) (m : Lit → Lit) (s : S
   fr : ∀ r, st.firstRedundant = some r → r ∈ N
   /-- the binary watches added so far are symmetric -/
   bsym : ∀ a b, (s.entries a).count (.bin b) + (w.entries b).count (.bin a) = (s.entries b).count (.bin a) + (w.entries a).count (.bin b)
+  /-- the reasons in the clauses not swept yet have not moved -/
+  pend : ∀ l, w.IsTrue l → 0 < w.lvl l → w.binOf l = false → w.reasonOf l ∈ rest →
+    s.reasonOf l = w.reasonOf l ∧ s.binOf l = false
 
 theorem dropLast_fr (st : SweepState) (src first : Ref) :
     (st.dropLast src first).firstRedundant = st.firstRedundant := by
@@ -296,7 +303,8 @@ theorem sweep_garbage {w : Solver} {start : Ref} {Q : List Ref} {m : Lit → Lit
   refine ⟨by rw [hI.qsplit]; simp, hrest, hI.wsize, hI.untouched.mono (by omega) (Nat.le_refl _), hI.pre,
     by rw [hdst]; exact hI.dst1, by rw [hdst]; have := hI.dst2; omega, by rw [hdst]; exact hI.lnew, ?_, ?_,
     hI.words, hI.ent, ?_, hI.wsz, hI.asg, hI.rsz, hI.bits, ?_, hI.frame, hI.shr, hI.rb,
-    fun r h => hI.fr r (by rw [← dropLast_fr st src start]; exact h), hI.bsym⟩
+    fun r h => hI.fr r (by rw [← dropLast_fr st src start]; exact h), hI.bsym,
+    fun l ht hl hb hm => hI.pend l ht hl hb (List.mem_cons_of_mem _ hm)⟩
   · intro n hn
     obtain ⟨o, ho, h⟩ := hI.newCl n hn
     exact ⟨o, List.mem_append_left _ ho, h⟩
@@ -379,7 +387,7 @@ theorem sweep_lits_phase {w : Solver} {start : Ref} {Q : List Ref} {m : Lit → 
     rw [hcopy, U32Vec.get!_set!_ne _ _ _ _ (by unfold litPos base; omega)]
     exact hI.untouched _ (by unfold litPos base; omega) (by unfold litPos base; omega)
   have hacc : LitAcc s m [] ({ words := (s.arena.copyWord0 st.dst src).words, qpos := litPos st.dst 0 } : SweepLits) :=
-    LitAcc.init _ _ _ rfl rfl rfl rfl
+    LitAcc.init _ _ _ rfl rfl rfl rfl rfl
   obtain ⟨a1, a2, a3, a4, a5, a6⟩ := sweepLits_spec s m (litPos src 0) (s.arena.size src).toNat f hf _ 0 [] hw
     (by dsimp only; unfold litPos base; omega) (Nat.zero_le _)
     (by dsimp only; rw [hcopy, U32Vec.size_set!, hsz, e2]; unfold litPos base; omega) hacc
@@ -398,11 +406,13 @@ theorem sweep_lits_phase {w : Solver} {start : Ref} {Q : List Ref} {m : Lit → 
   · obtain ⟨x, hx, hxt⟩ := a5 e; exact ⟨x, hx, by rw [← hrT]; exact hxt⟩
   · obtain ⟨b1, b2, b3, b4⟩ := a6 e
     refine ⟨fun x hx => by rw [← hrT]; exact b1 x hx, b2, b3, ?_⟩
-    obtain ⟨c0, c1, c2, c3, c4⟩ := b4
+    obtain ⟨c0, c1, c2, c3, c4, c5⟩ := b4
     have hv : ∀ x, s.value x = w.value x := fun x => (rootF_congr hI.asg x).2.2
-    refine ⟨by simpa using c0, by simpa using c1, by simpa using c2, fun h => ?_, fun h => ?_⟩
+    have hvf : s.value = w.value := funext hv
+    refine ⟨by simpa using c0, by simpa using c1, by simpa using c2, fun h => ?_, fun h => ?_, ?_⟩
     · obtain ⟨m1, m2⟩ := c3 h; exact ⟨by simpa using m1, by rw [← hv]; exact m2⟩
     · obtain ⟨m1, m2⟩ := c4 h; exact ⟨by simpa using m1, by rw [← hv]; exact m2⟩
+    · unfold LitCnt at c5 ⊢; rw [← hvf]; simpa using c5
 
 /-- The new clauses are read from `[4 start, 4 dst)`. -/
 theorem newPart_congr {a b : Arena} {start : Ref} {dst : Nat} {N : List Ref} (hN : LayoutTo a start dst N)
@@ -441,7 +451,8 @@ theorem sweep_sat_inv {w : Solver} {start : Ref} {Q : List Ref} {m : Lit → Lit
     by rw [hasg]; exact hI.asg, by rw [hasg]; exact hI.rsz, ?_, ?_, by rw [hfr]; exact hI.frame,
     fun n hn => by unfold shrunken; rw [flag_eq_of_word0 (n2 n hn).1]; exact hI.shr n hn,
     fun n hn => by unfold reason; rw [flag_eq_of_word0 (n2 n hn).1]; exact hI.rb n hn,
-    fun r h => hI.fr r (by rw [← dropLast_fr st src start]; exact h), fun a b => by rw [eE, eE]; exact hI.bsym a b⟩
+    fun r h => hI.fr r (by rw [← dropLast_fr st src start]; exact h), fun a b => by rw [eE, eE]; exact hI.bsym a b,
+    fun l ht hl hb hm => by rw [eR, eBo]; exact hI.pend l ht hl hb (List.mem_cons_of_mem _ hm)⟩
   · intro j h1 h2
     rw [hhi j h1 (by rw [hI.wsize]; exact h2)]
     exact hI.untouched j (by omega) h2
@@ -655,6 +666,30 @@ theorem rs_after {w : Solver} {start : Ref} {Q : List Ref} {m : Lit → Lit} {s 
       exact e (reason_unique hp.core hp.reasons hft hfl ht hl k2 hc.1 (by rw [k1]; exact src_ne_decision hp hI)
         (by rw [e2, k1]))
 
+/-- The clause being swept is not among the later ones. -/
+theorem src_not_mem_rest {w : Solver} {start : Ref} {Q : List Ref} {m : Lit → Lit} {s : Solver} {st : SweepState}
+    {src : Ref} {rest D N : List Ref} (hI : SwI w start Q m s st src (src :: rest) D N) : src ∉ rest := by
+  obtain ⟨_, _, hnext, hrest, _⟩ := hI.head
+  have := wardsOfClause_pos (w.arena.ext src)
+  intro h; have := (hrest.mem_bounds src h).1; omega
+
+theorem pend_after {w : Solver} {start : Ref} {Q : List Ref} {m : Lit → Lit} {s s' : Solver} {st : SweepState} {src : Ref}
+    {rest D N N' : List Ref} (_hp : SwPre w start Q) (hI : SwI w start Q m s st src (src :: rest) D N)
+    (hupd : ((∀ l, s'.reasonOf l = s.reasonOf l ∧ s'.binOf l = s.binOf l) ∧ NoReason w start src) ∨
+      ∃ f, w.IsTrue f ∧ 0 < w.lvl f ∧ s.reasonOf f = src ∧ s.binOf f = false ∧
+        (∀ l, w.IsTrue l → l ≠ f → s'.reasonOf l = s.reasonOf l ∧ s'.binOf l = s.binOf l) ∧
+        NewR w m src s' N' f) :
+    ∀ l, w.IsTrue l → 0 < w.lvl l → w.binOf l = false → w.reasonOf l ∈ rest →
+      s'.reasonOf l = w.reasonOf l ∧ s'.binOf l = false := by
+  intro l ht hl hb hm
+  have hne : w.reasonOf l ≠ src := fun e => src_not_mem_rest hI (e ▸ hm)
+  obtain ⟨h1, h2⟩ := hI.pend l ht hl hb (List.mem_cons_of_mem _ hm)
+  rcases hupd with ⟨he, _⟩ | ⟨f, _, _, hfr, _, he, _⟩
+  · rw [(he l).1, (he l).2]; exact ⟨h1, h2⟩
+  · by_cases e : l = f
+    · subst e; exact absurd (h1.symm.trans hfr) hne
+    · rw [(he l ht e).1, (he l ht e).2]; exact ⟨h1, h2⟩
+
 theorem validLit_bounds {w : Solver} (hp2 : 2 * w.vars.toNat ≤ w.watches.size) (hv : w.vars.toNat < 2 ^ 30)
     {x : Lit} (h : w.ValidLit x) : x.toNat < w.watches.size ∧ x.toNat < 2 ^ 31 := by
   unfold ValidLit at h; rw [IDX_toNat] at h; omega
@@ -709,7 +744,7 @@ theorem sweep_bin_inv {w : Solver} {start : Ref} {Q : List Ref} {m : Lit → Lit
     rs_after hp hI (fun n hn => ⟨hn, hlit n hn⟩) hB hupd, by rw [hfr]; exact hI.frame,
     fun n hn => by unfold shrunken; rw [flag_eq_of_word0 (n2 n hn).1]; exact hI.shr n hn,
     fun n hn => by unfold reason; rw [flag_eq_of_word0 (n2 n hn).1]; exact hI.rb n hn,
-    fun r h => hI.fr r (by rw [← dropLast_fr st src start]; exact h), fun a b => ?_⟩
+    fun r h => hI.fr r (by rw [← dropLast_fr st src start]; exact h), fun a b => ?_, pend_after hp hI hupd⟩
   rotate_right
   · rw [eE, eE]
     simp only [List.count_append, count_bin_ite]
@@ -837,7 +872,7 @@ theorem sweep_large_inv {w : Solver} {start : Ref} {Q : List Ref} {m : Lit → L
       · simp at hn; subst hn; exact hrb, fun r h => by
       rcases hfrd r h with h | h
       · exact List.mem_append_left _ (hI.fr r h)
-      · subst h; simp, fun a b => by rw [eE, eE]; exact hI.bsym a b⟩
+      · subst h; simp, fun a b => by rw [eE, eE]; exact hI.bsym a b, pend_after hp hI hupd⟩
   · intro j h1 h2
     rw [hhi j h1 (by rw [hI.wsize]; exact h2)]
     exact hI.untouched j (by omega) h2
@@ -891,9 +926,8 @@ theorem sweepBinary_shape (s : Solver) (dst src : Ref) (L : SweepLits) :
     ∃ sc : Solver, stripS sc = stripS s ∧ sc.arena = s.arena ∧ sc.asg = s.asg ∧ sc.vars = s.vars ∧
       sc.watches = (s.watchBinary L.mfirst L.msecond).watches ∧ sc.notPorted = s.notPorted ∧
       ((s.arena.reason dst = false ∧ s.sweepBinary dst src L = sc) ∨
-       (s.arena.reason dst = true ∧ sc.reasonMoves L.forced src = true ∧ L.other ≠ INVALID_LIT ∧
-         s.sweepBinary dst src L = { sc with asg := moveAsg sc L.forced L.other true }) ∨
-       (s.sweepBinary dst src L).notPorted = true) := by
+       (s.arena.reason dst = true ∧
+         s.sweepBinary dst src L = { sc with asg := moveAsg sc L.forced L.other true })) := by
   unfold sweepBinary
   obtain ⟨s1, h1, e1⟩ : ∃ s1 : Solver, (stripS s1 = stripS s ∧ s1.arena = s.arena ∧ s1.asg = s.asg ∧
       s1.watches = s.watches ∧ s1.vars = s.vars ∧ s1.notPorted = s.notPorted) ∧
@@ -908,12 +942,8 @@ theorem sweepBinary_shape (s : Solver) (dst src : Ref) (L : SweepLits) :
   have hra : (s1.watchBinary L.mfirst L.msecond).arena.reason dst = s.arena.reason dst := by rw [f1, h1.2.1]
   by_cases hr : s.arena.reason dst = true
   · rw [ite_eq_left (hra.trans hr)]
-    by_cases hg : ((s1.watchBinary L.mfirst L.msecond).reasonMoves L.forced src && L.other != INVALID_LIT) = true
-    · rw [ite_eq_left hg]
-      simp only [Bool.and_eq_true, bne_iff_ne, ne_eq] at hg
-      refine Or.inr (Or.inl ⟨hr, hg.1, hg.2, ?_⟩)
-      unfold moveAsg setABit; simp only [ite_true]
-    · rw [ite_eq_right hg]; exact Or.inr (Or.inr rfl)
+    refine Or.inr ⟨hr, ?_⟩
+    unfold moveAsg setABit; simp only [ite_true]
   · rw [ite_eq_right (by rw [hra]; exact hr)]; exact Or.inl ⟨by simpa using hr, rfl⟩
 
 /-- The header writes of `sweepLarge`. -/
@@ -922,34 +952,26 @@ def largeArena (a : Arena) (dst : Ref) (newSize : Nat) : Arena :=
 
 theorem sweepLarge_shape (s : Solver) (dst src : Ref) (newSize : Nat) (L : SweepLits) (st : SweepState) :
     (s.sweepLarge dst src newSize L st).2.dst = (s.sweepLarge dst src newSize L st).1.arena.nextClause dst ∧
-      (((((largeArena s.arena dst newSize).reason dst = false ∧
+      (((largeArena s.arena dst newSize).reason dst = false ∧
         (s.sweepLarge dst src newSize L st).1 = { s with arena := largeArena s.arena dst newSize }) ∨
-       ((largeArena s.arena dst newSize).reason dst = true ∧ s.reasonMoves L.forced src = true ∧
-        (s.sweepLarge dst src newSize L st).1 = { s with arena := (largeArena s.arena dst newSize).setReason dst false, asg := if s.reasonIdx (IDX L.forced) != dst then moveAsg s L.forced dst false else s.asg }))) ∨
-       (s.sweepLarge dst src newSize L st).1.notPorted = true) := by
+       ((largeArena s.arena dst newSize).reason dst = true ∧
+        (s.sweepLarge dst src newSize L st).1 = { s with arena := (largeArena s.arena dst newSize).setReason dst false, asg := if s.reasonIdx (IDX L.forced) != dst then moveAsg s L.forced dst false else s.asg })) := by
   unfold sweepLarge
   dsimp only
   refine And.intro ?_ ?_
   · split <;> rfl
-  · show _ ∨ _
-    unfold largeArena
+  · unfold largeArena
     generalize ((s.arena.setSize dst (UInt32.ofNat newSize)).setShrunken dst false).setSearched dst 2 = A1
-    have hrm : ({ s with arena := A1 } : Solver).reasonMoves L.forced src = s.reasonMoves L.forced src := rfl
     by_cases hr : A1.reason dst = true
     · rw [ite_eq_left hr]
-      unfold updateLargeReasonFrom
-      rw [hrm]
-      by_cases hg : s.reasonMoves L.forced src = true
-      · rw [ite_eq_left hg]
-        refine Or.inl (Or.inr ⟨hr, hg, ?_⟩)
-        unfold updateLargeReason moveAsg
-        have hri : ({ s with arena := A1 } : Solver).reasonIdx (IDX L.forced) = s.reasonIdx (IDX L.forced) := rfl
-        dsimp only
-        rw [hri]
-        split <;> rfl
-      · rw [ite_eq_right hg]; exact Or.inr rfl
+      refine Or.inr ⟨hr, ?_⟩
+      unfold updateLargeReason moveAsg
+      have hri : ({ s with arena := A1 } : Solver).reasonIdx (IDX L.forced) = s.reasonIdx (IDX L.forced) := rfl
+      dsimp only
+      rw [hri]
+      split <;> rfl
     · rw [ite_eq_right hr]
-      exact Or.inl (Or.inl ⟨by simpa using hr, rfl⟩)
+      exact Or.inl ⟨by simpa using hr, rfl⟩
 
 theorem largeArena_reads (a : Arena) (dst : Ref) (ns : Nat) (h : 4 * dst.toNat + 2 < a.words.size) :
     (largeArena a dst ns).words.size = a.words.size ∧
@@ -1086,6 +1108,66 @@ theorem filt_valid {w : Solver} {start : Ref} {Q : List Ref} (hp : SwPre w start
     (hg : w.arena.garbage o = false) {x : Lit} (h : x ∈ filt w o) : w.ValidLit x :=
   (hp.live o ho hg).1 x (filt_sub h)
 
+theorem filter_eq_single {α : Type} [DecidableEq α] {l : List α} {p : α → Bool} {a : α} (hn : l.Nodup)
+    (ha : a ∈ l) (hpa : p a = true) (ho : ∀ x ∈ l, x ≠ a → p x = false) : l.filter p = [a] := by
+  have hn' : (l.filter p).Nodup := hn.filter p
+  have hall : ∀ x ∈ l.filter p, x = a := by
+    intro x hx
+    obtain ⟨h1, h2⟩ := List.mem_filter.mp hx
+    apply Classical.byContradiction; intro e; rw [ho x h1 e] at h2; simp at h2
+  have hmem : a ∈ l.filter p := List.mem_filter.mpr ⟨ha, hpa⟩
+  generalize l.filter p = F at *
+  match F, hn', hall, hmem with
+  | [], _, _, hm => simp at hm
+  | [b], _, hall, _ => rw [hall b (by simp)]
+  | b :: c :: t, hn', hall, _ =>
+    have e1 := hall b (by simp)
+    have e2 := hall c (by simp)
+    exact absurd (by rw [e1, e2]; simp) (List.nodup_cons.mp hn').1
+
+theorem getLastD_mem_of_ne_nil {α : Type} {l : List α} (d : α) (h : l ≠ []) : l.getLastD d ∈ l := by
+  rw [List.getLastD_eq_getLast?, List.getLast?_eq_some_getLast h]
+  exact List.getLast_mem h
+
+/-- A marked clause (`SwPre.rbr`) is the reason of the literal `forced` found by the literal loop. -/
+theorem marked_forced {w : Solver} {start : Ref} {Q : List Ref} (hp : SwPre w start Q) {src : Ref} (hsrc : src ∈ Q)
+    (hg : w.arena.garbage src = false) (hr : w.arena.reason src = true) {L : SweepLits}
+    (hc : LitCnt w (filt w src) L) :
+    w.IsTrue L.forced ∧ 0 < w.lvl L.forced ∧ w.binOf L.forced = false ∧ w.reasonOf L.forced = src ∧
+      L.forced ∈ filt w src ∧ ∀ x ∈ w.clauseL src, x ≠ L.forced → w.IsFalse x := by
+  obtain ⟨f, hft, hfl, hfb, hfr⟩ := hp.rbr src hsrc hg hr
+  have hsd : src ≠ DECISION_REASON := by
+    intro e
+    have h1 := (hp.lq.mem_bounds src hsrc).2.1
+    have h2 := hp.lay.bound
+    have h3 := wardsOfClause_pos (w.arena.ext src)
+    have h4 : src.toNat = 4294967295 := by rw [e]; rfl
+    omega
+  rcases hp.reasons f hft hfl with ⟨_, hd⟩ | ⟨hb1, _⟩ | ⟨_, _, hf2, hante, _⟩
+  · exact absurd (hfr.symm.trans hd) hsd
+  · rw [hfb] at hb1; simp at hb1
+  · rw [hfr] at hf2 hante
+    have hfc : f ∈ w.clauseL src := List.mem_of_mem_take hf2
+    have hfK : f ∈ filt w src := mem_filt_of_lvl hfc hfl
+    have hfa : ∀ x ∈ w.clauseL src, x ≠ f → w.IsFalse x := fun x hx hne => (hante x hx hne).1
+    have hnd : (filt w src).Nodup := by unfold filt; exact (hp.live src hsrc hg).2.filter _
+    have hT : (filt w src).filter (fun y => vTrue (w.value y)) = [f] := by
+      refine filter_eq_single hnd hfK ((isTrue_iff_vTrue w f).mp hft) (fun x hx hne => ?_)
+      have hxf := (isFalse_iff_vFalse w x).mp (hfa x (filt_sub hx) hne)
+      simp only [vFalse, beq_iff_eq] at hxf; unfold value; simp [vTrue, hxf]
+    have hLf : L.forced = f := hc.2.1 f hT
+    rw [hLf]; exact ⟨hft, hfl, hfb, hfr, hfK, hfa⟩
+
+/-- In a marked clause that became binary, `other` is the kept false literal. -/
+theorem marked_other {w : Solver} {start : Ref} {Q : List Ref} (hp : SwPre w start Q) {src : Ref} (hsrc : src ∈ Q)
+    (hg : w.arena.garbage src = false) {L : SweepLits} (hc : LitCnt w (filt w src) L) {x : Lit}
+    (hx : x ∈ filt w src) (hxf : w.IsFalse x) : L.other ≠ INVALID_LIT := by
+  have hne : (filt w src).filter (fun y => vFalse (w.value y)) ≠ [] :=
+    List.ne_nil_of_mem (List.mem_filter.mpr ⟨hx, (isFalse_iff_vFalse w x).mp hxf⟩)
+  rw [hc.2.2]
+  have hm := List.mem_filter.mp (getLastD_mem_of_ne_nil INVALID_LIT hne)
+  exact validLit_ne_invalid hp.varsBound (filt_valid hp hsrc hg hm.1)
+
 theorem stripS_arena (t : Solver) (A : Arena) : stripS { t with arena := A } = stripS t := rfl
 theorem stripS_arena_asg (t : Solver) (A : Arena) (a : Asg) : stripS { t with arena := A, asg := a } = stripS t := rfl
 
@@ -1175,7 +1257,7 @@ theorem sweepClause_spec {w : Solver} {start : Ref} {Q : List Ref} {m : Lit → 
         | [x, y], _ => exact ⟨x, y, rfl⟩
       have hxv := hm src hsrcQ hgA x (filt_sub (by rw [hK]; simp))
       have hyv := hm src hsrcQ hgA y (filt_sub (by rw [hK]; simp))
-      obtain ⟨a0, a1, a2, a3, a4⟩ := q4
+      obtain ⟨a0, a1, a2, a3, a4, a5⟩ := q4
       rw [hK] at a1 a2 a3 a4
       have hmf : L.mfirst = m x := by rw [a1]; rfl
       have hms : L.msecond = m y := by rw [a2]; rfl
@@ -1184,7 +1266,7 @@ theorem sweepClause_spec {w : Solver} {start : Ref} {Q : List Ref} {m : Lit → 
       have hwat : sc.watches = (s.watchBinary (m x) (m y)).watches := c5.trans (watchBinary_watches rfl (m x) (m y))
       have hfr : stripS sc = stripS s := c1.trans rfl
       have hasc : sc.asg = s.asg := c3
-      rcases c7 with ⟨hr, e⟩ | ⟨hr, hgd, hoth, e⟩ | e
+      rcases c7 with ⟨hr, e⟩ | ⟨hr, e⟩
       · rw [e]; right
         refine ⟨N, Or.inl rfl, sweep_bin_inv hp hI hgA hK hxv hyv (by rw [c2]; exact hsz) (by rw [c2]; exact hlo)
           (by rw [c2]; exact hhi) hwat (by rw [hasc]; exact hI.asg) (by rw [hasc]; exact ⟨rfl, rfl⟩)
@@ -1192,22 +1274,32 @@ theorem sweepClause_spec {w : Solver} {start : Ref} {Q : List Ref} {m : Lit → 
           hKs.drop hI.lnew hI.dst2 (by rw [c2]; exact hlo)⟩
         simp [reasonOf, reasonIdx, binOf, isBinaryReason, abit, abits, hasc]
       · rw [e]; right
-        have hvars : s.vars = w.vars := by have := congrArg Solver.vars hI.frame; exact this
-        unfold reasonMoves at hgd
-        simp only [Bool.and_eq_true, bne_iff_ne, ne_eq, decide_eq_true_eq, Bool.not_eq_true', beq_iff_eq] at hgd
-        obtain ⟨⟨⟨hfne, hfv⟩, hfb⟩, hgr⟩ := hgd
-        obtain ⟨hfK, hfT⟩ := a3 hfne
+        have hscR : ∀ l, sc.reasonOf l = s.reasonOf l ∧ sc.binOf l = s.binOf l := by
+          intro l; simp [reasonOf, reasonIdx, binOf, isBinaryReason, abit, abits, hasc]
+        -- the marked clause is the reason of `forced` (`SwPre.rbr`), which has not moved yet
+        obtain ⟨hft, hfl, hfb0, hfr0, hfK0, hfa⟩ := marked_forced hp hsrcQ hgA (by rw [← hrbit]; exact hr) a5
+        have hpd := hI.pend L.forced hft hfl hfb0 (by rw [hfr0]; simp)
+        have hgr : sc.reasonIdx (IDX L.forced) = src := by
+          show sc.reasonOf L.forced = src; rw [(hscR _).1, hpd.1, hfr0]
+        have hfb : sc.isBinaryReason (IDX L.forced) = false := by
+          show sc.binOf L.forced = false; rw [(hscR _).2, hpd.2]
+        have hfK : L.forced ∈ [x, y] := by rw [← hK]; exact hfK0
+        have hxy : x ≠ y := by
+          have hnd : (filt w src).Nodup := by unfold filt; exact (hp.live src hsrcQ hgA).2.filter _
+          rw [hK] at hnd; intro e; rw [e] at hnd; simp at hnd
+        obtain ⟨z, hzK, hzne⟩ : ∃ z ∈ filt w src, z ≠ L.forced := by
+          have hfK' := hfK
+          rw [hK]; simp only [List.mem_cons, List.not_mem_nil, or_false] at hfK'
+          rcases hfK' with h | h
+          · exact ⟨y, by simp, by rw [h]; exact Ne.symm hxy⟩
+          · exact ⟨x, by simp, by rw [h]; exact hxy⟩
+        have hoth : L.other ≠ INVALID_LIT := marked_other hp hsrcQ hgA a5 hzK (hfa z (filt_sub hzK) hzne)
         obtain ⟨hoK, hoF⟩ := a4 hoth
-        have hfv' : (IDX L.forced).toNat < sc.vars.toNat := UInt32.lt_iff_toNat_lt.mp hfv
-        rw [c4, hvars] at hfv'
+        have hfv' : (IDX L.forced).toNat < w.vars.toNat := filt_valid hp hsrcQ hgA hfK0
         have hbR : (IDX L.forced).toNat < sc.asg.aReason.size := by rw [hasc, hI.rsz.1]; have := hp.rsize.1; omega
         have hbB : (IDX L.forced).toNat < sc.asg.aBits.size := by rw [hasc, hI.rsz.2]; have := hp.rsize.2; omega
         have hmr := moveAsg_reads (s := sc) (t := { sc with asg := moveAsg sc L.forced L.other true })
           (f := L.forced) (y := L.other) (binary := true) rfl hbR hbB
-        have hscR : ∀ l, sc.reasonOf l = s.reasonOf l ∧ sc.binOf l = s.binOf l := by
-          intro l; simp [reasonOf, reasonIdx, binOf, isBinaryReason, abit, abits, hasc]
-        have hft : w.IsTrue L.forced := isTrue_of_vTrue hfT
-        have hfl : 0 < w.lvl L.forced := lvl_pos_of_kept (q1 _ (filt_sub (by rw [hK]; exact hfK))) hfT
         have hof : w.IsFalse L.other := isFalse_of_vFalse hoF
         have hfo : L.forced ≠ L.other := by
           intro e; rw [e] at hft; exact (hp.core.valCons _).2 ⟨hft, hof⟩
@@ -1265,10 +1357,9 @@ theorem sweepClause_spec {w : Solver} {start : Ref} {Q : List Ref} {m : Lit → 
                 | exact absurd (h3.trans h1.symm) hzne
                 | exact absurd (h1.trans h2.symm) hfo
             rw [← hzo]; exact hzl
-      · exact Or.inl (by rw [e])
     · rw [ite_eq_right (by simp [h2])]
       have hvars : s.vars = w.vars := by have := congrArg Solver.vars hI.frame; exact this
-      obtain ⟨a0, a1, a2, a3, a4⟩ := q4
+      obtain ⟨a0, a1, a2, a3, a4, a5⟩ := q4
       have hdq : 4 * st.dst.toNat + 2 < L.words.size := by
         have := wardsOfClause_pos (w.arena.ext src); rw [p1]; omega
       have hshape := sweepLarge_shape ({ s with arena := { words := L.words } } : Solver) st.dst src
@@ -1313,15 +1404,15 @@ theorem sweepClause_spec {w : Solver} {start : Ref} {Q : List Ref} {m : Lit → 
       have hLhi : EqOn (largeArena ⟨L.words⟩ st.dst (filt w src).length) s.arena
           (4 * (w.arena.nextClause src).toNat) s.arena.words.size := by
         intro j h1 h2; rw [l2 j (by omega) (by omega) (by omega)]; exact hhi j h1 h2
-      rcases hcases with (⟨hr, e⟩ | ⟨hr, hgd, e⟩) | e
+      have hrr : (largeArena ⟨L.words⟩ st.dst (filt w src).length).reason st.dst = w.arena.reason src := by
+        unfold Arena.reason Arena.flag; rw [hw0, f4]
+      rcases hcases with ⟨hr, e⟩ | ⟨hr, e⟩
       · -- not a reason
         right
         have ka : R1.arena = largeArena ⟨L.words⟩ st.dst (filt w src).length := by rw [e]
         have kasg : R1.asg = s.asg := by rw [e]
         have kw : R1.watches = s.watches := by rw [e]
         have kfr : stripS R1 = stripS s := by rw [e, stripS_arena, stripS_arena]
-        have hrr : (largeArena ⟨L.words⟩ st.dst (filt w src).length).reason st.dst = w.arena.reason src := by
-          unfold Arena.reason Arena.flag; rw [hw0, f4]
         have hI' : SwI w start Q m R1 st' (w.arena.nextClause src) rest (D ++ [src]) (N ++ [st.dst]) := by
           refine sweep_large_inv hp hI hgA h3 (by rw [ka, l1]; exact hsz) (by rw [ka]; exact hLlo)
             (by rw [ka]; exact hLhi) ?_ ?_ ?_ (by rw [ka]; exact hsz') (by rw [ka]; exact l5)
@@ -1335,16 +1426,15 @@ theorem sweepClause_spec {w : Solver} {start : Ref} {Q : List Ref} {m : Lit → 
         exact ⟨N ++ [st.dst], Or.inr rfl, hI', swk_of_large hKs hI hI' hS0b (by rw [ka]; exact hLlo)⟩
       · -- a reason clause
         right
-        unfold reasonMoves at hgd
-        simp only [Bool.and_eq_true, bne_iff_ne, ne_eq, decide_eq_true_eq, Bool.not_eq_true', beq_iff_eq] at hgd
-        obtain ⟨⟨⟨hfne, hfv⟩, hfb⟩, hgr⟩ := hgd
-        obtain ⟨hfK, hfT⟩ := a3 hfne
-        have hfv' : (IDX L.forced).toNat < w.vars.toNat := by
-          have := UInt32.lt_iff_toNat_lt.mp hfv; rw [← hvars]; exact this
+        -- the marked clause is the reason of `forced` (`SwPre.rbr`), which has not moved yet
+        obtain ⟨hft, hfl, hfb0, hfr0, hfK, -⟩ := marked_forced hp hsrcQ hgA (by rw [← hrr]; exact hr) a5
+        have hpd := hI.pend L.forced hft hfl hfb0 (by rw [hfr0]; simp)
+        have hgr : ({ s with arena := ⟨L.words⟩ } : Solver).reasonIdx (IDX L.forced) = src := by
+          show s.reasonOf L.forced = src; rw [hpd.1, hfr0]
+        have hfb : ({ s with arena := ⟨L.words⟩ } : Solver).isBinaryReason (IDX L.forced) = false := hpd.2
+        have hfv' : (IDX L.forced).toNat < w.vars.toNat := filt_valid hp hsrcQ hgA hfK
         have hbR : (IDX L.forced).toNat < s.asg.aReason.size := by rw [hI.rsz.1]; have := hp.rsize.1; omega
         have hbB : (IDX L.forced).toNat < s.asg.aBits.size := by rw [hI.rsz.2]; have := hp.rsize.2; omega
-        have hft : w.IsTrue L.forced := isTrue_of_vTrue hfT
-        have hfl : 0 < w.lvl L.forced := lvl_pos_of_kept (q1 _ (filt_sub hfK)) hfT
         have hd4 : 4 * st.dst.toNat < (largeArena ⟨L.words⟩ st.dst (filt w src).length).words.size := by
           rw [l1]; show 4 * st.dst.toNat < L.words.size; omega
         obtain ⟨r1, r2, r3⟩ := setReason_reads (largeArena ⟨L.words⟩ st.dst (filt w src).length) st.dst hd4
@@ -1411,7 +1501,6 @@ theorem sweepClause_spec {w : Solver} {start : Ref} {Q : List Ref} {m : Lit → 
           · rw [ka]; unfold Arena.garbage Arena.flag; rw [hw3, f6]; exact hgA
           · rw [ka]; unfold Arena.shrunken Arena.flag; rw [hw3, f7]
         exact ⟨N ++ [st.dst], Or.inr rfl, hI', swk_of_large hKs hI hI' hS0b hlo3⟩
-      · exact Or.inl e
 
 /-! ### The clause loop -/
 
@@ -1434,15 +1523,13 @@ theorem sweepClause_np (s : Solver) (m : Lit → Lit) (first : Ref) (st : SweepS
     split
     · obtain ⟨sc, _, _, _, _, _, c6, c7⟩ := sweepBinary_shape ({ s with arena := { words := L.words } } : Solver)
         st.dst src L
-      rcases c7 with ⟨_, e⟩ | ⟨_, _, _, e⟩ | e
+      rcases c7 with ⟨_, e⟩ | ⟨_, e⟩
       · rw [e, c6]; exact h
       · rw [e]; exact c6.trans h
-      · exact e
     · rcases (sweepLarge_shape ({ s with arena := { words := L.words } } : Solver) st.dst src
-        (L.qpos - litPos st.dst 0) L st).2 with (⟨_, e⟩ | ⟨_, _, e⟩) | e
+        (L.qpos - litPos st.dst 0) L st).2 with ⟨_, e⟩ | ⟨_, e⟩
       · rw [e]; exact h
       · rw [e]; exact h
-      · exact e
 
 /-- A property kept by every swept clause holds after the sweep loop. -/
 theorem sweepLoop_gen (P : Solver → Prop) (m : Lit → Lit) (first endRef : Ref)
@@ -1581,7 +1668,8 @@ theorem sweep_init {w : Solver} {start : Ref} {Q : List Ref} {m : Lit → Lit} (
     by rw [hst]; exact Nat.le_refl _, by rw [hst]; rfl,
     fun n hn => by simp at hn, fun o ho => by simp at ho, hp.words, fun l => ⟨[], by simp⟩,
     fun a b h => Or.inl h, rfl, rfl, ⟨rfl, rfl⟩, fun _ _ _ => rfl, fun l ht hl => ?_, rfl, fun n hn => by simp at hn,
-    fun n hn => by simp at hn, fun r h => by rw [hfr0] at h; simp at h, fun a b => Nat.add_comm _ _⟩
+    fun n hn => by simp at hn, fun r h => by rw [hfr0] at h; simp at h, fun a b => Nat.add_comm _ _,
+    fun l _ _ hb _ => ⟨rfl, hb⟩⟩
   unfold RSm
   split
   · rename_i hc

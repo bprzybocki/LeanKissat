@@ -277,9 +277,18 @@ Code changes for provability (behavior-preserving, difftested `--plain`, `--basi
   `unflushed = 0`, and `unflushed` counts the root-level trail literals (`flushed_lvl_pos`,
   `ColPre.uf`, `SwPre.upos`; the reduce entry receives `level = 0 → unflushed = 0`).
   Checked conditions (`notPorted`, unknown; never fail in reachable states): propagation after backtracking
-  has no conflict (C assert); `update_large_reason` moves the reason of the forced literal from the
-  old position, `forced`/`other` valid, not binary (C asserts, strengthened); swept clauses have
-  more than one literal (C assert).
+  has no conflict (C assert).
+  Reason updates of the sweep (A25/A26, 2026-12-12): `sweepBinary`/`sweepLarge` update the
+  reason of `forced` whenever the reason bit is set, as C does, without checking that the clause is
+  that reason. Proof: the new `XInv` field `RClr` (no live clause has its reason bit set) holds
+  outside reduce's mark→sweep window; every arena writer keeps the bit of the live clauses
+  (`gr_reason`, `GSet.reason`, `Alloc.newReason`, `WLI.reason`, `APerm.reason`, `DI.rclr`, …).
+  Inside the window `SearchInvW` (with `XInv0`, the other `XInv` fields) holds, and
+  `flushAndMark_spec` gives `RBW`: a set bit marks the reason of a true literal from `start` on.
+  `ColPre.rbr`/`ColPre.rbP` and `SwPre.rbr` carry it to the sweep (`marked_forced`,
+  `marked_other`: `forced` is the only true literal of the clause, `other` a kept false literal);
+  `update_large_reason` clears the bit, so `CollOut` restores `RClr`, and `rclr_unmark` does so
+  when no clause is collected.
   `move_redundant_clauses_to_the_end` (`RedMove`, `move_spec`): runs when the sweep finds an
   irredundant clause after a redundant one (on-the-fly subsumption turns redundant reason clauses
   irredundant). The sweep output `SwOut` carries `rb` (swept clauses have no reason bit) and the

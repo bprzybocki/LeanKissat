@@ -92,6 +92,7 @@ structure RK (t T : Solver) : Prop where
       (if l = T.arena.lit r 0 then 1 else 0) + (if l = T.arena.lit r 1 then 1 else 0) else 0)
   words : ∀ l, WordsOK (T.watchesOf l).data.toList
   wsz : T.watches.size = t.watches.size
+  rsn : ∀ r, T.LiveRef r → T.arena.reason r = t.arena.reason r
 
 theorem resume_rk {S : Solver → Prop} {P : Nat} {t : Solver} (D : DI Φ S P false t) (hB : AllBinW t) :
     RK t { ({ t with watching := true } : Solver).resumeWatchingAfterElim with propagate := 0 } := by
@@ -164,7 +165,8 @@ theorem resume_rk {S : Solver → Prop} {P : Nat} {t : Solver} (D : DI Φ S P fa
     have h3 : t.lvl x = 0 := by rw [← hc.lvlVar x]; have : t.lvl (NOT x) ≤ 0 := h1; omega
     unfold lvl at h3
     exact UInt32.toNat_inj.mp (by rw [h3]; rfl)
-  refine ⟨rfl, hact, hfx, A1, hchR, fun r hr => ?_, fun r hr hn => ?_, fun l => ?_, hI.words, hI.wsz⟩
+  refine ⟨rfl, hact, hfx, A1, hchR, fun r hr => ?_, fun r hr hn => ?_, fun l => ?_, hI.words, hI.wsz,
+    fun r hr => (WLI.reason hI' r (hmA r ((hliveT r).mp hr).1)).trans (G.reason ((hliveT r).mp hr).1)⟩
   · obtain ⟨hrN, hgr⟩ := (hliveT r).mp hr
     obtain ⟨g1, g2⟩ := hgA r hrN hgr
     obtain ⟨d1, d2, d3, d4, d5⟩ := hI.done r hrN hgr
@@ -373,7 +375,7 @@ theorem resume_inv {S : Solver → Prop} {P : Nat} {t T : Solver} (D : DI Φ S P
     have hk2 : T.firstReducible = t.firstReducible := by rw [K.shape]
     have hLS : LiveSub t T := fun r hr => ⟨(K.kept r hr).1, (K.kept r hr).2.2.2.1⟩
     refine ⟨D.li.mono hk1 hLS, ⟨D.fr.mono hk2 hLS, ?_⟩, fun r hr => ?_,
-      fun a b hab => D.shd.x.btaut a b ((hbin a b).mp hab)⟩
+      fun a b hab => D.shd.x.btaut a b ((hbin a b).mp hab), D.rclr.mono (fun r hr => ⟨(K.kept r hr).1, K.rsn r hr⟩)⟩
     · rw [hk2, K.refs]
       rcases D.shd.x.fr.bnd with g | g
       · exact Or.inl g

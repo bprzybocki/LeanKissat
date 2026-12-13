@@ -264,12 +264,12 @@ theorem bpft_inv {Φ : (Nat → Bool) → Prop} {s : Solver} (hS : SearchInv Φ 
   · exact Or.inr hS
 
 theorem flushAndMark_inv {Φ : (Nat → Bool) → Prop} {s : Solver} (hS : SearchInv Φ s) (start : Ref) :
-    (s.flushAndMarkReasonClausesG start).2.notPorted = true ∨ SearchInv Φ (s.flushAndMarkReasonClausesG start).2 := by
+    (s.flushAndMarkReasonClausesG start).2.notPorted = true ∨ SearchInvW Φ (s.flushAndMarkReasonClausesG start).2 := by
   unfold flushAndMarkReasonClausesG
   split
-  · exact bpft_inv hS
+  · exact (bpft_inv hS).imp id SearchInv.w
   · rename_i hu
-    exact Or.inr ((markReasonClauses_spec s start true hS.inv (by simpa using hu)).1.searchInv hS)
+    exact Or.inr ((markReasonClauses_spec s start true hS.inv (by simpa using hu)).1.searchInvW hS.w)
 
 /-- In the search loop, the queue after flushing is a chain from `first` (it links the active
   variables, `DecF.ql`). -/

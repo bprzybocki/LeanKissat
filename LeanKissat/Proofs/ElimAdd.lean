@@ -132,7 +132,7 @@ theorem DI.alloc {S : Solver → Prop} {P : Nat} {t : Solver} (h : DI Φ S P fal
     rw [e]; exact hT
   refine ⟨⟨hshd, by rw [eXa]; exact hlayb, by rw [← hX]; exact h.level, by rw [← hX]; exact h.incons,
     by rw [← hX]; exact h.dense, by rw [← hX]; exact h.p0, fun e => absurd e (by simp), ?_, ?_, ?_, ?_, ?_, ?_,
-    fun e => absurd e (by simp), ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩, (hlive r).mpr (Or.inr rfl), hrr, hclr, hlive, hold, hch⟩
+    fun e => absurd e (by simp), ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩, (hlive r).mpr (Or.inr rfl), hrr, hclr, hlive, hold, hch⟩
   · -- occ
     intro l hl w hw hb
     rw [eXv] at hl; rw [eXo] at hw
@@ -222,6 +222,12 @@ theorem DI.alloc {S : Solver → Prop} {P : Nat} {t : Solver} (h : DI Φ S P fal
     · rw [hclo x hx.1]; exact h.taut x hx
     · rw [hclr]; exact htaut
   · intro a c hac; exact h.btaut a c ((eXD a c).mp hac)
+  · -- no reason bit: the old clauses keep theirs, the new one has none
+    intro x hx
+    rw [eXa]
+    rcases (hlive x).mp hx with hx | rfl
+    · unfold Arena.reason Arena.flag; rw [(hA.oldReads hlay hx.1).1]; exact h.rclr x hx
+    · exact hA.newReason
 
 
 /-! ### Connecting the new clause -/
@@ -253,7 +259,7 @@ theorem DI.withConn {S : Solver → Prop} {P : Nat} {t : Solver} (h : DI Φ S P 
     (hc : ∀ r, t.LiveRef r → t.arena.redundant r = false → ∀ x ∈ t.clauseL r,
       largeWatch r ∈ (t.watchesOf x).data.toList) : DI Φ S P true t :=
   ⟨h.shd, h.lay, h.level, h.incons, h.dense, h.p0, fun _ => hP, h.occ, h.hiw, h.live, h.db, h.act, h.ract,
-    fun _ => hc, h.good, h.red, h.cov, h.li, h.fr, h.taut, h.btaut⟩
+    fun _ => hc, h.good, h.red, h.cov, h.li, h.fr, h.taut, h.btaut, h.rclr⟩
 
 /-- A new irredundant large clause in dense mode (`new_large_clause` with `watching = false`)
   keeps the invariant of dense mode. -/
@@ -503,7 +509,7 @@ theorem DI.watchBin {S : Solver → Prop} {P : Nat} {conn : Bool} {t : Solver} (
   rw [hshape]
   refine ⟨by rw [← hshape]; exact hshd, h.lay, h.level, h.incons, h.dense, h.p0, h.pconn, fun l hl w hw hb => ?_,
     fun l hl => ?_, h.live, h.db, h.act, h.ract, fun hc r hr hred x hx => ?_, h.good, h.red, ?_, h.li, h.fr, h.taut,
-    fun x y hxy => ?_⟩
+    fun x y hxy => ?_, h.rclr⟩
   · have hw' : w ∈ (T.watchesOf l).data.toList := hw
     exact h.occ l hl w ((hsub l w hb).mp hw') hb
   · have hl' : 2 * t.vars.toNat ≤ l.toNat := hl

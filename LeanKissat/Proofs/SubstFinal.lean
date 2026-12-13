@@ -38,10 +38,11 @@ theorem bst_final {t : Solver} (hB : BSt Φ t) (hN : NoFF t) :
     fun n hn hg => by have := (hB.live n ⟨hn, hg⟩).1; omega
   have hI := watchLargeClauses_spec hlay hval h2 hws.words
   obtain ⟨A1, A2, A3⟩ := hI.arena hlay
+  have A4 := hI.reason
   have hfr := eq_of_stripRW hI.frame
-  generalize t.watchLargeClauses = u at hI A1 A2 A3 hfr
-  rw [← hfr] at hI A1 A2 A3 ⊢
-  generalize hA : u.arena = A at hI A1 A2 A3
+  generalize t.watchLargeClauses = u at hI A1 A2 A3 A4 hfr
+  rw [← hfr] at hI A1 A2 A3 A4 ⊢
+  generalize hA : u.arena = A at hI A1 A2 A3 A4
   generalize hW : u.watches = W at hI
   -- the arena
   have hrefs : ({ t with watches := W, arena := A } : Solver).refsL = t.refsL := A2
@@ -177,7 +178,7 @@ theorem bst_final {t : Solver} (hB : BSt Φ t) (hN : NoFF t) :
       largeClausesWatchedAfterBinaryClauses := true, propagate := 0 } : Solver) := by
     refine hXt.of_new rfl (fun r hr => ⟨(hlive r).mp hr, (A3 r ((hlive r).mp hr).1).2.1⟩)
       (fun x hx => by show x ∈ ({ t with watches := W, arena := A } : Solver).refsL; rw [hrefs]; exact hx)
-      (fun c hc' => ?_)
+      (fun c hc' => ?_) (fun r hr => A4 r ((hlive r).mp hr).1)
     rcases hInDB c hc' with ⟨r, hr, rfl⟩ | ⟨a, b, hab, rfl⟩
     · exact Or.inr (fun x hx hn => hXt.taut r hr x ((hdone r hr).2.subset hx) ((hdone r hr).2.subset hn))
     · exact Or.inl (Or.inr ⟨a, b, hab, rfl⟩)

@@ -715,7 +715,8 @@ theorem XInv.of_moveRel {s t : Solver} {r : Ref} (h : MoveRel s t r) (hx : XInv 
   refine ⟨hx.li.mono (LKey.li (anaSide_li h.ana)) hL,
     hx.fr.mono (LKey.fr (anaSide_li h.ana)) hL (fun x hx => by unfold refsL at *; rw [h.write.chain]; exact hx),
     fun x hx' => ?_,
-    fun a b hab => hx.btaut a b ((h.bin a b).mp hab)⟩
+    fun a b hab => hx.btaut a b ((h.bin a b).mp hab),
+    hx.rclr.of_word0 (fun x hx' => ⟨(h.live x).mp hx', h.write.word0 x ((h.live x).mp hx').1⟩)⟩
   · have h1 := (h.live x).mp hx'
     by_cases hxr : x = r
     · subst hxr

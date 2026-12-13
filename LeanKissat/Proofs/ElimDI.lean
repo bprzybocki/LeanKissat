@@ -215,6 +215,7 @@ structure DI (Φ : (Nat → Bool) → Prop) (S : Solver → Prop) (P0 : Nat) (co
   fr : FRLe t
   taut : ∀ r, t.LiveRef r → NoTaut (t.clauseL r)
   btaut : ∀ a b, DBin t a b → b ≠ NOT a
+  rclr : RClr t
 
 /-! ### Entering dense mode -/
 
@@ -385,7 +386,7 @@ theorem di_entry {E : Solver} (hS : SearchInv Φ E) (hl : E.level = 0) (hp : E.p
     fun h => absurd h (by simp), fun r hr _ => ?_, fun r hr hred => ?_, ?_,
     hX.li.congr (t := { u with watching := false }) hua (by show u.lastIrredundant = E.lastIrredundant; rw [F0]),
     FRLe.congr (t := { u with watching := false }) hua (by show u.firstReducible = E.firstReducible; rw [F0]) hX.fr.le,
-    fun r hr => ?_, fun a b hab => ?_⟩
+    fun r hr => ?_, fun a b hab => ?_, hX.rclr.congr (t := { u with watching := false }) hua⟩
   · rw [hallB l w hw] at hb; simp at hb
   · -- the lists beyond the literals are empty
     have hh := hN.high l hl'

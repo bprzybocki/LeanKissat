@@ -181,9 +181,9 @@ theorem fscL_spec {S : Solver → Prop} {P : Nat} {s t : Solver} {c : Ref} (D : 
     exact ((D.live c hc).2.1.sublist (List.take_sublist _ _)).filter _
   have hvalid : ∀ k, k < (t.arena.size c).toNat → t.arena.lit c k ≠ INVALID_LIT := fun k hk =>
     validLit_ne_invalid D.shd.inv.ws.varsBound ((D.live c hc).2.2 _ (lit_mem_clauseL' hk))
-  obtain ⟨H1, H2, H3, H4, H5, H6⟩ := fwdHdr_spec hlay hc.1 rfl hlt hws hout hkept hvalid
-  generalize fwdHdr A c (t.arena.size c).toNat (t.KFw c remove (t.arena.size c).toNat).length = X at H1 H2 H3 H4 H5 H6 ⊢
-  have DR := (D.replaceC hc hcr hcw H1 H2 H3 (by rw [H4]; exact hc.2) (by rw [H5]; exact hcr) H6 h3 hKnd hKsub himp
+  obtain ⟨H1, H2, H3, H4, H5, H6, H7⟩ := fwdHdr_spec hlay hc.1 rfl hlt hws hout hkept hvalid
+  generalize fwdHdr A c (t.arena.size c).toNat (t.KFw c remove (t.arena.size c).toNat).length = X at H1 H2 H3 H4 H5 H6 H7 ⊢
+  have DR := (D.replaceC hc hcr hcw H1 H2 H3 (by rw [H4]; exact hc.2) (by rw [H5]; exact hcr) H7 H6 h3 hKnd hKsub himp
     hKnf).1
   have FR := cfr_replace (c := c) (s := t) H2 H3 H5
   have D' := DR.flagsStats F st (by rw [hfa]) (by rw [hfx])

@@ -165,24 +165,25 @@ theorem units_B {s : Solver} (hY : SearchInv Φ (sh s)) (hb : AllBin s (2 * s.va
   `first_reducible` bound them, none is tautological). -/
 def XL (s : Solver) : Prop :=
   LIOK s ∧ (∀ c, s.LiveRef c → s.arena.redundant c = true → s.firstReducible ≠ INVALID_REF ∧ s.firstReducible ≤ c) ∧
-    ∀ r, s.LiveRef r → NoTaut (s.clauseL r)
+    (∀ r, s.LiveRef r → NoTaut (s.clauseL r)) ∧ RClr s
 
 theorem XL.of {s t : Solver} (h : XL s) (hk : LKey t = LKey s) (hL : LiveSub s t)
-    (hT : ∀ r, t.LiveRef r → NoTaut (t.clauseL r)) : XL t := by
-  refine ⟨h.1.mono (LKey.li hk) hL, fun c hc hcr => ?_, hT⟩
+    (hT : ∀ r, t.LiveRef r → NoTaut (t.clauseL r))
+    (hrs : ∀ r, t.LiveRef r → t.arena.reason r = s.arena.reason r) : XL t := by
+  refine ⟨h.1.mono (LKey.li hk) hL, fun c hc hcr => ?_, hT, h.2.2.2.mono (fun r hr => ⟨(hL r hr).1, hrs r hr⟩)⟩
   rw [LKey.fr hk]; exact h.2.1 c (hL c hc).1 (by rw [← (hL c hc).2]; exact hcr)
 
 theorem XL.congr {s t : Solver} (h : XL s) (ha : t.arena = s.arena) (hk : LKey t = LKey s) : XL t := by
-  refine h.of hk (LiveSub.of_arena ha) (fun r hr => ?_)
+  refine h.of hk (LiveSub.of_arena ha) (fun r hr => ?_) (rsn_of_arena ha)
   have hr' : s.LiveRef r := (LiveSub.of_arena ha r hr).1
   have e : t.clauseL r = s.clauseL r := by unfold clauseL; rw [ha]
-  rw [e]; exact h.2.2 r hr'
+  rw [e]; exact h.2.2.1 r hr'
 
-theorem XL.of_xinv {s : Solver} (h : XInv s) : XL s := ⟨h.li, h.fr.le, h.taut⟩
+theorem XL.of_xinv {s : Solver} (h : XInv s) : XL s := ⟨h.li, h.fr.le, h.taut, h.rclr⟩
 
 /-- The database facts of a substitution state from those of its shadow. -/
 theorem XL.xinv {s : Solver} (h : XL s) (hl : s.arena.Layout) (hY : SearchInv Φ (sh s)) : XInv s := by
-  refine ⟨h.1, ⟨h.2.1, ?_⟩, h.2.2, fun a b hab => hY.x.btaut a b hab⟩
+  refine ⟨h.1, ⟨h.2.1, ?_⟩, h.2.2.1, fun a b hab => hY.x.btaut a b hab, h.2.2.2⟩
   have := hY.x.fr.bnd
   rw [show (sh s).refsL = s.refsL from sh_refsL hl] at this
   exact this

@@ -78,6 +78,13 @@ theorem gr_setRed (w : UInt32) :
   have : (w &&& ~~~((1 : UInt32) <<< 22)) &&& ((1 : UInt32) <<< 22) = 0 := by bv_k
   rw [this]; decide
 
+theorem rs_setRed (w : UInt32) :
+    ((w &&& ~~~ClauseHeader.redundantBit) &&& ClauseHeader.reasonBit != 0) = (w &&& ClauseHeader.reasonBit != 0) := by
+  simp only [ClauseHeader.reasonBit, ClauseHeader.redundantBit]
+  have k : ∀ (x y : UInt32), (x = 0 ↔ y = 0) → (x != 0) = (y != 0) := by
+    intro x y h; cases h1 : (x != 0) <;> cases h2 : (y != 0) <;> simp_all
+  exact k _ _ (by constructor <;> intro h <;> bv_k)
+
 theorem shr_setGlue (w g : UInt32) :
     (((w &&& ~~~MAX_GLUE) ||| (g &&& MAX_GLUE)) &&& ClauseHeader.shrunkenBit != 0) = (w &&& ClauseHeader.shrunkenBit != 0) :=
   shrunken_setGlue w g
@@ -191,6 +198,7 @@ theorem subsume_frame (t : Solver) (c : CRef) (d : Ref) :
       ∃ r, c = .large r ∧ (∃ w, (t.onTheFlySubsume c d).arena = (t.markClauseAsGarbage d).arena.setWord0 r w ∧
         (w &&& ClauseHeader.shrunkenBit != 0) = ((t.markClauseAsGarbage d).arena.word0 r &&& ClauseHeader.shrunkenBit != 0) ∧
         (w &&& ClauseHeader.garbageBit != 0) = ((t.markClauseAsGarbage d).arena.word0 r &&& ClauseHeader.garbageBit != 0) ∧
+        (w &&& ClauseHeader.reasonBit != 0) = ((t.markClauseAsGarbage d).arena.word0 r &&& ClauseHeader.reasonBit != 0) ∧
         ((w &&& ClauseHeader.redundantBit != 0) = ((t.markClauseAsGarbage d).arena.word0 r &&& ClauseHeader.redundantBit != 0) ∨
           ((t.markClauseAsGarbage d).arena.redundant d = false ∧ (w &&& ClauseHeader.redundantBit != 0) = false)))) ∧
     (∀ r, c = .large r → (t.markClauseAsGarbage d).arena.redundant d = false →
@@ -222,9 +230,11 @@ theorem subsume_frame (t : Solver) (c : CRef) (d : Ref) :
       · unfold promoteClause
         split
         · exact ⟨rfl, rfl, rfl, Or.inl rfl, fun r' h e => absurd (h5 r' h e) id⟩
-        · refine ⟨by unfold lfTuple anaSide; rfl, rfl, rfl, Or.inr ⟨r, rfl, _, rfl, shr_setGlue _ _, ?_, Or.inl ?_⟩,
+        · refine ⟨by unfold lfTuple anaSide; rfl, rfl, rfl, Or.inr ⟨r, rfl, _, rfl, shr_setGlue _ _, ?_, ?_, Or.inl ?_⟩,
             fun r' h e => absurd (h5 r' h e) id⟩
           · simp only [MAX_GLUE, ClauseHeader.garbageBit]
+            exact k _ _ (by constructor <;> intro h <;> bv_k)
+          · simp only [MAX_GLUE, ClauseHeader.reasonBit]
             exact k _ _ (by constructor <;> intro h <;> bv_k)
           · simp only [MAX_GLUE, ClauseHeader.redundantBit]
             exact k _ _ (by constructor <;> intro h <;> bv_k)
@@ -247,7 +257,7 @@ theorem subsume_frame (t : Solver) (c : CRef) (d : Ref) :
           generalize ({ t1 with arena := t1.arena.setRedundant r false } : Solver).updateLastIrredundant r = u at l1 l2 l3 l4
           have hu : lfTuple u = lfTuple { t1 with lastIrredundant := u.lastIrredundant } := by
             rw [l1]; unfold lfTuple anaSide; rfl
-          refine ⟨?_, ?_, ?_, Or.inr ⟨r, rfl, _, ?_, (gr_setRed _).1, (gr_setRed _).2.1,
+          refine ⟨?_, ?_, ?_, Or.inr ⟨r, rfl, _, ?_, (gr_setRed _).1, (gr_setRed _).2.1, rs_setRed _,
             Or.inr ⟨by simpa using hred, (gr_setRed _).2.2⟩⟩, fun r' h _ _ => ?_⟩
           · unfold lfTuple anaSide at hu ⊢; exact hu
           · rw [← l3]
@@ -291,24 +301,26 @@ theorem subsume_next {Φ : (Nat → Bool) → Prop} {s t : Solver} {c : CRef} {L
       (∀ x ∈ t.refsL, x ≠ d → t2.arena.garbage x = t.arena.garbage x) ∧ t2.arena.garbage d = true ∧
       (∀ x ∈ t.refsL, (∀ r, c = .large r → x ≠ r) → t2.arena.redundant x = t.arena.redundant x) ∧
       (∀ r, c = .large r → t2.arena.redundant r = t.arena.redundant r ∨
-        (t.arena.redundant d = false ∧ t2.arena.redundant r = false)) := by
+        (t.arena.redundant d = false ∧ t2.arena.redundant r = false)) ∧
+      (∀ x ∈ t.refsL, t2.arena.reason x = t.arena.reason x) := by
     have gs : ∀ x ∈ t.refsL, t1.arena.size x = t.arena.size x ∧ t1.arena.searched x = t.arena.searched x ∧
         t1.arena.litsL x = t.arena.litsL x := fun x hx => G1.size hs.layout hx
     have gf : ∀ x ∈ t.refsL, t1.arena.redundant x = t.arena.redundant x ∧ t1.arena.shrunken x = t.arena.shrunken x :=
       fun x hx => ⟨(G1.flags hx).1, (G1.flags hx).2.1⟩
     have gg : ∀ x ∈ t.refsL, x ≠ d → t1.arena.garbage x = t.arena.garbage x := by
       intro x hx hne; unfold garbage flag; rw [G3 x hx hne]
-    rcases u4 with e | ⟨r, rfl, w, ew, hws, hwg, hwr⟩
+    rcases u4 with e | ⟨r, rfl, w, ew, hws, hwg, hwrs, hwr⟩
     · rw [e]
       refine ⟨hch1, hl1, fun x hx => ⟨(gs x hx).1, (gs x hx).2.2, (gs x hx).2.1, (gf x hx).2⟩, gg, G2,
-        fun x hx _ => (gf x hx).1, fun r hr => Or.inl (gf r ?_).1⟩
+        fun x hx _ => (gf x hx).1, fun r hr => Or.inl (gf r ?_).1, fun x hx => G1.reason hx⟩
       have := hO.conflict; rw [hr] at this; exact this.1.1
     · have hr : r ∈ t.refsL := hO.conflict.1.1
       have hr1 : r ∈ t1.arena.chain 0 t1.arena.sizeWards := by rw [hch1]; exact hr
       obtain ⟨H1, H2⟩ := setWord0_hdr hl1 hr1 hws
       rw [← ew] at H1 H2
       have hrd : r ≠ d := hcd r rfl
-      refine ⟨H1.chain.trans hch1, H1.layout, fun x hx => ?_, fun x hx hne => ?_, ?_, fun x hx hxr => ?_, fun r' hr' => ?_⟩
+      refine ⟨H1.chain.trans hch1, H1.layout, fun x hx => ?_, fun x hx hne => ?_, ?_, fun x hx hxr => ?_, fun r' hr' => ?_,
+        fun x hx => ?_⟩
       · have hx1 : x ∈ t1.arena.chain 0 t1.arena.sizeWards := by rw [hch1]; exact hx
         refine ⟨(H1.size x hx1).trans (gs x hx).1, (H1.lits x hx1).trans (gs x hx).2.2,
           (H1.searched x hx1).trans (gs x hx).2.1, ?_⟩
@@ -327,7 +339,12 @@ theorem subsume_next {Φ : (Nat → Bool) → Prop} {s t : Solver} {c : CRef} {L
         rcases hwr with e | ⟨e1, e2⟩
         · left; unfold redundant flag; rw [H2, e]; exact (gf r hr).1
         · right; refine ⟨by rw [← (gf d hd.1).1]; exact e1, by unfold redundant flag; rw [H2]; exact e2⟩
-  obtain ⟨A1, A2, A3, A4, A5, A6, A7⟩ := hA
+      · have hx1 : x ∈ t1.arena.chain 0 t1.arena.sizeWards := by rw [hch1]; exact hx
+        rw [← G1.reason hx]
+        by_cases e : x = r
+        · subst e; unfold Arena.reason Arena.flag; rw [H2, hwrs]
+        · unfold Arena.reason Arena.flag; rw [H1.word0 x hx1 e]
+  obtain ⟨A1, A2, A3, A4, A5, A6, A7, A8⟩ := hA
   have hF : OFr t2 t := (OFr.of_lf u1).trans ((OFr.setLi t1 _).trans (OFr.of_lf m1))
   have hw : t2.watches = t.watches := u2.trans m3
   have hrefs : t2.refsL = t.refsL := A1
@@ -543,6 +560,7 @@ theorem subsume_next {Φ : (Nat → Bool) → Prop} {s t : Solver} {c : CRef} {L
       · rw [← hrx x hx2 hxt (fun r hcr e => hc ⟨r, hcr, e⟩)]; exact hr2
     have hfr : FROK t2 := xt.fr.monoR hfr2 hRsub (fun x hx => by unfold refsL at *; rw [A1]; exact hx)
     refine XInv.of_li xt (fun x hx2 hred2 => ?_) hfr (fun e he => Or.inl (hInDB e he))
+      (fun x hx2 => by rw [A8 x ((hlive x).mp hx2).1.1]; exact xt.rclr x ((hlive x).mp hx2).1)
     obtain ⟨hxt, hxd⟩ := (hlive x).mp hx2
     rcases u6 with ⟨hl1, hrr⟩ | ⟨r, hcr, hdr, hrr1, hl2⟩
     · have hrx' : t.arena.redundant x = false := by

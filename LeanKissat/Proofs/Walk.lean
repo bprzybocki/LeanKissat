@@ -1620,6 +1620,7 @@ structure RebuildPre (u : Solver) (A : Arena) (W : Array WVec) (P : List (Lit ×
   pcomp : ∀ a b, u.BinWatched a b → u.value a = 0 → u.value b = 0 → a < b → (a, b) ∈ P
   lowCnt : ∀ l : Lit, l.toNat < 2 * u.vars.toNat → ∀ b,
     (parseWatches (W[l.toNat]!).data.toList).count (.bin b) = P.count (l, b) + P.count (b, l)
+  rsn : ∀ x ∈ u.refsL, A.reason x = u.arena.reason x
 
 section
 variable {Φ : (Nat → Bool) → Prop} {u : Solver} {q : ByteArray} {A : Arena} {W : Array WVec}
@@ -1919,7 +1920,7 @@ theorem RebuildPre.searchInv (h : RebuildPre u A W P) (hS : SearchInv Φ u) (h0 
           rw [h2] at h1; exact absurd h1 (by simp)
       exact ⟨⟨hx1, hg⟩, (h.live x hx1 hx.2).1⟩
     refine ⟨hS.x.li.mono (s := u) rfl hLS, hS.x.fr.mono (s := u) rfl hLS (fun x hx => (hm x).mpr hx), fun x hx => ?_,
-      fun a b hab => ?_⟩
+      fun a b hab => ?_, hS.x.rclr.mono (fun x hx => ⟨(hLS x hx).1, h.rsn x ((hm x).mp hx.1)⟩)⟩
     · have hx1 : x ∈ u.refsL := (hm x).mp hx.1
       rw [clauseL_eq_litsL]
       have hp := (h.live x hx1 hx.2).2.2.2.1
@@ -2101,6 +2102,11 @@ theorem WLI.arena {t s : Solver} (hI : WLI t s (t.arena.chain 0 t.arena.sizeWard
   rw [← hch]
   exact layoutFrom_congr hsw.symm _ 0 (fun x hx => ⟨(hI.sizeD x hx).2.2.1.symm, fun _ => (hI.sizeD x hx).2.2.2⟩) hl.chain
 
+/-- The walk keeps the reason bits. -/
+theorem WLI.reason {t s : Solver} (hI : WLI t s (t.arena.chain 0 t.arena.sizeWards) []) :
+    ∀ x ∈ t.arena.chain 0 t.arena.sizeWards, s.arena.reason x = t.arena.reason x :=
+  fun x hx => flag_eq_of_word0 (hI.sizeD x hx).1 _
+
 theorem resume_spec {Φ : (Nat → Bool) → Prop} {u v : Solver} {irr : U32Vec} (hS : SearchInv Φ u)
     (hc : u.inconsistent = false) (h0 : u.level = 0) (ht : u.trailL = []) (hp : u.propagate = 0)
     (hD : DenseOut u v irr) :
@@ -2182,7 +2188,7 @@ theorem resume_spec {Φ : (Nat → Bool) → Prop} {u v : Solver} {irr : U32Vec}
   have hRB : RebuildPre u f4.arena f4.watches (pairsOf irr) := by
     refine ⟨A1, A2.trans hch3, fun x hx hg => ?_, fun x hx hg => ?_, fun x hx hg hg0 => ?_,
       by rw [hI.wsz, f3s], fun l => hI.words l, fun l hl => ?_, fun l hl => ?_, hD.psound, hD.pcomp,
-      fun l hl b => ?_⟩
+      fun l hl b => ?_, fun x hx => ?_⟩
     · rw [hgv x hx]; exact (hD.gset.flags hx).2.2 hg
     · have hx3 := hmem3 x hx
       obtain ⟨g1, g2, g3⟩ := A3 x hx3
@@ -2266,6 +2272,7 @@ theorem resume_spec {Φ : (Nat → Bool) → Prop} {u v : Solver} {irr : U32Vec}
         obtain ⟨n, _, _, hc⟩ := hEm _ he
         rcases hc with ⟨e, _⟩ | ⟨e, _⟩ <;> cases e)
       rw [hE, hE', h2nil, List.nil_append, List.count_append, hE0, Nat.add_zero, hE'n b]
+    · rw [WLI.reason hI x (hmem3 x hx), f3ar]; exact hD.gset.reason hx
   -- the final propagation on an empty trail
   have hT : SFr ({ f4 with propagate := 0 } : Solver) (rebuilt u v.asg.phaseSaved f4.arena f4.watches) := by
     have e4 : f4.flags = f3.flags := by have := congrArg Solver.flags hI.frame; exact this

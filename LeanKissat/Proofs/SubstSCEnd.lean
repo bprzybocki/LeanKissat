@@ -87,7 +87,8 @@ theorem BSt.gc {s : Solver} (h : BSt Φ s) (L : List Ref) (hL : ∀ c ∈ L, c �
     hlay, by rw [hlv]; exact h.level, by rw [hpp, h.prop]; unfold trailL; rw [ha],
     by intro i hi; rw [G5]; rw [hv] at hi ⊢; exact h.allBin i hi, fun l b r hm => ?_, fun r hr => ?_, fun r hr => ?_,
     fun r hr x hx => ?_, h.xl.of (by have := congrArg LKey G1; exact this) (fun r hr => ⟨(hlive r hr).1, (G6.flags (hlive r hr).1.1).1⟩)
-      (fun r hr => by rw [(hlive r hr).2.1]; exact h.xl.2.2 r (hlive r hr).1)⟩
+      (fun r hr => by rw [(hlive r hr).2.1]; exact h.xl.2.2.1 r (hlive r hr).1)
+      (fun r hr => G6.reason (hlive r hr).1.1)⟩
   · rw [hE] at hm
     obtain ⟨g1, g2⟩ := h.large l b r hm
     exact ⟨by rw [hrefs]; exact g1, (G6.flags g1).2.2 g2⟩
@@ -252,8 +253,8 @@ theorem sC_spec {u0 : Solver} {repr : Array UInt32} (hB : BSt Φ u0) (hRB : RepB
       · obtain ⟨k1, k2, k3⟩ := hlv3 r hr
         obtain ⟨-, -, -, -, -, k6, k7⟩ := sci_live hB hRB rfl hI k1
         rw [k3]; exact ⟨k6, k7 k2⟩
-      · rcases hI.fate r hr hg with ⟨-, f1 | f2 | ⟨a, b, hab, ha', hb'⟩⟩ | ⟨-, -, -, hgl', u, hu, hin⟩ |
-          ⟨f1, f2, f3, -, -, -, -⟩
+      · rcases hI.fate r hr hg with ⟨-, f1 | f2 | ⟨a, b, hab, ha', hb'⟩⟩ | ⟨-, -, -, -, hgl', u, hu, hin⟩ |
+          ⟨f1, f2, -, f3, -, -, -, -⟩
         · exact Or.inl f1
         · exact Or.inr (Or.inl f2)
         · exact Or.inr (Or.inr (Or.inl ⟨a, b, (hB32 a b).mpr ((w8 a b).mpr hab), ha', hb'⟩))

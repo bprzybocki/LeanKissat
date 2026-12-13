@@ -287,28 +287,6 @@ theorem getForcedLoop_couple {R : RenMap} {a b : Solver} (hX : RenX R a b) (da d
     · rw [ite_eq_left hv, ite_eq_left hv]; right; exact ⟨i, by omega, rfl, rfl⟩
     · rw [ite_eq_right hv, ite_eq_right hv]; exact ih (i + 1) (by omega)
 
-theorem reasonMoves_couple {R : RenMap} {a b : Solver} (hX : RenX R a b) {f : Lit} (hf : R.KA f) (o : Ref) :
-    b.reasonMoves (R.rL f) o = a.reasonMoves f o := by
-  have hk := R.kρ _ hf.1
-  obtain ⟨_, eB, eR⟩ := hX.idx_K hf
-  have hia : (IDX f).toNat < a.vars.toNat := by rw [hX.vars.1]; exact hk.1
-  have hib : (IDX (R.rL f)).toNat < b.vars.toNat := by rw [hX.vars.2]; exact R.rL_lt hf.kl
-  have hI : (IDX INVALID_LIT).toNat = 2147483647 := by decide
-  have hsm := R.small
-  have hle := R.le
-  have hna : f ≠ INVALID_LIT := fun e => by rw [e, hI, hX.vars.1] at hia; omega
-  have hnb : R.rL f ≠ INVALID_LIT := fun e => by rw [e, hI, hX.vars.2] at hib; omega
-  have ha : IDX f < a.vars := UInt32.lt_iff_toNat_lt.mpr hia
-  have hb : IDX (R.rL f) < b.vars := UInt32.lt_iff_toNat_lt.mpr hib
-  unfold reasonMoves isBinaryReason abit abits reasonIdx
-  rw [eB]
-  have e1 : (R.rL f != INVALID_LIT) = true := bne_iff_ne.mpr hnb
-  have e2 : (f != INVALID_LIT) = true := bne_iff_ne.mpr hna
-  rw [e1, e2]
-  cases hbit : (a.asg.aBits.get! (IDX f).toNat &&& ABits.binary != 0)
-  · rw [eR hbit]; simp [ha, hb]
-  · simp
-
 /-- Setting the reason of a kept variable in both states. -/
 theorem RenX.setR {R : RenMap} {a b : Solver} (h : RenX R a b) {f : Lit} (hf : R.KA f)
     (hbin : (a.asg.aBits.get! (IDX f).toNat &&& ABits.binary != 0) = false)

@@ -130,6 +130,33 @@ structure SearchInv (Φ : (Nat → Bool) → Prop) (s : Solver) : Prop where
   shrinkEmpty : s.shrinkable.size = 0
   anaEmpty : s.analyzed.size = 0
 
+/-- `SearchInv` with the database facts `XInv0` only: inside `kissat_reduce`, while the reason
+  clauses are marked. -/
+structure SearchInvW (Φ : (Nat → Bool) → Prop) (s : Solver) : Prop where
+  inv : SInv Φ s
+  invS : ∀ c, s.InDB c → s.InvS c
+  clean : ∀ i b, AnaBit b → s.abit i b = false
+  clauseEmpty : s.clause.size = 0
+  incons : s.inconsistent = true → ¬ ∃ β, Φ β
+  watching : s.watching = true
+  imp : ImportOK s
+  marks : MarksClean s
+  ll : LLOK s
+  act : ActInv s
+  x : XInv0 s
+  levelsEmpty : s.levels.size = 0
+  shrinkEmpty : s.shrinkable.size = 0
+  anaEmpty : s.analyzed.size = 0
+
+theorem SearchInv.w {Φ : (Nat → Bool) → Prop} {s : Solver} (h : SearchInv Φ s) : SearchInvW Φ s :=
+  ⟨h.inv, h.invS, h.clean, h.clauseEmpty, h.incons, h.watching, h.imp, h.marks, h.ll, h.act, h.x.x0,
+    h.levelsEmpty, h.shrinkEmpty, h.anaEmpty⟩
+
+theorem SearchInvW.full {Φ : (Nat → Bool) → Prop} {s : Solver} (h : SearchInvW Φ s) (hr : RClr s) :
+    SearchInv Φ s :=
+  ⟨h.inv, h.invS, h.clean, h.clauseEmpty, h.incons, h.watching, h.imp, h.marks, h.ll, h.act, h.x.x hr,
+    h.levelsEmpty, h.shrinkEmpty, h.anaEmpty⟩
+
 theorem UnitsOK.of_flg {s t : Solver} (h : UnitsOK s) (hf : Flg t = Flg s) (hu : t.units = s.units)
     (hfl : t.flags = s.flags) (hr : ∀ l, s.RootTrue l → t.RootTrue l) : UnitsOK t :=
   h.mono hu (Flg.importLit hf) (Flg.importBits hf) (Flg.exportMap hf) (Flg.vars hf) (fun x => by rw [hfl]) hr
@@ -206,6 +233,18 @@ theorem SFr.searchInv {Φ : (Nat → Bool) → Prop} {s t : Solver} (h : SFr t s
   clauses. -/
 theorem SearchInv.setFr {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SearchInv Φ s) (v : Ref)
     (hfr : FROK { s with firstReducible := v }) : SearchInv Φ { s with firstReducible := v } := by
+  have h : Same { s with firstReducible := v } s := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  have hflg : Flg { s with firstReducible := v } = Flg s := rfl
+  refine ⟨h.sinv hs.inv, fun c hc => ?_, fun i b hb => hs.clean i b hb, hs.clauseEmpty,
+    fun e => hs.incons e, hs.watching, hs.imp.flg hflg, hs.marks.congr rfl h.vars,
+    hs.ll.congr rfl (by unfold refsL; rw [h.arena]),
+    hs.act.of_dec rfl h.asg h.vars h.inDB (fun _ h => h) rfl
+      (unitsKey_eq rfl (Flg.importLit hflg) (Flg.importBits hflg) (Flg.exportMap hflg) (Flg.extend hflg)),
+    ⟨hs.x.li, hfr, hs.x.taut, hs.x.btaut, hs.x.rclr⟩, hs.levelsEmpty, hs.shrinkEmpty, hs.anaEmpty⟩
+  unfold InvS; rw [h.invSAt, h.propagate]; exact hs.invS c ((h.inDB c).mp hc)
+
+theorem SearchInvW.setFr {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SearchInvW Φ s) (v : Ref)
+    (hfr : FROK { s with firstReducible := v }) : SearchInvW Φ { s with firstReducible := v } := by
   have h : Same { s with firstReducible := v } s := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   have hflg : Flg { s with firstReducible := v } = Flg s := rfl
   refine ⟨h.sinv hs.inv, fun c hc => ?_, fun i b hb => hs.clean i b hb, hs.clauseEmpty,

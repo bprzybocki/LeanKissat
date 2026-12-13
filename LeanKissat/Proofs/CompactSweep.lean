@@ -179,11 +179,11 @@ theorem sweepPhase_couple (a b : Solver) (m : Lit → Lit) (dst src : Ref) (n : 
   obtain ⟨a1, a2, a3, a4, a5, a6⟩ := sweepLits_spec a mapLiteralNoCompact (litPos src 0) n f
     (fun k hk => (hmv k hk).2)
     { words := (a.arena.copyWord0 dst src).words, qpos := litPos dst 0 } 0 [] cA hq (Nat.zero_le _) szA
-    (LitAcc.init _ _ _ rfl rfl rfl rfl)
+    (LitAcc.init _ _ _ rfl rfl rfl rfl rfl)
   obtain ⟨b1, b2, b3, b4, b5, b6⟩ := sweepLits_spec b m (litPos src 0) n f
     (fun k hk => (hmv k hk).1)
     { words := (b.arena.copyWord0 dst src).words, qpos := litPos dst 0 } 0 [] cB hq (Nat.zero_le _) szB
-    (LitAcc.init _ _ _ rfl rfl rfl rfl)
+    (LitAcc.init _ _ _ rfl rfl rfl rfl rfl)
   obtain ⟨f1, f2, f3, f4, f5⟩ := sweepLits_fon a b mapLiteralNoCompact m (litPos src 0) n hval hlev
     { words := (a.arena.copyWord0 dst src).words, qpos := litPos dst 0 } 0
     { words := (b.arena.copyWord0 dst src).words, qpos := litPos dst 0 }

@@ -379,26 +379,35 @@ end LeanKissat
 namespace LeanKissat
 namespace Arena
 
-def grMask : UInt32 := ClauseHeader.garbageBit ||| ClauseHeader.redundantBit
+/-- The header bits kept by clause strengthening: garbage, redundant and reason (`RClr`). -/
+def grMask : UInt32 := ClauseHeader.garbageBit ||| ClauseHeader.redundantBit ||| ClauseHeader.reasonBit
+
+theorem gr_reason {a b : Arena} {x : Ref} (h : (b.word0 x &&& grMask) = (a.word0 x &&& grMask)) :
+    b.reason x = a.reason x := by
+  unfold reason flag
+  have k : (b.word0 x &&& ClauseHeader.reasonBit = 0) ↔ (a.word0 x &&& ClauseHeader.reasonBit = 0) := by
+    simp only [grMask, ClauseHeader.garbageBit, ClauseHeader.redundantBit, ClauseHeader.reasonBit] at h ⊢
+    constructor <;> intro h' <;> bv_k
+  cases h1 : (b.word0 x &&& ClauseHeader.reasonBit != 0) <;> cases h2 : (a.word0 x &&& ClauseHeader.reasonBit != 0) <;> simp_all
 
 theorem gr_flags {a b : Arena} {x : Ref} (h : (b.word0 x &&& grMask) = (a.word0 x &&& grMask)) :
     b.garbage x = a.garbage x ∧ b.redundant x = a.redundant x := by
   unfold garbage redundant flag
   have k1 : (b.word0 x &&& ClauseHeader.garbageBit = 0) ↔ (a.word0 x &&& ClauseHeader.garbageBit = 0) := by
-    simp only [grMask, ClauseHeader.garbageBit, ClauseHeader.redundantBit] at h ⊢
+    simp only [grMask, ClauseHeader.garbageBit, ClauseHeader.redundantBit, ClauseHeader.reasonBit] at h ⊢
     constructor <;> intro h' <;> bv_k
   have k2 : (b.word0 x &&& ClauseHeader.redundantBit = 0) ↔ (a.word0 x &&& ClauseHeader.redundantBit = 0) := by
-    simp only [grMask, ClauseHeader.garbageBit, ClauseHeader.redundantBit] at h ⊢
+    simp only [grMask, ClauseHeader.garbageBit, ClauseHeader.redundantBit, ClauseHeader.reasonBit] at h ⊢
     constructor <;> intro h' <;> bv_k
   constructor
   · cases h1 : (b.word0 x &&& ClauseHeader.garbageBit != 0) <;> cases h2 : (a.word0 x &&& ClauseHeader.garbageBit != 0) <;> simp_all
   · cases h1 : (b.word0 x &&& ClauseHeader.redundantBit != 0) <;> cases h2 : (a.word0 x &&& ClauseHeader.redundantBit != 0) <;> simp_all
 
 theorem gr_setGlue (w g : UInt32) : ((w &&& ~~~MAX_GLUE) ||| (g &&& MAX_GLUE)) &&& grMask = w &&& grMask := by
-  simp only [grMask, MAX_GLUE, ClauseHeader.garbageBit, ClauseHeader.redundantBit]; bv_k
+  simp only [grMask, MAX_GLUE, ClauseHeader.garbageBit, ClauseHeader.redundantBit, ClauseHeader.reasonBit]; bv_k
 
 theorem gr_setShrunken (w : UInt32) : (w ||| ClauseHeader.shrunkenBit) &&& grMask = w &&& grMask := by
-  simp only [grMask, ClauseHeader.shrunkenBit, ClauseHeader.garbageBit, ClauseHeader.redundantBit]; bv_k
+  simp only [grMask, ClauseHeader.shrunkenBit, ClauseHeader.garbageBit, ClauseHeader.redundantBit, ClauseHeader.reasonBit]; bv_k
 
 theorem shrunken_or (w : UInt32) : ((w ||| ClauseHeader.shrunkenBit) &&& ClauseHeader.shrunkenBit != 0) = true := by
   simp only [ClauseHeader.shrunkenBit]
@@ -556,7 +565,8 @@ theorem large_arena {s : Solver} {R : Ref} {uip : Lit} (hl : s.arena.Layout) (hR
     ((s.largeOnTheFlyStrengthen R uip).arena.litsL R).Perm (w :: F) ∧
     (∀ k, 1 ≤ k → k < F.length + 1 →
       s.level' ((s.largeOnTheFlyStrengthen R uip).arena.lit R k) ≤
-        s.level' ((s.largeOnTheFlyStrengthen R uip).arena.lit R 1)) := by
+        s.level' ((s.largeOnTheFlyStrengthen R uip).arena.lit R 1)) ∧
+    (s.largeOnTheFlyStrengthen R uip).arena.reason R = s.arena.reason R := by
   have hbnd := hl.mem_bounds hR
   have hfit := fits_ext' s.arena R
   have hsle := size_le_ext s.arena R
@@ -749,7 +759,7 @@ theorem large_arena {s : Solver} {R : Ref} {uip : Lit} (hl : s.arena.Layout) (hR
         unfold Arena.lit; rw [dtot.out _ (Or.inr (by unfold litPos; omega))]; exact t3
   obtain ⟨b1, b2, b3, b4⟩ := shrink_layout hl hR hs7sz (dtot.outEq (by rw [← hn]; exact size_le_ext _ _)) hE.1 hE.2
   obtain ⟨gg, gr⟩ := gr_flags hgr7
-  exact ⟨⟨b1, b2, b3, b4⟩, by rw [hsz7, hm], by rw [se7, se6], gg, gr, hE.1, h7lit0, hperm, hlev⟩
+  exact ⟨⟨b1, b2, b3, b4⟩, by rw [hsz7, hm], by rw [se7, se6], gg, gr, hE.1, h7lit0, hperm, hlev, gr_reason hgr7⟩
 
 end Solver
 end LeanKissat

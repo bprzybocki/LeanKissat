@@ -156,5 +156,35 @@ theorem setReason_same {a : Arena} (h : a.Layout) {r : Ref} (hr : r ∈ a.chain 
     ClauseHeader.redundantBit, ClauseHeader.shrunkenBit]
   cases b <;> simp only [ite_true, ite_false, Bool.false_eq_true] <;> bv_k
 
+/-! ### Writers that keep the reason bits (`RClr`) -/
+
+theorem setWord0_reason (a : Arena) (r : Ref) {w : UInt32}
+    (hw : (w &&& ClauseHeader.reasonBit) = (a.word0 r &&& ClauseHeader.reasonBit)) (x : Ref) :
+    (a.setWord0 r w).reason x = a.reason x := by
+  unfold reason flag word0 setWord0
+  by_cases e : r = x
+  · subst e
+    by_cases hb : base r < a.words.size
+    · rw [U32Vec.get!_set!_self _ _ _ hb]; unfold word0 at hw; rw [hw]
+    · simp [U32Vec.get!_set!, hb]
+  · have : base r ≠ base x := by
+      unfold base; intro h; apply e; apply UInt32.toNat_inj.mp; omega
+    rw [U32Vec.get!_set!_ne _ _ _ _ this]
+
+theorem setGlue_reason (a : Arena) (r : Ref) (g : UInt32) (x : Ref) : (a.setGlue r g).reason x = a.reason x :=
+  setWord0_reason a r (by simp only [MAX_GLUE, ClauseHeader.reasonBit]; bv_k) x
+
+theorem setUsed_reason (a : Arena) (r : Ref) (u : UInt32) (x : Ref) : (a.setUsed r u).reason x = a.reason x :=
+  setWord0_reason a r (by simp only [MAX_USED, ClauseHeader.usedShift, ClauseHeader.reasonBit]; bv_k) x
+
+/-- Setting a flag other than the reason bit keeps the reason bits. -/
+theorem setFlag_reason (a : Arena) (r : Ref) {bit : UInt32} (hb : bit &&& ClauseHeader.reasonBit = 0)
+    (b : Bool) (x : Ref) : (a.setFlag r bit b).reason x = a.reason x := by
+  unfold setFlag
+  apply setWord0_reason
+  generalize a.word0 r = w
+  revert hb; simp only [ClauseHeader.reasonBit]; intro hb
+  cases b <;> simp only [ite_true, ite_false, Bool.false_eq_true] <;> bv_k
+
 end Arena
 end LeanKissat

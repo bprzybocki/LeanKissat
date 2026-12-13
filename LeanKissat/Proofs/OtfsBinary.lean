@@ -609,7 +609,7 @@ theorem bin_next {Φ : (Nat → Bool) → Prop} {s : Solver} {L P p : Nat} {uip 
   refine ⟨⟨hinvA, hstale, hstp, hconf, hinvP', F, hrefs, ?_, fun ha' => ?_, fun hx => ?_⟩, H.c0, H.c1,
     fun x hx hne => ⟨hlive' x hne, hcl x hx⟩⟩
   rotate_left 2
-  · refine hx.of_new H.li (fun r hr => ?_) ?_ (fun d hd => ?_)
+  · refine hx.of_new H.li (fun r hr => ?_) ?_ (fun d hd => ?_) (fun r hr => ?_)
     · have hne : r ≠ R := fun e => hnotR (e ▸ hr)
       have hr' := (hlive' r hne).mp hr
       exact ⟨hr', (G1.flags hr'.1).1⟩
@@ -619,6 +619,8 @@ theorem bin_next {Φ : (Nat → Bool) → Prop} {s : Solver} {L P p : Nat} {uip 
       · exact Or.inr (hntR.sub (fun y hy => (habR y hy).1))
       · exact Or.inr (hntR.sub (fun y hy => (habR y (by simp at hy ⊢; rcases hy with h | h <;> simp [h])).1))
       · exact Or.inl hd'
+    · have hne : r ≠ R := fun e => hnotR (e ▸ hr)
+      exact G1.reason ((hlive' r hne).mp hr).1
   · apply IrrMono.mk'
     · intro d hd
       right

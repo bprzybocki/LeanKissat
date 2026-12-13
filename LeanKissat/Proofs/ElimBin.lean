@@ -78,7 +78,7 @@ theorem DI.binChange {S : Solver → Prop} {P : Nat} {conn : Bool} {t : Solver} 
         exact ⟨w, hw1, hw2, rfl⟩
       exact (dsh_bin t a b).mpr (hB a b h1)
   exact ⟨hshd, h.lay, h.level, h.incons, h.dense, h.p0, h.pconn, hocc, hiw, h.live, h.db, h.act, h.ract, hconn,
-    h.good, h.red, hcov, h.li, h.fr, h.taut, fun a b hab => h.btaut a b (hB a b hab)⟩
+    h.good, h.red, hcov, h.li, h.fr, h.taut, fun a b hab => h.btaut a b (hB a b hab), h.rclr⟩
 
 /-- The number of binary watches of `y` in a watch list. -/
 def bcnt (L : List UInt32) (y : Lit) : Nat := ((L.filter watchIsBinary).map watchLit).count y

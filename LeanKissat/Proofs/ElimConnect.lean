@@ -156,7 +156,7 @@ def ConnL (t : Solver) (L : List Ref) : Prop :=
 theorem DI.toConn {S : Solver → Prop} {P : Nat} {t : Solver} (h : DI Φ S P false t) (hP : P = t.propagate)
     (hc : ConnL t t.refsL) : DI Φ S P true t :=
   ⟨h.shd, h.lay, h.level, h.incons, h.dense, h.p0, fun _ => hP, h.occ, h.hiw, h.live, h.db, h.act, h.ract,
-    fun _ r hr hred x hx => hc r hr.1 hr hred x hx, h.good, h.red, h.cov, h.li, h.fr, h.taut, h.btaut⟩
+    fun _ r hr hred x hx => hc r hr.1 hr hred x hx, h.good, h.red, h.cov, h.li, h.fr, h.taut, h.btaut, h.rclr⟩
 
 theorem connectIrrLoop_spec {S : Solver → Prop} {P : Nat} (last : Ref) :
     ∀ (cs done : List Ref) (t : Solver), done ++ cs = t.refsL → DI Φ S P false t → t.lastIrredundant = last →
@@ -364,7 +364,7 @@ theorem flushLargeConnected_bin (s : Solver) :
 
 theorem DI.forget {S : Solver → Prop} {P : Nat} {conn : Bool} {t : Solver} (h : DI Φ S P conn t) : DI Φ S P false t :=
   ⟨h.shd, h.lay, h.level, h.incons, h.dense, h.p0, fun e => absurd e (by simp), h.occ, h.hiw, h.live, h.db, h.act,
-    h.ract, fun e => absurd e (by simp), h.good, h.red, h.cov, h.li, h.fr, h.taut, h.btaut⟩
+    h.ract, fun e => absurd e (by simp), h.good, h.red, h.cov, h.li, h.fr, h.taut, h.btaut, h.rclr⟩
 
 /-- Removing every occurrence. -/
 theorem DI.flushLarge {S : Solver → Prop} {P : Nat} {conn : Bool} {t : Solver} (h : DI Φ S P conn t) :

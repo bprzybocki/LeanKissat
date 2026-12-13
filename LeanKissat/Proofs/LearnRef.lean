@@ -315,7 +315,7 @@ theorem flg_of_anaRest {s t : Solver} (h : anaRest t = anaRest s) : Flg t = Flg 
   simp only [anaRest, Prod.mk.injEq] at h
   simp only [Flg, h]
 
-theorem AF.flg {s t : Solver} (h : AF t s) : Flg t = Flg s := by
+theorem AF0.flg {s t : Solver} (h : AF0 t s) : Flg t = Flg s := by
   simp only [Flg, h.options, h.inconsistent, h.watching, h.probing, h.importLit, h.importBits, h.vars, h.exportMap,
     h.extend, h.extended, h.eliminated, h.etrail]
 
@@ -596,13 +596,14 @@ theorem largeTail_act {s t : Solver} (ref : Ref) {x : Lit} (nF : actF t.flags = 
     unfold nvF; rw [hu.act, nF, hcl x hx]; rfl
   exact h1.assign hc hv hun hN _ _ _ _
 
-theorem AF.of_arena (t : Solver) (a : Arena) (h : Arena.Same t.arena a) : AF ({ t with arena := a } : Solver) t :=
-  ⟨rfl, rfl, rfl, rfl, rfl, fun _ => rfl, rfl, h, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-    rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun h => h, rfl⟩
+theorem AF.of_arena (t : Solver) (a : Arena) (h : Arena.Same t.arena a)
+    (hr : ∀ x ∈ t.arena.chain 0 t.arena.sizeWards, a.reason x = t.arena.reason x) : AF ({ t with arena := a } : Solver) t :=
+  ⟨⟨rfl, rfl, rfl, rfl, rfl, fun _ => rfl, rfl, h, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
+    rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun h => h, rfl⟩, hr⟩
 
 theorem withUsed_af {Φ : (Nat → Bool) → Prop} {t : Solver} {ref : Ref} (n1 : SInv Φ t) (n2 : t.LiveRef ref) :
     AF (withUsed t ref) t :=
-  AF.of_arena t _ (setUsed_same n1.layout n2.1 MAX_USED)
+  AF.of_arena t _ (setUsed_same n1.layout n2.1 MAX_USED) (fun x _ => Arena.setUsed_reason _ _ _ x)
 
 theorem withUsed_asg (t : Solver) (ref : Ref) : (withUsed t ref).asg = t.asg := rfl
 
@@ -1243,7 +1244,7 @@ theorem learnBinaryTail_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (h : Cl
           rcases (n2 c).mp hc with h' | rfl | rfl
           · exact Or.inl h'
           · exact Or.inr hnt
-          · exact Or.inr (hnt.perm (List.Perm.swap a b [])))
+          · exact Or.inr (hnt.perm (List.Perm.swap a b []))) (rsn_of_arena nB.2.2)
       exact xt.congr (s := t) (assign_arena _ _ _ _ _ _) (assign_watches _ _ _ _ _ _)
         (assign_lkey _ _ _ _ _ _), (assign_stable _ _ _ _ _ _).trans nQ.2.2⟩
   · have hc' : t.InDB c := (inDB_congr (by rw [a3.watches]; rfl) (by rw [a3.arena]; rfl) c).mp hc

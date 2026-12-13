@@ -278,7 +278,7 @@ theorem DI.setProp {S : Solver → Prop} {P : Nat} {conn : Bool} {t : Solver} (h
     DI Φ S P' conn { t with propagate := q } :=
   ⟨hshd, h.lay, h.level, h.incons, h.dense, hP', hpc, h.occ, h.hiw, h.live, h.db, h.act, h.ract, h.conn, hgood, h.red,
     h.cov.trans (TRel.of_tau (fun _ hτ => ⟨hτ.neg, fun d hd => hτ.irr d hd, fun y hy => hτ.roots y hy⟩) rfl rfl rfl),
-    h.li, h.fr, h.taut, h.btaut⟩
+    h.li, h.fr, h.taut, h.btaut, h.rclr⟩
 
 end Advance
 
@@ -669,7 +669,7 @@ theorem DI.stats {S : Solver → Prop} {P : Nat} {conn : Bool} {t : Solver} (h :
   have hf : SFr ({ dsh t with stats := st } : Solver) (dsh t) := by sf_rfl
   refine ⟨hf.searchInv h.shd, h.lay, h.level, h.incons, h.dense, h.p0, h.pconn, h.occ, h.hiw, h.live, h.db, h.act,
     h.ract, h.conn, h.good, h.red, h.cov.trans (TRel.of_tau (fun _ hτ => ⟨hτ.neg, fun d hd => hτ.irr d hd,
-      fun y hy => hτ.roots y hy⟩) rfl rfl rfl), h.li, h.fr, h.taut, h.btaut⟩
+      fun y hy => hτ.roots y hy⟩) rfl rfl rfl), h.li, h.fr, h.taut, h.btaut, h.rclr⟩
 
 /-- The outcome of `kissat_dense_propagate`: the invariant with every unit propagated, or an
   unsatisfiable formula. -/

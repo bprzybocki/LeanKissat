@@ -57,7 +57,7 @@ theorem Ren.flagged {R : RenMap} {a b : Solver} (hR : Ren R a b) (h : Flagged a)
   unfold Flagged at *; rw [e1, e2, e3]; exact h
 
 /-- The compacting collection. -/
-theorem compact_out {Φ : (Nat → Bool) → Prop} {u : Solver} {Q : List Ref} (hS : SearchInv Φ u)
+theorem compact_out {Φ : (Nat → Bool) → Prop} {u : Solver} {Q : List Ref} (hS : SearchInvW Φ u)
     (hC : ColPre Φ u 0 [] Q) (huf : u.asg.unflushed = 0) : ROutC Φ u (u.sparseCollectP true 0) := by
   have hP : CmpPre Φ u :=
     ⟨hS.inv, hS.invS, hS.act.core, fun v _ h => hS.act.core.fna v h, hS.act.db, hS.imp, huf, hC.empty,
@@ -157,7 +157,7 @@ theorem reduceFrom_compact_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (hS 
   by_cases hnp : x.notPorted = true
   · rw [ite_eq_left hnp]; exact ⟨a2, Or.inl (Or.inr (Or.inr hnp))⟩
   rw [ite_eq_right hnp]
-  rcases a3 with h | ⟨hx, hmx, hpx, hrb⟩
+  rcases a3 with h | ⟨hx, hmx, hpx, hrb, hrw⟩
   · exact absurd h hnp
   have hufx : x.asg.unflushed = 0 := a4.resolve_left hnp
   have hlx := hx.inv.layout
@@ -166,7 +166,12 @@ theorem reduceFrom_compact_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (hS 
   have hP : LayoutTo x.arena 0 (0 : Ref).toNat [] := rfl
   have hpre : ColPre Φ x 0 [] Q :=
     ⟨hx.inv, hx.invS, hpx, hP, hPQ, hQ, fun l ht hl hb hd hst => hrb l ht ⟨hl, hb, hd, hst⟩,
-      high_entries hx.inv, hufx⟩
+      high_entries hx.inv, hufx,
+      fun r hr hg hre => by
+        obtain ⟨l, k1, ⟨k2, k3, -, -⟩, k4⟩ :=
+          hrw r ⟨by show r ∈ x.arena.chain 0 x.arena.sizeWards; rw [hPQ]; simp [hr], hg⟩ hre
+        exact ⟨l, k1, k2, k3, k4⟩,
+      fun r hr => by simp at hr⟩
   have hQc : x.arena.chain 0 x.arena.sizeWards = Q := hQ.chain_eq _ (by have := hQ.length_le; omega)
   have hQsub : ∀ y ∈ x.arena.chain 0 x.arena.sizeWards, y ∈ x.arena.chain 0 x.arena.sizeWards := fun y hy => hy
   have hfrx := cfr_frok hlx hP hPQ hQ (fun c _ _ => UInt32.le_iff_toNat_le.mpr (Nat.zero_le _))
@@ -175,7 +180,7 @@ theorem reduceFrom_compact_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (hS 
   obtain ⟨ro, c⟩ := C
   dsimp only at c1 c2 c3 ⊢
   have hpc : ColPre Φ c 0 [] Q := colPre_rf (hpre.setFr _) c1 c2
-  have hSc : SearchInv Φ c := c1.searchInv (hx.setFr _ hfrx)
+  have hSc : SearchInvW Φ c := c1.searchInvW (hx.setFr _ hfrx)
   have hmc : IMono s c := (hmx.trans (IMono.setFr x _)).trans c1.imono
   have hufc : c.asg.unflushed = 0 := by rw [c1.fields.1]; exact hufx
   cases ro with

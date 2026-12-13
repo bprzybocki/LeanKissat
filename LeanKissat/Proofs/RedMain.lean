@@ -69,7 +69,7 @@ theorem sweepBinary_incons (s : Solver) (dst src : Ref) (L : SweepLits) :
 
 theorem sweepLarge_incons (s : Solver) (dst src : Ref) (n : Nat) (L : SweepLits) (st : SweepState) :
     (s.sweepLarge dst src n L st).1.inconsistent = s.inconsistent := by
-  unfold sweepLarge updateLargeReasonFrom updateLargeReason
+  unfold sweepLarge updateLargeReason
   dsimp only
   repeat' split
   all_goals rfl
@@ -142,6 +142,37 @@ theorem sparseCollect_incons (u : Solver) (start : Ref) :
 /-- The large reasons at or after `start` are marked. -/
 def RBP (t : Solver) (start : Ref) : Prop :=
   ∀ l, t.IsTrue l → MarkedR t start l → t.arena.reason (t.reasonOf l) = true
+
+/-- In the reduce window a set reason bit of a live clause is the mark of the reason of a true
+  literal (`kissat_mark_reason_clauses` sets no other bit, and `RClr` holds before). -/
+def RBW (t : Solver) (start : Ref) : Prop :=
+  ∀ r, t.LiveRef r → t.arena.reason r = true → ∃ l, t.IsTrue l ∧ MarkedR t start l ∧ t.reasonOf l = r
+
+theorem RBW.of_rf {t s : Solver} {start : Ref} (hrf : RF t s)
+    (hr : ∀ y ∈ s.arena.chain 0 s.arena.sizeWards, t.arena.reason y = s.arena.reason y) (h : RBW s start) :
+    RBW t start := by
+  have hA := hrf.af
+  intro r hr' hre
+  have hch : r ∈ s.arena.chain 0 s.arena.sizeWards := by
+    have := hr'.1; unfold refsL at this; rw [hrf.arena.chain] at this; exact this
+  obtain ⟨l, k1, k2, k3⟩ := h r ((hA.liveRef r).mp hr') (by rw [← hr r hch]; exact hre)
+  refine ⟨l, by rw [hA.isTrue]; exact k1, ?_, by rw [hA.reasonOf]; exact k3⟩
+  unfold MarkedR; rw [hA.lvl, hA.binOf, hA.reasonOf]; exact k2
+
+/-- `kissat_unmark_reason_clauses` clears every set reason bit. -/
+theorem rclr_unmark {Φ : (Nat → Bool) → Prop} {c : Solver} {start : Ref} (hw : RBW c start) (hs : SInv Φ c)
+    (hu : c.asg.unflushed = 0) : RClr (c.markReasonClauses start false) := by
+  obtain ⟨m1, m2, m3⟩ := markReasonClauses_spec c start false hs hu
+  intro r hr
+  have hch : r ∈ c.arena.chain 0 c.arena.sizeWards := by
+    have := hr.1; unfold refsL at this; rw [m1.arena.chain] at this; exact this
+  have hrc : c.LiveRef r := ⟨hch, by rw [← (m1.arena.flags hch).1]; exact hr.2⟩
+  rcases m3 r hch with e | ⟨l, hT, hM, hro⟩
+  · cases hre : c.arena.reason r
+    · rw [e, hre]
+    · obtain ⟨l, hT, hM, hro⟩ := hw r hrc hre
+      rw [← hro]; exact m2 l hT hM
+  · rw [← hro]; exact m2 l hT hM
 
 theorem rbp_level0 {Φ : (Nat → Bool) → Prop} {t : Solver} (h : SInv Φ t) (hl : t.level = 0) (start : Ref) :
     RBP t start := by
@@ -226,9 +257,9 @@ theorem flushAndMark_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (hS : Sear
     (s.flushAndMarkReasonClausesG start).1 = true ∧
     ((s.flushAndMarkReasonClausesG start).2.inconsistent = true → ¬ ∃ β, Φ β) ∧
     ((s.flushAndMarkReasonClausesG start).2.notPorted = true ∨
-      (SearchInv Φ (s.flushAndMarkReasonClausesG start).2 ∧ IMono s (s.flushAndMarkReasonClausesG start).2 ∧
+      (SearchInvW Φ (s.flushAndMarkReasonClausesG start).2 ∧ IMono s (s.flushAndMarkReasonClausesG start).2 ∧
        (s.flushAndMarkReasonClausesG start).2.propagate = (s.flushAndMarkReasonClausesG start).2.trailL.length ∧
-       RBP (s.flushAndMarkReasonClausesG start).2 start)) := by
+       RBP (s.flushAndMarkReasonClausesG start).2 start ∧ RBW (s.flushAndMarkReasonClausesG start).2 start)) := by
   unfold flushAndMarkReasonClausesG
   split
   · refine ⟨rfl, ?_⟩
@@ -236,11 +267,13 @@ theorem flushAndMark_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (hS : Sear
     refine ⟨g1, ?_⟩
     rcases g2 with g | ⟨n1, n2, n3, n4⟩
     · exact Or.inl g
-    · exact Or.inr ⟨n1, n2, n3, rbp_level0 n1.inv n4 start⟩
+    · exact Or.inr ⟨n1.w, n2, n3, rbp_level0 n1.inv n4 start,
+        fun r hr e => by rw [n1.x.rclr r hr] at e; exact absurd e (by simp)⟩
   · rename_i hu
-    obtain ⟨m1, m2⟩ := markReasonClauses_spec s start true hS.inv (by simpa using hu)
+    obtain ⟨m1, m2, m3⟩ := markReasonClauses_spec s start true hS.inv (by simpa using hu)
     have hasg := m1.asg
-    refine ⟨rfl, (m1.searchInv hS).incons, Or.inr ⟨m1.searchInv hS, m1.imono, ?_, fun l ht hm => ?_⟩⟩
+    refine ⟨rfl, (m1.searchInvW hS.w).incons, Or.inr ⟨m1.searchInvW hS.w, m1.imono, ?_, fun l ht hm => ?_,
+      fun r hr hre => ?_⟩⟩
     · have := congrArg Solver.propagate m1.strip
       have e : (s.markReasonClauses start true).propagate = s.propagate := this
       rw [e, hp]; simp [trailL, hasg]
@@ -251,6 +284,15 @@ theorem flushAndMark_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (hS : Sear
       have hro : (s.markReasonClauses start true).reasonOf l = s.reasonOf l := by
         unfold reasonOf reasonIdx; rw [hasg]
       rw [hro]; exact this
+    · have hch : r ∈ s.arena.chain 0 s.arena.sizeWards := by
+        have := hr.1; unfold refsL at this; rw [m1.arena.chain] at this; exact this
+      have hrs : s.LiveRef r := ⟨hch, by rw [← (m1.arena.flags hch).1]; exact hr.2⟩
+      rcases m3 r hch with e | ⟨l, hT, hM, hro⟩
+      · rw [e, hS.x.rclr r hrs] at hre; exact absurd hre (by simp)
+      · refine ⟨l, ?_, ?_, ?_⟩
+        · unfold IsTrue at hT ⊢; rw [hasg]; exact hT
+        · unfold MarkedR lvl binOf reasonOf isBinaryReason abit abits reasonIdx at hM ⊢; rw [hasg]; exact hM
+        · unfold reasonOf reasonIdx at hro ⊢; rw [hasg]; exact hro
 
 /-! ### The checked conditions -/
 
@@ -301,17 +343,24 @@ theorem colPre_rf {Φ : (Nat → Bool) → Prop} {x c : Solver} {start : Ref} {P
     h.lp.congr_ss (fun y hy => hss y (hP y hy)), by unfold refsL; rw [hch]; exact h.refs,
     by rw [hsw]; exact h.lq.congr_ss (fun y hy => hss y (hQ y hy)), fun l ht hl' hb hd hst => ?_,
     fun l hl' => by unfold entries watchesOf at *; rw [f6]; exact h.empty l (by rw [← f9]; exact hl'),
-    by rw [f1]; exact h.uf⟩
+    by rw [f1]; exact h.uf, fun r hr' hg hre => ?_, fun r hr' hg => ?_⟩
   · unfold InvS; rw [hA.invSAt, f8]; exact h.invS d ((hA.inDB d).mp hd)
   · rw [hA.isTrue] at ht; rw [hA.lvl] at hl'; rw [hA.binOf] at hb; rw [hA.reasonOf] at hd hst ⊢
     have := h.rb l ht hl' hb hd hst
     rw [hr _ (reason_live h.sinv.reasons ht hl' hb hd).1]; exact this
+  · have hy := hQ r hr'
+    obtain ⟨l, k1, k2, k3, k4⟩ := h.rbr r hr' (by rw [← (hrf.arena.flags hy).1]; exact hg)
+      (by rw [← hr r hy]; exact hre)
+    exact ⟨l, by rw [hA.isTrue]; exact k1, by rw [hA.lvl]; exact k2, by rw [hA.binOf]; exact k3,
+      by rw [hA.reasonOf]; exact k4⟩
+  · have hy := hP r hr'
+    rw [hr r hy]; exact h.rbP r hr' (by rw [← (hrf.arena.flags hy).1]; exact hg)
 
 /-- After marking less useful clauses as garbage, the search invariants still hold. -/
 theorem markGarbage_searchInv {Φ : (Nat → Bool) → Prop} {c v : Solver} {start : Ref} {P Q : List Ref}
-    (hSc : SearchInv Φ c) (g1 : stripRFN v = stripRFN c) (hpv : ColPre Φ v start P Q) (_hmv : IrrMono c v)
+    (hSc : SearchInvW Φ c) (g1 : stripRFN v = stripRFN c) (hpv : ColPre Φ v start P Q) (_hmv : IrrMono c v)
     (hbv : ∀ i b, AnaBit b → v.abit i b = c.abit i b) (hclv : v.clause = c.clause) (hflv : Flg v = Flg c)
-    (hdbv : ∀ d, v.InDB d → c.InDB d) (hrf : v.refsL = c.refsL) (hG : GSet c.arena v.arena) : SearchInv Φ v := by
+    (hdbv : ∀ d, v.InDB d → c.InDB d) (hrf : v.refsL = c.refsL) (hG : GSet c.arena v.arena) : SearchInvW Φ v := by
   have ef : v.flags = c.flags := by have := congrArg Solver.flags g1; exact this
   have ea : v.asg = c.asg := by have := congrArg Solver.asg g1; exact this
   have ev : v.vars = c.vars := by have := congrArg Solver.vars g1; exact this
@@ -326,7 +375,7 @@ theorem markGarbage_searchInv {Φ : (Nat → Bool) → Prop} {c v : Solver} {sta
     by rw [Flg.watching hflv]; exact hSc.watching, hSc.imp.flg hflv,
     hSc.marks.congr hvm ev, hSc.ll.congr hvl hrf,
     hSc.act.of_db (by rw [ef]) ea ev eq eh es (by rw [ef]) eu (fun d hd => Or.inl (hdbv d hd)),
-    XInv.of_gset hSc.inv.layout hG (by have := congrArg Solver.watches g1; exact this)
+    XInv0.of_gset hSc.inv.layout hG (by have := congrArg Solver.watches g1; exact this)
       (by have := congrArg LKey g1; exact this) hSc.x,
     by have e : v.levels = c.levels := by have := congrArg Solver.levels g1; exact this
        rw [e]; exact hSc.levelsEmpty,
@@ -337,7 +386,7 @@ theorem markGarbage_searchInv {Φ : (Nat → Bool) → Prop} {c v : Solver} {sta
 
 /-- The non-compacting sparse collection keeps the search invariants. -/
 theorem collect_false_out {Φ : (Nat → Bool) → Prop} {v : Solver} {start : Ref} {P Q : List Ref}
-    (hSv : SearchInv Φ v) (hpv : ColPre Φ v start P Q)
+    (hSv : SearchInvW Φ v) (hpv : ColPre Φ v start P Q)
     (hst : ∀ c, v.LiveRef c → v.arena.redundant c = true → start ≤ c) :
     ((v.sparseCollectP false start).inconsistent = true → ¬ ∃ β, Φ β) ∧
     (Flagged (v.sparseCollectP false start) ∨
@@ -388,7 +437,7 @@ theorem flushAndMark_fr {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInv �
 theorem ColPre.setFr {Φ : (Nat → Bool) → Prop} {u : Solver} {start : Ref} {P Q : List Ref} (h : ColPre Φ u start P Q)
     (v : Ref) : ColPre Φ { u with firstReducible := v } start P Q :=
   ⟨(show Same { u with firstReducible := v } u from ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩).sinv h.sinv,
-    h.invS, h.prop, h.lp, h.refs, h.lq, h.rb, h.empty, h.uf⟩
+    h.invS, h.prop, h.lp, h.refs, h.lq, h.rb, h.empty, h.uf, h.rbr, h.rbP⟩
 
 theorem IMono.setFr (s : Solver) (v : Ref) : IMono s { s with firstReducible := v } :=
   IMono.of (IrrMono.of_eq rfl rfl rfl) rfl
@@ -426,7 +475,7 @@ theorem reduceFrom_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (hS : Search
   by_cases hnp : x.notPorted = true
   · rw [ite_eq_left hnp]; exact ⟨a2, Or.inl (Or.inr (Or.inr hnp))⟩
   rw [ite_eq_right hnp]
-  rcases a3 with h | ⟨hx, hmx, hpx, hrb⟩
+  rcases a3 with h | ⟨hx, hmx, hpx, hrb, hrw⟩
   · exact absurd h hnp
   have hlx := hx.inv.layout
   -- `first_reducible` is a clause reference
@@ -437,7 +486,21 @@ theorem reduceFrom_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (hS : Search
   obtain ⟨P, Q, hP, hPQ, hQ⟩ := layout_split_mem _ 0 _ (layoutFrom_iff.mp hlx.chain) hstm
   have hpre : ColPre Φ x start P Q :=
     ⟨hx.inv, hx.invS, hpx, hP, hPQ, hQ, fun l ht hl hb hd hst => hrb l ht ⟨hl, hb, hd, hst⟩,
-      high_entries hx.inv, a4.resolve_left hnp⟩
+      high_entries hx.inv, a4.resolve_left hnp,
+      fun r hr hg hre => by
+        obtain ⟨l, k1, ⟨k2, k3, -, -⟩, k4⟩ :=
+          hrw r ⟨by show r ∈ x.arena.chain 0 x.arena.sizeWards; rw [hPQ]; simp [hr], hg⟩ hre
+        exact ⟨l, k1, k2, k3, k4⟩,
+      fun r hr hg => by
+        cases hre : x.arena.reason r
+        · rfl
+        · exfalso
+          obtain ⟨l, -, ⟨-, -, -, k⟩, k4⟩ :=
+            hrw r ⟨by show r ∈ x.arena.chain 0 x.arena.sizeWards; rw [hPQ]; simp [hr], hg⟩ hre
+          rw [k4, UInt32.le_iff_toNat_le] at k
+          have := (hP.mem_bounds r hr).2.1
+          have := wardsOfClause_pos (x.arena.ext r)
+          omega⟩
   have hQc : x.arena.chain start x.arena.sizeWards = Q := hQ.chain_eq _ (by have := hQ.length_le; omega)
   have hQsub : ∀ y ∈ x.arena.chain start x.arena.sizeWards, y ∈ x.arena.chain 0 x.arena.sizeWards := by
     intro y hy; rw [hQc] at hy; rw [hPQ]; simp [hy]
@@ -449,13 +512,13 @@ theorem reduceFrom_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (hS : Search
   obtain ⟨ro, c⟩ := C
   dsimp only at c1 c2 c3 ⊢
   have hpc : ColPre Φ c start P Q := colPre_rf (hpre.setFr _) c1 c2
-  have hSc : SearchInv Φ c := c1.searchInv (hx.setFr _ hfrx)
+  have hSc : SearchInvW Φ c := c1.searchInvW (hx.setFr _ hfrx)
   have hmc : IMono s c := (hmx.trans (IMono.setFr x _)).trans c1.imono
   cases ro with
   | none =>
     dsimp only
     obtain ⟨m1, _⟩ := markReasonClauses_spec c start false hSc.inv hpc.uf
-    have hSd := m1.searchInv hSc
+    have hSd := (m1.searchInvW hSc).full (rclr_unmark (RBW.of_rf c1 c2 hrw) hSc.inv hpc.uf)
     exact ⟨hSd.incons, Or.inr ⟨hSd, hmc.trans m1.imono⟩⟩
   | some reds =>
     dsimp only

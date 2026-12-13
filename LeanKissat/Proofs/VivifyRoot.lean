@@ -196,7 +196,7 @@ theorem SearchInvX.garbage {Φ : (Nat → Bool) → Prop} {t : Solver} (h : Sear
     by rw [Flg.watching G.flg]; exact h.watching, h.imp.flg G.flg, h.marks.congr f7 f12, h.ll.congr f8 G.refs,
     h.act.of_db G.act f1 f12 f9 f10 f11 G.fx (lfTuple_ukey G.lf) (fun c hc' => Or.inl (hInDB c hc')),
     h.x.of_new (lfTuple_li G.lf) (fun r hr => ⟨((G.live r).mp hr).1, G.red r ((G.live r).mp hr).1.1⟩)
-      (fun x hx => by rw [G.refs]; exact hx) (fun c hc => Or.inl (hInDB c hc)), by rw [lf_levels G.lf]; exact h.levelsEmpty, by rw [lf_shrinkable G.lf]; exact h.shrinkEmpty⟩
+      (fun x hx => by rw [G.refs]; exact hx) (fun c hc => Or.inl (hInDB c hc)) G.rsn, by rw [lf_levels G.lf]; exact h.levelsEmpty, by rw [lf_shrinkable G.lf]; exact h.shrinkEmpty⟩
   unfold InvS; rw [invSAt_congr f1 f4, f5]; exact h.invS c (hInDB c hc')
 
 /-! ### Adding a binary clause -/
@@ -264,7 +264,7 @@ theorem VB.addBin {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (h : VB Φ s0 t
       rcases hInDB c hc with h1 | rfl | rfl
       · exact Or.inl h1
       · exact Or.inr (NoTaut.pair hnt)
-      · exact Or.inr (NoTaut.pair (fun e => hnt (by rw [e, NOT_NOT]))))
+      · exact Or.inr (NoTaut.pair (fun e => hnt (by rw [e, NOT_NOT])))) (rsn_of_arena e2)
   have hVu : VB Φ s0 u := by
     refine ⟨hsu, fun c hc => ?_, by rw [e1]; exact h.unfl, fun q l hq' => ?_, fun j hj1 hj2 => ?_,
       fun l hl hl0 hb' hr => ?_, fun l hl hl0 hb' => ?_, by rw [Flg.watching (flg_of_anaSide e3)]; exact h.watching,

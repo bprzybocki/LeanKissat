@@ -93,7 +93,8 @@ theorem DI.markElim {S : Solver → Prop} {P : Nat} {conn : Bool} {t : Solver} (
     by rw [hsh]; exact h.dense, by rw [hsh]; exact h.p0, fun hc => by rw [hsh]; exact h.pconn hc,
     fun l hl w hw hb => ?_, fun l hl => ?_, fun r hr => ?_, fun r hr => ?_, fun r hr hred y hy => ?_,
     fun r hr y hy => ?_, fun hc r hr hred y hy => ?_, fun r hr hred => ?_, fun r hr hred => ?_,
-    CovP.of trivial, h.li.congr ea (by rw [hsh]), h.fr.congr ea (by rw [hsh]), fun r hr => ?_, fun a b hab => h.btaut a b ((eD a b).mp hab)⟩
+    CovP.of trivial, h.li.congr ea (by rw [hsh]), h.fr.congr ea (by rw [hsh]), fun r hr => ?_, fun a b hab => h.btaut a b ((eD a b).mp hab),
+    h.rclr.congr ea⟩
   · rw [ev] at hl; rw [eW] at hw
     obtain ⟨k1, k2, k3⟩ := h.occ l hl w hw hb
     refine ⟨by unfold refsL; rw [ea]; exact k1, by rw [ea]; exact k2, fun hg => ?_⟩
@@ -160,7 +161,7 @@ theorem DI.pushes {S : Solver → Prop} {P : Nat} {conn : Bool} {t : Solver} (h 
     rw [dsh_setE]
     exact searchInv_pushes X t.extend (by rw [show setE (dsh t) t.extend = dsh t from rfl]; exact h.shd) hX
   exact ⟨hshd, h.lay, h.level, h.incons, h.dense, h.p0, h.pconn, h.occ, h.hiw, h.live, h.db, h.act, h.ract, h.conn,
-    h.good, h.red, CovP.of trivial, h.li, h.fr, h.taut, h.btaut⟩
+    h.good, h.red, CovP.of trivial, h.li, h.fr, h.taut, h.btaut, h.rclr⟩
 
 end Var
 

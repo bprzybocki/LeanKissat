@@ -28,7 +28,8 @@ theorem XInv.of_dbrel {s t : Solver} (h : DBRel s t) (hl : LKey t = LKey s) (hx 
   have hL : LiveSub s t := fun r hr => ⟨(h.live r).mp hr, by
     unfold Arena.redundant Arena.flag; rw [h.word0 r ((h.live r).mp hr)]⟩
   refine ⟨hx.li.mono (LKey.li hl) hL, hx.fr.mono (LKey.fr hl) hL (fun x hx => by rw [h.refs]; exact hx),
-    fun r hr => ?_, fun a b hab => hx.btaut a b ((h.bins a b).mp hab)⟩
+    fun r hr => ?_, fun a b hab => hx.btaut a b ((h.bins a b).mp hab),
+    hx.rclr.of_word0 (fun r hr => ⟨(h.live r).mp hr, h.word0 r ((h.live r).mp hr)⟩)⟩
   · have hr' := (h.live r).mp hr
     exact (hx.taut r hr').perm (h.perm r hr')
 

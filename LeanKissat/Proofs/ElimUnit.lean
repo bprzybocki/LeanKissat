@@ -211,7 +211,7 @@ theorem DI.unit {S : Solver → Prop} {P0 : Nat} {conn : Bool} {t : Solver} (h :
     fun r hr hred => ?_, fun r hr hred => ?_, ?_, h.li.congr f1 (learnedUnit_li t x),
     h.fr.congr f1 (LKey.fr (assign_lkey t t.probing 0 false x UNIT_REASON)),
     fun r hr => by rw [hcl]; exact h.taut r ((hlive r).mp hr),
-    fun a b hab => h.btaut a b (by unfold DBin watchesOf at hab ⊢; rw [f2] at hab; exact hab)⟩
+    fun a b hab => h.btaut a b (by unfold DBin watchesOf at hab ⊢; rw [f2] at hab; exact hab), h.rclr.congr f1⟩
   · unfold watchesOf at hw; rw [f2] at hw
     rw [g2] at hl
     obtain ⟨o1, o2, o3⟩ := h.occ l hl w hw hb
@@ -364,7 +364,8 @@ theorem DI.garbage {S : Solver → Prop} {P0 : Nat} {conn : Bool} {t : Solver} (
     fun x hx hrd => ?_, fun x hx hrd => ?_, hcov, fun x hx hrd => ?_,
     h.fr.mono (by rw [hsh]) (fun r hr => ⟨(hlive r hr).1, hred r (hlive r hr).1.1⟩),
     fun x hx => by obtain ⟨hx', -⟩ := hlive x hx; rw [hcl x hx'.1]; exact h.taut x hx',
-    fun a b hab => h.btaut a b (by unfold DBin watchesOf at hab ⊢; rw [m3] at hab; exact hab)⟩
+    fun a b hab => h.btaut a b (by unfold DBin watchesOf at hab ⊢; rw [m3] at hab; exact hab),
+    h.rclr.mono (fun x hx => ⟨(hlive x hx).1, by rw [m2]; exact G.reason (hlive x hx).1.1⟩)⟩
   · rw [hv] at hl
     have hw' : w ∈ (t.watchesOf l).data.toList := by unfold watchesOf at hw ⊢; rw [← m3]; exact hw
     obtain ⟨o1, o2, o3⟩ := h.occ l hl w hw' hb
@@ -455,7 +456,7 @@ theorem DI.schedule {S : Solver → Prop} {P0 : Nat} {conn : Bool} {t : Solver} 
   have hf : SFr ({ dsh t with schedule := hp } : Solver) (dsh t) := by sf_rfl
   refine ⟨hf.searchInv h.shd, h.lay, h.level, h.incons, h.dense, h.p0, h.pconn, h.occ, h.hiw, h.live, h.db, h.act,
     h.ract, h.conn, h.good, h.red, h.cov.trans (TRel.of_tau (fun _ hτ => ⟨hτ.neg, fun d hd => hτ.irr d hd,
-      fun y hy => hτ.roots y hy⟩) rfl rfl rfl), h.li, h.fr, h.taut, h.btaut⟩
+      fun y hy => hτ.roots y hy⟩) rfl rfl rfl), h.li, h.fr, h.taut, h.btaut, h.rclr⟩
 
 end Garbage
 

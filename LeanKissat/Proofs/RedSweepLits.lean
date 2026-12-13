@@ -8,16 +8,56 @@ namespace LeanKissat
 namespace Solver
 open Arena
 
+/-- The counters of the literal loop for the kept literals `K`: `nonFalse` counts the true ones,
+  `forced` is the true one if there is exactly one, `other` is the last false one. -/
+def LitCnt (s : Solver) (K : List Lit) (L : SweepLits) : Prop :=
+  L.nonFalse = (K.filter (fun y => vTrue (s.value y))).length ∧
+  (∀ y, K.filter (fun y => vTrue (s.value y)) = [y] → L.forced = y) ∧
+  L.other = (K.filter (fun y => vFalse (s.value y))).getLastD INVALID_LIT
+
+theorem LitCnt.step {s : Solver} {K : List Lit} {L : SweepLits} (h : LitCnt s K L) (x : Lit) :
+    LitCnt s (K ++ [x]) (if vTrue (s.value x) then
+          { L with forced := if L.nonFalse == 0 then x else INVALID_LIT, nonFalse := L.nonFalse + 1 }
+        else if vFalse (s.value x) then { L with other := x } else L) := by
+  obtain ⟨h1, h2, h3⟩ := h
+  by_cases ht : vTrue (s.value x) = true
+  · have hf : vFalse (s.value x) = false := by
+      simp only [vTrue, beq_iff_eq] at ht; simp [vFalse, ht]
+    rw [ite_eq_left ht]
+    refine ⟨?_, fun y hy => ?_, ?_⟩
+    · simp [List.filter_append, ht, h1]
+    · simp only [List.filter_append, List.filter_cons, ht, ite_true, List.filter_nil] at hy
+      have e : K.filter (fun y => vTrue (s.value y)) = [] ∧ x = y := by
+        cases hk : K.filter (fun y => vTrue (s.value y)) with
+        | nil => rw [hk] at hy; simp at hy; exact ⟨rfl, hy⟩
+        | cons a l => rw [hk] at hy; simp at hy
+      dsimp only
+      rw [h1, e.1]; simp [e.2]
+    · dsimp only; rw [h3]; simp [List.filter_append, hf]
+  · rw [ite_eq_right ht]
+    by_cases hf : vFalse (s.value x) = true
+    · rw [ite_eq_left hf]
+      refine ⟨?_, fun y hy => ?_, ?_⟩
+      · dsimp only; rw [h1]; simp [List.filter_append, ht]
+      · dsimp only; apply h2; simpa [List.filter_append, ht] using hy
+      · dsimp only; simp [List.filter_append, hf]
+    · rw [ite_eq_right hf]
+      refine ⟨by rw [h1]; simp [List.filter_append, ht], fun y hy => h2 y (by simpa [List.filter_append, ht] using hy),
+        by rw [h3]; simp [List.filter_append, hf]⟩
+
 /-- Accumulators of the literal loop for the kept literals `K` (written mapped by `m`). -/
 def LitAcc (s : Solver) (m : Lit → Lit) (K : List Lit) (L : SweepLits) : Prop :=
   (∀ y ∈ K, m y ≠ INVALID_LIT) ∧
   L.mfirst = (K.map m).getD 0 INVALID_LIT ∧ L.msecond = (K.map m).getD 1 INVALID_LIT ∧
   (L.forced ≠ INVALID_LIT → L.forced ∈ K ∧ vTrue (s.value L.forced) = true) ∧
-  (L.other ≠ INVALID_LIT → L.other ∈ K ∧ vFalse (s.value L.other) = true)
+  (L.other ≠ INVALID_LIT → L.other ∈ K ∧ vFalse (s.value L.other) = true) ∧
+  LitCnt s K L
 
 theorem LitAcc.init (s : Solver) (m : Lit → Lit) (L : SweepLits) (h1 : L.mfirst = INVALID_LIT)
-    (h2 : L.msecond = INVALID_LIT) (h3 : L.forced = INVALID_LIT) (h4 : L.other = INVALID_LIT) : LitAcc s m [] L :=
-  ⟨by simp, by simp [h1], by simp [h2], fun h => absurd h3 h, fun h => absurd h4 h⟩
+    (h2 : L.msecond = INVALID_LIT) (h3 : L.forced = INVALID_LIT) (h4 : L.other = INVALID_LIT)
+    (h5 : L.nonFalse = 0) : LitAcc s m [] L :=
+  ⟨by simp, by simp [h1], by simp [h2], fun h => absurd h3 h, fun h => absurd h4 h,
+    by simp [h5], fun y hy => by simp at hy, by simp [h4]⟩
 
 theorem LitAcc.step' {s : Solver} {m : Lit → Lit} {K : List Lit} {L : SweepLits} (h : LitAcc s m K L) (x : Lit)
     (hx : m x ≠ INVALID_LIT) :
@@ -28,7 +68,8 @@ theorem LitAcc.step' {s : Solver} {m : Lit → Lit} {K : List Lit} {L : SweepLit
         else if L1.msecond == INVALID_LIT then { L1 with msecond := m x } else L1
     ∀ (w : U32Vec) (q : Nat), LitAcc s m (K ++ [x]) { L2 with words := w, qpos := q } := by
   intro L1 L2 w q
-  obtain ⟨h0, h1, h2, h3, h4⟩ := h
+  obtain ⟨h0, h1, h2, h3, h4, h5⟩ := h
+  have hc : LitCnt s (K ++ [x]) L1 := h5.step x
   have hmem : ∀ y ∈ K, y ∈ K ++ [x] := fun y hy => List.mem_append_left _ hy
   have hxm : x ∈ K ++ [x] := by simp
   have hf1 : (L1.forced ≠ INVALID_LIT → L1.forced ∈ K ++ [x] ∧ vTrue (s.value L1.forced) = true) ∧
@@ -58,7 +99,7 @@ theorem LitAcc.step' {s : Solver} {m : Lit → Lit} {K : List Lit} {L : SweepLit
     have hm : L1.mfirst = INVALID_LIT := by rw [g1, h1]; rfl
     have : L2 = { L1 with mfirst := m x } := by simp only [L2, hm, beq_self_eq_true, ite_true]
     rw [this]
-    exact ⟨h0', by simp, by simp [g2, h2], g3, g4⟩
+    exact ⟨h0', by simp, by simp [g2, h2], g3, g4, hc⟩
   · obtain ⟨a, rfl⟩ : ∃ a, K = [a] := by
       match K, hK with
       | [a], _ => exact ⟨a, rfl⟩
@@ -67,7 +108,7 @@ theorem LitAcc.step' {s : Solver} {m : Lit → Lit} {K : List Lit} {L : SweepLit
     have hm2 : L1.msecond = INVALID_LIT := by rw [g2, h2]; rfl
     have : L2 = { L1 with msecond := m x } := by simp only [L2, hm, hm2, beq_self_eq_true, ite_true]; rfl
     rw [this]
-    exact ⟨h0', by simp [g1, h1], by simp, g3, g4⟩
+    exact ⟨h0', by simp [g1, h1], by simp, g3, g4, hc⟩
   · have e0 : (K.map m).getD 0 INVALID_LIT ≠ INVALID_LIT := by
       rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by simp; omega), List.getElem_map]
       exact h0 _ (List.getElem_mem _)
@@ -84,7 +125,7 @@ theorem LitAcc.step' {s : Solver} {m : Lit → Lit} {K : List Lit} {L : SweepLit
     have d1 : ((K ++ [x]).map m).getD 1 INVALID_LIT = (K.map m).getD 1 INVALID_LIT := by
       rw [List.map_append, List.getD_eq_getElem?_getD, List.getD_eq_getElem?_getD,
         List.getElem?_append_left (by simp; omega)]
-    exact ⟨h0', by rw [d0, g1, h1], by rw [d1, g2, h2], g3, g4⟩
+    exact ⟨h0', by rw [d0, g1, h1], by rw [d1, g2, h2], g3, g4, hc⟩
 
 theorem keep_words (L : SweepLits) (tmp : Value) (x y : Lit) :
     (L.keep tmp x y).words = L.words.set! L.qpos y ∧ (L.keep tmp x y).qpos = L.qpos + 1 := by

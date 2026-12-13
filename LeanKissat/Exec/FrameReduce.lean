@@ -44,25 +44,19 @@ theorem flushAllLoop_sk (st : Ref) (n : Nat) : ∀ (s : Solver) (i : Nat), SKey 
   | case1 s i h lit ih => rw [ih, flushWatchedClausesByLiteral_sk, flushWatchedClausesByLiteral_sk]
   | case2 => rfl
 
-theorem updateLargeReasonFrom_sk (s : Solver) (f : Lit) (o d : Ref) :
-    SKey (s.updateLargeReasonFrom f o d) = SKey s := by
-  unfold updateLargeReasonFrom updateLargeReason; split
-  · dsimp only; split <;> rfl
-  · rfl
+theorem updateLargeReason_sk (s : Solver) (f : Lit) (d : Ref) :
+    SKey (s.updateLargeReason f d) = SKey s := by
+  unfold updateLargeReason; dsimp only; split <;> rfl
 
 theorem sweepBinary_sk (s : Solver) (d src : Ref) (L : SweepLits) : SKey (s.sweepBinary d src L) = SKey s := by
   unfold sweepBinary; dsimp only
   by_cases h1 : (INC! s clauses_binary).arena.redundant d = true
-  · rw [ite_eq_left h1]; split
-    · split <;> rfl
-    · rfl
-  · rw [ite_eq_right h1]; split
-    · split <;> rfl
-    · rfl
+  · rw [ite_eq_left h1]; split <;> rfl
+  · rw [ite_eq_right h1]; split <;> rfl
 
 theorem sweepLarge_sk (s : Solver) (d src : Ref) (n : Nat) (L : SweepLits) (st : SweepState) :
     SKey (s.sweepLarge d src n L st).1 = SKey s := by
-  simp only [sweepLarge, updateLargeReasonFrom, updateLargeReason, SKey]
+  simp only [sweepLarge, updateLargeReason, SKey]
   split <;> (try split) <;> (try split) <;> (try split) <;> simp
 
 theorem sweepClause_sk (s : Solver) (m : Lit → Lit) (f : Ref) (st : SweepState) (src : Ref) :
@@ -73,8 +67,8 @@ theorem sweepClause_sk (s : Solver) (m : Lit → Lit) (f : Ref) (st : SweepState
   · split
     · split <;> rfl
     · split
-      · exact sweepBinary_sk _ _ _ _
-      · exact sweepLarge_sk _ _ _ _ _ _
+      · exact sweepBinary_sk _ _ src _
+      · exact sweepLarge_sk _ _ src _ _ _
 
 theorem sweepLoop_sk (m : Lit → Lit) (f endRef : Ref) : ∀ (s : Solver) (st : SweepState) (src : Ref),
     SKey (sweepLoop s m f endRef st src).1 = SKey s := by

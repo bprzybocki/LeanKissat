@@ -623,7 +623,8 @@ theorem XInv.of_ren {R : RenMap} {a b : Solver} (hR : Ren R a b) (hx : XInv a) :
     obtain ⟨i, hi, rfl⟩ := List.mem_map.mp hu
     exact (hR.arena.kept r hr.1 i (List.mem_range.mp hi)).kl
   refine ⟨hx.li.mono (LKey.li hli) hlive, hx.fr.mono (LKey.fr hli) hlive
-    (fun x hx' => by unfold refsL at *; rw [hch]; exact hx'), fun r hr => ?_, fun x y hxy => ?_⟩
+    (fun x hx' => by unfold refsL at *; rw [hch]; exact hx'), fun r hr => ?_, fun x y hxy => ?_,
+    hx.rclr.of_word0 (fun r hr => ⟨(hlive r hr).1, (hR.arena.cl r (hlive r hr).1.1).1⟩)⟩
   · obtain ⟨h1, -⟩ := hlive r hr
     rw [hcl r h1]
     intro z hz hn

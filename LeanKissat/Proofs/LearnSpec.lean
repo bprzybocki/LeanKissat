@@ -58,17 +58,23 @@ theorem XInv.inDB {s : Solver} (h : XInv s) : ∀ c, s.InDB c → NoTaut c := by
 /-- The database facts when the live large clauses are old ones and the new clauses are not
   tautological. -/
 theorem XInv.of_new {s t : Solver} (hx : XInv s) (hk : LKey t = LKey s) (hL : LiveSub s t)
-    (hsz : ∀ x ∈ s.refsL, x ∈ t.refsL) (hdb : ∀ c, t.InDB c → s.InDB c ∨ NoTaut c) : XInv t := by
+    (hsz : ∀ x ∈ s.refsL, x ∈ t.refsL) (hdb : ∀ c, t.InDB c → s.InDB c ∨ NoTaut c)
+    (hrs : ∀ r, t.LiveRef r → t.arena.reason r = s.arena.reason r) : XInv t := by
   have hT : ∀ c, t.InDB c → NoTaut c := fun c hc => (hdb c hc).elim (hx.inDB c) id
   exact ⟨hx.li.mono (LKey.li hk) hL, hx.fr.mono (LKey.fr hk) hL hsz, fun r hr => hT _ (Or.inl ⟨r, hr, rfl⟩),
-    fun a b hab e => hT _ (Or.inr ⟨a, b, hab, rfl⟩) a (by simp) (by rw [e]; simp)⟩
+    fun a b hab e => hT _ (Or.inr ⟨a, b, hab, rfl⟩) a (by simp) (by rw [e]; simp),
+    hx.rclr.mono (fun r hr => ⟨(hL r hr).1, hrs r hr⟩)⟩
+
+/-- The reason bits are kept when the arena is. -/
+theorem rsn_of_arena {s t : Solver} (h : t.arena = s.arena) : ∀ r, t.LiveRef r → t.arena.reason r = s.arena.reason r :=
+  fun _ _ => by rw [h]
 
 /-- The database facts from the arena bounds when the new clauses are old ones or not tautological. -/
 theorem XInv.of_li {s t : Solver} (hx : XInv s) (hli : LIOK t) (hfr : FROK t)
-    (hdb : ∀ c, t.InDB c → s.InDB c ∨ NoTaut c) : XInv t := by
+    (hdb : ∀ c, t.InDB c → s.InDB c ∨ NoTaut c) (hrc : RClr t) : XInv t := by
   have hT : ∀ c, t.InDB c → NoTaut c := fun c hc => (hdb c hc).elim (hx.inDB c) id
   exact ⟨hli, hfr, fun r hr => hT _ (Or.inl ⟨r, hr, rfl⟩),
-    fun a b hab e => hT _ (Or.inr ⟨a, b, hab, rfl⟩) a (by simp) (by rw [e]; simp)⟩
+    fun a b hab e => hT _ (Or.inr ⟨a, b, hab, rfl⟩) a (by simp) (by rw [e]; simp), hrc⟩
 
 /-! ### Appending a large clause (`new_large_clause`: an irredundant clause becomes the last
 irredundant one, a redundant one the first reducible one if there is none) -/
@@ -129,13 +135,18 @@ theorem XInv.append (hx : XInv s) (hlive : ∀ x, t.LiveRef x ↔ s.LiveRef x �
     (hres' : res ∈ t.refsL) (hli : t.lastIrredundant = if red then s.lastIrredundant else res)
     (hfr : t.firstReducible = if red = true ∧ s.firstReducible = INVALID_REF then res else s.firstReducible)
     (hcl : ∀ x, s.LiveRef x → t.clauseL x = s.clauseL x) (hnt : NoTaut (t.clauseL res))
-    (hbw : ∀ a b, t.BinWatched a b → s.BinWatched a b) : XInv t := by
+    (hbw : ∀ a b, t.BinWatched a b → s.BinWatched a b)
+    (hrs : ∀ x, s.LiveRef x → t.arena.reason x = s.arena.reason x) (hrr : t.arena.reason res = false) :
+    XInv t := by
   refine ⟨hx.li.append hlive hred hres (fun x hx => hltR x hx.1) hok hli,
     hx.fr.append hlive hred hres hok hltR hrefs hres' hfr, fun x hx' => ?_,
-    fun a b hab => hx.btaut a b (hbw a b hab)⟩
-  rcases (hlive x).mp hx' with h | rfl
-  · rw [hcl x h]; exact hx.taut x h
-  · exact hnt
+    fun a b hab => hx.btaut a b (hbw a b hab), fun x hx' => ?_⟩
+  · rcases (hlive x).mp hx' with h | rfl
+    · rw [hcl x h]; exact hx.taut x h
+    · exact hnt
+  · rcases (hlive x).mp hx' with h | rfl
+    · rw [hrs x h]; exact hx.rclr x h
+    · exact hrr
 
 end Append
 

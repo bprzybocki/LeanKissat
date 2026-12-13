@@ -81,10 +81,11 @@ theorem NW.rewatch {Φ : (Nat → Bool) → Prop} {S t : Solver} (h : NW Φ S t)
     fun n hn hg => by have := (h.live n ⟨hn, hg⟩).1; omega
   have hI := watchLargeClauses_spec hlay hval h2 h.words
   obtain ⟨A1, A2, A3⟩ := hI.arena hlay
+  have A4 := hI.reason
   have hfr := eq_of_stripRW hI.frame
-  generalize t.watchLargeClauses = u at hI A1 A2 A3 hfr
-  rw [← hfr] at hI A1 A2 A3 ⊢
-  generalize hA : u.arena = A at hI A1 A2 A3
+  generalize t.watchLargeClauses = u at hI A1 A2 A3 A4 hfr
+  rw [← hfr] at hI A1 A2 A3 A4 ⊢
+  generalize hA : u.arena = A at hI A1 A2 A3 A4
   generalize hW : u.watches = W at hI
   have hc := h.core
   -- the arena
@@ -211,7 +212,8 @@ theorem NW.rewatch {Φ : (Nat → Bool) → Prop} {S t : Solver} (h : NW Φ S t)
     have hLS : LiveSub t ({ t with watches := W, arena := A } : Solver) :=
       fun r hr => ⟨(hlive r).mp hr, (A3 r ((hlive r).mp hr).1).2.1⟩
     refine ⟨h.x.li.mono (s := t) rfl hLS, h.x.fr.mono (s := t) rfl hLS (fun x hx => by rw [hrefs]; exact hx),
-      fun r hr => ?_, fun a b hab => h.x.btaut a b ((hbin a b).mp hab)⟩
+      fun r hr => ?_, fun a b hab => h.x.btaut a b ((hbin a b).mp hab),
+      h.x.rclr.mono (fun r hr => ⟨(hlive r).mp hr, A4 r ((hlive r).mp hr).1⟩)⟩
     have hr' := (hlive r).mp hr
     rw [clauseL_eq_litsL]
     have := h.x.taut r hr'; rw [clauseL_eq_litsL] at this
@@ -330,7 +332,8 @@ theorem scArena_spec {u : Solver} (hlay : u.arena.Layout) {c : Ref}
     (∀ x ∈ u.arena.chain 0 u.arena.sizeWards, x ≠ c → P.arena.word0 x = u.arena.word0 x ∧
       P.arena.size x = u.arena.size x ∧ P.arena.litsL x = u.arena.litsL x ∧ P.arena.searched x = u.arena.searched x) ∧
     P.arena.garbage c = u.arena.garbage c ∧ P.arena.redundant c = u.arena.redundant c ∧
-    P.arena.litsL c = kept.toList ∧ P.arena.searched c = 2 ∧ P.arena.vivify c = u.arena.vivify c := by
+    P.arena.litsL c = kept.toList ∧ P.arena.searched c = 2 ∧ P.arena.vivify c = u.arena.vivify c ∧
+    P.arena.reason c = u.arena.reason c := by
   have hl := hlay
   have hbnd := hl.mem_bounds hR
   have hfit := fits_ext' u.arena c
@@ -442,7 +445,7 @@ theorem scArena_spec {u : Solver} (hlay : u.arena.Layout) {c : Ref}
       rw [getElem_litsL]
       have hk : k < kept.size := by rw [length_litsL, szP] at h1; exact h1
       rw [lP1 k (by omega), ite_eq_left hk, getElem!_pos kept k hk]; simp
-  refine ⟨?_, b1, b3, fun x hx hne => ?_, gg, gr, hlits, seP, ?_⟩
+  refine ⟨?_, b1, b3, fun x hx hne => ?_, gg, gr, hlits, seP, ?_, gr_reason grP⟩
   · rw [e5, e4, e3, e2, e1]
   · obtain ⟨a1, a2, a3, a4, _, _⟩ := b4 x hx hne
     exact ⟨a1, a2, a3, a4⟩
@@ -459,15 +462,17 @@ structure APerm (a b : Arena) : Prop where
   size : ∀ x ∈ a.chain 0 a.sizeWards, b.size x = a.size x
   searched : ∀ x ∈ a.chain 0 a.sizeWards, b.searched x = a.searched x
   perm : ∀ x ∈ a.chain 0 a.sizeWards, (b.litsL x).Perm (a.litsL x)
+  reason : ∀ x ∈ a.chain 0 a.sizeWards, b.reason x = a.reason x
 
 theorem APerm.refl {a : Arena} (hl : a.Layout) : APerm a a :=
-  ⟨hl, rfl, fun _ _ => rfl, fun _ _ => rfl, fun _ _ => rfl, fun _ _ => List.Perm.refl _⟩
+  ⟨hl, rfl, fun _ _ => rfl, fun _ _ => rfl, fun _ _ => rfl, fun _ _ => List.Perm.refl _, fun _ _ => rfl⟩
 
 theorem APerm.trans {a b c : Arena} (h1 : APerm a b) (h2 : APerm b c) : APerm a c := by
   have hm : ∀ x ∈ a.chain 0 a.sizeWards, x ∈ b.chain 0 b.sizeWards := fun x hx => by rw [h1.chain]; exact hx
   exact ⟨h2.layout, h2.chain.trans h1.chain, fun x hx => (h2.word0 x (hm x hx)).trans (h1.word0 x hx),
     fun x hx => (h2.size x (hm x hx)).trans (h1.size x hx), fun x hx => (h2.searched x (hm x hx)).trans (h1.searched x hx),
-    fun x hx => (h2.perm x (hm x hx)).trans (h1.perm x hx)⟩
+    fun x hx => (h2.perm x (hm x hx)).trans (h1.perm x hx),
+    fun x hx => (h2.reason x (hm x hx)).trans (h1.reason x hx)⟩
 
 theorem litsL_eq_range' (a : Arena) (c : Ref) :
     a.litsL c = (List.range' (litPos c 0) (a.size c).toNat).map a.words.get! := by
@@ -506,7 +511,7 @@ theorem sortClause_aperm {a : Arena} (hl : a.Layout) (counts : Array UInt32) {c 
     · exact Or.inl (by unfold litPos base at *; omega)
     · exact Or.inr (by unfold litPos at *; omega)
   obtain ⟨b1, _, b3, b4⟩ := shrink_layout hl hc hsz hout' he hT
-  refine ⟨b1, b3, fun x hx => ?_, fun x hx => ?_, fun x hx => ?_, fun x hx => ?_⟩
+  refine ⟨b1, b3, fun x hx => ?_, fun x hx => ?_, fun x hx => ?_, fun x hx => ?_, fun x hx => ?_⟩
   · by_cases e : x = c
     · rw [e, h0]
     · rw [(b4 x hx e).1]
@@ -521,6 +526,9 @@ theorem sortClause_aperm {a : Arena} (hl : a.Layout) (counts : Array UInt32) {c 
       have := hp; rw [show litPos c 0 + (a.size c).toNat - litPos c 0 = (a.size c).toNat by omega] at this
       exact this
     · rw [(b4 x hx e).2.2.1]
+  · by_cases e : x = c
+    · rw [e]; exact flag_eq_of_word0 h0 _
+    · exact flag_eq_of_word0 (b4 x hx e).1 _
 
 /-- Permuting the literals of clauses keeps the invariant of a round without large watches. -/
 theorem NW.arenaPerm {Φ : (Nat → Bool) → Prop} {S t : Solver} (h : NW Φ S t) {A : Arena} (hA : APerm t.arena A) :
@@ -554,7 +562,8 @@ theorem NW.arenaPerm {Φ : (Nat → Bool) → Prop} {S t : Solver} (h : NW Φ S 
   · have hLS : LiveSub t ({ t with arena := A } : Solver) :=
       fun r hr => ⟨(hlive r).mp hr, hred r ((hlive r).mp hr).1⟩
     exact ⟨h.x.li.mono (s := t) rfl hLS, h.x.fr.mono (s := t) rfl hLS (fun x hx => by rw [hrefs]; exact hx),
-      fun r hr => (h.x.taut r ((hlive r).mp hr)).perm (hperm r ((hlive r).mp hr)), fun a b hab => h.x.btaut a b hab⟩
+      fun r hr => (h.x.taut r ((hlive r).mp hr)).perm (hperm r ((hlive r).mp hr)), fun a b hab => h.x.btaut a b hab,
+      h.x.rclr.mono (fun r hr => ⟨(hlive r).mp hr, hA.reason r ((hlive r).mp hr).1⟩)⟩
   · rcases hInDB c hc' with ⟨r, hr, rfl⟩ | ⟨a, b, hab, rfl⟩
     · exact (h.db _ (Or.inl ⟨r, hr, rfl⟩)).perm (fun x hx => (hperm r hr).symm.subset hx)
     · exact h.db _ (Or.inr ⟨a, b, hab, rfl⟩)
@@ -580,8 +589,9 @@ theorem NW.arenaPerm {Φ : (Nat → Bool) → Prop} {S t : Solver} (h : NW Φ S 
     · exact ⟨[a, b], Or.inr ⟨a, b, hab, rfl⟩, fun _ h => h⟩
 
 
-theorem APerm.of_same {a b : Arena} (h : Arena.Same a b) (hl : a.Layout) : APerm a b :=
-  ⟨h.layout hl, h.chain, h.key, h.size, h.searched, fun x hx => by rw [h.lits x hx]⟩
+theorem APerm.of_same {a b : Arena} (h : Arena.Same a b) (hl : a.Layout)
+    (hr : ∀ x ∈ a.chain 0 a.sizeWards, b.reason x = a.reason x) : APerm a b :=
+  ⟨h.layout hl, h.chain, h.key, h.size, h.searched, fun x hx => by rw [h.lits x hx], hr⟩
 
 theorem sortFold_aperm (counts : Array UInt32) : ∀ (L : List Ref) (a : Arena), a.Layout →
     (∀ c ∈ L, c ∈ a.chain 0 a.sizeWards) → APerm a (L.foldl (fun a c => sortClauseByCounts a counts c) a) := by

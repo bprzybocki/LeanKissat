@@ -125,7 +125,7 @@ theorem VB.rewatch {Φ : (Nat → Bool) → Prop} {s0 b : Solver} (h : VB Φ s0 
     (hoth : ∀ x ∈ b.refsL, x ≠ cand → A.word0 x = b.arena.word0 x ∧ A.size x = b.arena.size x ∧
       A.litsL x = b.arena.litsL x ∧ A.searched x = b.arena.searched x)
     (hgar : A.garbage cand = b.arena.garbage cand) (hred : A.redundant cand = b.arena.redundant cand)
-    (hlits : A.litsL cand = N) (hsz3 : 3 ≤ N.length) (hsrch : A.searched cand = 2)
+    (hrsn : A.reason cand = b.arena.reason cand) (hlits : A.litsL cand = N) (hsz3 : 3 ≤ N.length) (hsrch : A.searched cand = 2)
     (hNd : N.Nodup) (hNsub : ∀ y ∈ N, y ∈ b.clauseL cand) (hNroot : ∀ y ∈ N, ¬ (b.IsFalse y ∧ b.lvl y = 0))
     (hNimp : Implied Φ N)
     (hW : ∀ l, ({ b with watches := W } : Solver).entries l = (b.entries l).filter (keepRef cand))
@@ -231,6 +231,11 @@ theorem VB.rewatch {Φ : (Nat → Bool) → Prop} {s0 b : Solver} (h : VB Φ s0 
     by_cases e : x = cand
     · subst e; rw [redundant_of_word0 (hw0 x hx), hred]
     · exact redundant_of_word0 (hoth2 x hx e).1
+  have hrsx : ∀ x ∈ b.refsL, A2.reason x = b.arena.reason x := by
+    intro x hx
+    by_cases e : x = cand
+    · subst e; exact (flag_eq_of_word0 (hw0 x hx) _).trans hrsn
+    · exact flag_eq_of_word0 (hoth2 x hx e).1 _
   have hlive : ∀ x, u2.LiveRef x ↔ b.LiveRef x := by
     intro x; unfold LiveRef; rw [hrefs, g1]
     constructor
@@ -378,6 +383,7 @@ theorem VB.rewatch {Φ : (Nat → Bool) → Prop} {s0 b : Solver} (h : VB Φ s0 
       rcases hInDB c hc' with h1 | rfl
       · exact Or.inl h1
       · exact Or.inr ((h.x.taut cand hc).sub (fun y hy => hNsub y (hNc y hy))))
+    (fun x hx => by rw [g1]; exact hrsx x ((hlive x).mp hx).1)
   refine ⟨⟨hsu, fun c hc' => ?_, by rw [g2]; exact h.unfl, fun q l hq => ?_, fun j hj1 hj2 => ?_,
     fun l hl hl0 hb' hr => ?_, fun l hl hl0 hb' => ?_, by rw [Flg.watching hfl]; exact h.watching,
     by rw [Flg.inconsistent hfl]; exact h.incons, h.imp.flg hfl, h.ll.congr g11 hrefs, ?_, h.cont.trans ?_, hxu,

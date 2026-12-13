@@ -347,6 +347,8 @@ theorem newLargeClause_red_xinv {Φ : (Nat → Bool) → Prop} {s : Solver} (hs 
     (fun x hx => by rw [hRr]; exact List.mem_append_left _ hx) (by rw [hRr]; simp)
     (by rw [k1, fl.1]; rfl) ?_ (fun x hx' => by unfold clauseL at *; rw [hSa]; exact w4 x hx')
     (by unfold clauseL at *; rw [hSa]; rw [w5]; exact hnt) (fun a c hac => (w2 a c).mp ?_)
+    (fun x hx => by rw [hSa, f2]; unfold Arena.reason Arena.flag; rw [(hA.oldReads hs.layout hx.1).1])
+    (by rw [hSa, f2]; exact hA.newReason)
   · rw [k2]; unfold nlcFr; rw [fl.2]
     by_cases h : s.firstReducible = INVALID_REF
     · simp only [h, beq_self_eq_true, and_self, ite_true]

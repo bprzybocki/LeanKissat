@@ -304,27 +304,63 @@ theorem LIOK.congr {s t : Solver} (ha : t.arena = s.arena) (hl : t.lastIrredunda
 theorem FROK.congr {s t : Solver} (ha : t.arena = s.arena) (hf : t.firstReducible = s.firstReducible)
     (h : FROK s) : FROK t := h.mono hf (LiveSub.of_arena ha) (fun x hx => by unfold refsL at *; rw [ha]; exact hx)
 
-/-- The facts on the clause database: `last_irredundant` and `first_reducible` bound the irredundant
-  and redundant large clauses and no clause is tautological. -/
-structure XInv (s : Solver) : Prop where
+/-- The facts on the clause database without `RClr` (they also hold in `reduce` between marking and
+  unmarking the reasons). -/
+structure XInv0 (s : Solver) : Prop where
   li : LIOK s
   fr : FROK s
   taut : ∀ r, s.LiveRef r → NoTaut (s.clauseL r)
   btaut : ∀ a b, s.BinWatched a b → b ≠ NOT a
 
-theorem XInv.congr {s t : Solver} (ha : t.arena = s.arena) (hw : t.watches = s.watches)
-    (hl : LKey t = LKey s) (h : XInv s) : XInv t := by
+/-- No live large clause has its `reason` bit set: only `kissat_mark_reason_clauses` sets it, during
+  `kissat_reduce`, and the collection (`update_large_reason`) or `kissat_unmark_reason_clauses`
+  clears it before `kissat_reduce` ends. -/
+def RClr (s : Solver) : Prop := ∀ r, s.LiveRef r → s.arena.reason r = false
+
+theorem RClr.mono {s t : Solver} (h : RClr s)
+    (hl : ∀ r, t.LiveRef r → s.LiveRef r ∧ t.arena.reason r = s.arena.reason r) : RClr t := fun r hr => by
+  rw [(hl r hr).2]; exact h r (hl r hr).1
+
+theorem RClr.congr {s t : Solver} (ha : t.arena = s.arena) (h : RClr s) : RClr t :=
+  h.mono (fun r hr => ⟨by unfold LiveRef refsL at hr ⊢; rw [ha] at hr; exact hr, by rw [ha]⟩)
+
+theorem RClr.of_word0 {s t : Solver} (h : RClr s)
+    (hl : ∀ r, t.LiveRef r → s.LiveRef r ∧ t.arena.word0 r = s.arena.word0 r) : RClr t :=
+  h.mono (fun r hr => ⟨(hl r hr).1, by unfold Arena.reason Arena.flag; rw [(hl r hr).2]⟩)
+
+theorem RClr.of_noLive {t : Solver} (hnl : ∀ r, ¬ t.LiveRef r) : RClr t := fun r hr => absurd hr (hnl r)
+
+/-- The facts on the clause database: `last_irredundant` and `first_reducible` bound the irredundant
+  and redundant large clauses, no clause is tautological and no reason bit is set. -/
+structure XInv (s : Solver) : Prop where
+  li : LIOK s
+  fr : FROK s
+  taut : ∀ r, s.LiveRef r → NoTaut (s.clauseL r)
+  btaut : ∀ a b, s.BinWatched a b → b ≠ NOT a
+  rclr : RClr s
+
+theorem XInv.x0 {s : Solver} (h : XInv s) : XInv0 s := ⟨h.li, h.fr, h.taut, h.btaut⟩
+
+theorem XInv0.x {s : Solver} (h : XInv0 s) (hr : RClr s) : XInv s := ⟨h.li, h.fr, h.taut, h.btaut, hr⟩
+
+theorem XInv0.congr {s t : Solver} (ha : t.arena = s.arena) (hw : t.watches = s.watches)
+    (hl : LKey t = LKey s) (h : XInv0 s) : XInv0 t := by
   refine ⟨h.li.congr ha (LKey.li hl), h.fr.congr ha (LKey.fr hl), fun r hr => ?_, fun a b hab => h.btaut a b ?_⟩
   · have hr' : s.LiveRef r := by unfold LiveRef refsL at hr ⊢; rw [ha] at hr; exact hr
     have e : t.clauseL r = s.clauseL r := by unfold clauseL; rw [ha]
     rw [e]; exact h.taut r hr'
   · unfold BinWatched entries watchesOf at hab ⊢; rw [← hw]; exact hab
 
+theorem XInv.congr {s t : Solver} (ha : t.arena = s.arena) (hw : t.watches = s.watches)
+    (hl : LKey t = LKey s) (h : XInv s) : XInv t :=
+  (h.x0.congr ha hw hl).x (h.rclr.congr ha)
+
 /-- The database facts of a state without live large clauses. -/
 theorem XInv.of_noLive {s t : Solver} (hx : XInv s) (hw : t.watches = s.watches) (hnl : ∀ r, ¬ t.LiveRef r)
     (hfr : t.firstReducible = INVALID_REF ∨ t.firstReducible ∈ t.refsL) : XInv t :=
   ⟨fun r hr => absurd hr (hnl r), ⟨fun c hc => absurd hc (hnl c), hfr⟩, fun r hr => absurd hr (hnl r),
-    fun a b hab => hx.btaut a b (by unfold BinWatched entries watchesOf at hab ⊢; rw [← hw]; exact hab)⟩
+    fun a b hab => hx.btaut a b (by unfold BinWatched entries watchesOf at hab ⊢; rw [← hw]; exact hab),
+    RClr.of_noLive hnl⟩
 
 end Solver
 end LeanKissat

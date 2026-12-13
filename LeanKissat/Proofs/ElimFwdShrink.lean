@@ -138,7 +138,8 @@ theorem Arena.tail_valid (a : Arena) (x : Ref) (hsh : a.shrunken x = true) :
   exact this
 
 theorem gr_setSubsume (w : UInt32) : (w ||| ClauseHeader.subsumeBit) &&& Arena.grMask = w &&& Arena.grMask := by
-  simp only [Arena.grMask, ClauseHeader.subsumeBit, ClauseHeader.garbageBit, ClauseHeader.redundantBit]; bv_k
+  simp only [Arena.grMask, ClauseHeader.subsumeBit, ClauseHeader.garbageBit, ClauseHeader.redundantBit,
+    ClauseHeader.reasonBit]; bv_k
 
 theorem shrunken_setSubsume (w : UInt32) :
     ((w ||| ClauseHeader.subsumeBit) &&& ClauseHeader.shrunkenBit != 0) = (w &&& ClauseHeader.shrunkenBit != 0) := by
@@ -223,7 +224,7 @@ theorem hdr_core {A0 a1 : Arena} (hl : A0.Layout) {c : Ref} (hc : c ∈ A0.chain
     (∀ x ∈ A0.chain 0 A0.sizeWards, x ≠ c → (hdr2 a1 c K.length).word0 x = A0.word0 x ∧
       (hdr2 a1 c K.length).size x = A0.size x ∧ (hdr2 a1 c K.length).litsL x = A0.litsL x) ∧
     (hdr2 a1 c K.length).garbage c = A0.garbage c ∧ (hdr2 a1 c K.length).redundant c = A0.redundant c ∧
-    (hdr2 a1 c K.length).litsL c = K := by
+    (hdr2 a1 c K.length).litsL c = K ∧ (hdr2 a1 c K.length).reason c = A0.reason c := by
   have hb := hl.mem_bounds hc
   have hm4 := hl.mult4
   have hfe := Arena.fits_ext' A0 c
@@ -247,7 +248,8 @@ theorem hdr_core {A0 a1 : Arena} (hl : A0.Layout) {c : Ref} (hc : c ∈ A0.chain
     (by rw [hdr2_lit]; exact g7)
   obtain ⟨L1, -, L3, L4⟩ := Arena.shrink_layout hl hc hFsz hFout (by rw [hext, hE]) hterm
   obtain ⟨f1, f2⟩ := Arena.gr_flags (a := A0) (b := hdr2 a1 c K.length) (x := c) (by rw [hFw, gr_setSubsume, g4])
-  refine ⟨L1, L3, fun x hx hne => ⟨(L4 x hx hne).1, (L4 x hx hne).2.1, (L4 x hx hne).2.2.1⟩, f1, f2, ?_⟩
+  have f3 := Arena.gr_reason (a := A0) (b := hdr2 a1 c K.length) (x := c) (by rw [hFw, gr_setSubsume, g4])
+  refine ⟨L1, L3, fun x hx hne => ⟨(L4 x hx hne).1, (L4 x hx hne).2.1, (L4 x hx hne).2.2.1⟩, f1, f2, ?_, f3⟩
   apply List.ext_getElem
   · rw [Arena.length_litsL, hFsN]
   · intro k h1 h2
@@ -266,7 +268,7 @@ theorem fwdHdr_spec {A0 A : Arena} (hl : A0.Layout) {c : Ref} (hc : c ∈ A0.cha
     (∀ x ∈ A0.chain 0 A0.sizeWards, x ≠ c → (fwdHdr A c n K.length).word0 x = A0.word0 x ∧
       (fwdHdr A c n K.length).size x = A0.size x ∧ (fwdHdr A c n K.length).litsL x = A0.litsL x) ∧
     (fwdHdr A c n K.length).garbage c = A0.garbage c ∧ (fwdHdr A c n K.length).redundant c = A0.redundant c ∧
-    (fwdHdr A c n K.length).litsL c = K := by
+    (fwdHdr A c n K.length).litsL c = K ∧ (fwdHdr A c n K.length).reason c = A0.reason c := by
   have hb := hl.mem_bounds hc
   have hm4 := hl.mult4
   have hfe := Arena.fits_ext' A0 c

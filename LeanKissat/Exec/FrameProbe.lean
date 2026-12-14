@@ -407,12 +407,12 @@ theorem trStep_sk {K : Solver → Prop} {KS : UInt32 → Solver → Prop} (hT : 
 
 /-! ### Entries and rounds -/
 
-theorem congruenceEntry_sk (s : Solver) : SKey s.congruenceEntry = SKey s := by
+theorem congruenceEntry_sk (s : Solver) : SKey s.congruenceEntry.2 = SKey s := by
   unfold congruenceEntry; dsimp only
   repeat' split
   all_goals rfl
 
-theorem sweepEntry_sk (s : Solver) : SKey s.sweepEntry = SKey s := by
+theorem sweepEntry_sk (s : Solver) : SKey s.sweepEntry.2 = SKey s := by
   unfold sweepEntry; dsimp only
   repeat' split
   all_goals rfl

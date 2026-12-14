@@ -124,6 +124,7 @@ structure SwK (w : Solver) (start : Ref) (s : Solver) (st : SweepState) (N : Lis
   frc : ∀ f, st.firstReducible = some f → f ∈ N
   frd : ∀ n ∈ N, s.arena.redundant n = true → ∃ f, st.firstReducible = some f ∧ f ≤ n
   frq : st.firstReducible = st.firstRedundant
+  frr : ∀ f, st.firstReducible = some f → s.arena.redundant f = true
 
 theorem sweepLarge_eqS (s : Solver) (dst src : Ref) (newSize : Nat) (L : SweepLits) (st : SweepState) :
     ∃ S : Solver, s.sweepLarge dst src newSize L st = (S, { (if S.arena.redundant dst then
@@ -149,7 +150,8 @@ theorem SwK.drop {w : Solver} {start : Ref} {s s' : Solver} {st : SweepState} {N
     unfold SweepState.dropLast; split <;> rfl
   refine ⟨fun y hy x hx hxr hxs => ?_, fun n hn hnr => ?_, fun f hf => hK.frc f (by rw [← hfr]; exact hf),
     fun n hn hnr => by rw [hfr]; exact hK.frd n hn (by rw [← hr n hn]; exact hnr),
-    by rw [hfr, dropLast_fr]; exact hK.frq⟩
+    by rw [hfr, dropLast_fr]; exact hK.frq,
+    fun f hf => by rw [hr f (hK.frc f (by rw [← hfr]; exact hf))]; exact hK.frr f (by rw [← hfr]; exact hf)⟩
   · unfold SweepState.dropLast at hy
     by_cases h1 : (st.lastIrredundant == some src) = true
     · rw [ite_eq_left h1] at hy
@@ -178,7 +180,7 @@ theorem SwK.large {w : Solver} {start : Ref} {s S : Solver} {st : SweepState} {N
   · -- an irredundant clause: it becomes the last irredundant one
     simp only [Bool.false_eq_true, ite_false]
     refine ⟨fun y hy x _ _ hxs => ?_, fun n hn hnr => ⟨st.dst, rfl, ?_, hlt⟩, fun f hf => ?_, fun n hn hnr => ?_,
-      hK.frq⟩
+      hK.frq, fun f hf => by rw [hr f (hK.frc f hf)]; exact hK.frr f hf⟩
     · simp only [Option.some.injEq] at hy; rw [← hy]
       exact UInt32.le_iff_toNat_le.mpr (Nat.le_of_lt (Nat.lt_of_lt_of_le (UInt32.lt_iff_toNat_lt.mp hxs) hd1))
     · rcases List.mem_append.mp hn with hn | hn
@@ -192,7 +194,7 @@ theorem SwK.large {w : Solver} {start : Ref} {s S : Solver} {st : SweepState} {N
     simp only [ite_true]
     refine ⟨fun y hy x hx hxr hxs => hK.lia y hy x hx hxr hxs, fun n hn hnr => ?_, fun f hf => ?_, fun n hn hnr => ?_,
       by show (if st.firstReducible.isNone then some st.dst else st.firstReducible) =
-        (if st.firstRedundant.isNone then some st.dst else st.firstRedundant); rw [hK.frq]⟩
+        (if st.firstRedundant.isNone then some st.dst else st.firstRedundant); rw [hK.frq], fun f hf => ?_⟩
     · rcases List.mem_append.mp hn with hn | hn
       · obtain ⟨y, hy, h1, h2⟩ := hK.lib n hn (by rw [← hr n hn]; exact hnr)
         exact ⟨y, hy, h1, by show y.toNat < (S.arena.nextClause st.dst).toNat; omega⟩
@@ -213,6 +215,14 @@ theorem SwK.large {w : Solver} {start : Ref} {s S : Solver} {st : SweepState} {N
           rw [hf0] at hf; simp at hf; rw [hf]; exact h1
         · simp at hn; rw [hn]
           exact UInt32.le_of_lt (UInt32.lt_iff_toNat_lt.mpr (hNlt f0 (hK.frc f0 hf0)))
+    · show S.arena.redundant f = true
+      cases hf0 : st.firstReducible with
+      | none =>
+        have hf' : (if st.firstReducible.isNone then some st.dst else st.firstReducible) = some f := hf
+        rw [hf0] at hf'; simp at hf'; rw [← hf']; exact hb
+      | some f0 =>
+        have hf' : (if st.firstReducible.isNone then some st.dst else st.firstReducible) = some f := hf
+        rw [hf0] at hf'; simp at hf'; rw [← hf', hr f0 (hK.frc f0 hf0)]; exact hK.frr f0 hf0
 
 /-! ### Basic facts -/
 
@@ -1723,7 +1733,7 @@ theorem swk_init {w : Solver} {start : Ref} (hli : LIOK w) :
     SwK w start w { dst := start, lastIrredundant := if start != 0 then
       (if w.lastIrredundant == INVALID_REF then none else some w.lastIrredundant) else none } [] := by
   refine ⟨fun y hy x hx hxr _ => ?_, fun n hn => by simp at hn, fun f hf => by simp at hf, fun n hn => by simp at hn,
-    rfl⟩
+    rfl, fun f hf => by simp at hf⟩
   dsimp only at hy
   split at hy
   · split at hy
@@ -1738,7 +1748,8 @@ theorem swk_init {w : Solver} {start : Ref} (hli : LIOK w) :
 theorem swk_init0 (w : Solver) :
     SwK w 0 w { dst := 0, lastIrredundant := if (0 : Ref) != 0 then
       (if w.lastIrredundant == INVALID_REF then none else some w.lastIrredundant) else none } [] :=
-  ⟨fun y hy => by simp at hy, fun n hn => by simp at hn, fun f hf => by simp at hf, fun n hn => by simp at hn, rfl⟩
+  ⟨fun y hy => by simp at hy, fun n hn => by simp at hn, fun f hf => by simp at hf, fun n hn => by simp at hn, rfl,
+    fun f hf => by simp at hf⟩
 
 /-- `last_irredundant` and `first_reducible` after the sweep (`update_last_irredundant`,
   `update_first_reducible`). -/
@@ -1928,6 +1939,56 @@ theorem sweep_spec {w : Solver} {start : Ref} {Q : List Ref} (hp : SwPre w start
   rcases sweep_specm hp (mapOK_noCompact hp) hli with h | ⟨N, ⟨h1, hk⟩, h2⟩
   · exact Or.inl h
   · exact Or.inr ⟨N, ⟨h1.toSwOut, hk⟩, h2⟩
+
+/-- `first_reducible` after the sweep is invalid or a kept redundant clause. -/
+theorem sweep_frr {w : Solver} {start : Ref} {Q : List Ref} {m : Lit → Lit} (hp : SwPre w start Q)
+    (hm : MapOK w Q m) (hli : start = 0 ∨ LIOK w) :
+    (w.sparseSweepGarbageClauses start m).2.notPorted = true ∨
+    (w.sparseSweepGarbageClauses start m).2.firstReducible = INVALID_REF ∨
+    (w.sparseSweepGarbageClauses start m).2.arena.redundant
+      (w.sparseSweepGarbageClauses start m).2.firstReducible = true := by
+  unfold sparseSweepGarbageClauses
+  dsimp only
+  have L := sweepLoop_spec hp hm Q w _ start [] [] (sweep_init hp
+    { dst := start, lastIrredundant := if start != 0 then
+        (if w.lastIrredundant == INVALID_REF then none else some w.lastIrredundant) else none } rfl rfl)
+    (by rcases hli with e | h
+        · subst e; exact swk_init0 w
+        · exact swk_init h)
+  generalize w.sweepLoop m start (UInt32.ofNat w.arena.sizeWards)
+    { dst := start, lastIrredundant := if start != 0 then
+        (if w.lastIrredundant == INVALID_REF then none else some w.lastIrredundant) else none }
+    start = R at L ⊢
+  obtain ⟨r1, st⟩ := R
+  dsimp only at L ⊢
+  obtain ⟨f1, -, -, f4, -⟩ := sweepFinal_fields r1 st.dst st.firstReducible st.lastIrredundant
+  obtain ⟨-, k2⟩ := sweepFinal_lk r1 st.dst st.firstReducible st.lastIrredundant
+  generalize ((r1.updateFirstReducibleEnd st.dst st.firstReducible).updateLastIrredundantEnd st.dst
+    st.lastIrredundant).resetLastLearned = s3 at f1 f4 k2 ⊢
+  rcases L with h | ⟨src', N, hI, hK⟩
+  · left; show s3.notPorted = true; rw [f4]; exact h
+  right
+  show s3.firstReducible = INVALID_REF ∨
+    Arena.redundant { words := s3.arena.words.shrink (4 * st.dst.toNat) } s3.firstReducible = true
+  rw [k2]
+  cases hf : st.firstReducible with
+  | none => left; rfl
+  | some f =>
+    have hfN := hK.frc f hf
+    have hfl : f.toNat < st.dst.toNat := by
+      have := (hI.lnew.mem_bounds f hfN).2.1; have := wardsOfClause_pos (r1.arena.ext f); omega
+    right
+    simp only [frEnd]
+    rw [ite_eq_right (by rw [ge_iff_le, UInt32.le_iff_toNat_le]; omega)]
+    have tEq : EqOn ({ words := s3.arena.words.shrink (4 * st.dst.toNat) } : Arena) r1.arena 0
+        (4 * st.dst.toNat) := by
+      intro j _ hj
+      show (s3.arena.words.shrink (4 * st.dst.toNat)).get! j = _
+      rw [f1, U32Vec.get!_shrink, ite_eq_left hj]
+    obtain ⟨-, n2⟩ := newPart_congr hI.lnew (tEq.mono (Nat.zero_le _) (Nat.le_refl _))
+    have hred : Arena.redundant { words := s3.arena.words.shrink (4 * st.dst.toNat) } f = r1.arena.redundant f := by
+      unfold redundant; exact flag_eq_of_word0 (n2 f hfN).1 _
+    rw [hred]; exact hK.frr f hf
 
 end Solver
 end LeanKissat

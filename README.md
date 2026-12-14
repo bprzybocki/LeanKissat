@@ -29,9 +29,13 @@ or `bv_decide`.
   subsumption and strengthening (`forward`) and the extraction of equivalence, AND and
   if-then-else gates; general definitions (`definitions`) need Kissat's `kitten` sub-solver, which
   is not ported, so elimination requires `--definitions=0` or `--extract=0`, as in
-  `--plain --simplify=1 --probe=0 --definitions=0`. Kissat's other techniques (preprocessing and
-  the other inprocessing techniques) are not ported. Under configurations that use them,
-  including the default, the solver stops with `s UNKNOWN` when it reaches an unported procedure.
+  `--plain --simplify=1 --probe=0 --definitions=0`. The initial preprocessing (`preprocess`:
+  initial propagation, the initial garbage collection and rounds of initial probing with the
+  backbone computation and substitution) is ported, so the default configuration runs to
+  completion with `--congruence=0 --sweep=0 --factor=0 --definitions=0`. Kissat's other techniques
+  (congruence closure, sweeping, factorization, fast variable elimination and the remaining
+  inprocessing techniques) are not ported. Under configurations that use them, including the
+  default, the solver stops with `s UNKNOWN` when it reaches an unported procedure.
 * **Faithfulness:** `--plain`, alone and with each of the options above, was compared against
   C Kissat 4.0.4 on thousands of random instances. Results and search statistics (conflicts, decisions, propagations, restarts,
   reductions) matched exactly. A few small, documented deviations exist where the proof

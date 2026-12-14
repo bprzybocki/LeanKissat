@@ -4,18 +4,24 @@ import LeanKissat.Proofs.SearchProp
 # Fields changed only by the search scheduling and the API
 
 `PKey` collects the fields that propagation and clause addition never change: the options, the
-mode, the `iterating` flag, the reluctant doubling state, the scheduling limits and the number of
-searches (used for the API checks of `kissat_add` and for the search-loop measure).
+mode, the `iterating` flag, the reluctant doubling state, the scheduling limits, the number of
+searches (used for the API checks of `kissat_add` and for the search-loop measure) and the flag
+`large_clauses_watched_after_binary_clauses` (set only by substitution).
 -/
 
 namespace LeanKissat
 namespace Solver
 
-/-- The fields that only the search scheduling and the API change. -/
-def PKey (s : Solver) := (s.options, s.stable, s.iterating, s.reluctant, s.limits, s.nSearches)
+/-- The fields that only the search scheduling, the API and substitution change. -/
+def PKey (s : Solver) := (s.options, s.stable, s.iterating, s.reluctant, s.limits, s.nSearches,
+  s.largeClausesWatchedAfterBinaryClauses)
 
 theorem PKey.searches {s t : Solver} (h : PKey t = PKey s) : t.nSearches = s.nSearches := by
-  simp only [PKey, Prod.mk.injEq] at h; exact h.2.2.2.2.2
+  simp only [PKey, Prod.mk.injEq] at h; exact h.2.2.2.2.2.1
+
+theorem PKey.lcw {s t : Solver} (h : PKey t = PKey s) :
+    t.largeClausesWatchedAfterBinaryClauses = s.largeClausesWatchedAfterBinaryClauses := by
+  simp only [PKey, Prod.mk.injEq] at h; exact h.2.2.2.2.2.2
 
 theorem markFixedLiteral_pk (s : Solver) (lit : Lit) : PKey (s.markFixedLiteral lit) = PKey s := by
   have h : ∀ (t : Solver) (idx : UInt32), PKey (t.deactivateVariable idx) = PKey t := by

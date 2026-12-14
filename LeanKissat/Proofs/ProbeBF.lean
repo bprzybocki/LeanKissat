@@ -345,8 +345,9 @@ theorem allBin_bf {s : Solver} {n : Nat} (h : AllBin s n) : AllBF n s.watches :=
 
 /-- Substitution ends with the large clauses watched after the binary ones
   (`substitute_rounds`, substitute.c): the flag implies binaries first. -/
-theorem substituteG_lcw {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (hn : t.notPorted = false) (h : PGood Φ s0 t) :
-    (substituteG false t).inconsistent = false → LcwOK (substituteG false t) := by
+theorem substituteG_lcw {Φ : (Nat → Bool) → Prop} {s0 t : Solver} {complete : Bool} (hn : t.notPorted = false)
+    (h : PGood Φ s0 t) :
+    (substituteG complete t).inconsistent = false → LcwOK (substituteG complete t) := by
   intro hinc0
   unfold substituteG at hinc0 ⊢
   by_cases hinc' : t.inconsistent = true
@@ -367,10 +368,10 @@ theorem substituteG_lcw {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (hn : t.n
   have hSu := hfr.searchInv hS
   have hlu : u.level = 0 := by rw [hfr.same.level]; exact hl
   have hpu : u.propagate = u.trailL.length := by rw [hfr.same.propagate, hp]; unfold trailL; rw [hfr.same.asg]
-  have LO := roundsTop false hSu hlu hpu hnu hSu.imp.2.2.2.2.substituterounds
+  have LO := roundsTop complete hSu hlu hpu hnu hSu.imp.2.2.2.2.substituterounds
   unfold substituteRoundsG at hinc0 ⊢
   dsimp only at hinc0 ⊢
-  generalize substituteRoundsLoopG false 1 u.options.substituterounds u = L at LO hinc0 ⊢
+  generalize substituteRoundsLoopG complete 1 u.options.substituterounds u = L at LO hinc0 ⊢
   rcases LO with ⟨h1, -, -⟩ | ⟨h1, -, h3, -, -⟩
   · rw [ite_eq_left (by simp [h1])] at hinc0; rw [h1] at hinc0; exact absurd hinc0 (by decide)
   rw [ite_eq_right (by simp [h1])]

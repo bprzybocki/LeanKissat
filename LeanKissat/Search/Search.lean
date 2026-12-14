@@ -3,7 +3,8 @@ import LeanKissat.Search.Init
 /-
 Search loop (`search.c`), limits initialization (`kimits.c`), restarts
 (`restart.c`), mode switching (`mode.c`), classification (`classify.c`).
-Scheduled procedures that are not ported yet set `notPorted` and stop the
+The scheduled procedures and the initial preprocessing (`Preprocess.lean`) are ported; the
+techniques inside them that are not ported yet set `notPorted` when they would run and stop the
 search with `unknown`.
 -/
 namespace LeanKissat
@@ -265,16 +266,19 @@ def eliminating (s : Solver) : Bool :=
   else if s.limits.eliminateVariablesEliminate < s.stats.variables_eliminate then true
   else s.limits.eliminateVariablesSubsume < s.stats.variables_subsume
 
-/-- The procedures scheduled by the search loop. They take the invariant `I` of the search loop
-  (erased at runtime): procedures whose loops terminate only because of the search invariants
-  need it. The defaults stop the search with `unknown`. -/
+/-- The procedures scheduled by the search loop, and the initial preprocessing. They take the
+  invariant `I` of the search loop (erased at runtime): procedures whose loops terminate only because
+  of the search invariants need it. Preprocessing runs before the search loop and takes its own
+  precondition `preIn` (erased). -/
 structure Procedures (I : Solver → Prop) where
   reduce : (s : Solver) → I s → s.reducing = true → UInt32 × Solver
   reorder : (s : Solver) → I s → s.reordering = true → Solver
   rephase : (s : Solver) → I s → s.rephasing = true → Solver
   probe : (s : Solver) → I s → s.probingP = true → UInt32 × Solver
   eliminate : (s : Solver) → I s → s.eliminating = true → UInt32 × Solver
-  preprocess : Solver → UInt32 × Solver := fun s => (0, { s with notPorted := true })
+  /-- the precondition of `preprocess` -/
+  preIn : Solver → Prop
+  preprocess : (s : Solver) → preIn s → UInt32 × Solver
   /-- the invariant gives the precondition of the decision heuristics -/
   decPre : ∀ s, I s → s.asg.unassigned ≠ 0 → DecPre s
 

@@ -1,4 +1,4 @@
-import LeanKissat.Exec.Search
+import LeanKissat.Exec.FramePre
 import LeanKissat.Exec.Hooks
 import LeanKissat.Exec.ReachInv
 import LeanKissat.Frontend.SolverInterface
@@ -28,7 +28,7 @@ namespace Solver
 
 theorem procedures_ok : ∀ Φ, ProcsOK Φ procedures :=
   fun Φ => procsOK rephaseHooksC rephaseHooks reduceHooks reducePreStep decPreStep reorderPreStep probeHooksC
-    probeHooksG' probePreStepC elimHooks elimPreStep
+    probeHooksG' probePreStepC elimHooks elimPreStep preHooksC
     (reduce_ok Φ) (rephase_ok rephaseHooks (walk_ok Φ warmHooks) (walk_np warmHooks)) (probe_ok probeHooksG' kbI_lcw Φ)
     (fun s h => eliminate_okH Φ s (elimPreStep s h))
 
@@ -57,10 +57,9 @@ theorem procedures_prog : ProcsProg procedures :=
         (s.eliminate elimHooks (elimPreStep s h)).2.inconsistent = false → Prog s (s.eliminate elimHooks (elimPreStep s h)).2
       rw [eliminate_eqG]; exact eliminate_prog s h.1 hr⟩
 
-/-- The default preprocessing hook stops with `notPorted`. -/
-theorem procedures_pre : ∀ s, (procedures.preprocess s).1 = 0 ∧ Flagged (procedures.preprocess s).2 :=
-  procedures_hyps rephaseHooksC reduceHooks reducePreStep decPreStep reorderPreStep probeHooksC probePreStepC
-    elimHooks elimPreStep
+/-- Preprocessing meets what `kissat_search` needs from it. -/
+theorem procedures_pre : PreOK procedures :=
+  ⟨fun _ h => h, fun s h hf => preprocess_flagged preHooksC s h hf, fun Φ s h => preprocess_spec preHooksC Φ s h⟩
 
 theorem reach_options {s : Solver} (h : AppReach s) : ∃ o : Options, s.options = o.clamp := by
   induction h with
@@ -87,9 +86,20 @@ theorem reach_stable {s : Solver} (h : AppReach s) : s.stable = false := by
   | conflictLimit n _ ih => exact ih
   | decisionLimit n _ ih => exact ih
 
+/-- Only substitution sets `large_clauses_watched_after_binary_clauses`. -/
+theorem reach_lcw {s : Solver} (h : AppReach s) : s.largeClausesWatchedAfterBinaryClauses = false := by
+  induction h with
+  | init o => rfl
+  | initReserve o n =>
+    have := reserve_pk (Solver.init o.clamp) n; simp only [PKey, Prod.mk.injEq] at this; rw [this.2.2.2.2.2.2]; rfl
+  | @add t lit _ ih =>
+    have := add_pk t lit; simp only [PKey, Prod.mk.injEq] at this; rw [this.2.2.2.2.2.2, ih]
+  | conflictLimit n _ ih => exact ih
+  | decisionLimit n _ ih => exact ih
+
 theorem reach_pre {s : Solver} (h : AppReach s) (hc : s.clause.size = 0) : SearchPre s :=
   ⟨fun hnf hi => ⟨⟨_, ((appReach_inv h).2 hc hnf hi).1⟩, reach_options h, ((appReach_inv h).2 hc hnf hi).2⟩,
-    reach_stable h⟩
+    reach_stable h, reach_lcw h⟩
 
 /-- `kissat_solve` (internal.c) followed by the extension of a satisfying assignment to the
   eliminated variables (C extends lazily in `kissat_value`, see `extendIfNeeded`). -/

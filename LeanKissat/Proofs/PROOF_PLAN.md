@@ -167,7 +167,7 @@ for all options, assuming `CNF.ValidVars F`.
 * `Proofs/Refine/*.lean`: the concrete functions refine the abstract steps.
 
 ## Status (2026-11-23)
-Proven (no `sorry`):
+Proven (complete proofs, no placeholders):
 * `PropSpec`: `propLoop` ↔ list spec `PS.run`.
 * `PropSem`/`PropStep`: one propagation round preserves Core, the arena relation (clause
   permutations), the watch invariant; visit conditions; conflicts are all-false DB clauses.
@@ -500,8 +500,8 @@ Code changes for provability (behavior-preserving, difftested `--plain`, `--basi
     `ProbeSpec`): `probe_ok`: the probing procedure meets `ProbeOK`. During probing the state is at
     the root, propagated and flushed, or refuting (`PGood`); every technique keeps it or stops at an
     unported procedure or a failed check (`PStepOK`). The ported techniques are the backbone
-    computation, transitive reduction and vivification; the entries of the others stop with
-    `notPorted` when they would run.
+    computation, transitive reduction, vivification and substitution; the entries of the others stop
+    with `notPorted` when they would run.
     * Backbone (`backbone.c`): the temporary assignments over the root state `S` (`BBI`: the values
       of `S` with the temporary trail literals true; each temporary literal is a decision, an
       implied unit, or implied by an earlier one through a binary clause of `S`). `bbAnalyze_spec`:
@@ -681,6 +681,43 @@ Code changes for provability (behavior-preserving, difftested `--plain`, `--basi
     `--forward=0`, `--extract=0`, `--ands=0 --ifthenelse=0`, `--incremental=1`, compaction,
     `--stable=1`, `--eliminatebound=0`, `--eliminaterounds=1 --eliminatebound=8192`, together with
     probing, and with all Part 1 options on top (about 30,000 runs on random instances).
+
+  * `preprocess` (`preprocess.c`, `propinitially.c`, `kissat_initial_sparse_collect`,
+    `kissat_probe_initially`, the entry of `kissat_fast_variable_elimination`;
+    `Search/Preprocess.lean`, `PreSpec`, `Exec/FramePre`): `preprocess_spec`: `kissat_preprocess`
+    meets `PreAt`, what `kissat_search` needs before `luckylate` and the search loop (`PreOK`):
+    result 20 refutes the formula; result 0 leaves the state flagged or a consistent, propagated root
+    state with the search invariant for a formula that continues the input (`Cont`: the extension
+    stack after substitution), with the options and the mode of the input and `first_reducible`
+    invalid. The state after `luckyearly` (`PreState`) is propagated (`kissat_add` propagates its
+    units), so the initial propagation finds nothing to propagate: it only updates the statistics
+    and flushes the trail (`initialPropagation_spec`), and its conflict branch (`kissat_analyze`) is
+    unreachable (its certificate is vacuous). The initial sparse collection, compacting or not,
+    keeps the search invariants (`initialCollect_spec`, from `sparseCollect_spec`,
+    `collect_false_out` and `compact_out`); with no live redundant large clause (`first_reducible`
+    invalid, `FROK`) it leaves `first_reducible` invalid (`collect0_frame`; `sweep_frr`: after the
+    sweep `first_reducible` is invalid or a kept redundant clause, from the new `SwK.frr`; the
+    compacted state renames the non-compacting one with the same fields, `Ren.strip`). The rounds
+    run initial probing on the invariant of search-time probing (`PRes`, `JI`) plus binaries-first
+    watch lists whenever `large_clauses_watched_after_binary_clauses` is set (`PQ`, `LcwOK`): the
+    backbone computation reads the flag, and from the second round on it runs after a substitution.
+    The flag is unset on entry (`SearchPre`, `reach_lcw`: only substitution sets it, so `PKey` and
+    `LuckyOut` now record it), substitution establishes it (`substituteG_lcw`) and the other steps
+    keep it (`computeBackbone_lcw`). Substitution and the backbone computation rewrite clauses in
+    place, add binary clauses and learn units, so they keep the scheduling fields and
+    `first_reducible` (`PreKey`, `preprocessRounds_prk`). The round loop terminates by C's bound
+    `preprocessrounds - round` (at least one round: the options are clamped). The hooks
+    (`PreHooks`, `preHooksOf`, `preHooksC`) reuse those of search-time probing (`substHooksC`,
+    `bbHooksC`, `subPreC`, `bbPre_of`). Congruence closure, sweeping, factorization and fast
+    variable elimination are stubs that set `notPorted` when they would run; the techniques after a
+    stop are skipped (`unlessNP`), and the round loop then ends by C's own exit test, since nothing
+    changes. The entries of `kissat_congruence` and `kissat_sweep` return their `bool` (false on
+    every early return), which selects `kissat_substitute (solver, true)` and
+    `substitute_at_the_end`; the stubs never return true, but the call with `complete = true` is
+    ported and certified (the hooks are generic in `complete`). As for `probe` and `eliminate`, the
+    result is 0 (unknown) after a stop. Difftested against C Kissat with default options and
+    `--congruence=0 --sweep=0 --factor=0 --definitions=0` (answers and all statistics), also on
+    equivalence-chain instances.
 
 ### Findings (not bugs, implicit invariants made explicit)
 * `last_irredundant` does not always bound the live irredundant clauses. `reduce` collects from

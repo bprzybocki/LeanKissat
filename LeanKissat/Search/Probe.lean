@@ -6,9 +6,10 @@ import LeanKissat.Search.ProbeCert
 
 /-!
 Probing (`probe.c`): the probing rounds with the binary clause backbone (`backbone.c`),
-transitive reduction (`transitive.c`) and vivification (`vivify.c`, in `Vivify.lean`). The other
-probing techniques (congruence closure, substitution, sweeping, factorization) are not ported:
-when one of them would run, the solver stops with `unknown` (`notPorted`).
+transitive reduction (`transitive.c`), substitution (`substitute.c`, in `Substitute.lean`) and
+vivification (`vivify.c`, in `Vivify.lean`). The other probing techniques (congruence closure,
+sweeping, factorization) are not ported: when one of them would run, the solver stops with
+`unknown` (`notPorted`).
 
 Counters of kind `METRIC` and `STATISTIC` are not kept (as everywhere in the port); only the
 `COUNTER`s that steer the search are.
@@ -37,38 +38,32 @@ termination_by trail.size - i
 
 /-! ### Entries of the probing techniques that are not ported -/
 
-/-- Port of the entry of `kissat_congruence` (congruence.c). -/
-def congruenceEntry (s : Solver) : Solver :=
-  if s.inconsistent then s
-  else if s.options.congruence == 0 then s
+/-- Port of the entry of `kissat_congruence` (congruence.c). Returns `false` on every early
+  return (C: whether equivalences were found); after `notPorted` the value does not matter. -/
+def congruenceEntry (s : Solver) : Bool × Solver :=
+  if s.inconsistent then (false, s)
+  else if s.options.congruence == 0 then (false, s)
   else if s.options.congruenceands == 0 && s.options.congruenceites == 0 &&
-      s.options.congruencexors == 0 then s
-  else if s.options.congruenceonce != 0 && s.stats.closures != 0 then s
-  else if s.terminationFlagged then s
+      s.options.congruencexors == 0 then (false, s)
+  else if s.options.congruenceonce != 0 && s.stats.closures != 0 then (false, s)
+  else if s.terminationFlagged then (false, s)
   else
     let d := s.delays.congruence
     if d.count != 0 then
-      { s with delays := { s.delays with congruence := { d with count := d.count - 1 } } }
-    else { s with notPorted := true }
+      (false, { s with delays := { s.delays with congruence := { d with count := d.count - 1 } } })
+    else (false, { s with notPorted := true })
 
-/-- Port of the entry of `kissat_substitute` (substitute.c). -/
-def substituteEntry (s : Solver) : Solver :=
-  if s.inconsistent then s else
-  let s := { s with largeClausesWatchedAfterBinaryClauses := false }
-  if s.options.substitute == 0 then s
-  else if s.terminationFlagged then s
-  else { s with notPorted := true }
-
-/-- Port of the entry of `kissat_sweep` (sweep.c). -/
-def sweepEntry (s : Solver) : Solver :=
-  if s.options.sweep == 0 then s
-  else if s.inconsistent then s
-  else if s.terminationFlagged then s
+/-- Port of the entry of `kissat_sweep` (sweep.c). Returns `false` on every early return (C:
+  whether equivalences were found); after `notPorted` the value does not matter. -/
+def sweepEntry (s : Solver) : Bool × Solver :=
+  if s.options.sweep == 0 then (false, s)
+  else if s.inconsistent then (false, s)
+  else if s.terminationFlagged then (false, s)
   else
     let d := s.delays.sweep
     if d.count != 0 then
-      { s with delays := { s.delays with sweep := { d with count := d.count - 1 } } }
-    else { s with notPorted := true }
+      (false, { s with delays := { s.delays with sweep := { d with count := d.count - 1 } } })
+    else (false, { s with notPorted := true })
 
 /-- Port of `kissat_factoring` (factor.c). -/
 def factoring (s : Solver) : Bool :=
@@ -1116,6 +1111,10 @@ def transitiveReduction {K : Solver → Prop} {KS : UInt32 → Solver → Prop} 
   search then ends with `unknown`; C has no such state). -/
 @[inline] def unlessNP (f : Solver → Solver) (s : Solver) : Solver := if s.notPorted then s else f s
 
+/-- `unlessNP` for a technique that also returns a flag (`false` when skipped). -/
+@[inline] def unlessNPB (f : Solver → Bool × Solver) (s : Solver) : Bool × Solver :=
+  if s.notPorted then (false, s) else f s
+
 /-- The certificate of the backbone computation on `s` unless stopped (erased). -/
 abbrev BBPre (K : Solver → Array Lit → Nat → Array Lit → Prop) (s : Solver) : Prop :=
   s.notPorted = false → s.inconsistent = false → BBStart K (INC! s backbone_computations)
@@ -1134,10 +1133,10 @@ def trStep {K : Solver → Prop} {KS : UInt32 → Solver → Prop} (hT : TRHooks
 def bpftStep (s : Solver) (h : s.notPorted = false → BpftPre s) : Solver :=
   if hn : s.notPorted then s else s.backtrackPropagateAndFlushTrail (h (by simpa using hn))
 
-/-- `substitute false` unless stopped (`unlessNP`). -/
-def substStep {Ks Kr Ke : Solver → Prop} (hk : SubstHooks Ks Kr Ke) (s : Solver) (h : s.notPorted = false → Ks s) :
-    Solver :=
-  if hn : s.notPorted then s else substitute hk false s (h (by simpa using hn))
+/-- `substitute complete` unless stopped (`unlessNP`). -/
+def substStep {Ks Kr Ke : Solver → Prop} (hk : SubstHooks Ks Kr Ke) (complete : Bool) (s : Solver)
+    (h : s.notPorted = false → Ks s) : Solver :=
+  if hn : s.notPorted then s else substitute hk complete s (h (by simpa using hn))
 
 /-- `vivify` unless stopped (`unlessNP`). -/
 def vivStep {Kv : Solver → Prop} {Kl : Array Ref → Solver → Prop} {Kc : Ref → Solver → Prop}
@@ -1153,23 +1152,23 @@ structure ProbeHooks (J0 J : Solver → Prop) (Kb : Solver → Array Lit → Nat
     (Kl : Array Ref → Solver → Prop) (Kc : Ref → Solver → Prop) : Prop where
   bpre : ∀ t, J0 t → t.notPorted = false → BpftPre t
   first : ∀ t (ht : J0 t), J (bpftStep t (bpre t ht))
-  cong : ∀ t, J t → J (unlessNP congruenceEntry t)
+  cong : ∀ t, J t → J (unlessNP (fun t => t.congruenceEntry.2) t)
   hsub : SubstHooks Ks Kr Ke
   subPre : ∀ t, J t → t.notPorted = false → Ks t
-  subst : ∀ t (ht : J t), J (substStep hsub t (subPre t ht))
+  subst : ∀ t (ht : J t), J (substStep hsub false t (subPre t ht))
   hviv : VivHooks Kv Kl Kc
   vivPre : ∀ t, J t → t.notPorted = false → Kv t
   viv : ∀ t (ht : J t), J (vivStep hviv t (vivPre t ht))
-  sweep : ∀ t, J t → J (unlessNP sweepEntry t)
+  sweep : ∀ t, J t → J (unlessNP (fun t => t.sweepEntry.2) t)
   factor : ∀ t, J t → J (unlessNP factorEntry t)
   htr : TRHooks Kt KSt
   tr : ∀ t, J t → t.notPorted = false → t.inconsistent = false → Kt t.prioritizeBinaries
   trKeep : ∀ t (ht : J t), J (trStep htr t (tr t ht))
   hbb : BBHooks Kb
   /-- the backbone computation after substitution -/
-  bbS : ∀ t (ht : J t), BBPre Kb (substStep hsub t (subPre t ht))
+  bbS : ∀ t (ht : J t), BBPre Kb (substStep hsub false t (subPre t ht))
   /-- the backbone computation after substitution and transitive reduction -/
-  bbT : ∀ t (ht : J t), BBPre Kb (trStep htr (substStep hsub t (subPre t ht)) (tr _ (subst t ht)))
+  bbT : ∀ t (ht : J t), BBPre Kb (trStep htr (substStep hsub false t (subPre t ht)) (tr _ (subst t ht)))
   bbKeep : ∀ t (hb : BBPre Kb t), J t → J (bbStep hbb t hb)
   last : ∀ t, J t → J0 t
 
@@ -1182,17 +1181,18 @@ def probeRound (H : ProbeHooks J0 J Kb Kt KSt Ks Kr Ke Kv Kl Kc) (s : Solver) (h
   let s1 := bpftStep s (H.bpre s h)
   have h1 := H.first s h
   -- STOP_SEARCH_AND_START_SIMPLIFIER and kissat_phase: profiling and output only
-  let s2 := unlessNP congruenceEntry s1
+  -- the results of `kissat_congruence` and `kissat_sweep` are ignored, as in C
+  let s2 := unlessNP (fun t => t.congruenceEntry.2) s1
   have h2 := H.cong s1 h1
-  let s3 := substStep H.hsub s2 (H.subPre s2 h2)
+  let s3 := substStep H.hsub false s2 (H.subPre s2 h2)
   have h3 := H.subst s2 h2
   let s4 := bbStep H.hbb s3 (H.bbS s2 h2)
   have h4 := H.bbKeep s3 _ h3
   let s5 := vivStep H.hviv s4 (H.vivPre s4 h4)
   have h5 := H.viv s4 h4
-  let s6 := unlessNP sweepEntry s5
+  let s6 := unlessNP (fun t => t.sweepEntry.2) s5
   have h6 := H.sweep s5 h5
-  let s7 := substStep H.hsub s6 (H.subPre s6 h6)
+  let s7 := substStep H.hsub false s6 (H.subPre s6 h6)
   have h7 := H.subst s6 h6
   let s8 := trStep H.htr s7 (H.tr s7 h7)
   let s9 := bbStep H.hbb s8 (H.bbT s6 h6)

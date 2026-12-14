@@ -97,7 +97,7 @@ theorem IrrMonoI.of_eq' {s t : Solver} (m : IMono s t) (e : t.inconsistent = s.i
 
 /-- None of the flags that stop the solver with `unknown` is set (`kissat_lucky` checks it on
   entry). -/
-def Unflagged (s : Solver) : Prop := stopFlags s = (false, false, false)
+def Unflagged (s : Solver) : Prop := stopFlags s = (false, false, false, s.largeClausesWatchedAfterBinaryClauses)
 
 theorem not_flagged_of {s : Solver} (h : Unflagged s) : ¬ Flagged s := by
   unfold Unflagged stopFlags at h; simp only [Prod.mk.injEq] at h
@@ -108,8 +108,15 @@ theorem unflagged_of {s : Solver} (h : ¬ (s.overflowed || s.outOfResources || s
   unfold Unflagged stopFlags
   cases a : s.overflowed <;> cases b : s.outOfResources <;> cases c : s.notPorted <;> simp_all
 
+theorem stopFlags_lcw {s t : Solver} (h : stopFlags t = stopFlags s) :
+    t.largeClausesWatchedAfterBinaryClauses = s.largeClausesWatchedAfterBinaryClauses :=
+  congrArg (fun x => x.2.2.2) h
+
+theorem Unflagged.of_stop {s t : Solver} (h : stopFlags t = stopFlags s) (hu : Unflagged s) : Unflagged t := by
+  unfold Unflagged at *; rw [h, hu, stopFlags_lcw h]
+
 theorem IrrMonoI.unflagged {s t : Solver} (m : IrrMonoI s t) (h : Unflagged s) : Unflagged t :=
-  m.2.2.2.2.2.trans h
+  h.of_stop m.2.2.2.2.2
 
 theorem internalAssume_fr (s : Solver) (lit : Lit) : (s.internalAssume lit).firstReducible = s.firstReducible := by
   have e : s.internalAssume lit = (({ s with level := s.level + 1 } : Solver).pushFrame lit).assign
@@ -725,7 +732,7 @@ theorem luckyFailed_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} 
   dsimp only at a0 a3 aL aE aS ⊢
   obtain ⟨h0, hS⟩ := aS
   subst h0
-  have hwu : Unflagged w := hS.trans hu
+  have hwu : Unflagged w := hu.of_stop hS
   rcases a3 rfl with hfl | ⟨w1, w2, w3⟩
   · exact absurd hfl (not_flagged_of hwu)
   obtain ⟨this, hR⟩ := luckyFailedRoot_spec w1 (aL rfl).1
@@ -1202,7 +1209,8 @@ def LuckyOut (Φ : (Nat → Bool) → Prop) (s : Solver) (r : UInt32 × Solver) 
   (r.1 = 10 → SATState Φ s r.2) ∧ (r.1 = 20 → ¬ ∃ β, Φ β) ∧
   (r.1 = 0 → Flagged r.2 ∨ (SearchInv Φ r.2 ∧ IMono s r.2 ∧ (s.inconsistent = false → r.2.inconsistent = false) ∧
     r.2.options = s.options ∧ r.2.stable = s.stable ∧ r.2.level = 0 ∧ r.2.propagate = r.2.trailL.length ∧
-    r.2.firstReducible = s.firstReducible))
+    r.2.firstReducible = s.firstReducible ∧
+    r.2.largeClausesWatchedAfterBinaryClauses = s.largeClausesWatchedAfterBinaryClauses))
 
 theorem Flagged.setProbing {t : Solver} (h : Flagged t) (b : Bool) : Flagged { t with probing := b } := h
 
@@ -1213,15 +1221,15 @@ theorem lucky_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (h : SearchInv Φ
   unfold luckyP
   by_cases hi : s.inconsistent = true
   · rw [ite_eq_left hi]
-    exact ⟨fun e => by simp at e, fun e => by simp at e, fun _ => Or.inr ⟨h, IMono.refl _, id, rfl, rfl, h0, hp, rfl⟩⟩
+    exact ⟨fun e => by simp at e, fun e => by simp at e, fun _ => Or.inr ⟨h, IMono.refl _, id, rfl, rfl, h0, hp, rfl, rfl⟩⟩
   rw [ite_eq_right hi]
   by_cases hf : (s.overflowed || s.outOfResources || s.notPorted) = true
   · rw [ite_eq_left hf]
-    exact ⟨fun e => by simp at e, fun e => by simp at e, fun _ => Or.inr ⟨h, IMono.refl _, id, rfl, rfl, h0, hp, rfl⟩⟩
+    exact ⟨fun e => by simp at e, fun e => by simp at e, fun _ => Or.inr ⟨h, IMono.refl _, id, rfl, rfl, h0, hp, rfl, rfl⟩⟩
   rw [ite_eq_right hf]
   by_cases hl : (s.options.lucky == 0) = true
   · rw [ite_eq_left hl]
-    exact ⟨fun e => by simp at e, fun e => by simp at e, fun _ => Or.inr ⟨h, IMono.refl _, id, rfl, rfl, h0, hp, rfl⟩⟩
+    exact ⟨fun e => by simp at e, fun e => by simp at e, fun _ => Or.inr ⟨h, IMono.refl _, id, rfl, rfl, h0, hp, rfl, rfl⟩⟩
   rw [ite_eq_right hl]
   have h0' := h.setProbing true
   have m0 : IMono s { s with probing := true } := ⟨IrrMono.of_eq rfl rfl rfl, ⟨rfl, rfl, rfl⟩⟩
@@ -1253,7 +1261,7 @@ theorem lucky_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (h : SearchInv Φ
   · obtain ⟨v1, v2, v3, v4⟩ := l3 e
     exact Or.inr ⟨v1.setProbing false, (hu.2.1.trans v2).1.trans ⟨IrrMono.of_eq rfl rfl rfl, ⟨rfl, rfl, rfl⟩⟩,
       fun e => (hu.2.1.trans v2).2.1 e, (hu.2.1.trans v2).2.2.1, (hu.2.1.trans v2).2.2.2.1, v4, v3.1,
-      (hu.2.1.trans v2).2.2.2.2.1⟩
+      (hu.2.1.trans v2).2.2.2.2.1, stopFlags_lcw (hu.2.1.trans v2).2.2.2.2.2⟩
 
 end Solver
 end LeanKissat
@@ -1283,7 +1291,7 @@ theorem luckyFailedPre_of {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef}
   obtain ⟨-, -, a3⟩ := searchAnalyze_spec hA hinc himp hmk hll hact hx
   obtain ⟨h0, hS⟩ := analyze_level1_stop hA hl1 hE hi
   rcases a3 h0 with hfl | ⟨w1, -, -⟩
-  · exact absurd hfl (not_flagged_of (hS.trans hu))
+  · exact absurd hfl (not_flagged_of (hu.of_stop hS))
   · exact luckyRootPre_of w1
 
 /-- The certificate of the propagation of `luckyFlip`, under the hypotheses of `luckyFlip_spec`. -/
@@ -1358,7 +1366,7 @@ theorem luckyStepPre_of {Φ : (Nat → Bool) → Prop} {s : Solver} (h : SearchI
   have hfa := act_of_true a.cpre.inv aac hpe.1 (by rw [hpe.2, uL', ← hlev]; exact hpos)
   refine ⟨fun hl => luckyFlip_pre a ai aim amk all aac ax hl _ hfa vE hpe.1 (by rw [hpe.2, uL', hlev]),
     fun hn => luckyFailedPre_of a ai aim amk all aac ax ?_ vE (mI.2.1 (by rw [u5]; exact hi))
-      (mI.unflagged (uS.trans hu))⟩
+      (mI.unflagged (hu.of_stop uS))⟩
   apply UInt32.toNat_inj.mp
   have := (not_congr UInt32.lt_iff_toNat_lt).mp hn; simp at this; simp; omega
 

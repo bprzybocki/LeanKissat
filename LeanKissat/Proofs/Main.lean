@@ -270,18 +270,6 @@ theorem reserved_good {F : CNF Nat} {opts : Options} {k N : Nat} {s : Solver} (h
     by rw [hr.vars, hcnt], fun ht e h1 h2 => hr.all e h1 (by rw [htum (by rw [← hr.options]; exact ht)]; exact h2)⟩,
     fun _ _ => reserved_impBase hr hu0 ho⟩
 
-theorem procedures_hyps {I K W : Solver → Prop} (hk : RephaseHooks I K W) (hrk : ReduceHooks) (hr : ∀ s, I s → ReducePre s)
-    (hd : ∀ s, I s → s.asg.unassigned ≠ 0 → DecPre s) (ho : ∀ s, I s → ReorderAt s)
-    {J0 J : Solver → Prop} {Kb : Solver → Array Lit → Nat → Array Lit → Prop} {Kt : Solver → Prop}
-    {KSt : UInt32 → Solver → Prop} {Ks Kr Ks' Kv : Solver → Prop} {Kl : Array Ref → Solver → Prop}
-    {Kc : Ref → Solver → Prop} (hph : ProbeHooks J0 J Kb Kt KSt Ks Kr Ks' Kv Kl Kc) (hp : ∀ s, I s → J0 s.probeStart)
-    {Ke : Solver → Nat → Prop} {C : Solver → Ref → Prop} {L : Array Ref → Nat → Nat → Solver → Prop}
-    {A D F : Solver → Prop} {We : Solver → Lit → Prop} {V : Solver → UInt32 → Prop} {Lp R Pc Pe : Solver → Prop}
-    (heh : ElimHooks Ke C L A D F We V Lp R Pc Pe) (he : ∀ s, I s → Pe s) :
-    (∀ s, ((mkProcedures hk hrk hr hd ho hph hp heh he).preprocess s).1 = 0 ∧
-      Flagged ((mkProcedures hk hrk hr hd ho hph hp heh he).preprocess s).2) :=
-  fun _s => ⟨rfl, Or.inr (Or.inr rfl)⟩
-
 theorem procsOK {Φ : (Nat → Bool) → Prop} {I K W : Solver → Prop} (hk : RephaseHooks I K W)
     (hkG : RephaseHooksG I K W) (hrk : ReduceHooks)
     (hr : ∀ s, I s → ReducePre s) (hd : ∀ s, I s → s.asg.unassigned ≠ 0 → DecPre s) (ho : ∀ s, I s → ReorderAt s)
@@ -292,10 +280,12 @@ theorem procsOK {Φ : (Nat → Bool) → Prop} {I K W : Solver → Prop} (hk : R
     {Ke : Solver → Nat → Prop} {C : Solver → Ref → Prop} {L : Array Ref → Nat → Nat → Solver → Prop}
     {A D F : Solver → Prop} {We : Solver → Lit → Prop} {V : Solver → UInt32 → Prop} {Lp R Pc Pe : Solver → Prop}
     (heh : ElimHooks Ke C L A D F We V Lp R Pc Pe) (he : ∀ s, I s → Pe s)
+    {PJ0 PJ : Solver → Prop} {PKb : Solver → Array Lit → Nat → Array Lit → Prop} {PKs PKr PKe : Solver → Prop}
+    (hpp : PreHooks PJ0 PJ PKb PKs PKr PKe)
     (hred : ReduceOK Φ Solver.reduceP)
     (hreph : ∀ (s : Solver) (hs : s.stable = true) (hI : I s), ProcAt Φ s (s.rephaseG hkG hs hI) rephasing)
     (hprobe : ∀ s (h : J0 s.probeStart), ProbeAt Φ s (s.probeG hphG h)) (helim : ∀ s (h : I s), ProbeAt Φ s (s.eliminate heh (he s h))) :
-    ProcsOK Φ (mkProcedures hk hrk hr hd ho hph hp heh he) :=
+    ProcsOK Φ (mkProcedures hk hrk hr hd ho hph hp heh he hpp) :=
   ⟨fun s h _ => by show ReduceAt Φ s (s.reduce hrk (hr s h)); rw [reduce_eqP]; exact hred s,
     fun s h _ => by show ProcAt Φ s (s.reorder (ho s h)) reordering; rw [reorder_eqP]; exact reorder_ok _ s,
     fun s h hr => by

@@ -511,8 +511,8 @@ theorem bpftStep_eqG (s : Solver) (h : s.notPorted = false → BpftPre s) :
   unfold bpftStep unlessNP
   simp only [backtrackPropagateAndFlushTrail_eqG, dite_eq_ite]
 
-theorem substStep_eqG {Ks Kr Ke : Solver → Prop} (hk : SubstHooks Ks Kr Ke) (s : Solver)
-    (h : s.notPorted = false → Ks s) : substStep hk s h = unlessNP (substituteG false) s := by
+theorem substStep_eqG {Ks Kr Ke : Solver → Prop} (hk : SubstHooks Ks Kr Ke) (complete : Bool) (s : Solver)
+    (h : s.notPorted = false → Ks s) : substStep hk complete s h = unlessNP (substituteG complete) s := by
   unfold substStep unlessNP
   simp only [substitute_eqG, dite_eq_ite]
 

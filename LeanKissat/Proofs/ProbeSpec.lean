@@ -20,19 +20,14 @@ theorem sfr_delays (t : Solver) (d : Delays) : SFr { t with delays := d } t := b
 
 theorem sfr_lcw (t : Solver) (b : Bool) : SFr { t with largeClausesWatchedAfterBinaryClauses := b } t := by sf_rfl
 
-theorem congruenceEntry_cases (t : Solver) : SFr t.congruenceEntry t ∨ t.congruenceEntry.notPorted = true := by
+theorem congruenceEntry_cases (t : Solver) :
+    SFr t.congruenceEntry.2 t ∨ t.congruenceEntry.2.notPorted = true := by
   unfold congruenceEntry
   dsimp only
   repeat' split
   all_goals first | exact Or.inl (SFr.refl _) | exact Or.inr rfl | exact Or.inl (sfr_delays _ _)
 
-theorem substituteEntry_cases (t : Solver) : SFr t.substituteEntry t ∨ t.substituteEntry.notPorted = true := by
-  unfold substituteEntry
-  dsimp only
-  repeat' split
-  all_goals first | exact Or.inl (SFr.refl _) | exact Or.inr rfl | exact Or.inl (sfr_lcw _ _)
-
-theorem sweepEntry_cases (t : Solver) : SFr t.sweepEntry t ∨ t.sweepEntry.notPorted = true := by
+theorem sweepEntry_cases (t : Solver) : SFr t.sweepEntry.2 t ∨ t.sweepEntry.2.notPorted = true := by
   unfold sweepEntry
   dsimp only
   repeat' split
@@ -43,16 +38,15 @@ theorem factorEntry_cases (t : Solver) : SFr t.factorEntry t ∨ t.factorEntry.n
   repeat' split
   all_goals first | exact Or.inl (SFr.refl _) | exact Or.inr rfl
 
-theorem congruenceEntry_ok (Φ : (Nat → Bool) → Prop) (s0 : Solver) : PStepOK Φ s0 congruenceEntry :=
+theorem congruenceEntry_ok (Φ : (Nat → Bool) → Prop) (s0 : Solver) :
+    PStepOK Φ s0 (fun t => t.congruenceEntry.2) :=
   PStepOK.of_sfr congruenceEntry_cases
-theorem substituteEntry_ok (Φ : (Nat → Bool) → Prop) (s0 : Solver) : PStepOK Φ s0 substituteEntry :=
-  PStepOK.of_sfr substituteEntry_cases
-theorem sweepEntry_ok (Φ : (Nat → Bool) → Prop) (s0 : Solver) : PStepOK Φ s0 sweepEntry :=
+theorem sweepEntry_ok (Φ : (Nat → Bool) → Prop) (s0 : Solver) : PStepOK Φ s0 (fun t => t.sweepEntry.2) :=
   PStepOK.of_sfr sweepEntry_cases
 theorem factorEntry_ok (Φ : (Nat → Bool) → Prop) (s0 : Solver) : PStepOK Φ s0 factorEntry :=
   PStepOK.of_sfr factorEntry_cases
 theorem substitute_ok (Φ : (Nat → Bool) → Prop) (s0 : Solver) : PStepOK Φ s0 (substituteG false) :=
-  substitute_ok' Φ s0
+  substitute_ok' Φ s0 false
 
 theorem vivify_ok (Φ : (Nat → Bool) → Prop) (s0 : Solver) : PStepOK Φ s0 vivifyG :=
   vivify_ok' Φ s0
@@ -305,8 +299,8 @@ theorem bbPre_of (u : Solver) (hu : JI u) (hl : u.notPorted = false → u.incons
   exact ⟨Φ, s0, hR1, schedule_candOK hR1.inv.inv.ws.varsBound, by simp, rfl, hl hn hi⟩
 
 /-- Substitution establishes the binaries-first watch lists when it sets the flag. -/
-theorem subst_lcw (t : Solver) (ht : JI t) : (unlessNP (substituteG false) t).notPorted = false →
-    (unlessNP (substituteG false) t).inconsistent = false → LcwOK (unlessNP (substituteG false) t) := by
+theorem subst_lcw' (complete : Bool) (t : Solver) (ht : JI t) : (unlessNP (substituteG complete) t).notPorted = false →
+    (unlessNP (substituteG complete) t).inconsistent = false → LcwOK (unlessNP (substituteG complete) t) := by
   intro hn hi
   by_cases h : t.notPorted = true
   · simp [unlessNP, h] at hn
@@ -315,6 +309,10 @@ theorem subst_lcw (t : Solver) (ht : JI t) : (unlessNP (substituteG false) t).no
     obtain ⟨Φ, s0, hP | hP⟩ := ht
     · rw [h'] at hP; exact absurd hP (by decide)
     · exact substituteG_lcw h' hP hi
+
+theorem subst_lcw (t : Solver) (ht : JI t) : (unlessNP (substituteG false) t).notPorted = false →
+    (unlessNP (substituteG false) t).inconsistent = false → LcwOK (unlessNP (substituteG false) t) :=
+  subst_lcw' false t ht
 
 theorem trStepG_inc {K : Solver → Prop} {KS : UInt32 → Solver → Prop} (hT : TRHooksG K KS) {t : Solver}
     (hc : t.notPorted = false → t.inconsistent = false → K t.prioritizeBinaries) :

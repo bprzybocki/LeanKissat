@@ -541,7 +541,8 @@ theorem wlc_frame {t : Solver} (hB : BSt Φ t) : ∃ W A, t.watchLargeClauses = 
   exact ⟨_, _, (eq_of_stripRW hI.frame).symm⟩
 
 /-- `kissat_substitute` keeps the probing invariants. -/
-theorem substitute_ok' (Φ : (Nat → Bool) → Prop) (s0 : Solver) : PStepOK Φ s0 (substituteG false) := by
+theorem substitute_ok' (Φ : (Nat → Bool) → Prop) (s0 : Solver) (complete : Bool) :
+    PStepOK Φ s0 (substituteG complete) := by
   intro t hn h
   unfold substituteG
   by_cases hinc' : t.inconsistent = true
@@ -564,10 +565,10 @@ theorem substitute_ok' (Φ : (Nat → Bool) → Prop) (s0 : Solver) : PStepOK Φ
   have hlu : u.level = 0 := by rw [hfr.same.level]; exact hl
   have hpu : u.propagate = u.trailL.length := by rw [hfr.same.propagate, hp]; unfold trailL; rw [hfr.same.asg]
   have hCu : Cont Φ s0 Φ u := hC.trans (hfr.imono.cont hSu.inv.core)
-  have LO := roundsTop false hSu hlu hpu hnu hSu.imp.2.2.2.2.substituterounds
+  have LO := roundsTop complete hSu hlu hpu hnu hSu.imp.2.2.2.2.substituterounds
   unfold substituteRoundsG
   dsimp only
-  generalize substituteRoundsLoopG false 1 u.options.substituterounds u = L at LO
+  generalize substituteRoundsLoopG complete 1 u.options.substituterounds u = L at LO
   rcases LO with ⟨h1, h2, h3⟩ | ⟨h1, h2, h3, h4, h5⟩
   · rw [ite_eq_left (by simp [h1])]; exact Or.inr ⟨fun _ => ⟨h2, h3⟩, fun e => by rw [h1] at e; simp at e⟩
   rw [ite_eq_right (by simp [h1])]

@@ -7,6 +7,7 @@ import LeanKissat.Proofs.ElimHooks
 import LeanKissat.Proofs.ProbeHooksC
 import LeanKissat.Proofs.SubstHooksC
 import LeanKissat.Proofs.VivHooksC
+import LeanKissat.Proofs.PreSpec
 
 /-!
 # The erased hypotheses of the search procedures
@@ -673,10 +674,13 @@ theorem probeHooksC : ProbeHooks J0C JI KbI KtI KStI KsC KrC KeC KvC KlC KcC whe
   trKeep := probe_trKeepC
   last := probeHooksG'.last
 
-/-- The procedures scheduled by `kissat_search`. -/
+/-- The hooks of the initial preprocessing (`kissat_preprocess`). -/
+theorem preHooksC : PreHooks PreState PJC KbI KsC KrC KeC := preHooksOf reduceHooks.toCollectHooks
+
+/-- The procedures scheduled by `kissat_search`, and the initial preprocessing. -/
 def procedures : Procedures StepInv :=
   mkProcedures rephaseHooksC reduceHooks reducePreStep decPreStep reorderPreStep probeHooksC probePreStepC
-    elimHooks elimPreStep
+    elimHooks elimPreStep preHooksC
 
 end Solver
 end LeanKissat

@@ -195,7 +195,8 @@ theorem BBI.root (hS : SearchInv Φ S) (hz : BBI Φ S x) (hT : x.trailL = []) (h
   have hF : SFr (scratchOf S x) S :=
     ⟨⟨rfl, rfl, rfl, rfl, rfl, by show x.level = S.level; rw [hl, hSl], rfl, by show x.propagate = S.propagate; rw [hp, hSp], rfl, rfl, rfl, rfl, rfl,
       by show x.analyzed.size = S.analyzed.size; rw [hz.aempty, hS.anaEmpty]⟩,
-      rfl, rfl, rfl, rfl, rfl, hz.act, hz.fx, DecStep.of_eq rfl rfl rfl, rfl, rfl⟩
+      rfl, rfl, rfl, rfl, rfl, hz.act, hz.fx, DecStep.of_eq rfl rfl rfl, rfl, rfl,
+      SzMono.of_eq rfl rfl rfl rfl rfl rfl rfl (congrArg Prod.snd hz.fx) rfl rfl rfl rfl⟩
   have hS1 := hF.searchInv hS
   have e := eq_withLR_of_strip hz.strip hv
   have hT' : x.asg.trail.view = (scratchOf S x).asg.trail.view := by
@@ -228,7 +229,8 @@ theorem learnedUnit_spec (hS : SearchInv Φ s) {x : Lit} (hx : s.ValidLit x)
     hS.ll.congr (assign_lastLearned _ _ _ _ _ _) (by unfold refsL; rw [assign_arena]),
     hS.act.assign hc hx hun hnv _ _ _ _,
     hS.x.congr (assign_arena _ _ _ _ _ _) (assign_watches _ _ _ _ _ _) (assign_lkey _ _ _ _ _ _),
-    by rw [anaSide_levels hana]; exact hS.levelsEmpty, by rw [anaSide_shrinkable hana]; exact hS.shrinkEmpty, by rw [anaSide_analyzed hana]; exact hS.anaEmpty⟩,
+    by rw [anaSide_levels hana]; exact hS.levelsEmpty, by rw [anaSide_shrinkable hana]; exact hS.shrinkEmpty, by rw [anaSide_analyzed hana]; exact hS.anaEmpty,
+    hS.cap.mono (assign_sz _ _ _ _ _ _) (Flg.vars hflg)⟩,
     ⟨assign_irrMono hc hx hun, IMap.of_flg hflg⟩⟩
   · have hc'' : s.InDB c := (inDB_congr (assign_watches _ _ _ _ _ _) (assign_arena _ _ _ _ _ _) c).mp hc'
     unfold InvS; rw [a4]; exact a2 _ c hS.inv.levelOK.propLe (hS.invS c hc'')
@@ -541,7 +543,7 @@ theorem schedule_candOK {s : Solver} (hsm : s.vars.toNat < 2 ^ 30) : CandOK s s.
 
 theorem sfr_setBB (t : Solver) (idx : UInt32) (l : Lit) (on : Bool) : SFr (t.setVarFlag idx (backboneBit l) on) t :=
   ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, (setVarFlag_bb t idx l on).1,
-    (setVarFlag_bb t idx l on).2, DecStep.of_eq rfl rfl rfl, rfl, rfl⟩
+    (setVarFlag_bb t idx l on).2, DecStep.of_eq rfl rfl rfl, rfl, rfl, setVarFlag_sz t idx (backboneBit l) on⟩
 
 theorem keep_sfr (s : Solver) (cands : Array Lit) : SFr (s.keepBackboneCandidates cands) s := by
   unfold keepBackboneCandidates

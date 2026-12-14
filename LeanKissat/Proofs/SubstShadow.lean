@@ -101,7 +101,7 @@ theorem searchInv_bin' {Φ : (Nat → Bool) → Prop} {Y T : Solver} (hY : Searc
     (hw : ∀ l, WordsOK (T.watchesOf l).data.toList)
     (hrefOK : ∀ l b r, WEntry.large b r ∈ T.entries l → r ∈ T.refsL)
     (hbin : ∀ a b, T.BinWatched a b → T.BinWatched b a ∧ T.ValidLit a ∧ T.ValidLit b ∧ a ≠ b)
-    (hsz : 2 * T.vars.toNat ≤ T.watches.size)
+    (hsz : Y.watches.size ≤ T.watches.size)
     (hcnt : ∀ a b, (T.entries a).count (.bin b) = (T.entries b).count (.bin a))
     (himp : ∀ a b, T.BinWatched a b → Implied Φ [a, b])
     (hact : ∀ a b, T.BinWatched a b → nvF T.flags T.asg (IDX a).toNat = false ∧ nvF T.flags T.asg (IDX b).toNat = false)
@@ -121,7 +121,8 @@ theorem searchInv_bin' {Φ : (Nat → Bool) → Prop} {Y T : Solver} (hY : Searc
   have hvac : ∀ l, T.IsTrue l → ¬ 0 < T.lvl l := by
     intro l ht hp; have := hL.trueLe l ht; rw [hlv] at this; simp at this; omega
   have hWS : T.WatchStruct := by
-    refine ⟨hw, fun l b r he => ?_, fun r hr => absurd hr (hnl r), hbin, ?_, hsz, by rw [hV]; exact hY.inv.ws.varsBound,
+    refine ⟨hw, fun l b r he => ?_, fun r hr => absurd hr (hnl r), hbin, ?_,
+      by rw [hV]; exact Nat.le_trans hY.inv.ws.watchesSize hsz, by rw [hV]; exact hY.inv.ws.varsBound,
       hcnt, hhigh⟩
     · exact ⟨hrefOK l b r he, fun hg => absurd ⟨hrefOK l b r he, hg⟩ (hnl r)⟩
     · have : T.delayed = Y.delayed := by rw [hS]
@@ -153,7 +154,10 @@ theorem searchInv_bin' {Φ : (Nat → Bool) → Prop} {Y T : Solver} (hY : Searc
     hY.marks.congr (by rw [hS]) hV, hll, hact',
     ⟨fun r hr => absurd hr (hnl r), ⟨fun c hc => absurd hc (hnl c), hfr⟩, fun r hr => absurd hr (hnl r), hbt,
       RClr.of_noLive hnl⟩,
-    by rw [show T.levels = Y.levels by rw [hS]]; exact hY.levelsEmpty, by rw [show T.shrinkable = Y.shrinkable by rw [hS]]; exact hY.shrinkEmpty, by rw [show T.analyzed = Y.analyzed by rw [hS]]; exact hY.anaEmpty⟩
+    by rw [show T.levels = Y.levels by rw [hS]]; exact hY.levelsEmpty, by rw [show T.shrinkable = Y.shrinkable by rw [hS]]; exact hY.shrinkEmpty, by rw [show T.analyzed = Y.analyzed by rw [hS]]; exact hY.anaEmpty,
+    hY.cap.mono ⟨by rw [hS], Nat.le_of_eq (by rw [hA]), Nat.le_of_eq (by rw [hA]), Nat.le_of_eq (by rw [hA]),
+      Nat.le_of_eq (by rw [hA]), hsz, Nat.le_of_eq (by rw [hS]), Nat.le_of_eq (by rw [hS]), Nat.le_of_eq (by rw [hS]),
+      Nat.le_of_eq (by rw [hS]), Nat.le_of_eq (by rw [hS]), by rw [hS]⟩ hV⟩
   · have := hY.inv.rsizes; unfold ReasonSizes at *; rw [hA, hV, show T.trailL = Y.trailL by unfold trailL; rw [hA]]
     exact this
   · obtain ⟨a, b, hab', rfl⟩ := hdb c hc; exact himp a b hab'
@@ -165,7 +169,7 @@ theorem searchInv_bin {Φ : (Nat → Bool) → Prop} {Y T : Solver} (hY : Search
     (hw : ∀ l, WordsOK (T.watchesOf l).data.toList)
     (hrefOK : ∀ l b r, WEntry.large b r ∈ T.entries l → r ∈ T.refsL)
     (hbin : ∀ a b, T.BinWatched a b → T.BinWatched b a ∧ T.ValidLit a ∧ T.ValidLit b ∧ a ≠ b)
-    (hsz : 2 * T.vars.toNat ≤ T.watches.size)
+    (hsz : Y.watches.size ≤ T.watches.size)
     (hcnt : ∀ a b, (T.entries a).count (.bin b) = (T.entries b).count (.bin a))
     (himp : ∀ a b, T.BinWatched a b → Implied Φ [a, b])
     (hact : ∀ a b, T.BinWatched a b → nvF T.flags T.asg (IDX a).toNat = false ∧ nvF T.flags T.asg (IDX b).toNat = false)

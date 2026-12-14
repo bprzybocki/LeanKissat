@@ -28,6 +28,7 @@ open Arena Std.Do
 /-- The invariant of a round without large watches carries over to a state with the same
   assignment and analysis side whose watches and clauses keep the structural conditions. -/
 theorem NW.of_lf {Φ : (Nat → Bool) → Prop} {S t u : Solver} (h : NW Φ S t) (hx : XInv u) (hlf : lfTuple u = lfTuple t)
+    (hz : SzMono u t)
     (hact : actF u.flags = actF t.flags) (hfx : fxS u.flags = fxS t.flags) (hlay : u.arena.Layout)
     (hwords : ∀ l, WordsOK (u.watchesOf l).data.toList)
     (hlarge : ∀ l b r, WEntry.large b r ∈ u.entries l → r ∈ u.refsL ∧ u.arena.garbage r = true)
@@ -60,7 +61,7 @@ theorem NW.of_lf {Φ : (Nat → Bool) → Prop} {S t u : Solver} (h : NW Φ S t)
     h.act.of_mem hact f1 f12 f9 f10 f11 hfx (lfTuple_ukey hlf) (fun c hc x hx => Or.inl ((hdb c hc).2 x hx)),
     h.cont.trans (IMono.cont ⟨IrrMono.mk' (fun d hd => ?_) (fun l hl => (rootTrue_congr f1 l).mpr hl),
       IMap.of_flg hF⟩ hcore), fun l hl => hhigh l (by rw [f12] at hl; exact hl), hx,
-    by rw [lf_analyzed hlf]; exact h.anaEmpty⟩
+    by rw [lf_analyzed hlf]; exact h.anaEmpty, h.cap.mono hz f12⟩
   · have := h.rsizes; unfold ReasonSizes at *; rw [f12, f1, eTr]; exact this
   · obtain ⟨k1, k2, k3, k4⟩ := hbin a b hab
     exact ⟨k1, (eV a).mpr k2, (eV b).mpr k3, k4⟩
@@ -85,7 +86,8 @@ theorem NW.garbage {Φ : (Nat → Bool) → Prop} {S t : Solver} (h : NW Φ S t)
     (t.markClauseAsGarbage c).notPorted = t.notPorted := by
   have G := garbage_facts h.layout hc.1
   refine ⟨?_, G.refs, markClauseAsGarbage_np t c⟩
-  generalize t.markClauseAsGarbage c = u at G ⊢
+  have hz := markClauseAsGarbage_sz t c
+  generalize t.markClauseAsGarbage c = u at G hz ⊢
   have hE := entries_of_watches G.watches
   have hB : ∀ a b, u.BinWatched a b ↔ t.BinWatched a b := fun a b => by unfold BinWatched; rw [hE]
   have hInDB : ∀ d, u.InDB d → t.InDB d := by
@@ -99,7 +101,7 @@ theorem NW.garbage {Φ : (Nat → Bool) → Prop} {S t : Solver} (h : NW Φ S t)
     · rfl
   refine h.of_lf (h.x.of_new (lfTuple_li G.lf) (fun r hr => ⟨((G.live r).mp hr).1, G.red r ((G.live r).mp hr).1.1⟩)
       (fun x hx => by rw [G.refs]; exact hx) (fun c hc => Or.inl (hInDB c hc)) G.rsn)
-    G.lf G.act G.fx G.layout (fun l => ?_) (fun l b r hm => ?_) (fun a b hab => ?_)
+    G.lf hz G.act G.fx G.layout (fun l => ?_) (fun l b r hm => ?_) (fun a b hab => ?_)
     (by rw [G.watches]; exact h.watchesSize) (fun a b => by rw [hE, hE]; exact h.binCnt a b)
     (fun a b hab => h.binRoot a b ((hB a b).mp hab)) (fun r hr => ?_) (fun r hr => ?_)
     (fun d hd => ⟨h.db d (hInDB d hd), fun x hx => ⟨d, hInDB d hd, hx⟩⟩)
@@ -165,7 +167,8 @@ theorem NW.addBin {Φ : (Nat → Bool) → Prop} {S t : Solver} (h : NW Φ S t) 
   refine ⟨?_, ?_, F1, hasg, newBinaryClause_np t a b⟩
   rotate_left
   · show WEntry.bin b ∈ _; rw [hE]; simp
-  generalize t.newBinaryClause a b = u at hq F1 F2 F3 F4 hlf hasg hE ⊢
+  have hz : SzMono (t.newBinaryClause a b) t := newBinaryClauseAux_szA t false true a b
+  generalize t.newBinaryClause a b = u at hq F1 F2 F3 F4 hlf hasg hE hz ⊢
   have hB : ∀ x y, u.BinWatched x y ↔ t.BinWatched x y ∨ (x = a ∧ y = b) ∨ (x = b ∧ y = a) := by
     intro x y; unfold BinWatched; rw [hE]
     simp only [List.mem_append]
@@ -199,7 +202,7 @@ theorem NW.addBin {Φ : (Nat → Bool) → Prop} {S t : Solver} (h : NW Φ S t) 
       · exact Or.inl h1
       · exact Or.inr (NoTaut.pair hnt)
       · exact Or.inr (NoTaut.pair (fun e => hnt (by rw [e, NOT_NOT])))) (rsn_of_arena F1)
-  refine h.of_lf hxu hlf F3 F4 (by rw [F1]; exact h.layout) (fun l => ?_)
+  refine h.of_lf hxu hlf hz F3 F4 (by rw [F1]; exact h.layout) (fun l => ?_)
     (fun l x r hm => ?_) (fun x y hxy => ?_) (by rw [F2, W3]; exact h.watchesSize) (fun x y => ?_)
     (fun x y hxy hfy => ?_) (fun r hr => ?_) (fun r hr => ?_) (fun c hc => ?_)
     (h.ll.congr (lf_fields hlf).2.2.2.2.2.2.2.1 (by unfold refsL; rw [F1])) (fun d hd => Or.inr ⟨d, ?_, fun x hx => hx⟩)
@@ -345,7 +348,7 @@ theorem NW.shrink {Φ : (Nat → Bool) → Prop} {S t : Solver} (h : NW Φ S t) 
       · left
         exact (inDB_iff _ _).mpr (Or.inl ⟨r, hr', by rw [← clauseL_eq_litsL, ← clauseL_eq_litsL]; exact hCl r hr'.1 e⟩)
     · exact Or.inl ((inDB_iff _ _).mpr (Or.inr ⟨a, b, hab, rfl⟩))
-  refine h.of_lf (u := { t with arena := A }) hxu rfl rfl rfl L1 (fun l => h.words l) (fun l b r hm => ?_)
+  refine h.of_lf (u := { t with arena := A }) hxu rfl (SzMono.of_eq rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl) rfl rfl L1 (fun l => h.words l) (fun l b r hm => ?_)
     (fun a b hab => h.bin a b hab) h.watchesSize (fun a b => h.binCnt a b) (fun a b hab => h.binRoot a b hab)
     (fun r hr => ?_) (fun r hr => ?_) (fun d hd => ?_) (LLOK.congr (t := { t with arena := A }) (s := t) rfl L2 h.ll) (fun d hd => ?_)
     (fun l hl => h.high l hl)
@@ -533,7 +536,7 @@ theorem NW.setVivify {Φ : (Nat → Bool) → Prop} {S t : Solver} (h : NW Φ S 
 theorem setVivify_af (t : Solver) (r : Ref) (b : Bool) (hl : t.arena.Layout) (hr : r ∈ t.arena.chain 0 t.arena.sizeWards) :
     AF { t with arena := t.arena.setVivify r b } t :=
   ⟨⟨rfl, rfl, rfl, rfl, rfl, fun _ => rfl, rfl, setVivify_same hl hr b, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-    rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun h => h, rfl⟩,
+    rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun h => h, rfl, rfl⟩,
     fun x _ => Arena.setFlag_reason _ _ (by simp only [ClauseHeader.vivifyBit, ClauseHeader.reasonBit]; decide) _ x⟩
 
 theorem schedLayoutFrom_sorted {a : Arena} : ∀ (L : List Ref) (r : Ref), LayoutFrom a r L →

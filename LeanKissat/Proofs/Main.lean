@@ -225,7 +225,7 @@ theorem reserved_extS {opts : Options} {n : Nat} {s : Solver} (hr : Reserved s o
   · rw [hf.ext0.1] at hx; simp at hx
 
 theorem reserved_impBase {Φ : (Nat → Bool) → Prop} {opts : Options} {n : Nat} {s : Solver} (hr : Reserved s opts n)
-    (hu0 : s.units.size = 0) (ho : ∃ o : Options, opts = o.clamp) : ImpBase Φ s := by
+    (hu0 : s.units.size = 0) (ho : ∃ o : Options, opts = o.clamp) (hcap : CapS s) : ImpBase Φ s := by
   have hf := hr.fresh
   have hsinv : SInv Φ s := hf.sinv
   refine ⟨⟨hsinv, fun d hd => absurd hd (hf.not_inDB d), fun i b _ => by unfold abit abits; simp [hf.aBits],
@@ -237,7 +237,7 @@ theorem reserved_impBase {Φ : (Nat → Bool) → Prop} {opts : Options} {n : Na
         ⟨fun r hr _ => absurd (Or.inl ⟨r, hr, rfl⟩) (hf.not_inDB _), Or.inl hr.fr⟩,
         fun r hr => absurd (Or.inl ⟨r, hr, rfl⟩) (hf.not_inDB _),
         fun a b hab => absurd (Or.inr ⟨a, b, hab, rfl⟩) (hf.not_inDB _),
-        fun r hr => absurd (Or.inl ⟨r, hr, rfl⟩) (hf.not_inDB _)⟩, hf.levels, hf.shrinkable, hf.analyzed⟩, hf.level,
+        fun r hr => absurd (Or.inl ⟨r, hr, rfl⟩) (hf.not_inDB _)⟩, hf.levels, hf.shrinkable, hf.analyzed, hcap⟩, hf.level,
     by rw [hf.propagate, hf.trailL]; rfl, hr.marks, hr.cs, hr.ct, hr.csh, hr.inconsistent, ?_, hr.ll, hr.fr⟩
   obtain ⟨n1, n2, n3⟩ := hr.notFlagged
   intro h; unfold Flagged at h; rw [n1, n2, n3] at h; simp at h
@@ -256,8 +256,9 @@ theorem countP_interval (k : Nat) : ∀ N, k ≤ N →
   intro N hN; rw [key]; omega
 
 theorem reserved_good {F : CNF Nat} {opts : Options} {k N : Nat} {s : Solver} (hr : Reserved s opts k)
-    (hcap : CapOK N s) (hk : k ≤ N) (htum : opts.tumble = 0 → k = N)
-    (hu0 : s.units.size = 0) (ho : ∃ o : Options, opts = o.clamp) : ImpGood F N s := by
+    (hcap : CapOK N s) (hsz : s.size.toNat = N) (hhp : s.scores.size ≤ N) (hk : k ≤ N)
+    (htum : opts.tumble = 0 → k = N) (hu0 : s.units.size = 0) (ho : ∃ o : Options, opts = o.clamp) :
+    ImpGood F N s := by
   have hcnt : s.nImp N = k := by
     unfold nImp
     rw [← countP_interval k N hk]
@@ -268,7 +269,7 @@ theorem reserved_good {F : CNF Nat} {opts : Options} {k N : Nat} {s : Solver} (h
     simp [this]
   refine ⟨⟨hcap, hr.imp, hr.bsize, fun e he => ⟨(hr.range e he).1, by have := (hr.range e he).2; omega⟩, hr.bits,
     by rw [hr.vars, hcnt], fun ht e h1 h2 => hr.all e h1 (by rw [htum (by rw [← hr.options]; exact ht)]; exact h2)⟩,
-    fun _ _ => reserved_impBase hr hu0 ho⟩
+    fun _ _ => reserved_impBase hr hu0 ho (hcap.capS hsz (by rw [hr.vars]; exact hk) hhp)⟩
 
 theorem procsOK {Φ : (Nat → Bool) → Prop} {I K W : Solver → Prop} (hk : RephaseHooks I K W)
     (hkG : RephaseHooksG I K W) (hrk : ReduceHooks)
@@ -304,10 +305,10 @@ theorem import_spec {opts : Options} {F : CNF Nat} (hv : CNF.ValidVars F) :
   have hu0 : ((Solver.init opts.clamp).reserveP F.maxVar).units.size = 0 := by rw [reserve_units]; rfl
   have hg : ImpGood F F.maxVar ((Solver.init opts.clamp).reserveP F.maxVar) := by
     by_cases ht : opts.clamp.tumble = 0
-    · obtain ⟨hr, hcap⟩ := init_reserve_spec opts.clamp F.maxVar hn ht
-      exact reserved_good hr hcap (Nat.le_refl _) (fun _ => rfl) hu0 ⟨opts, rfl⟩
-    · obtain ⟨hr, hcap⟩ := init_reserve_lazy opts.clamp F.maxVar hn ht
-      exact reserved_good hr hcap (Nat.zero_le _) (fun h => absurd h ht) hu0 ⟨opts, rfl⟩
+    · obtain ⟨hr, hcap, hsz, hhp⟩ := init_reserve_spec opts.clamp F.maxVar hn ht
+      exact reserved_good hr hcap hsz hhp (Nat.le_refl _) (fun _ => rfl) hu0 ⟨opts, rfl⟩
+    · obtain ⟨hr, hcap, hsz, hhp⟩ := init_reserve_lazy opts.clamp F.maxVar hn ht
+      exact reserved_good hr hcap hsz hhp (Nat.zero_le _) (fun h => absurd h ht) hu0 ⟨opts, rfl⟩
   have := importAll F F.maxVar (fun c hc l hl => (maxVar_spec F).1 c hc l hl) hF F.clauses.toList (fun c h => h) [] _
     (Or.inr (Or.inr ⟨hg, fun c hc => by simp at hc⟩)) (by rw [(PKey.searches (reserve_pk _ _))]; rfl)
   rw [← Array.foldl_toList]; simpa using this

@@ -1947,7 +1947,8 @@ theorem RebuildPre.searchInv (h : RebuildPre u A W P) (hS : SearchInv Φ u) (h0 
     fun c hc => ?_, fun l hl hlv => absurd hlv (hlv0 l hl)⟩,
     fun c hc => h.invS hS ht hp hc, hS.clean, hS.clauseEmpty, hS.incons, hS.watching, hS.imp, hS.marks,
     LLOK.congr (s := u) rfl h.chain hS.ll, ActInv.of_memA (s := u) hS.act rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
-      (fun d hd x hx => ?_), hxr, hS.levelsEmpty, hS.shrinkEmpty, hS.anaEmpty⟩
+      (fun d hd x hx => ?_), hxr, hS.levelsEmpty, hS.shrinkEmpty, hS.anaEmpty,
+    hS.cap.mono (SzMono.of_eq rfl rfl rfl rfl rfl h.wsize rfl rfl rfl rfl rfl) rfl⟩
   · rcases h.inDB hS.inv hc with ⟨r, hlu, _, rfl, hperm⟩ | ⟨a, b, rfl, hab, _, _⟩
     · exact (hS.inv.db _ (Or.inl ⟨r, hlu, rfl⟩)).perm (fun x hx => hperm.symm.subset hx)
     · exact hS.inv.db _ (Or.inr ⟨a, b, hab, rfl⟩)
@@ -1998,7 +1999,12 @@ theorem sfr_of_stripX {t s : Solver} (h : stripX t = stripX s) (ha : t.arena = s
     e (·.levels) (fun _ => rfl), e (·.shrinkable) (fun _ => rfl), congrArg U32Vec.size (e (·.analyzed) (fun _ => rfl))⟩, e (·.clause) (fun _ => rfl), e Flg (fun _ => rfl), e (·.asg.aBits) (fun _ => rfl),
     e (·.marks) (fun _ => rfl), e (·.lastLearned) (fun _ => rfl), hf, hx,
     DecStep.of_eq (e (·.queue) (fun _ => rfl)) (e (·.scores) (fun _ => rfl)) (e (·.stable) (fun _ => rfl)),
-    e (·.units) (fun _ => rfl), e LKey (fun _ => rfl)⟩
+    e (·.units) (fun _ => rfl), e LKey (fun _ => rfl),
+    SzMono.of_eq (e (·.size) (fun _ => rfl)) (e (·.asg.values.size) (fun _ => rfl))
+      (e (·.asg.aLevel.size) (fun _ => rfl)) (e (·.asg.aReason.size) (fun _ => rfl))
+      (e (·.asg.aBits.size) (fun _ => rfl)) (by rw [hw]) (e (·.marks.size) (fun _ => rfl)) (congrArg Prod.snd hx)
+      (e (·.queue.prev.size) (fun _ => rfl)) (e (·.queue.next.size) (fun _ => rfl))
+      (e (·.scores.pos.size) (fun _ => rfl)) (e (·.scores.size) (fun _ => rfl))⟩
 
 /-- The dense mode state after the walker, relative to the root-level state `u`. -/
 structure DenseOut (u v : Solver) (irr : U32Vec) : Prop where

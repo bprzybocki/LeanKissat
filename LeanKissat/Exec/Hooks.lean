@@ -448,7 +448,7 @@ theorem pbc_warm {Φ : (Nat → Bool) → Prop} {d : Solver} (hc : BeyK d)
     Same.sinv (t := { ({ d with ticks := 0 } : Solver) with propagate := d.trailL.length })
       (s := { d with propagate := d.trailL.length })
       ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ h1
-  obtain ⟨l1, l2, l3, l4, l5, l6, l7, l8, l9⟩ := propagateBeyondLoop_spec (Φ := Φ) beyondHooks
+  obtain ⟨l1, l2, l3, l4, l5, l6, l7, l8, l9, -⟩ := propagateBeyondLoop_spec (Φ := Φ) beyondHooks
     { d with ticks := 0 } (beyondHooks.ticks d hc) d.propagate hS0 (fun c hc => h2 c hc) h4
   generalize propagateBeyondLoop beyondHooks { d with ticks := 0 } (beyondHooks.ticks d hc) d.propagate = R
     at l1 l2 l3 l4 l5 l6 l7 l8 l9 ⊢

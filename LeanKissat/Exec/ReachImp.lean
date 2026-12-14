@@ -214,7 +214,7 @@ theorem activate_foldG {Φ : (Nat → Bool) → Prop} :
       · rfl
       · exact absurd ((hb.search.act.units.2.2.2.2.2 _ hxv).mp e) (hs.noElim _)
     obtain ⟨b1, b2, b3, b4⟩ := activateLiteral_actInv hb.search.act hxv hfs hxu hs.small hne
-    have hb1 : ImpBase Φ (s.activateLiteralP x) := hb.of_afr b4 (activateLiteral_asg s x) b1
+    have hb1 : ImpBase Φ (s.activateLiteralP x) := hb.of_afr b4 (activateLiteral_asg s x) b1 (activateLiteral_sz s x)
     have hs1 : AS (s.activateLiteralP x) := hs.of_afr b4 (activateLiteral_sz s x)
     have hA : asgF (s.activateLiteralP x).asg = asgF s.asg := by funext v; unfold asgF; rw [b4.values]
     obtain ⟨c1, c2, c3, c4, c5, c6⟩ := ih (s.activateLiteralP x) hb1 hs1 (fun y hy => by
@@ -294,7 +294,7 @@ theorem addClauseBody_specG {Φ : (Nat → Bool) → Prop} {base s : Solver} {c 
     rw [hB1] at hz
     rw [hsE]
     exact ⟨hz.size, hz.values, hz.aLevel, hz.aReason, hz.aBits, hz.watches, Nat.le_refl _, hz.flags, hz.qprev,
-      hz.qnext, hz.hpos⟩
+      hz.qnext, hz.hpos, hz.hsize⟩
   refine ⟨by rw [o1, hsE], by rw [o2, hsE], by rw [o3, hsE]; exact k3.importLit, by rw [o4, hsE]; exact k3.importBits, ?_⟩
   rcases o5 with o | o | ⟨g, gz⟩
   · exact Or.inl o
@@ -405,7 +405,8 @@ theorem addClauseEnd_specG {Φ : (Nat → Bool) → Prop} {base s : Solver} {c :
         fun i hi hne => absurd (hllt i hi) hne,
         ActInv.of_key (s := u) (by rw [← ht]; exact actKey_eq rfl rfl rfl rfl rfl rfl rfl rfl (fun _ => Iff.rfl) rfl rfl) g.act,
         (g.x hb.search.x).congr (s := u) (by rw [← ht]) (by rw [← ht]) (by rw [← ht]),
-        by rw [← ht]; exact g.levelsEmpty, by rw [← ht]; exact g.shrinkEmpty, by rw [← ht]; exact g.anaEmpty⟩,
+        by rw [← ht]; exact g.levelsEmpty, by rw [← ht]; exact g.shrinkEmpty, by rw [← ht]; exact g.anaEmpty,
+        (h.cap hb).mono (hszT.trans gz) ((Flg.vars hflg).trans h.eqs.2.1.symm)⟩,
       by rw [hS.level]; exact g.level, by rw [hS.propagate, g.prop]; simp [trailL, hS.asg],
       fun j => by rw [← ht]; exact e3 j, by rw [← ht], by rw [← ht], by rw [← ht],
       by rw [tI]; exact Flg.inconsistent g.flg ▸ hb.incons, ?_, hllt, by rw [← ht]; exact g.fr.trans hb.fr⟩, g.mono.trans hmono,

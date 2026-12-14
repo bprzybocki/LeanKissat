@@ -197,6 +197,10 @@ theorem VB.rewatch {Φ : (Nat → Bool) → Prop} {s0 b : Solver} (h : VB Φ s0 
     (show WEntry.WF (.large l0 cand) from ⟨h031, hc31⟩)
   generalize hu2 : u1.watchBlocking l1 l0 cand = u2 at E2
   have hu2s : u2.watches.size = b.watches.size := by rw [← hu2, watchBlocking, modifyWatches_size', hu1s]
+  have hzb : SzMono u2 b := by
+    rw [← hu2, ← hu1, ← hv2, ← hv]
+    refine (watchBlocking_sz _ _ _ _).trans ((watchBlocking_sz _ _ _ _).trans ?_)
+    exact SzMono.of_eq rfl rfl rfl rfl rfl hWs rfl (congrArg Prod.snd hFx) rfl rfl rfl
   have eu1 : u1.arena = A2 ∧ u1.asg = b.asg ∧ anaSide u1 = anaSide b ∧ u1.marks = b.marks ∧ u1.level = b.level ∧
       u1.propagate = b.propagate ∧ u1.frameTrail = b.frameTrail ∧ u1.frameDecision = b.frameDecision ∧
       u1.delayed = b.delayed ∧ u1.vars = b.vars ∧ u1.lastLearned = b.lastLearned ∧ u1.flags = F ∧
@@ -390,7 +394,8 @@ theorem VB.rewatch {Φ : (Nat → Bool) → Prop} {s0 b : Solver} (h : VB Φ s0 
   refine ⟨⟨hsu, fun c hc' => ?_, by rw [g2]; exact h.unfl, fun q l hq => ?_, fun j hj1 hj2 => ?_,
     fun l hl hl0 hb' hr => ?_, fun l hl hl0 hb' => ?_, by rw [Flg.watching hfl]; exact h.watching,
     by rw [Flg.inconsistent hfl]; exact h.incons, h.imp.flg hfl, h.ll.congr g11 hrefs, ?_, h.cont.trans ?_, hxu,
-    by rw [anaSide_levels g3]; exact h.levelsEmpty, by rw [anaSide_shrinkable g3]; exact h.shrinkEmpty⟩,
+    by rw [anaSide_levels g3]; exact h.levelsEmpty, by rw [anaSide_shrinkable g3]; exact h.shrinkEmpty,
+    h.cap.mono hzb g10⟩,
     ⟨g2, anaSide_keepLi g3, g4, g5, g6, g7, hrefs⟩, by rw [hclc]; exact hperm2, hlive, hclx⟩
   · rcases hInDB c hc' with h1 | rfl
     · rw [invSAt_congr g2 g7]; exact h.r0 c h1

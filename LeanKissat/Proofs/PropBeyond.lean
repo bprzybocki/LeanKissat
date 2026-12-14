@@ -18,6 +18,17 @@ def runB (probing jump : Bool) (level : UInt32) (notLit : Lit) : PS → List WEn
   | st, [] => st
   | st, e :: es => runB probing jump level notLit (step probing jump level notLit st e) es
 
+theorem runB_sz (probing jump : Bool) (lv : UInt32) (notLit : Lit) :
+    ∀ (es : List WEntry) (st : PS), PSz (runB probing jump lv notLit st es).s st.s ∧
+      ASz (runB probing jump lv notLit st es).a st.a := by
+  intro es; induction es with
+  | nil => intro st; exact ⟨PSz.refl _, ASz.refl _⟩
+  | cons e es ih =>
+    intro st; unfold runB
+    obtain ⟨h1, h2⟩ := ih (step probing jump lv notLit st e)
+    obtain ⟨g1, g2⟩ := step_sz probing jump lv notLit st e
+    exact ⟨h1.trans g1, h2.trans g2⟩
+
 end PS
 
 theorem propLoopB_spec (probing jump : Bool) (level : UInt32) (notLit : Lit) (W0 : List UInt32)
@@ -333,6 +344,7 @@ structure PropOutB (Φ : (Nat → Bool) → Prop) (s0 : Solver) (i : Nat) (lit :
   vsize : s1.asg.values.size = s0.asg.values.size
   unfl : s0.lvl lit ≠ 0 → s1.asg.unflushed = s0.asg.unflushed
   actR : ActStep s0 s1
+  sz : SzMono s1 s0
 
 theorem propagateLiteralB_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {i : Nat} {lit : Lit}
     (hctx : CtxS s i lit) (hjc : JCtx Φ s) :
@@ -374,8 +386,9 @@ theorem propagateLiteralB_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {i : 
     refine run_actB hctx hG s.probing jump hlv' (s.entries (NOT lit)) (PS.init s cold) []
       (RunInv.init hctx cold true) rfl ?_
     rw [← hcold]; exact ⟨hA, NSame.refl _ _ _, hD, rfl, hU.congr rfl rfl rfl rfl rfl rfl (fun _ => rfl)⟩
+  have hsz1 := PS.runB_sz s.probing jump lv (NOT lit) (s.entries (NOT lit)) (PS.init s cold)
   generalize PS.runB s.probing jump lv (NOT lit) (PS.init s cold) (s.entries (NOT lit)) = st
-    at hcorr hR hW hJ hU hfr hbits hvs1 hact1 hactR
+    at hcorr hR hW hJ hU hfr hbits hvs1 hact1 hactR hsz1
   have hfr' : Frame st.s s := by
     refine hfr.trans ?_
     rw [← hcold]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
@@ -388,8 +401,10 @@ theorem propagateLiteralB_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {i : 
   subst ha harena hs' hres
   have hfin := propFinish_props (s.watches.set! (NOT lit).toNat WVec.empty) (NOT lit) ws p q st.a
     st.arena delayed st.s ticks st.res
+  have hfsz := propFinish_size (s.watches.set! (NOT lit).toNat WVec.empty) (NOT lit) ws p q st.a
+    st.arena delayed st.s ticks st.res
   generalize propFinish (s.watches.set! (NOT lit).toNat WVec.empty) (NOT lit)
-    ⟨ws, p, q, st.a, st.arena, delayed, st.s, ticks, st.res⟩ = out at hfin ⊢
+    ⟨ws, p, q, st.a, st.arena, delayed, st.s, ticks, st.res⟩ = out at hfin hfsz ⊢
   obtain ⟨s1, res⟩ := out
   obtain ⟨e2, ea, ear, ew, ed, efr, ec0, ec1, efl, eq1, esc, est, eun⟩ := hfin
   simp only at e2 ea ear ew ed efr ec0 ec1 efl eq1 esc est ⊢
@@ -452,7 +467,21 @@ theorem propagateLiteralB_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {i : 
       have := hact1 n hn ha; exact this, by rw [ea]; exact hvs1, ?unfl, fun hG hA hD hU => by
       obtain ⟨a1, a2, a3, a4⟩ := hactR hG hA hD hU
       exact ⟨by rw [ea, efl]; exact a1, by rw [ea, efl]; exact a2, by rw [ea, efl, eq1, esc, est]; exact a3,
-        (UnitsOK.congr (s := { st.s with asg := st.a }) eun efr.importLit efr.importBits efr.exportMap efr.vars ea (fun _ => by rw [efl]) a4.2)⟩⟩
+        (UnitsOK.congr (s := { st.s with asg := st.a }) eun efr.importLit efr.importBits efr.exportMap efr.vars ea (fun _ => by rw [efl]) a4.2)⟩, ?sz⟩
+  case sz =>
+    obtain ⟨⟨z1, -, z3, z4, z5, z6, z7⟩, ⟨a1, a2, a3, a4⟩⟩ := hsz1
+    have hinit : (PS.init s cold).s = cold := rfl
+    have hinitA : (PS.init s cold).a = s.asg := rfl
+    rw [hinit] at z1 z3 z4 z5 z6 z7; rw [hinitA] at a1 a2 a3 a4
+    have c1 : cold.size = s.size := by rw [← hcold]
+    have c3 : cold.flags = s.flags := by rw [← hcold]
+    have c4 : cold.queue = s.queue := by rw [← hcold]
+    have c6 : cold.scores = s.scores := by rw [← hcold]
+    rw [c3] at z3; rw [c4] at z4 z5; rw [c6] at z6 z7
+    refine ⟨by simp only at hfsz; rw [hfsz, z1, c1], by rw [ea, a1]; exact Nat.le_refl _, by rw [ea, a2]; exact Nat.le_refl _,
+      by rw [ea, a3]; exact Nat.le_refl _, by rw [ea, a4]; exact Nat.le_refl _, by rw [ew, fw.1]; simp,
+      by rw [hfrs.marks]; exact Nat.le_refl _, by rw [efl]; exact z3, by rw [eq1]; exact z4, by rw [eq1]; exact z5,
+      by rw [esc]; exact z6, by rw [esc]; exact z7⟩
   case lv =>
     have hL := hctx.levelOK
     refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, by rw [hfrs.frameUsed, hfrs.frameTrail]; exact hL.usz,
@@ -665,7 +694,7 @@ theorem propagateBeyondLoop_spec {Φ : (Nat → Bool) → Prop} {K : Solver → 
     (s.asg.unflushed = 0 → (propagateBeyondLoop hb s hs i).1.asg.unflushed = 0) ∧
     i ≤ (propagateBeyondLoop hb s hs i).2 ∧
     (propagateBeyondLoop hb s hs i).2 = (propagateBeyondLoop hb s hs i).1.trailL.length ∧
-    ActStep s (propagateBeyondLoop hb s hs i).1 := by
+    ActStep s (propagateBeyondLoop hb s hs i).1 ∧ SzMono (propagateBeyondLoop hb s hs i).1 s := by
   fun_induction propagateBeyondLoop hb s hs i with
   | case1 s hs i hi lit ih =>
     intro hS hinv hil
@@ -682,7 +711,7 @@ theorem propagateBeyondLoop_spec {Φ : (Nat → Bool) → Prop} {K : Solver → 
         propagate := (s.propagateLiteral none true lit).1.trailL.length } :=
       hs''.setProp (by show s.trailL.length ≤ _; rw [hext']; simp) (Nat.le_refl _)
     have hlen : s.asg.trail.size = s.trailL.length := (length_trailL s).symm
-    obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9⟩ := ih hSr (fun c hc => po'.invC c hc)
+    obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10⟩ := ih hSr (fun c hc => po'.invC c hc)
       (by rw [hext']; simp; omega)
     have hdb : DBRel s (s.propagateLiteral none true lit).1 := DBRel.unprop po'.dbrel
     have hfr : Frame (s.propagateLiteral none true lit).1 s := Frame.unprop po'.frame hp
@@ -690,13 +719,15 @@ theorem propagateBeyondLoop_spec {Φ : (Nat → Bool) → Prop} {K : Solver → 
       (ActStep.of_key (s := s) (t := { s with propagate := s.trailL.length }) rfl).trans_db
         (po'.actR.key_right (c := (s.propagateLiteral none true lit).1) rfl) (DBRel.setProp s _) rfl
     refine ⟨h1, h2.trans hfr, (show BitsShrink (s.propagateLiteral none true lit).1.asg s.asg from po'.bits).trans h3, hdb.trans h4, h5,
-      fun hu => h6 ?_, by omega, h8, hact.trans_db h9 hdb hfr.vars⟩
+      fun hu => h6 ?_, by omega, h8, hact.trans_db h9 hdb hfr.vars,
+      h10.trans (show SzMono (s.propagateLiteral none true lit).1 s from sz_cast po'.sz)⟩
     have hlit : s.lvl lit ≠ 0 := trail_lvl_pos (s := { s with propagate := s.trailL.length }) hS hu
       (List.mem_of_getElem? (trailL_getElem? s i hi))
     exact (po'.unfl hlit).trans hu
   | case2 s hs i hi =>
     intro hS hinv hil
-    refine ⟨hS, Frame.refl _, BitsShrink.refl _, DBRel.refl _, hinv, id, Nat.le_refl _, ?_, ActStep.refl _⟩
+    refine ⟨hS, Frame.refl _, BitsShrink.refl _, DBRel.refl _, hinv, id, Nat.le_refl _, ?_, ActStep.refl _,
+      SzMono.refl _⟩
     have := length_trailL s
     simp only at hi ⊢
     omega

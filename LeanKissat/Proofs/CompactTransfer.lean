@@ -654,12 +654,12 @@ theorem XInv.of_ren {R : RenMap} {a b : Solver} (hR : Ren R a b) (hx : XInv a) :
     · simp at hxy
 
 /-- The search invariant of a renamed state, given the parts that do not follow from the renaming
-  (the import maps, the marks and the activity structures). -/
+  (the import maps, the marks, the activity structures and the capacity). -/
 theorem Ren.searchInv {R : RenMap} {Φ : (Nat → Bool) → Prop} {a b : Solver} (hR : Ren R a b) (h : SearchInv Φ a)
     (hshr : ∀ r ∈ a.refsL, a.arena.shrunken r = false)
     (hKA : ∀ x, a.IsTrue x → 0 < a.lvl x → R.KA x)
     (hMK : ∀ x, R.KA x → R.M x = R.rL x)
-    (himp : ImportOK b) (hmk : MarksClean b) (hact : ActInv b) : SearchInv (PhiR R Φ) b := by
+    (himp : ImportOK b) (hmk : MarksClean b) (hact : ActInv b) (hcap : CapS b) : SearchInv (PhiR R Φ) b := by
   have e1 : b.clause = a.clause := by have := congrArg Solver.clause hR.strip; exact this
   have e2 : b.inconsistent = a.inconsistent := by have := congrArg Solver.inconsistent hR.strip; exact this
   have e3 : b.watching = a.watching := by have := congrArg Solver.watching hR.strip; exact this
@@ -667,7 +667,8 @@ theorem Ren.searchInv {R : RenMap} {Φ : (Nat → Bool) → Prop} {a b : Solver}
   have e5 : b.lastLearned = a.lastLearned := by have := congrArg Solver.lastLearned hR.strip; exact this
   refine ⟨hR.sinv h.inv hshr hKA hMK, hR.invS h.invS, fun i bb hb => ?_, by rw [e1]; exact h.clauseEmpty,
     fun hi => phiR_sat (h.incons (by rw [← e2]; exact hi)), by rw [e3]; exact h.watching,
-    himp, hmk, h.ll.congr e5 hR.refsL, hact, h.x.of_ren hR, by rw [hR.levels]; exact h.levelsEmpty, by rw [hR.shrinkable]; exact h.shrinkEmpty, by rw [hR.analyzed]; exact h.anaEmpty⟩
+    himp, hmk, h.ll.congr e5 hR.refsL, hact, h.x.of_ren hR, by rw [hR.levels]; exact h.levelsEmpty, by rw [hR.shrinkable]; exact h.shrinkEmpty, by rw [hR.analyzed]; exact h.anaEmpty,
+    hcap⟩
   unfold abit abits
   rcases hR.bitsF i with e | ⟨j, e⟩
   · rw [e]; simp

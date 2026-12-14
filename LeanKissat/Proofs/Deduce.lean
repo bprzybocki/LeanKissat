@@ -145,14 +145,14 @@ theorem analyzeLiteral_spec (s : Solver) (lit : Lit) (hsz : (IDX lit).toNat < s.
       refine ⟨AF.trans_left f2 ⟨⟨rfl, rfl, rfl, rfl, rfl, fun _ => rfl, rfl, Arena.Same.refl _, rfl, rfl, rfl, rfl,
         rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
         rfl, rfl, rfl, rfl, rfl, by simp, usedIn_set _ _ rfl (fun _ h => h)
-          (fun _ hU => hU _ (by simpa [frameUsedAt] using hu)), rfl⟩, fun _ _ => rfl⟩, by simp [hl'],
+          (fun _ hU => hU _ (by simpa [frameUsedAt] using hu)), rfl, rfl⟩, fun _ _ => rfl⟩, by simp [hl'],
         by simp [h0', ha', hl']; rw [c2], hanal, hother, fun y hy => by show y ∈ s2.levels.view; rw [v2]; exact hy,
         fun hU _ _ _ => f2.uin hU (s.levelIdx (IDX lit)).toNat (by simpa [frameUsedAt] using hu)⟩
     · refine ⟨AF.trans_left f2 ⟨⟨rfl, rfl, rfl, rfl, rfl, fun _ => rfl, rfl, Arena.Same.refl _, rfl, rfl, rfl, rfl,
         rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
         rfl, rfl, rfl, rfl, rfl, by simp, usedIn_set _ _ rfl
           (fun y hy => by rw [U32Vec.view_push]; exact List.mem_append_left _ hy)
-          (fun _ _ => by rw [U32Vec.view_push]; simp), rfl⟩, fun _ _ => rfl⟩, by simp [hl'], by simp [h0', ha', hl']; rw [c2], hanal, hother,
+          (fun _ _ => by rw [U32Vec.view_push]; simp), rfl, rfl⟩, fun _ _ => rfl⟩, by simp [hl'], by simp [h0', ha', hl']; rw [c2], hanal, hother,
         fun y hy => by show y ∈ (s2.levels.push _).view; rw [U32Vec.view_push, v2]; exact List.mem_append_left _ hy,
         fun _ _ _ _ => by show _ ∈ (s2.levels.push _).view.map _; rw [U32Vec.view_push]; simp [lvl, levelIdx]⟩
 
@@ -217,14 +217,14 @@ def frameOf (s : Solver) := (s.asg, s.arena, s.watches, s.delayed, s.vars, s.lev
   s.watching, s.probing, s.importBits, s.marks, s.lastLearned, s.flags, s.queue, s.scores, s.stable, s.exportMap, s.units,
   s.frameDecision, s.extend, s.extended, s.eliminated, s.etrail, s.frameUsed, s.levels, s.shrinkable, LKey s)
 
-theorem AF.of_frame {t s : Solver} (h : frameOf t = frameOf s) : AF t s := by
+theorem AF.of_frame {t s : Solver} (h : frameOf t = frameOf s) (hz : t.size = s.size) : AF t s := by
   simp only [frameOf, Prod.mk.injEq] at h
   obtain ⟨ha, har, hw, hd, hv, hl, hf, hp, ho, hi, hc, h0, h1, _, hwa, hpr, hib, hmk, hll, hfl, hq, hsc, hst, hex, hun, hfd,
     he1, he2, he3, he4, hfu, hlv, _, he5, he6⟩ := h
   exact ⟨⟨by rw [ha], by rw [ha], by rw [ha], by rw [ha], by rw [ha], fun _ => by rw [ha], by rw [ha],
     by rw [har]; exact Arena.Same.refl _, hw, hd, hv, hl, hf, hp, ho, hi, hc, h0, h1, hwa, hpr, hib, hmk, hll, by rw [ha],
     by rw [hfl], hq, hsc, hst, hex, by rw [hfl], hun, hfd, he1, he2, he3, he4, Prod.ext he5 he6, by rw [hfu],
-    UsedIn.congr hfu hlv, by rw [ha]⟩, fun _ _ => by rw [har]⟩
+    UsedIn.congr hfu hlv, by rw [ha], hz⟩, fun _ _ => by rw [har]⟩
 
 theorem recomputeGlue_frame (s : Solver) (ref : Ref) (limit : UInt32) :
     frameOf (s.recomputeGlue ref limit).2 = frameOf s := by
@@ -233,6 +233,14 @@ theorem recomputeGlue_frame (s : Solver) (ref : Ref) (limit : UInt32) :
   mvcgen invariants
   · ⇓⟨_, st⟩ => ⌜frameOf st.1 = frameOf s⌝
   · ⇓⟨_, st⟩ => ⌜frameOf st = frameOf s⌝
+
+theorem recomputeGlue_size (s : Solver) (ref : Ref) (limit : UInt32) :
+    (s.recomputeGlue ref limit).2.size = s.size := by
+  generalize h : s.recomputeGlue ref limit = r
+  apply Id.of_wp_run_eq h
+  mvcgen invariants
+  · ⇓⟨_, st⟩ => ⌜st.1.size = s.size⌝
+  · ⇓⟨_, st⟩ => ⌜st.size = s.size⌝
 
 section RG
 variable (s : Solver) (ref : Ref) (limit : UInt32)
@@ -380,6 +388,12 @@ theorem markClauseAsUsed_vars (s : Solver) (ref : Ref) : (s.markClauseAsUsed ref
   · rfl
   · dsimp only
     split <;> (try split) <;> (try split) <;> simp [recomputeGlue_vars]
+theorem markClauseAsUsed_size (s : Solver) (ref : Ref) : (s.markClauseAsUsed ref).size = s.size := by
+  unfold markClauseAsUsed recomputeAndPromote promoteClause
+  split
+  · rfl
+  · dsimp only
+    split <;> (try split) <;> (try split) <;> simp [recomputeGlue_size]
 theorem markClauseAsUsed_level (s : Solver) (ref : Ref) : (s.markClauseAsUsed ref).level = s.level := by
   unfold markClauseAsUsed recomputeAndPromote promoteClause
   split
@@ -547,7 +561,7 @@ theorem markClauseAsUsed_af (s : Solver) (ref : Ref) (hl : s.arena.Layout)
     markClauseAsUsed_frameDecision s ref, (markClauseAsUsed_ext4 s ref).1, (markClauseAsUsed_ext4 s ref).2.1,
     (markClauseAsUsed_ext4 s ref).2.2.1, (markClauseAsUsed_ext4 s ref).2.2.2, markClauseAsUsed_lkey s ref,
     by rw [markClauseAsUsed_frameUsed], UsedIn.congr (markClauseAsUsed_frameUsed s ref) (markClauseAsUsed_levels s ref),
-    by rw [e1]⟩, fun x _ => hrs x⟩
+    by rw [e1], markClauseAsUsed_size s ref⟩, fun x _ => hrs x⟩
 
 end Solver
 end LeanKissat

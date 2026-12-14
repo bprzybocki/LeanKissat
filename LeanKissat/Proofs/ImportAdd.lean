@@ -171,7 +171,7 @@ theorem LitPhase.good {Φ : (Nat → Bool) → Prop} {base s : Solver} {P : List
 theorem LitPhase.sz {base s : Solver} {P : List (Literal Nat)} (h : LitPhase base s P) : SzMono s base := by
   have e := h.cfr
   exact SzMono.of_eq (by rw [e]) (by rw [e]) (by rw [e]) (by rw [e]) (by rw [e]) (by rw [e]) h.msize (by rw [e])
-    (by rw [e]) (by rw [e]) (by rw [e])
+    (by rw [e]) (by rw [e]) (by rw [e]) (by rw [e])
 
 /-- The clause buffer at the end of a clause that is neither satisfied nor trivial is implied by `F`
   through a map `ι` agreeing with the import map. -/
@@ -668,7 +668,7 @@ theorem addClauseBody_spec {Φ : (Nat → Bool) → Prop} {N : Nat} {base s : So
     rw [hB1] at hz
     rw [hsE]
     exact ⟨hz.size, hz.values, hz.aLevel, hz.aReason, hz.aBits, hz.watches, Nat.le_refl _, hz.flags, hz.qprev,
-      hz.qnext, hz.hpos⟩
+      hz.qnext, hz.hpos, hz.hsize⟩
   refine ⟨by rw [o1, hsE], by rw [o2, hsE], by rw [o3, hsE]; exact k3.importLit, by rw [o4, hsE]; exact k3.importBits, ?_⟩
   rcases o5 with o | o | ⟨g, gz⟩
   · exact Or.inl o
@@ -724,7 +724,8 @@ theorem addClauseEnd_spec {Φ : (Nat → Bool) → Prop} {N : Nat} {base s : Sol
         fun i hi hne => absurd (hllt i hi) hne,
         ActInv.of_key (s := u) (by rw [← ht]; exact actKey_eq rfl rfl rfl rfl rfl rfl rfl rfl (fun _ => Iff.rfl) rfl rfl) g.act,
         (g.x hb.search.x).congr (s := u) (by rw [← ht]) (by rw [← ht]) (by rw [← ht]),
-        by rw [← ht]; exact g.levelsEmpty, by rw [← ht]; exact g.shrinkEmpty, by rw [← ht]; exact g.anaEmpty⟩,
+        by rw [← ht]; exact g.levelsEmpty, by rw [← ht]; exact g.shrinkEmpty, by rw [← ht]; exact g.anaEmpty,
+        (h.cap hb).mono (hszT.trans gz) ((Flg.vars hflg).trans h.eqs.2.1.symm)⟩,
       by rw [hS.level]; exact g.level, by rw [hS.propagate, g.prop]; simp [trailL, hS.asg],
       fun j => by rw [← ht]; exact e3 j, by rw [← ht], by rw [← ht], by rw [← ht],
       by rw [tI]; exact Flg.inconsistent g.flg ▸ hb.incons, ?_, hllt, by rw [← ht]; exact g.fr.trans hb.fr⟩, g.mono.trans hmono,

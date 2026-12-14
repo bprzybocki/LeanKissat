@@ -65,7 +65,7 @@ theorem DI.binChange {S : Solver → Prop} {P : Nat} {conn : Bool} {t : Solver} 
       exact hC a b
   have hshd : SearchInv Φ (dsh { t with watches := W }) := by
     rw [hd]
-    apply SearchInv.of_watches _ h.shd hWS
+    apply SearchInv.of_watches _ h.shd hWS (by show (W.map binOnly).size = (t.watches.map binOnly).size; simp [hsz])
     rintro c (⟨r, hr, -⟩ | ⟨a, b, hab, rfl⟩)
     · exact absurd hr (sh_noLive (s := t) h.lay r)
     · refine Or.inr ⟨a, b, ?_, rfl⟩

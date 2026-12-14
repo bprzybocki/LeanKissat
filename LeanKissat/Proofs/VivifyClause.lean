@@ -383,7 +383,9 @@ theorem oin_base {Φ : (Nat → Bool) → Prop} {s0 S t2 A r : Solver} {cand : R
       X.propagate = Y.propagate ∧ X.frameTrail = Y.frameTrail ∧ X.frameDecision = Y.frameDecision := by
     rw [← hY]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   have hSM : SFrM X Y := by
-    rw [← hY]; exact ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, fun _ h => h, rfl, rfl⟩
+    rw [← hY]
+    exact ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, fun _ h => h, rfl, rfl,
+      (vivifyUnmarkSorted_sz r sorted).trans (by sz_rfl)⟩
   have hVX := hVY.of_same hSM
   have eT : X.IsTrue = A.IsTrue := by funext l; unfold IsTrue; rw [eXY.1, hAF.values]
   have eF : X.IsFalse = A.IsFalse := by funext l; unfold IsFalse; rw [eXY.1, hAF.values]
@@ -866,7 +868,8 @@ theorem vivifyClause_spec {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (hC : V
   generalize ht3 : t2.vivifyMarkSorted sorted = t3
   have e3 : t3.asg = t2.asg ∧ t3.arena = t2.arena ∧ t3.level = t2.level ∧ t3.notPorted = t2.notPorted := by
     rw [← ht3]; exact ⟨rfl, rfl, rfl, rfl⟩
-  have hV3 : VB Φ s0 t3 := by rw [← ht3]; exact hC2.vb.of_marks _
+  have hV3 : VB Φ s0 t3 := by
+    rw [← ht3]; exact hC2.vb.of_marks _ (Nat.le_of_eq (vivifyMarkSorted_marks_size t2 sorted).symm)
   have hc3 := hV3.inv.core
   have hlive3 : t3.LiveRef cand := by unfold LiveRef refsL; rw [e3.2.1]; exact P.live
   have hcl3 : t3.clauseL cand = t.clauseL cand := by unfold clauseL; rw [e3.2.1]; exact hcl2

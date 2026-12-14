@@ -263,7 +263,8 @@ theorem newVar_base {Φ : (Nat → Bool) → Prop} (hs : ImpStruct N base) (he1 
       (unitsOK_newVar e ST hs.imp hb.search.act.units hni (by omega) (by omega) hsm
         (hb.search.act.core.hi _ (Nat.le_refl _)).1 (hb.search.act.core.hi _ (Nat.le_refl _)).2 hs.noElim)
       (newVar_extAct hs hb.search.imp.2.2.1 hb.search.act.ext e ST _ hni),
-    hb.search.x.congr (s := base) rfl rfl rfl, hb.search.levelsEmpty, hb.search.shrinkEmpty, hb.search.anaEmpty⟩,
+    hb.search.x.congr (s := base) rfl rfl rfl, hb.search.levelsEmpty, hb.search.shrinkEmpty, hb.search.anaEmpty,
+    hb.search.cap.newVar _ _ _ _ (by have := hs.cap.size; omega) (by omega)⟩,
     hb.level, hb.prop, hb.marks, hb.cs, hb.ct, hb.csh, hb.incons, hb.flags, hb.llInv, hb.fr⟩
 
 theorem newVar_struct (hs : ImpStruct N base) (he1 : 1 ≤ e) (he2 : e ≤ N) (hni : ¬ base.Imported e) :
@@ -328,6 +329,13 @@ theorem LitPhase.eqs {base s : Solver} {P : List (Literal Nat)} (h : LitPhase ba
     s.options = base.options ∧ s.level = base.level := by
   have e := h.cfr
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩ <;> (rw [e])
+
+/-- The literal phase keeps the array capacities of the base. -/
+theorem LitPhase.cap {Φ : (Nat → Bool) → Prop} {base s : Solver} {P : List (Literal Nat)} (hb : ImpBase Φ base)
+    (h : LitPhase base s P) : CapS s :=
+  hb.search.cap.mono (SzMono.of_eq (by rw [h.cfr]) (by rw [h.cfr]) (by rw [h.cfr]) (by rw [h.cfr]) (by rw [h.cfr])
+    (by rw [h.cfr]) h.msize (by rw [h.cfr]) (by rw [h.cfr]) (by rw [h.cfr]) (by rw [h.cfr]) (by rw [h.cfr]))
+    h.eqs.2.1
 
 /-- Moving the base along an import. -/
 theorem LitPhase.rebase {base base1 s s1 : Solver} {P : List (Literal Nat)} (h : LitPhase base s P)

@@ -22,7 +22,7 @@ theorem SearchInv.of_arena {Y : Solver} (hY : SearchInv Φ Y) (hl0 : Y.level = 0
     SearchInv Φ { Y with arena := A } := by
   have hW := hY.inv.ws
   refine searchInv_bin' hY hl0 rfl hlay hnl ?_ (fun l => hW.words l) (fun l b r hm => absurd hm (hnoL l b r))
-    (fun a b hab => hW.bin a b hab) hW.watchesSize (fun a b => hW.binCnt a b)
+    (fun a b hab => hW.bin a b hab) (Nat.le_refl _) (fun a b => hW.binCnt a b)
     (fun a b hab => hY.inv.db [a, b] (Or.inr ⟨a, b, hab, rfl⟩))
     (fun a b hab => ?_) (fun a b hab => hY.invS [a, b] (Or.inr ⟨a, b, hab, rfl⟩)) (fun l hl => hW.high l hl)
     (hY.x.fr.bnd.imp id (hrefs _)) (fun a b hab => hY.x.btaut a b hab)
@@ -37,7 +37,7 @@ theorem SearchInv.setLi {s : Solver} (hs : SearchInv Φ s) (b : Ref) (hx : XInv 
   have hsame : Same { s with lastIrredundant := b } s := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   exact ⟨hsame.sinv hs.inv, fun c hc => hs.invS c hc, fun i b hb => hs.clean i b hb, hs.clauseEmpty,
     hs.incons, hs.watching, hs.imp.congr rfl rfl rfl rfl, hs.marks, hs.ll,
-    hs.act.of_dec rfl rfl rfl (fun _ => Iff.rfl) (DecStep.of_eq rfl rfl rfl) rfl rfl, hx, hs.levelsEmpty, hs.shrinkEmpty, hs.anaEmpty⟩
+    hs.act.of_dec rfl rfl rfl (fun _ => Iff.rfl) (DecStep.of_eq rfl rfl rfl) rfl rfl, hx, hs.levelsEmpty, hs.shrinkEmpty, hs.anaEmpty, hs.cap⟩
 
 theorem dsh_noLarge (t : Solver) (l b : Lit) (r : Ref) : WEntry.large b r ∉ (dsh t).entries l := by
   rw [dsh_entries]; intro hm
@@ -463,11 +463,10 @@ theorem DI.watchBin {S : Solver → Prop} {P : Nat} {conn : Bool} {t : Solver} (
         exact ⟨(hdT y x).mpr (Or.inl k1), hVT _ k2, hVT _ k3, k4⟩
       · exact ⟨(hdT _ _).mpr (Or.inr (Or.inr ⟨rfl, rfl⟩)), hVT _ hva, hVT _ hvb, hab⟩
       · exact ⟨(hdT _ _).mpr (Or.inr (Or.inl ⟨rfl, rfl⟩)), hVT _ hvb, hVT _ hva, Ne.symm hab⟩
-    · show 2 * T.vars.toNat ≤ (T.watches.map binOnly).size
-      rw [Array.size_map, eTv]
+    · show (t.watches.map binOnly).size ≤ (T.watches.map binOnly).size
       have : T.watches.size = t.watches.size := by
         rw [← hT]; unfold watchBinary watchOther; rw [modifyWatches_size, modifyWatches_size]
-      rw [this]; exact hWs
+      exact Nat.le_of_eq (by rw [Array.size_map, Array.size_map, this])
     · intro x y
       rw [dsh_entries, dsh_entries, count_bin_map, count_bin_map]
       exact hsym x y

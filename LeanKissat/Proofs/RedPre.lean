@@ -44,7 +44,7 @@ theorem RF.af {t s : Solver} (h : RF t s) : AF0 t s := by
     e (fun x => x.etrail) (fun _ => rfl), e (fun x => LKey x) (fun _ => rfl),
     e (fun x => x.frameUsed.size) (fun _ => rfl),
     UsedIn.congr (e (fun x => x.frameUsed) (fun _ => rfl)) (e (fun x => x.levels) (fun _ => rfl)),
-    e (fun x => x.asg.aTrail) (fun _ => rfl)⟩
+    e (fun x => x.asg.aTrail) (fun _ => rfl), e (fun x => x.size) (fun _ => rfl)⟩
 
 theorem RF.fields {t s : Solver} (h : RF t s) : t.asg = s.asg ∧ t.clause = s.clause ∧ t.notPorted = s.notPorted ∧
     t.overflowed = s.overflowed ∧ t.outOfResources = s.outOfResources ∧ t.watches = s.watches ∧
@@ -55,6 +55,11 @@ theorem RF.fields {t s : Solver} (h : RF t s) : t.asg = s.asg ∧ t.clause = s.c
     e (fun x => x.notPorted) (fun _ => rfl), e (fun x => x.overflowed) (fun _ => rfl),
     e (fun x => x.outOfResources) (fun _ => rfl), e (fun x => x.watches) (fun _ => rfl),
     e (fun x => x.level) (fun _ => rfl), e (fun x => x.propagate) (fun _ => rfl), e (fun x => x.vars) (fun _ => rfl)⟩
+
+theorem RF.cap {t s : Solver} (h : RF t s) (hc : CapS s) : CapS t := by
+  have : CapS (stripRF s) := hc
+  rw [← h.strip] at this
+  exact this
 
 theorem RF.searchInvW {Φ : (Nat → Bool) → Prop} {t s : Solver} (h : RF t s) (hs : SearchInvW Φ s) :
     SearchInvW Φ t := by
@@ -70,7 +75,7 @@ theorem RF.searchInvW {Φ : (Nat → Bool) → Prop} {t s : Solver} (h : RF t s)
     by have e : (stripRF t).shrinkable = (stripRF s).shrinkable := congrArg Solver.shrinkable h.strip
        exact (show t.shrinkable = s.shrinkable from e) ▸ hs.shrinkEmpty,
     by have e : (stripRF t).analyzed = (stripRF s).analyzed := congrArg Solver.analyzed h.strip
-       exact (show t.analyzed = s.analyzed from e) ▸ hs.anaEmpty⟩
+       exact (show t.analyzed = s.analyzed from e) ▸ hs.anaEmpty, h.cap hs.cap⟩
   · unfold InvS; rw [hA.invSAt, f8]; exact hs.invS c ((hA.inDB c).mp hc)
   · unfold abit abits; rw [f1]; exact hs.clean i b hb
 
@@ -86,7 +91,8 @@ theorem SFr.searchInvW {Φ : (Nat → Bool) → Prop} {s t : Solver} (h : SFr t 
     fun e => hs.incons (by rw [← (Flg.inconsistent h.flg)]; exact e), by rw [(Flg.watching h.flg)]; exact hs.watching,
     hs.imp.flg h.flg, hs.marks.congr h.marks h.same.vars,
     hs.ll.congr h.ll (by unfold refsL; rw [h.same.arena]), hs.act.of_dec h.act h.same.asg h.same.vars h.same.inDB h.dec h.fx h.ukey,
-    hs.x.congr h.same.arena h.same.watches h.li, by rw [h.same.levels]; exact hs.levelsEmpty, by rw [h.same.shrinkable]; exact hs.shrinkEmpty, by rw [h.same.analyzed]; exact hs.anaEmpty⟩
+    hs.x.congr h.same.arena h.same.watches h.li, by rw [h.same.levels]; exact hs.levelsEmpty, by rw [h.same.shrinkable]; exact hs.shrinkEmpty, by rw [h.same.analyzed]; exact hs.anaEmpty,
+    hs.cap.mono h.sz h.same.vars⟩
   · unfold InvS; rw [h.same.invSAt, h.same.propagate]; exact hs.invS c ((h.same.inDB c).mp hc)
   · unfold abit abits; rw [h.bits]; exact hs.clean i b hb
 

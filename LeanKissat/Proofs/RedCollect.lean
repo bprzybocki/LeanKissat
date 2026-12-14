@@ -284,6 +284,7 @@ structure CollOut (u : Solver) (start : Ref) (P Q N : List Ref) (f : Solver) : P
   analyzed : f.analyzed = u.analyzed
   /-- the moved clauses are not marked (`update_large_reason`) -/
   rbN : ∀ n ∈ N, f.arena.reason n = false
+  size : f.size = u.size
 
 theorem _root_.LeanKissat.Arena.LayoutTo.congr_hdr {a b : Arena} : ∀ {r : Ref} {e : Nat} {refs : List Ref}, LayoutTo a r e refs →
     (∀ x ∈ refs, a.word0 x = b.word0 x ∧ a.size x = b.size x ∧ a.shrunken x = false) → LayoutTo b r e refs := by
@@ -562,7 +563,10 @@ theorem collOut_of {Φ : (Nat → Bool) → Prop} {u : Solver} {start : Ref} {P 
     ⟨hSF.queue, hSF.scores, hSF.stable⟩, hSF.units,
     fun n hn => by unfold Arena.shrunken; rw [flag_eq_of_word0 (hR.done n hn).1]; exact hO.shr n hn, hbcnt,
     fun n hn hnr => ?_, fun hv x hx hxr hxs => ?_, fun n hn hnr => ?_, ?_, hdecF, hSF.frameUsed, hSF.levels, hSF.shrinkable, hSF.analyzed,
-    fun n hn => by unfold Arena.reason; rw [flag_eq_of_word0 (hR.done n (by simp [hn])).1]; exact hO.rb n hn⟩
+    fun n hn => by unfold Arena.reason; rw [flag_eq_of_word0 (hR.done n (by simp [hn])).1]; exact hO.rb n hn,
+    (show f.size = t.size by have := congrArg Solver.size hR.frame; exact this).trans
+      ((show t.size = w.size by have := congrArg Solver.size hO.frame; exact this).trans
+        (show w.size = u.size by have := congrArg Solver.size f1; exact this))⟩
   rotate_right 4
   · rw [hfli]; rw [hfred n hn] at hnr; exact hK.liv n hn hnr
   · rw [hfli] at hv ⊢

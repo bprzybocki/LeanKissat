@@ -24,7 +24,7 @@ theorem SearchInv.setClause {s : Solver} (hs : SearchInv Φ s) (c : U32Vec) (hc 
   refine ⟨hsame.sinv hs.inv, fun d hd => ?_, fun i b hb => hs.clean i b hb, hc,
     fun e => hs.incons e, hs.watching, hs.imp.flg hflg, hs.marks.congr rfl rfl,
     hs.ll.congr rfl rfl, hs.act.of_dec rfl rfl rfl hsame.inDB (fun _ h => h) rfl rfl,
-    XInv.congr (s := s) rfl rfl rfl hs.x, hs.levelsEmpty, hs.shrinkEmpty, hs.anaEmpty⟩
+    XInv.congr (s := s) rfl rfl rfl hs.x, hs.levelsEmpty, hs.shrinkEmpty, hs.anaEmpty, hs.cap⟩
   unfold InvS; rw [hsame.invSAt, hsame.propagate]; exact hs.invS d ((hsame.inDB d).mp hd)
 
 theorem DI.setClause {S : Solver → Prop} {P : Nat} {conn : Bool} {t : Solver} (h : DI Φ S P conn t)

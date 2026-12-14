@@ -681,12 +681,13 @@ theorem scLoop_spec {u0 : Solver} {repr : Array UInt32} {n : Nat} (hB : BSt Φ u
         exact ih _ _ _ _ (sc_case_same hC hst' hss')
 
 theorem SearchInv.withMarks {s : Solver} (hs : SearchInv Φ s) (m : ByteArray) (h0 : ∀ j, m.get! j = 0)
-    (hsz : 2 * s.vars.toNat ≤ m.size) : SearchInv Φ { s with marks := m } := by
+    (hsz : m.size = s.marks.size) : SearchInv Φ { s with marks := m } := by
   have hsame : Same { s with marks := m } s := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   refine ⟨hsame.sinv hs.inv, fun c hc => hs.invS c hc, fun i b hb => hs.clean i b hb, hs.clauseEmpty,
-    hs.incons, hs.watching, hs.imp.congr rfl rfl rfl rfl, ⟨h0, hsz⟩, hs.ll,
+    hs.incons, hs.watching, hs.imp.congr rfl rfl rfl rfl, ⟨h0, by rw [hsz]; exact hs.marks.2⟩, hs.ll,
     hs.act.of_dec rfl rfl rfl (fun _ => Iff.rfl) (DecStep.of_eq rfl rfl rfl) rfl rfl,
-    hs.x.congr (s := s) rfl rfl rfl, hs.levelsEmpty, hs.shrinkEmpty, hs.anaEmpty⟩
+    hs.x.congr (s := s) rfl rfl rfl, hs.levelsEmpty, hs.shrinkEmpty, hs.anaEmpty,
+    hs.cap.mono (SzMono.of_eq rfl rfl rfl rfl rfl rfl hsz rfl rfl rfl rfl) rfl⟩
 
 /-- The search invariants of a state without live large clauses carry over to the same state with
   another such arena. -/
@@ -703,7 +704,7 @@ theorem searchInv_sh_congr {Y T : Solver} (hY : SearchInv Φ Y) (hl0 : Y.level =
     exact hT
   refine searchInv_bin hY hl0 hS hlay hnl hrefs (fun l => by unfold watchesOf; rw [hw]; exact hws.words l)
     (fun l b r hm => by rw [hE] at hm; rw [hrefs]; exact (hws.refOK l b r hm).1)
-    (fun a b hab => ?_) (by rw [hw, hv]; exact hws.watchesSize) (fun a b => by rw [hE, hE]; exact hws.binCnt a b)
+    (fun a b hab => ?_) (Nat.le_of_eq (by rw [hw])) (fun a b => by rw [hE, hE]; exact hws.binCnt a b)
     (fun a b hab => hY.inv.db [a, b] (Or.inr ⟨a, b, (hB a b).mp hab, rfl⟩)) (fun a b hab => ?_) (fun a b hab => ?_)
     (fun l hl => by rw [hE]; rw [hv] at hl; exact hws.high l hl)
     (fun a b hab => hY.x.btaut a b ((hB a b).mp hab))
@@ -774,7 +775,7 @@ theorem sci_bst {u0 t : Solver} {repr : Array UInt32} {n : Nat} {units : Array L
   have hY1 : SearchInv Φ { sh u0 with flags := t.flags, stats := t.stats } :=
     (sfr_of_stripX (t := { sh u0 with flags := t.flags, stats := t.stats }) (s := sh u0) rfl rfl rfl hI.actF hI.fxS).searchInv hY0
   have hY : SearchInv Φ { sh u0 with flags := t.flags, stats := t.stats, marks := t.marks } :=
-    SearchInv.withMarks hY1 t.marks hI.marks0 (by rw [hI.marksSz]; exact hY0.marks.2)
+    SearchInv.withMarks hY1 t.marks hI.marks0 (by rw [hI.marksSz]; rfl)
   have hS : sh t = { ({ sh u0 with flags := t.flags, stats := t.stats, marks := t.marks } : Solver) with
       watches := (sh t).watches, arena := (sh t).arena } := by
     conv => lhs; rw [e]
@@ -784,7 +785,7 @@ theorem sci_bst {u0 t : Solver} {repr : Array UInt32} {n : Nat} {units : Array L
   have hshY : SearchInv Φ (sh t) := by
     refine searchInv_bin hY hB.level hS (gAll_spec t.arena hI.lay).2.1 (sh_noLive hI.lay)
       (by rw [sh_refsL hI.lay, hrefs]; exact (sh_refsL hB.lay).symm) hI.words (fun l b r hm => ?_) (fun a b hab => ?_)
-      (by show 2 * t.vars.toNat ≤ t.watches.size; rw [hv, hI.wsz]; exact hY0.inv.ws.watchesSize) hI.cnt
+      (Nat.le_of_eq hI.wsz.symm) hI.cnt
       (fun a b hab => (hI.bin a b hab).1.2.2.2.1) (fun a b hab => ?_) (fun a b hab => ?_)
       (fun l hl => by
         have hl' : ¬ l.toNat < n := by simp only [sh] at hl; rw [hn, ← hv]; omega

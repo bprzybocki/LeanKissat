@@ -200,7 +200,8 @@ theorem cand_prefix {s0 t : Solver} (hC : VC Φ s0 t) (hnp : t.notPorted = false
   generalize ht3 : t2.vivifyMarkSorted sorted = t3
   have e3 : t3.asg = t2.asg ∧ t3.arena = t2.arena ∧ t3.level = t2.level ∧ t3.notPorted = t2.notPorted := by
     rw [← ht3]; exact ⟨rfl, rfl, rfl, rfl⟩
-  have hV3 : VB Φ s0 t3 := by rw [← ht3]; exact hC2.vb.of_marks _
+  have hV3 : VB Φ s0 t3 := by
+    rw [← ht3]; exact hC2.vb.of_marks _ (Nat.le_of_eq (vivifyMarkSorted_marks_size t2 sorted).symm)
   have hc3 := hV3.inv.core
   have hlive3 : t3.LiveRef cand := by unfold LiveRef refsL; rw [e3.2.1]; exact P.live
   have hcl3 : t3.clauseL cand = t.clauseL cand := by unfold clauseL; rw [e3.2.1]; exact hcl2

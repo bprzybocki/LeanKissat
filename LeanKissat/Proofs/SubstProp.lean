@@ -335,23 +335,26 @@ theorem ppNF_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (h : SearchInv Φ 
     Same.sinv (t := { s with ticks := 0 }) (s := s) ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ h.inv
   have L := searchPropagateLoop_spec (Φ := Φ) s.vars.toNat { s with ticks := 0 } s.propagate hs1 rfl
     (Nat.le_refl _) h.inv.levelOK.propLe h.invS
+  have Lz := searchPropagateLoop_sz (Φ := Φ) s.vars.toNat { s with ticks := 0 } s.propagate hs1 rfl
+    (Nat.le_refl _) h.inv.levelOK.propLe h.invS
   have hpe := pp_eq s none false
   rw [propagateTrailLoopG_none] at hpe
   have hsome := fun c (hc : (searchPropagateLoopG s.vars.toNat { s with ticks := 0 } s.propagate).2.1 = some c) =>
     pp_some_flush s none c (by rw [propagateTrailLoopG_none]; exact hc)
-  generalize hR : searchPropagateLoopG s.vars.toNat { s with ticks := 0 } s.propagate = R at L hpe hsome
+  generalize hR : searchPropagateLoopG s.vars.toNat { s with ticks := 0 } s.propagate = R at L Lz hpe hsome
   obtain ⟨s2, conflict, i⟩ := R
   obtain ⟨h1, hfr, hbits, -, hdb, ⟨ext, hext⟩, hge, hnone, hact, -⟩ := L
-  simp only at h1 hfr hbits hdb hext hge hnone hact hsome
+  simp only at h1 hfr hbits hdb hext hge hnone hact hsome Lz
   cases conflict with
   | none =>
     obtain ⟨hi, hinvi⟩ := hnone rfl
     have hX : ∃ X, s.probingPropagateG none false = (X, none) ∧ Same X { s2 with propagate := i } ∧
         Frame X { s2 with propagate := i } ∧ X.flags = s2.flags ∧ X.queue = s2.queue ∧ X.scores = s2.scores ∧
-        X.stable = s2.stable ∧ X.units = s2.units ∧ X.asg = s2.asg := by
+        X.stable = s2.stable ∧ X.units = s2.units ∧ X.asg = s2.asg ∧ SzMono X s2 := by
       rw [hpe]; unfold ppTail; dsimp only; rw [uct_none_false]
-      exact ⟨_, rfl, ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, by constructor <;> rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-    obtain ⟨X, hXe, hXS, hXF, hXf, hXq, hXh, hXst, hXu, hXa⟩ := hX
+      exact ⟨_, rfl, ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, by constructor <;> rfl, rfl, rfl, rfl, rfl, rfl, rfl,
+        SzMono.of_eq rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl⟩
+    obtain ⟨X, hXe, hXS, hXF, hXf, hXq, hXh, hXst, hXu, hXa, hXz⟩ := hX
     rw [hXe]
     refine ⟨fun _ => ?_, fun h' => absurd rfl h'⟩
     have hi' : i = s2.trailL.length := hi
@@ -384,7 +387,9 @@ theorem ppNF_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (h : SearchInv Φ 
       h.marks.congr (by rw [hXF.marks, hfr.marks]) (by rw [hXF.vars, hfr.vars]),
       h.ll.congr (by rw [hXF.lastLearned, hfr.lastLearned])
         (by unfold refsL; rw [hXS.arena]; exact hdb.refs), hactX, hxX,
-      by rw [hXF.levels, hfr.levels]; exact h.levelsEmpty, by rw [hXF.shrinkable, hfr.shrinkable]; exact h.shrinkEmpty, by rw [hXF.analyzed, hfr.analyzed]; exact h.anaEmpty⟩, by rw [hXp, hXtr, hi'], ?_,
+      by rw [hXF.levels, hfr.levels]; exact h.levelsEmpty, by rw [hXF.shrinkable, hfr.shrinkable]; exact h.shrinkEmpty, by rw [hXF.analyzed, hfr.analyzed]; exact h.anaEmpty,
+      h.cap.mono (hXz.trans (Lz.trans (SzMono.of_eq (t := { s with ticks := 0 }) rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl)))
+        (by rw [hXF.vars, hfr.vars])⟩, by rw [hXp, hXtr, hi'], ?_,
       by rw [hXF.level, hfr.level]; exact hl, by rw [hXF.vars, hfr.vars], by rw [hXF.notPorted, hfr.notPorted],
       by rw [hXF.inconsistent, hfr.inconsistent], ?_, fun a b => ?_, by rw [hXF.exportMap, hfr.exportMap]⟩
     · unfold InvS; rw [hXp, invSAt_congr hXa (by rw [hXF.frameTrail])]

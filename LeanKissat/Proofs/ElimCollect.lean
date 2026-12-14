@@ -465,7 +465,7 @@ theorem SearchInv.setFRL {s : Solver} (hs : SearchInv Φ s) (a b : Ref) (L : Arr
     ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   exact ⟨hsame.sinv hs.inv, fun c hc => hs.invS c hc, fun i b hb => hs.clean i b hb, hs.clauseEmpty,
     hs.incons, hs.watching, hs.imp.congr rfl rfl rfl rfl, hs.marks, hL,
-    hs.act.of_dec rfl rfl rfl (fun _ => Iff.rfl) (DecStep.of_eq rfl rfl rfl) rfl rfl, hx, hs.levelsEmpty, hs.shrinkEmpty, hs.anaEmpty⟩
+    hs.act.of_dec rfl rfl rfl (fun _ => Iff.rfl) (DecStep.of_eq rfl rfl rfl) rfl rfl, hx, hs.levelsEmpty, hs.shrinkEmpty, hs.anaEmpty, hs.cap⟩
 
 /-- `SearchInv.of_arena` with the last learned clauses given directly. -/
 theorem SearchInv.of_arena' {Y : Solver} (hY : SearchInv Φ Y) (hl0 : Y.level = 0)
@@ -476,7 +476,7 @@ theorem SearchInv.of_arena' {Y : Solver} (hY : SearchInv Φ Y) (hl0 : Y.level = 
     SearchInv Φ { Y with arena := A } := by
   have hW := hY.inv.ws
   refine searchInv_bin' hY hl0 rfl hlay hnl hll (fun l => hW.words l) (fun l b r hm => absurd hm (hnoL l b r))
-    (fun a b hab => hW.bin a b hab) hW.watchesSize (fun a b => hW.binCnt a b)
+    (fun a b hab => hW.bin a b hab) (Nat.le_refl _) (fun a b => hW.binCnt a b)
     (fun a b hab => hY.inv.db [a, b] (Or.inr ⟨a, b, hab, rfl⟩))
     (fun a b hab => ?_) (fun a b hab => hY.invS [a, b] (Or.inr ⟨a, b, hab, rfl⟩)) (fun l hl => hW.high l hl)
     hfr (fun a b hab => hY.x.btaut a b hab)

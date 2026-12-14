@@ -72,7 +72,7 @@ theorem stage_limits {Φ : (Nat → Bool) → Prop} {base s : Solver} {P : List 
   obtain ⟨M, C, a, b, c, rfl⟩ : ∃ M C a b c, s = cfrU base M C a b c := ⟨_, _, _, _, _, hP.cfr⟩
   have hA : AFr ({ base with limited := L1, limits := L2 } : Solver) base := by afr_rfl
   have hact : ActInv ({ base with limited := L1, limits := L2 } : Solver) := ActInv.of_key (s := base) rfl hb.search.act
-  refine ⟨hb.of_afr hA rfl hact, hs.of_flg rfl (by sz_rfl) rfl, ?_⟩
+  refine ⟨hb.of_afr hA rfl hact (by sz_rfl), hs.of_flg rfl (by sz_rfl) rfl, ?_⟩
   exact hP.rebase (MapExt.of_eq rfl rfl) rfl rfl rfl rfl
 
 /-! ### The initial states -/
@@ -169,12 +169,13 @@ theorem init_reserve_stage (o : Options) (n : Nat) (hn : n < 2 ^ 30) :
   have key : ∀ k, Reserved ((Solver.init o.clamp).reserveP n) o.clamp k → CapOK n ((Solver.init o.clamp).reserveP n) →
       k ≤ n → Stage NoModel ((Solver.init o.clamp).reserveP n) ((Solver.init o.clamp).reserveP n) [] := by
     intro k hr hcap hkn
-    have hb : ImpBase NoModel ((Solver.init o.clamp).reserveP n) := reserved_impBase hr hu0 ⟨o, rfl⟩
+    have hb : ImpBase NoModel ((Solver.init o.clamp).reserveP n) :=
+      reserved_impBase hr hu0 ⟨o, rfl⟩ (hcap.capS hsz (by rw [hr.vars]; exact hkn) hk)
     exact ⟨hb, reserved_gstr hr hcap hsz hk hkn, LitPhase.init hb⟩
   by_cases ht : o.clamp.tumble = 0
-  · obtain ⟨hr, hcap⟩ := init_reserve_spec o.clamp n hn ht
+  · obtain ⟨hr, hcap, -, -⟩ := init_reserve_spec o.clamp n hn ht
     exact key n hr hcap (Nat.le_refl _)
-  · obtain ⟨hr, hcap⟩ := init_reserve_lazy o.clamp n hn ht
+  · obtain ⟨hr, hcap, -, -⟩ := init_reserve_lazy o.clamp n hn ht
     exact key 0 hr hcap (Nat.zero_le _)
 
 /-! ### The invariant along the API calls -/
@@ -235,7 +236,8 @@ theorem Stage.searchInv {base s : Solver} {P : List (Literal Nat)} (hst : Stage 
   have hv : s.clause.view = [] := by apply List.eq_nil_of_length_eq_zero; simp [hc]
   refine ⟨hS.sinv hb.search.inv, fun d hd => ?_, fun i b hb' => ?_, hc, fun _ h => h.elim (fun _ hβ => hβ),
     ?_, hb.search.imp.flg hP.flg, ⟨fun j => ?_, ?_⟩, ?_, hP.act hb.search.act, hP.xinv hb.search.x,
-    by rw [hS.levels]; exact hb.search.levelsEmpty, by rw [hS.shrinkable]; exact hb.search.shrinkEmpty, by rw [hS.analyzed]; exact hb.search.anaEmpty⟩
+    by rw [hS.levels]; exact hb.search.levelsEmpty, by rw [hS.shrinkable]; exact hb.search.shrinkEmpty, by rw [hS.analyzed]; exact hb.search.anaEmpty,
+    hP.cap hb⟩
   · unfold InvS; rw [hS.invSAt, hS.propagate]; exact hb.search.invS d ((hS.inDB d).mp hd)
   · unfold abit abits; rw [hS.asg]; exact hb.search.clean i b hb'
   · rw [Flg.watching hP.flg]; exact hb.search.watching

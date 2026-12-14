@@ -322,7 +322,7 @@ theorem di_entry {E : Solver} (hS : SearchInv Φ E) (hl : E.level = 0) (hp : E.p
   have hY0 : SearchInv Φ ({ E with flags := u.flags, stats := u.stats } : Solver) :=
     (sfr_of_stripX (t := { E with flags := u.flags, stats := u.stats }) (s := E) rfl rfl rfl F4 F5).searchInv hS
   have hY : SearchInv Φ ({ E with flags := u.flags, stats := u.stats, marks := zm E.marks } : Solver) :=
-    hY0.withMarks (zm E.marks) (zm_get _) (by rw [zm_size]; exact hS.marks.2)
+    hY0.withMarks (zm E.marks) (zm_get _) (by rw [zm_size])
   have hshape : dsh { u with watching := false } = { ({ E with flags := u.flags, stats := u.stats, marks := zm E.marks } : Solver) with
       watches := (dsh { u with watching := false }).watches, arena := (dsh { u with watching := false }).arena } := by
     have hw : E.watching = true := hS.watching
@@ -347,8 +347,8 @@ theorem di_entry {E : Solver} (hS : SearchInv Φ E) (hl : E.level = 0) (hp : E.p
     · intro a b hab
       obtain ⟨k1, k2, k3, k4⟩ := hN.bin a b ((hTB a b).mp hab)
       exact ⟨(hTB b a).mpr k1, k2, k3, k4⟩
-    · show 2 * u.vars.toNat ≤ (u.watches.map binOnly).size
-      rw [Array.size_map, hvu, F1]; exact hW.watchesSize
+    · show E.watches.size ≤ (u.watches.map binOnly).size
+      exact Nat.le_of_eq (by rw [Array.size_map, F1])
     · intro a b; rw [hTE, hTE]; exact hN.binCnt a b
     · intro a b hab; exact hN.db [a, b] (Or.inr ⟨a, b, (hTB a b).mp hab, rfl⟩)
     · intro a b hab

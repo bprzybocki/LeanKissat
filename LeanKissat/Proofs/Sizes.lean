@@ -51,6 +51,14 @@ theorem pop_pos_size (h : Heap) (idx : UInt32) : (h.pop idx).pos.size = h.pos.si
   · simp [U32Vec.size_set!]
   · rw [bubbleDown_pos_size, bubbleUp_pos_size]; simp [U32Vec.size_set!]
 
+theorem popMax_pos_size (h : Heap) : h.popMax.2.pos.size = h.pos.size := by
+  obtain ⟨tainted, vars, size, stack, score, pos⟩ := h
+  unfold popMax
+  dsimp only
+  split
+  · simp [U32Vec.size_set!]
+  · rw [bubbleDown_pos_size]; simp [U32Vec.size_set!]
+
 theorem update_pos_size (h : Heap) (idx : UInt32) (sc : Float) : (h.update idx sc).pos.size = h.pos.size := by
   unfold update
   dsimp only
@@ -65,6 +73,68 @@ theorem update_pos_size (h : Heap) (idx : UInt32) (sc : Float) : (h.update idx s
     · split
       · rw [bubbleUp_pos_size]; exact this
       · rw [bubbleDown_pos_size]; exact this
+
+/-! The heap capacity `size` is changed only by `kissat_resize_heap`. -/
+
+theorem bubbleUp_hsize (h : Heap) (idx : UInt32) : (h.bubbleUp idx).size = h.size := by
+  obtain ⟨tainted, vars, size, stack, score, pos⟩ := h
+  unfold bubbleUp
+  dsimp only
+
+theorem bubbleDown_hsize (h : Heap) (idx : UInt32) : (h.bubbleDown idx).size = h.size := by
+  obtain ⟨tainted, vars, size, stack, score, pos⟩ := h
+  unfold bubbleDown
+  dsimp only
+
+theorem heapImport_hsize (h : Heap) (idx : UInt32) : (h.heapImport idx).size = h.size := by
+  unfold heapImport; split
+  · obtain ⟨tainted, vars, size, stack, score, pos⟩ := h
+    rfl
+  · rfl
+
+theorem push_hsize (h : Heap) (idx : UInt32) : (h.push idx).size = h.size := by
+  unfold push
+  dsimp only
+  rw [bubbleUp_hsize]
+  have := heapImport_hsize h idx
+  generalize h.heapImport idx = h1 at this
+  obtain ⟨tainted, vars, size, stack, score, pos⟩ := h1
+  exact this
+
+theorem pop_hsize (h : Heap) (idx : UInt32) : (h.pop idx).size = h.size := by
+  obtain ⟨tainted, vars, size, stack, score, pos⟩ := h
+  unfold pop
+  dsimp only
+  split
+  · rfl
+  · rw [bubbleDown_hsize, bubbleUp_hsize]
+
+theorem popMax_hsize (h : Heap) : h.popMax.2.size = h.size := by
+  obtain ⟨tainted, vars, size, stack, score, pos⟩ := h
+  unfold popMax
+  dsimp only
+  split
+  · rfl
+  · rw [bubbleDown_hsize]
+
+theorem update_hsize (h : Heap) (idx : UInt32) (sc : Float) : (h.update idx sc).size = h.size := by
+  unfold update
+  dsimp only
+  split
+  · rfl
+  · have := heapImport_hsize h idx
+    generalize h.heapImport idx = h1 at this
+    obtain ⟨tainted, vars, size, stack, score, pos⟩ := h1
+    dsimp only
+    split
+    · exact this
+    · split
+      · rw [bubbleUp_hsize]; exact this
+      · rw [bubbleDown_hsize]; exact this
+
+theorem rescale_hsize (h : Heap) (f : Float) : (h.rescale f).size = h.size := by
+  obtain ⟨tainted, vars, size, stack, score, pos⟩ := h
+  rfl
 
 end Heap
 
@@ -83,16 +153,18 @@ structure SzMono (t s : Solver) : Prop where
   qprev : s.queue.prev.size ≤ t.queue.prev.size
   qnext : s.queue.next.size ≤ t.queue.next.size
   hpos : s.scores.pos.size ≤ t.scores.pos.size
+  /-- the capacity of the scores heap -/
+  hsize : t.scores.size = s.scores.size
 
 theorem SzMono.refl (s : Solver) : SzMono s s :=
   ⟨rfl, Nat.le_refl _, Nat.le_refl _, Nat.le_refl _, Nat.le_refl _, Nat.le_refl _, Nat.le_refl _, Nat.le_refl _,
-    Nat.le_refl _, Nat.le_refl _, Nat.le_refl _⟩
+    Nat.le_refl _, Nat.le_refl _, Nat.le_refl _, rfl⟩
 
 theorem SzMono.trans {a b c : Solver} (h1 : SzMono a b) (h2 : SzMono b c) : SzMono a c :=
   ⟨h1.size.trans h2.size, Nat.le_trans h2.values h1.values, Nat.le_trans h2.aLevel h1.aLevel,
     Nat.le_trans h2.aReason h1.aReason, Nat.le_trans h2.aBits h1.aBits, Nat.le_trans h2.watches h1.watches,
     Nat.le_trans h2.marks h1.marks, Nat.le_trans h2.flags h1.flags, Nat.le_trans h2.qprev h1.qprev,
-    Nat.le_trans h2.qnext h1.qnext, Nat.le_trans h2.hpos h1.hpos⟩
+    Nat.le_trans h2.qnext h1.qnext, Nat.le_trans h2.hpos h1.hpos, h1.hsize.trans h2.hsize⟩
 
 /-- Same sizes from equal fields. -/
 theorem SzMono.of_eq {t s : Solver} (h1 : t.size = s.size) (h2 : t.asg.values.size = s.asg.values.size)
@@ -100,10 +172,15 @@ theorem SzMono.of_eq {t s : Solver} (h1 : t.size = s.size) (h2 : t.asg.values.si
     (h5 : t.asg.aBits.size = s.asg.aBits.size) (h6 : t.watches.size = s.watches.size)
     (h7 : t.marks.size = s.marks.size) (h8 : t.flags.size = s.flags.size)
     (h9 : t.queue.prev.size = s.queue.prev.size) (h10 : t.queue.next.size = s.queue.next.size)
-    (h11 : t.scores.pos.size = s.scores.pos.size) : SzMono t s :=
-  ⟨h1, by omega, by omega, by omega, by omega, by omega, by omega, by omega, by omega, by omega, by omega⟩
+    (h11 : t.scores.pos.size = s.scores.pos.size)
+    (h12 : t.scores.size = s.scores.size := by first | rfl | assumption) : SzMono t s :=
+  ⟨h1, by omega, by omega, by omega, by omega, by omega, by omega, by omega, by omega, by omega, by omega, h12⟩
 
 macro "sz_rfl" : tactic => `(tactic| exact SzMono.of_eq rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl)
+
+/-- `SzMono` between states whose sizes agree definitionally with those of `h`. -/
+macro "sz_cast" h:term:max : term =>
+  `(⟨($h).1, ($h).2, ($h).3, ($h).4, ($h).5, ($h).6, ($h).7, ($h).8, ($h).9, ($h).10, ($h).11, ($h).12⟩)
 
 /-- Array capacities for `N` variables. -/
 structure CapOK (N : Nat) (s : Solver) : Prop where
@@ -126,6 +203,59 @@ theorem CapOK.mono {N : Nat} {s t : Solver} (h : CapOK N s) (m : SzMono t s) : C
     Nat.le_trans h.marks m.marks, Nat.le_trans h.flags m.flags, Nat.le_trans h.qprev m.qprev,
     Nat.le_trans h.qnext m.qnext, Nat.le_trans h.hpos m.hpos⟩
 
+/-- Room for `size` variables in arrays of the given sizes, with `vars ≤ size` and a heap of
+  capacity at most `size`. -/
+structure CapN (vars size values aLevel aReason aBits watches marks flags qprev qnext hpos heap : Nat) :
+    Prop where
+  vars : vars ≤ size
+  values : 2 * size ≤ values
+  aLevel : size ≤ aLevel
+  aReason : size ≤ aReason
+  aBits : size ≤ aBits
+  watches : 2 * size ≤ watches
+  marks : 2 * size ≤ marks
+  flags : size ≤ flags
+  qprev : size ≤ qprev
+  qnext : size ≤ qnext
+  hpos : size ≤ hpos
+  heap : heap ≤ size
+
+/-- The capacity of the per-variable arrays: room for `size` variables, with `vars ≤ size`.
+  `kissat_enlarge_variables` reallocates only when `size` is exceeded, so the arrays must have
+  `size` entries (`kissat_increase_size` allocates them, `kissat_decrease_size` shrinks to `vars`).
+  The scores heap has capacity at most `size`, so that `kissat_resize_heap` in
+  `kissat_increase_size` extends its position array to the new size.
+  A definition over the sizes, so that it carries over to record updates by unfolding. -/
+def CapS (s : Solver) : Prop :=
+  CapN s.vars.toNat s.size.toNat s.asg.values.size s.asg.aLevel.size s.asg.aReason.size s.asg.aBits.size
+    s.watches.size s.marks.size s.flags.size s.queue.prev.size s.queue.next.size s.scores.pos.size
+    s.scores.size
+
+theorem CapS.mono {s t : Solver} (h : CapS s) (m : SzMono t s) (hv : t.vars = s.vars) : CapS t := by
+  unfold CapS at *
+  obtain ⟨h0, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11⟩ := h
+  have := m.values; have := m.aLevel; have := m.aReason; have := m.aBits; have := m.watches; have := m.marks
+  have := m.flags; have := m.qprev; have := m.qnext; have := m.hpos
+  rw [hv, m.size, m.hsize]
+  exact ⟨h0, by omega, by omega, by omega, by omega, by omega, by omega, by omega, by omega, by omega, by omega, h11⟩
+
+theorem CapS.capOK {s : Solver} (h : CapS s) (hs : s.size.toNat < 2 ^ 30) : CapOK s.size.toNat s := by
+  unfold CapS at h
+  exact ⟨hs, Nat.le_refl _, h.values, h.aLevel, h.aReason, h.aBits, h.watches, h.marks, h.flags, h.qprev,
+    h.qnext, h.hpos⟩
+
+/-- Capacity for exactly `size` variables. -/
+theorem CapOK.capS {N : Nat} {s : Solver} (h : CapOK N s) (hs : s.size.toNat = N) (hv : s.vars.toNat ≤ N)
+    (hh : s.scores.size ≤ N) : CapS s := by
+  unfold CapS; rw [hs]
+  exact ⟨hv, h.values, h.aLevel, h.aReason, h.aBits, h.watches, h.marks, h.flags, h.qprev, h.qnext, h.hpos, hh⟩
+
+theorem CapS.vars_le {s : Solver} (h : CapS s) : s.vars.toNat ≤ s.size.toNat := by
+  unfold CapS at h; exact h.vars
+
+theorem CapS.heap_le {s : Solver} (h : CapS s) : s.scores.size ≤ s.size.toNat := by
+  unfold CapS at h; exact h.heap
+
 theorem setVarFlag_sz (s : Solver) (idx : UInt32) (b : UInt32) (on : Bool) : SzMono (s.setVarFlag idx b on) s := by
   unfold setVarFlag; exact SzMono.of_eq rfl rfl rfl rfl rfl rfl rfl (by simp) rfl rfl rfl
 
@@ -144,7 +274,7 @@ theorem deactivate_sz (s : Solver) (idx : UInt32) : SzMono (s.deactivateVariable
     SzMono.of_eq rfl rfl rfl rfl rfl rfl rfl rfl d1 d2 rfl
   refine SzMono.trans ?_ (h2.trans h1)
   split
-  · exact SzMono.of_eq rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl (Heap.pop_pos_size _ _)
+  · exact SzMono.of_eq rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl (Heap.pop_pos_size _ _) (Heap.pop_hsize _ _)
   · exact SzMono.refl _
 
 theorem markFixed_sz (s : Solver) (lit : Lit) : SzMono (s.markFixedLiteral lit) s := by
@@ -180,7 +310,11 @@ theorem activateCore_sz (s : Solver) (idx : UInt32) : SzMono (s.activateCoreP id
     rw [eH]; split
     · rw [Heap.push_pos_size, Heap.update_pos_size]
     · rw [Heap.update_pos_size]
-  exact SzMono.of_eq rfl rfl rfl rfl rfl rfl rfl (by rw [eF]; simp [setVarFlag]) (by rw [eQ, e1]) (by rw [eQ, e2]) hP
+  have hS : (s.activateCoreP idx).scores.size = s.scores.size := by
+    rw [eH]; split
+    · rw [Heap.push_hsize, Heap.update_hsize]
+    · rw [Heap.update_hsize]
+  exact SzMono.of_eq rfl rfl rfl rfl rfl rfl rfl (by rw [eF]; simp [setVarFlag]) (by rw [eQ, e1]) (by rw [eQ, e2]) hP hS
 
 theorem markRemovedLiteral_sz (s : Solver) (lit : Lit) : SzMono (s.markRemovedLiteral lit) s := by
   unfold markRemovedLiteral
@@ -198,6 +332,31 @@ theorem markAddedLiteral_sz (s : Solver) (lit : Lit) : SzMono (s.markAddedLitera
   refine SzMono.of_eq rfl rfl rfl rfl rfl rfl rfl ?_ rfl rfl rfl
   show (markAddedFlags s.flags s.stats lit).1.size = _
   unfold markAddedFlags; dsimp only; rw [hb, hb]
+
+theorem markRemovedLiterals_sz (s : Solver) (lits : Array Lit) : SzMono (s.markRemovedLiterals lits) s := by
+  unfold markRemovedLiterals
+  rw [← Array.foldl_toList]
+  generalize lits.toList = L
+  induction L generalizing s with
+  | nil => exact SzMono.refl _
+  | cons x xs ih => exact (ih _).trans (markRemovedLiteral_sz _ _)
+
+theorem markClauseAsGarbage_sz (s : Solver) (r : Ref) : SzMono (s.markClauseAsGarbage r) s := by
+  unfold markClauseAsGarbage decClause
+  dsimp only
+  have h1 : SzMono (if !s.arena.redundant r then s.markRemovedLiterals (s.arena.lits r) else s) s := by
+    split
+    · exact markRemovedLiterals_sz _ _
+    · exact SzMono.refl _
+  generalize (if !s.arena.redundant r then s.markRemovedLiterals (s.arena.lits r) else s) = s1 at h1
+  refine SzMono.trans (b := s1) ?_ h1
+  split
+  · sz_rfl
+  · split <;> sz_rfl
+
+/-- `kissat_mark_eliminated_variable` keeps the array sizes. -/
+theorem markElim_sz (s : Solver) (idx : UInt32) : SzMono (s.markEliminatedVariable idx) s :=
+  sz_cast ((deactivate_sz _ idx).trans (setVarFlag_sz s idx VarFlags.eliminated true))
 
 theorem activateLiteral_sz (s : Solver) (lit : Lit) : SzMono (s.activateLiteralP lit) s := by
   unfold activateLiteralP

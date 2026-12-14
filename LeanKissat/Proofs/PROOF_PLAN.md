@@ -718,6 +718,19 @@ Code changes for provability (behavior-preserving, difftested `--plain`, `--basi
     result is 0 (unknown) after a stop. Difftested against C Kissat with default options and
     `--congruence=0 --sweep=0 --factor=0 --definitions=0` (answers and all statistics), also on
     equivalence-chain instances.
+  * Capacity (`Sizes`, `SizesSearch`, `SizesAnalyze`, `SizesCollect`): `SearchInv` (and
+    `SearchInvW` and the vivification invariants `SearchInvX`, `VB`, `NW`) gained `cap : CapS s`: every
+    per-variable array has room for `size` variables, `vars ≤ size`, and the scores heap has
+    capacity at most `size` (`CapN`). `kissat_enlarge_variables` reallocates only when `size` is
+    exceeded, so growing the variables later relies on it. The frames record that no array
+    shrinks (`SzMono`: `size` and the heap capacity are kept, the other sizes do not decrease): it
+    is a field of the search frames (`SFr.sz`, `SFrF.sz`, `SFrM.sz`), of the analysis frame
+    (`AF0.size`) and of the outcomes of analysis and propagation (`AOut`, `CleanOut`, `CRel`, the
+    propagation outcomes of `PropLit`, `PropBeyond` and `PropIgnore`), so `CapS.mono` carries the
+    capacity along every search procedure. The import
+    path establishes it from `CapOK` (`CapOK.capS`, `CapS.newVar`), and the compacting
+    collection re-establishes it after `kissat_decrease_size` (`collect_cap`, `finTail_caps`).
+    Proof-only: no code changed.
 
 ### Findings (not bugs, implicit invariants made explicit)
 * `last_irredundant` does not always bound the live irredundant clauses. `reduce` collects from

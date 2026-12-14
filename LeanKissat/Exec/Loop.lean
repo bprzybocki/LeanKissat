@@ -128,8 +128,8 @@ theorem inv_after_analyze {s s1 s2 : Solver} {c : CRef} (h : LoopInv s)
   obtain ⟨⟨Φ, hS⟩, _, o, ho⟩ := h
   have sp := searchProp_spec hS
   rw [hp] at sp
-  obtain ⟨b1, b2, b3, b4, b5, b6, b7⟩ := sp.2.2 c rfl
-  have a := searchAnalyze_spec b1 b2 b3 b4 b5 b6 b7
+  obtain ⟨b1, b2, b3, b4, b5, b6, b7, b8⟩ := sp.2.2 c rfl
+  have a := searchAnalyze_spec b1 b2 b3 b4 b5 b6 b7 b8
   have a0 := analyze_spec b1 b2
   rw [ha] at a a0
   have hnf := Flagged.of_bool hf

@@ -1,4 +1,5 @@
 import LeanKissat.Proofs.ElimResume
+import LeanKissat.Proofs.SizesSearch
 
 /-!
 # Resuming sparse mode after elimination: the search invariant
@@ -69,6 +70,25 @@ theorem collect_iff {s : Solver} (hc : s.Core) (c : Ref) : s.collectAfterElim c 
     · exact Or.inl ((vPos_value hc _).mpr h)
     · exact Or.inr h
 
+theorem resumeWatchStep_sz (s : Solver) (ref : Ref) : SzMono (s.resumeWatchStep ref) s := by
+  unfold resumeWatchStep
+  split
+  · exact SzMono.refl _
+  · split
+    · exact markClauseAsGarbage_sz _ _
+    · dsimp only
+      exact (watchBlocking_sz _ _ _ _).trans ((watchBlocking_sz _ _ _ _).trans (by sz_rfl))
+
+/-- `resume_watching_large_clauses_after_elimination` keeps the array sizes. -/
+theorem resumeWatchingAfterElim_sz (s : Solver) : SzMono s.resumeWatchingAfterElim s := by
+  unfold resumeWatchingAfterElim
+  generalize s.arena.clauseRefsFrom 0 = L
+  rw [← Array.foldl_toList]
+  generalize L.toList = l
+  induction l generalizing s with
+  | nil => exact SzMono.refl _
+  | cons x xs ih => exact (ih _).trans (resumeWatchStep_sz _ _)
+
 /-- The state after the resume loop, relative to the dense state `t`. -/
 structure RK (t T : Solver) : Prop where
   shape : T = { t with
@@ -93,6 +113,7 @@ structure RK (t T : Solver) : Prop where
   words : ∀ l, WordsOK (T.watchesOf l).data.toList
   wsz : T.watches.size = t.watches.size
   rsn : ∀ r, T.LiveRef r → T.arena.reason r = t.arena.reason r
+  sz : SzMono T t
 
 theorem resume_rk {S : Solver → Prop} {P : Nat} {t : Solver} (D : DI Φ S P false t) (hB : AllBinW t) :
     RK t { ({ t with watching := true } : Solver).resumeWatchingAfterElim with propagate := 0 } := by
@@ -114,7 +135,8 @@ theorem resume_rk {S : Solver → Prop} {P : Nat} {t : Solver} (D : DI Φ S P fa
   have hW : ∀ l, WordsOK (t.watchesOf l).data.toList := fun l => by rw [← hWeq]; exact hWS0.words l
   obtain ⟨⟨A, G, hiff, hI, hAF⟩, hfr, hact, hfx⟩ :=
     resumeLoop_spec (t0 := ({ t with watching := true } : Solver)) hlay hval h2 hW
-  generalize ({ t with watching := true } : Solver).resumeWatchingAfterElim = R at hI hAF hfr hact hfx ⊢
+  have hRsz := resumeWatchingAfterElim_sz ({ t with watching := true } : Solver)
+  generalize ({ t with watching := true } : Solver).resumeWatchingAfterElim = R at hI hAF hfr hact hfx hRsz ⊢
   obtain ⟨F, st, AR, WR, rfl⟩ : ∃ F st AR WR,
       R = { t with watching := true, flags := F, stats := st, arena := AR, watches := WR } :=
     ⟨R.flags, R.stats, R.arena, R.watches, by
@@ -166,7 +188,8 @@ theorem resume_rk {S : Solver → Prop} {P : Nat} {t : Solver} (D : DI Φ S P fa
     unfold lvl at h3
     exact UInt32.toNat_inj.mp (by rw [h3]; rfl)
   refine ⟨rfl, hact, hfx, A1, hchR, fun r hr => ?_, fun r hr hn => ?_, fun l => ?_, hI.words, hI.wsz,
-    fun r hr => (WLI.reason hI' r (hmA r ((hliveT r).mp hr).1)).trans (G.reason ((hliveT r).mp hr).1)⟩
+    fun r hr => (WLI.reason hI' r (hmA r ((hliveT r).mp hr).1)).trans (G.reason ((hliveT r).mp hr).1),
+    sz_cast hRsz⟩
   · obtain ⟨hrN, hgr⟩ := (hliveT r).mp hr
     obtain ⟨g1, g2⟩ := hgA r hrN hgr
     obtain ⟨d1, d2, d3, d4, d5⟩ := hI.done r hrN hgr
@@ -223,7 +246,7 @@ theorem resume_rk {S : Solver → Prop} {P : Nat} {t : Solver} (D : DI Φ S P fa
 theorem searchInv_live {Y T : Solver} (hY : SearchInv Φ Y) (hl0 : Y.level = 0)
     (hS : T = { Y with watches := T.watches, arena := T.arena, flags := T.flags, stats := T.stats, marks := T.marks })
     (hf : actF T.flags = actF Y.flags) (hx : fxS T.flags = fxS Y.flags)
-    (hmk : ∀ j, T.marks.get! j = 0) (hmsz : Y.marks.size ≤ T.marks.size)
+    (hmk : ∀ j, T.marks.get! j = 0) (hsz : SzMono T Y)
     (hlay : T.arena.Layout) (hll : LLOK T) (hWS : T.WatchStruct)
     (hdb : ∀ c, T.InDB c → Implied Φ c)
     (hnv : ∀ c, T.InDB c → ∀ x ∈ c, (IDX x).toNat < T.vars.toNat → nvF Y.flags Y.asg (IDX x).toNat = false)
@@ -252,8 +275,9 @@ theorem searchInv_live {Y T : Solver} (hY : SearchInv Φ Y) (hl0 : Y.level = 0)
     by have := hY.clean; unfold abit abits at this ⊢; rw [hA]; exact this, by rw [hS]; exact hY.clauseEmpty,
     by rw [hS]; exact hY.incons, by rw [hS]; exact hY.watching,
     hY.imp.congr (by rw [hS]) (by rw [hS]) hV (by rw [hS]) (by rw [hS]) (by rw [hS]) (by rw [hS]) (by rw [hS]) (by rw [hS]),
-    ⟨hmk, by rw [hV]; exact Nat.le_trans hY.marks.2 hmsz⟩, hll, hact', hX,
-    by rw [show T.levels = Y.levels by rw [hS]]; exact hY.levelsEmpty, by rw [show T.shrinkable = Y.shrinkable by rw [hS]]; exact hY.shrinkEmpty, by rw [show T.analyzed = Y.analyzed by rw [hS]]; exact hY.anaEmpty⟩
+    ⟨hmk, by rw [hV]; exact Nat.le_trans hY.marks.2 hsz.marks⟩, hll, hact', hX,
+    by rw [show T.levels = Y.levels by rw [hS]]; exact hY.levelsEmpty, by rw [show T.shrinkable = Y.shrinkable by rw [hS]]; exact hY.shrinkEmpty, by rw [show T.analyzed = Y.analyzed by rw [hS]]; exact hY.anaEmpty,
+    hY.cap.mono hsz hV⟩
   have := hY.inv.rsizes; unfold ReasonSizes at *; rw [hA, hV, show T.trailL = Y.trailL by unfold trailL; rw [hA]]
   exact this
 
@@ -385,7 +409,7 @@ theorem resume_inv {S : Solver → Prop} {P : Nat} {t T : Solver} (D : DI Φ S P
     · obtain ⟨hl, -, -, -, -, hperm, -⟩ := K.kept r hr
       exact fun x hx hn => D.taut r hl x (hperm.subset hx) (hperm.subset hn)
   refine ⟨searchInv_live hY D.level hS K.act K.fx (by rw [hm]; exact hmk)
-    (by show (zm t.marks).size ≤ T.marks.size; rw [zm_size, hm]; exact Nat.le_refl _) K.lay ?_ hWS ?_ ?_ ?_ hX, ?_⟩
+    (K.sz.trans (SzMono.of_eq rfl rfl rfl rfl rfl (by simp [dsh]) (zm_size _).symm rfl rfl rfl rfl)) K.lay ?_ hWS ?_ ?_ ?_ hX, ?_⟩
   · refine LLOK.congr (s := ({ dsh t with propagate := 0 } : Solver)) (by rw [K.shape]; rfl) ?_ hY.ll
     rw [K.refs]
     show t.arena.chain 0 t.arena.sizeWards = (gAll t.arena).chain 0 (gAll t.arena).sizeWards

@@ -140,7 +140,7 @@ theorem VB.of_af {Φ : (Nat → Bool) → Prop} {s0 t u : Solver} (h : VB Φ s0 
     fun l hl hl0 hb hr => ?_, fun l hl hl0 hb => ?_, by rw [hA.watching]; exact h.watching,
     by rw [hA.inconsistent]; exact h.incons, h.imp.flg hA.flg, h.ll.congr hA.ll hA.refsL,
     ActInv.of_key hA.actKey h.act, h.cont.trans (IMono.cont (IMono.of hA.irrMono hA.flg) hs.core), XInv.of_af hA h.x,
-    by rw [hlv]; exact h.levelsEmpty, by rw [hshv]; exact h.shrinkEmpty⟩
+    by rw [hlv]; exact h.levelsEmpty, by rw [hshv]; exact h.shrinkEmpty, h.cap.mono hA.toAF0.sz hA.vars⟩
   · rw [(hA.invSAt 0 c)]; exact h.r0 c ((hA.inDB c).mp hc)
   · rw [hA.trailL] at hp; rw [hA.lvl, hA.pushLevel]; exact h.ord p l hp
   · rw [hA.level] at hj2; rw [hA.frameDecision, hA.isTrue, hA.lvl]; exact h.fd j hj1 hj2
@@ -164,7 +164,8 @@ theorem VB.of_sfr {Φ : (Nat → Bool) → Prop} {s0 t u : Solver} (h : VB Φ s0
     h.ll.congr hS.ll (by unfold refsL; rw [hS.same.arena]),
     h.act.of_dec hS.act hS.same.asg hS.same.vars hS.same.inDB hS.dec hS.fx hS.ukey,
     h.cont.trans (IMono.cont hS.imono hs.core), h.x.congr hS.same.arena hS.same.watches hS.li,
-    by rw [hS.same.levels]; exact h.levelsEmpty, by rw [hS.same.shrinkable]; exact h.shrinkEmpty⟩
+    by rw [hS.same.levels]; exact h.levelsEmpty, by rw [hS.same.shrinkable]; exact h.shrinkEmpty,
+    h.cap.mono hS.sz hS.same.vars⟩
   · rw [hS.same.invSAt]; exact h.r0 c ((hS.same.inDB c).mp hc)
   · rw [eTr] at hp; rw [eL, eP]; exact h.ord p l hp
   · rw [hS.same.level] at hj2; rw [hS.same.frameDecision, eT, eL]; exact h.fd j hj1 hj2
@@ -172,6 +173,27 @@ theorem VB.of_sfr {Φ : (Nat → Bool) → Prop} {s0 t u : Solver} (h : VB Φ s0
     rw [hS.same.frameDecision]; exact h.dr l hl hl0 hb hr
   · rw [eT] at hl; rw [eL] at hl0; rw [eB] at hb; rw [eW, eR]
     exact h.bok l hl hl0 hb
+
+theorem foldl_bytes_size {α : Type} (F : ByteArray → α → ByteArray) (hF : ∀ m x, (F m x).size = m.size) :
+    ∀ (L : List α) (m : ByteArray), (L.foldl F m).size = m.size := by
+  intro L
+  induction L with
+  | nil => intro m; rfl
+  | cons x L ih => intro m; simp only [List.foldl_cons]; rw [ih, hF]
+
+theorem vivifyUnmarkSorted_sz (r : Solver) (sorted : Array Lit) : SzMono (r.vivifyUnmarkSorted sorted) r := by
+  refine SzMono.of_eq rfl rfl rfl rfl rfl rfl ?_ rfl rfl rfl rfl
+  unfold vivifyUnmarkSorted
+  dsimp only
+  rw [← Array.foldl_toList]
+  exact foldl_bytes_size _ (fun m x => by simp only [ByteArray.size_set!']) _ _
+
+theorem vivifyMarkSorted_marks_size (r : Solver) (sorted : Array Lit) :
+    (r.vivifyMarkSorted sorted).marks.size = r.marks.size := by
+  unfold vivifyMarkSorted
+  dsimp only
+  rw [← Array.foldl_toList]
+  exact foldl_bytes_size _ (fun m x => by simp only [ByteArray.size_set!']) _ _
 
 /-- A search frame up to marks, clause and analysis bits. -/
 structure SFrM (t s : Solver) : Prop where
@@ -183,6 +205,7 @@ structure SFrM (t s : Solver) : Prop where
   dec : DecStep t s
   units : t.units = s.units
   li : LKey t = LKey s
+  sz : SzMono t s
 
 /-- The invariant only depends on the fields kept by a search frame up to marks, clause and analysis bits. -/
 theorem VB.of_same {Φ : (Nat → Bool) → Prop} {s0 t u : Solver} (h : VB Φ s0 t) (hS : SFrM u t) : VB Φ s0 u := by
@@ -200,7 +223,8 @@ theorem VB.of_same {Φ : (Nat → Bool) → Prop} {s0 t u : Solver} (h : VB Φ s
     h.ll.congr hS.ll (by unfold refsL; rw [hS.same.arena]),
     h.act.of_dec hS.act hS.same.asg hS.same.vars hS.same.inDB hS.dec hS.fx (unitsKey_eq hS.units (Flg.importLit hS.flg) (Flg.importBits hS.flg) (Flg.exportMap hS.flg) (Flg.extend hS.flg)),
     h.cont.trans (IMono.cont ⟨IrrMono.of_eq hS.same.asg hS.same.arena hS.same.watches, IMap.of_flg hS.flg⟩ hs.core),
-    h.x.congr hS.same.arena hS.same.watches hS.li, by rw [hS.same.levels]; exact h.levelsEmpty, by rw [hS.same.shrinkable]; exact h.shrinkEmpty⟩
+    h.x.congr hS.same.arena hS.same.watches hS.li, by rw [hS.same.levels]; exact h.levelsEmpty, by rw [hS.same.shrinkable]; exact h.shrinkEmpty,
+    h.cap.mono hS.sz hS.same.vars⟩
   · rw [hS.same.invSAt]; exact h.r0 c ((hS.same.inDB c).mp hc)
   · rw [eTr] at hp; rw [eL, eP]; exact h.ord p l hp
   · rw [hS.same.level] at hj2; rw [hS.same.frameDecision, eT, eL]; exact h.fd j hj1 hj2
@@ -210,9 +234,11 @@ theorem VB.of_same {Φ : (Nat → Bool) → Prop} {s0 t u : Solver} (h : VB Φ s
     exact h.bok l hl hl0 hb
 
 
-theorem VB.of_marks {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (h : VB Φ s0 t) (m : ByteArray) :
-    VB Φ s0 { t with marks := m } :=
-  h.of_same ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, fun _ h => h, rfl, rfl⟩
+theorem VB.of_marks {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (h : VB Φ s0 t) (m : ByteArray)
+    (hm : t.marks.size ≤ m.size) : VB Φ s0 { t with marks := m } :=
+  h.of_same ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, fun _ h => h, rfl, rfl,
+    ⟨rfl, Nat.le_refl _, Nat.le_refl _, Nat.le_refl _, Nat.le_refl _, Nat.le_refl _, hm, Nat.le_refl _, Nat.le_refl _,
+      Nat.le_refl _, Nat.le_refl _, rfl⟩⟩
 
 theorem vivifyAnalyze_af (s : Solver) (lit : Lit) : AF (s.vivifyAnalyze lit) s :=
   AF.trans_left (setABit_af s (IDX lit) ABits.analyzed true (by decide)) af_rfl
@@ -496,14 +522,14 @@ theorem promoteClause_af (t : Solver) (r : Ref) (g : UInt32) (hl : t.arena.Layou
   split
   · exact AF.refl t
   · exact ⟨⟨rfl, rfl, rfl, rfl, rfl, fun _ => rfl, rfl, setGlue_same hl hr g, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-      rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun h => h, rfl⟩,
+      rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun h => h, rfl, rfl⟩,
       fun x _ => Arena.setGlue_reason _ _ _ x⟩
 
 theorem recomputeAndPromote_spec (s : Solver) (r : Ref) (hl : s.arena.Layout)
     (hr : r ∈ s.arena.chain 0 s.arena.sizeWards) :
     AF (s.recomputeAndPromote r) s ∧ (s.recomputeAndPromote r).clause = s.clause ∧
       (s.recomputeAndPromote r).analyzed = s.analyzed ∧ (s.recomputeAndPromote r).asg = s.asg := by
-  have hG := AF.of_frame (recomputeGlue_frame s r (s.arena.glue r))
+  have hG := AF.of_frame (recomputeGlue_frame s r (s.arena.glue r)) (recomputeGlue_size s r (s.arena.glue r))
   have ea : (s.recomputeGlue r (s.arena.glue r)).2.arena = s.arena := recomputeGlue_arena _ _ _
   have hP := promoteClause_af (s.recomputeGlue r (s.arena.glue r)).2 r
     (s.recomputeGlue r (s.arena.glue r)).1 (by rw [ea]; exact hl) (by rw [ea]; exact hr)
@@ -569,7 +595,7 @@ def DLR (s : Solver) (V : Nat) (cand : Ref) (K B : List Lit) (red0 : Bool) (R : 
 
 theorem af_with_clause (u : Solver) (c : U32Vec) : AF { u with clause := c } u :=
   ⟨⟨rfl, rfl, rfl, rfl, rfl, fun _ => rfl, rfl, Arena.Same.refl _, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-   rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun h => h, rfl⟩,
+   rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun h => h, rfl, rfl⟩,
    fun _ _ => rfl⟩
 
 theorem view_take_succ (A : U32Vec) {i : Nat} (hi : i < A.size) :

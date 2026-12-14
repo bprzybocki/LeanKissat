@@ -152,7 +152,7 @@ variable {g : Solver} {e : Nat} (ST : Counters)
 /-- Importing the new external variable `e` into a state with room for one more variable. -/
 theorem newVar_baseG {Φ : (Nat → Bool) → Prop} (hs : GStr g) (hr : Room g)
     (hm : 2 * (g.vars.toNat + 1) ≤ g.marks.size) (he1 : 1 ≤ e) (he2 : e ≤ 2 ^ 30 - 1)
-    (hni : ¬ g.Imported e) (hb : ImpBase Φ g) :
+    (hni : ¬ g.Imported e) (hv : g.vars.toNat + 1 ≤ g.size.toNat) (hb : ImpBase Φ g) :
     ImpBase Φ (newVar g (newIL g e) (newIB g e) ST (newEM g e)) := by
   have hsm : g.vars.toNat + 1 < 2 ^ 31 := by have := hr.small; omega
   exact ⟨⟨sinv_newVar _ _ _ _ hb.search.inv hr, hb.search.invS, hb.search.clean, hb.search.clauseEmpty,
@@ -166,7 +166,8 @@ theorem newVar_baseG {Φ : (Nat → Bool) → Prop} (hs : GStr g) (hr : Room g)
       (unitsOK_newVar e ST hs.imp hb.search.act.units hni (by omega) (by omega) hsm
         (hb.search.act.core.hi _ (Nat.le_refl _)).1 (hb.search.act.core.hi _ (Nat.le_refl _)).2 hs.noElim)
       (newVar_extActG hs.noElim hs.imp hb.search.imp.2.2.1 hb.search.act.ext e ST _ hni),
-    hb.search.x.congr (s := g) rfl rfl rfl, hb.search.levelsEmpty, hb.search.shrinkEmpty, hb.search.anaEmpty⟩,
+    hb.search.x.congr (s := g) rfl rfl rfl, hb.search.levelsEmpty, hb.search.shrinkEmpty, hb.search.anaEmpty,
+    hb.search.cap.newVar _ _ _ _ hv (by omega)⟩,
     hb.level, hb.prop, hb.marks, hb.cs, hb.ct, hb.csh, hb.incons, hb.flags, hb.llInv, hb.fr⟩
 
 theorem newVar_gs (EM : U32Vec) (hs : GStr g) (hv : g.vars.toNat + 1 ≤ g.size.toNat) (he1 : 1 ≤ e)
@@ -359,7 +360,7 @@ theorem import_new {Φ : (Nat → Bool) → Prop} {base : Solver} (M : ByteArray
     rw [eq]
     have hm : 2 * (base.vars.toNat + 1) ≤ base.marks.size := by have := hs.cap.marks; omega
     refine ⟨newVar base (newIL base elit.natAbs) (newIB base elit.natAbs) ST (newEM base elit.natAbs), M, ?_,
-      newVar_baseG ST hs (hs.cap.room hroom (by omega)) hm he1 he2 hni hb,
+      newVar_baseG ST hs (hs.cap.room hroom (by omega)) hm he1 he2 hni hroom hb,
       newVar_gs ST _ hs hroom he1 he2 hni,
       fun j hj => ⟨(newVar_imported base _ ST _ j).mpr (Or.inr hj),
         newIL_get base _ j (fun h => hni (h ▸ hj)) (hs.imp.1 j hj).1⟩,
@@ -373,7 +374,7 @@ theorem import_new {Φ : (Nat → Bool) → Prop} {base : Solver} (M : ByteArray
     obtain ⟨n1, n2⟩ := nsOf_bounds base hg (by omega)
     obtain ⟨ST, eq⟩ := importLiteralAux_grow (cfrU base M C a b c) elit hs.bsize hz hsm hg (by show base.size.toNat < (nsOf base).toNat; omega)
     rw [eq]
-    have hgb : ImpBase Φ (grownS base (nsOf base)) := hb.grown base (nsOf base) (by omega)
+    have hgb : ImpBase Φ (grownS base (nsOf base)) := hb.grown base (nsOf base) (by omega) (by omega)
     have hgs : GStr (grownS base (nsOf base)) := hs.grown (nsOf base) (by omega)
     have hgr : (grownS base (nsOf base)).vars.toNat + 1 ≤ (grownS base (nsOf base)).size.toNat := n1
     have hm : 2 * ((grownS base (nsOf base)).vars.toNat + 1) ≤ (grownS base (nsOf base)).marks.size := by
@@ -381,7 +382,7 @@ theorem import_new {Φ : (Nat → Bool) → Prop} {base : Solver} (M : ByteArray
     refine ⟨newVar (grownS base (nsOf base)) (newIL (grownS base (nsOf base)) elit.natAbs)
       (newIB (grownS base (nsOf base)) elit.natAbs) ST (newEM (grownS base (nsOf base)) elit.natAbs),
       growBytes M (2 * (nsOf base).toNat), ?_,
-      newVar_baseG ST hgs (hgs.cap.room hgr (by show base.vars.toNat + 1 < 2 ^ 30; omega)) hm he1 he2 hni hgb,
+      newVar_baseG ST hgs (hgs.cap.room hgr (by show base.vars.toNat + 1 < 2 ^ 30; omega)) hm he1 he2 hni hgr hgb,
       newVar_gs ST _ hgs hgr he1 he2 hni,
       fun j hj => ⟨(newVar_imported (grownS base (nsOf base)) _ ST _ j).mpr (Or.inr hj),
         newIL_get (grownS base (nsOf base)) _ j (fun h => hni (h ▸ hj)) (hs.imp.1 j hj).1⟩,
@@ -470,7 +471,7 @@ theorem adj0_impBase {Φ : (Nat → Bool) → Prop} (hb : ImpBase Φ s) : ImpBas
   exact ⟨⟨hS.sinv hsi.inv, fun c hc => (hS.invSAt _ c).mpr (hsi.invS c ((hS.inDB c).mp hc)), hsi.clean,
     hsi.clauseEmpty, hsi.incons, hsi.watching, adj0_importOK s hsi.imp, hsi.marks, hsi.ll,
     ⟨hsi.act.core, hsi.act.db, hsi.act.dec, adj0_unitsOK s hsi.act.units, adj0_extAct s hsi.act.ext⟩,
-    XInv.congr (s := s) rfl rfl rfl hsi.x, hsi.levelsEmpty, hsi.shrinkEmpty, hsi.anaEmpty⟩, hb.level, hb.prop, hb.marks, hb.cs, hb.ct, hb.csh, hb.incons, hb.flags, hb.llInv, hb.fr⟩
+    XInv.congr (s := s) rfl rfl rfl hsi.x, hsi.levelsEmpty, hsi.shrinkEmpty, hsi.anaEmpty, hsi.cap⟩, hb.level, hb.prop, hb.marks, hb.cs, hb.ct, hb.csh, hb.incons, hb.flags, hb.llInv, hb.fr⟩
 
 theorem adj0_gstr (hs : GStr s) : GStr (adj0 s) := by
   refine ⟨hs.cap.mono (by sz_rfl) rfl, hs.vle, ⟨fun e he => ?_, ?_⟩, ?_, ?_, fun e he => ?_, ?_⟩

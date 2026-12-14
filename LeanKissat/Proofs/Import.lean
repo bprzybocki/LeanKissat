@@ -860,8 +860,41 @@ theorem reserve_ok (s : Solver) (n : Nat) (hn : n < 2 ^ 30) :
       if s.options.tumble == 0 then (s.reserveImport 1 n).reserveActivateP 0 n else s) := by
   unfold reserveP; rw [ite_eq_right (by rw [EXTERNAL_MAX_VAR_eq]; omega)]
 
+/-- `kissat_increase_size` from an empty state sets `size` to the requested size. -/
+theorem increaseSize_empty_size (s0 : Solver) (n : Nat) (hn : n < 2 ^ 30) (hz : s0.size = 0) :
+    (s0.increaseSize (UInt32.ofNat n)).size.toNat = n := by
+  have hn' : (UInt32.ofNat n).toNat = n := UInt32.toNat_ofNat_of_lt' (by simp [UInt32.size]; omega)
+  have z0 : (0 : UInt32).toNat = 0 := rfl
+  unfold increaseSize
+  by_cases h0 : n = 0
+  · subst h0
+    rw [ite_eq_left (by rw [hz]; exact UInt32.zero_le)]; rw [hz]; rfl
+  · rw [ite_eq_right (by rw [hz]; simp only [ge_iff_le, UInt32.le_iff_toNat_le, hn', z0]; omega)]
+    exact hn'
+
+/-- `kissat_increase_size` from an empty heap gives a heap of capacity at most the new size. -/
+theorem increaseSize_empty_heap (s0 : Solver) (n : Nat) (hn : n < 2 ^ 30) (hz : s0.size = 0)
+    (hh : s0.scores.size = 0) : (s0.increaseSize (UInt32.ofNat n)).scores.size ≤ n := by
+  have hn' : (UInt32.ofNat n).toNat = n := UInt32.toNat_ofNat_of_lt' (by simp [UInt32.size]; omega)
+  have z0 : (0 : UInt32).toNat = 0 := rfl
+  unfold increaseSize
+  by_cases h0 : n = 0
+  · subst h0
+    rw [ite_eq_left (by rw [hz]; exact UInt32.zero_le)]; rw [hh]; exact Nat.le_refl _
+  · rw [ite_eq_right (by rw [hz]; simp only [ge_iff_le, UInt32.le_iff_toNat_le, hn', z0]; omega)]
+    show (s0.scores.resize (UInt32.ofNat n).toNat).size ≤ n
+    rw [hn']
+    generalize s0.scores = H at hh
+    obtain ⟨tainted, vars, size, stack, score, pos⟩ := H
+    simp only at hh; subst hh
+    unfold Heap.resize; dsimp only
+    split
+    · dsimp only; omega
+    · dsimp only; omega
+
 theorem init_reserve_spec (opts : Options) (n : Nat) (hn : n < 2 ^ 30) (ht : opts.tumble = 0) :
-    Reserved ((Solver.init opts).reserveP n) opts n ∧ CapOK n ((Solver.init opts).reserveP n) := by
+    Reserved ((Solver.init opts).reserveP n) opts n ∧ CapOK n ((Solver.init opts).reserveP n) ∧
+      ((Solver.init opts).reserveP n).size.toNat = n ∧ ((Solver.init opts).reserveP n).scores.size ≤ n := by
   rw [reserve_ok _ n hn]
   generalize hs0 : Solver.init opts = s0
   have i1 : s0.vars = 0 := by rw [← hs0]; rfl
@@ -897,7 +930,9 @@ theorem init_reserve_spec (opts : Options) (n : Nat) (hn : n < 2 ^ 30) (ht : opt
   have G := increaseSize_empty s0 n hn i6 i7 i8 i9 i2 i21 i22
   have hEM1 : (s0.increaseSize (UInt32.ofNat n)).exportMap = s0.exportMap := by
     unfold increaseSize; dsimp only; split <;> rfl
-  generalize s0.increaseSize (UInt32.ofNat n) = s1 at G hEM1
+  have hS1 := increaseSize_empty_size s0 n hn i2
+  have hH1 := increaseSize_empty_heap s0 n hn i2 (by rw [i22])
+  generalize s0.increaseSize (UInt32.ofNat n) = s1 at G hEM1 hS1 hH1
   have g1 : s1.options = opts := by rw [← i5]; exact G.ifr.options
   rw [ite_eq_left (by simp [g1, ht])]
   obtain ⟨m1, m2, m3⟩ := reserveImport_spec n hn s1 1 (by omega) (by omega)
@@ -1035,6 +1070,7 @@ theorem init_reserve_spec (opts : Options) (n : Nat) (hn : n < 2 ^ 30) (ht : opt
     G.flagsSize, G.qprev, G.qnext, G.hpos⟩
   have hsz2 : SzMono s2 s1 := SzMono.of_eq m3.size (by rw [m3.asg]) (by rw [m3.asg]) (by rw [m3.asg]) (by rw [m3.asg])
     (by rw [m3.watches]) (by rw [m3.marks]) (by rw [m3.flags]) (by rw [m3.queue]) (by rw [m3.queue]) (by rw [m3.scores])
+    (by rw [m3.scores])
   refine ⟨⟨⟨by omega, fun j => by rw [eA]; exact G.values j, by rw [eA, hv3]; exact G.valuesSize,
     by rw [a1.trail, m3.asg]; exact G.trail, by rw [a1.aLevel, m3.asg, hv3]; exact G.aLevel,
     by rw [a1.aReason, m3.asg, hv3]; exact G.aReason, fun j => by rw [a1.aBits, m3.asg]; exact G.aBits j,
@@ -1059,12 +1095,14 @@ theorem init_reserve_spec (opts : Options) (n : Nat) (hn : n < 2 ^ 30) (ht : opt
     fun v => by
       rw [fxK_fix (fxS_fxK hx3), fxK_elim (fxS_fxK hx3), hfl2]; unfold fixF elimF; rw [G.flags]; decide,
     by rw [hv3, a4, hfl2]; exact G.flagsSize, hbsize, hrng, hbits, hall, by rw [a1.exportMap, m1e, hv3]⟩,
-    hcap1.mono (hsz3.trans hsz2)⟩
+    hcap1.mono (hsz3.trans hsz2), by rw [(hsz3.trans hsz2).size]; exact hS1,
+    by rw [(hsz3.trans hsz2).hsize]; exact hH1⟩
 
 /-- `kissat_reserve` with `tumble ≠ 0` only enlarges the per-variable arrays; variables are imported
   lazily by `kissat_add`. -/
 theorem init_reserve_lazy (opts : Options) (n : Nat) (hn : n < 2 ^ 30) (ht : opts.tumble ≠ 0) :
-    Reserved ((Solver.init opts).reserveP n) opts 0 ∧ CapOK n ((Solver.init opts).reserveP n) := by
+    Reserved ((Solver.init opts).reserveP n) opts 0 ∧ CapOK n ((Solver.init opts).reserveP n) ∧
+      ((Solver.init opts).reserveP n).size.toNat = n ∧ ((Solver.init opts).reserveP n).scores.size ≤ n := by
   rw [reserve_ok _ n hn]
   generalize hs0 : Solver.init opts = s0
   have i1 : s0.vars = 0 := by rw [← hs0]; rfl
@@ -1107,7 +1145,9 @@ theorem init_reserve_lazy (opts : Options) (n : Nat) (hn : n < 2 ^ 30) (ht : opt
   have G := increaseSize_empty s0 n hn i6 i7 i8 i9 i2 i21 i22
   have hEM1 : (s0.increaseSize (UInt32.ofNat n)).exportMap = s0.exportMap := by
     unfold increaseSize; dsimp only; split <;> rfl
-  generalize s0.increaseSize (UInt32.ofNat n) = s1 at G hEM1
+  have hS1 := increaseSize_empty_size s0 n hn i2
+  have hH1 := increaseSize_empty_heap s0 n hn i2 (by rw [i22])
+  generalize s0.increaseSize (UInt32.ofNat n) = s1 at G hEM1 hS1 hH1
   have g1 : s1.options = opts := by rw [← i5]; exact G.ifr.options
   rw [ite_eq_right (by simp [g1, ht])]
   have hv1 : s1.vars.toNat = 0 := by rw [G.vars, i1]; rfl
@@ -1146,7 +1186,7 @@ theorem init_reserve_lazy (opts : Options) (n : Nat) (hn : n < 2 ^ 30) (ht : opt
     by rw [G.importBits, G.importLit, i3, i4], fun e he => absurd he (hnI e), fun e _ => hIB e,
     fun e h1 h2 => by omega, by rw [hEM1, hv1, ← hs0]; rfl⟩,
     ⟨hn, G.size, G.valuesSize, G.aLevel, G.aReason, G.aBitsSize, G.watchesSize, G.marksSize, G.flagsSize, G.qprev,
-      G.qnext, G.hpos⟩⟩
+      G.qnext, G.hpos⟩, hS1, hH1⟩
 
 /-- The bookkeeping after watching a new large clause. -/
 def nlcTailG (t : Solver) (orig red : Bool) (res : Ref) (lits : U32Vec) : Solver :=

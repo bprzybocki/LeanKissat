@@ -233,20 +233,23 @@ theorem PS.step_shape (probing jump : Bool) (lv : UInt32) (notLit : Lit) (st : P
 /-- The solver-side sizes kept by a propagation step. -/
 def PSz (t s : Solver) : Prop :=
   t.size = s.size ∧ s.marks.size ≤ t.marks.size ∧ s.flags.size ≤ t.flags.size ∧
-    s.queue.prev.size ≤ t.queue.prev.size ∧ s.queue.next.size ≤ t.queue.next.size ∧ s.scores.pos.size ≤ t.scores.pos.size
+    s.queue.prev.size ≤ t.queue.prev.size ∧ s.queue.next.size ≤ t.queue.next.size ∧
+    s.scores.pos.size ≤ t.scores.pos.size ∧ t.scores.size = s.scores.size
 
 /-- Equal assignment array sizes. -/
 def ASz (a b : Asg) : Prop :=
   a.values.size = b.values.size ∧ a.aLevel.size = b.aLevel.size ∧ a.aReason.size = b.aReason.size ∧
     a.aBits.size = b.aBits.size
 
-theorem PSz.refl (s : Solver) : PSz s s := ⟨rfl, Nat.le_refl _, Nat.le_refl _, Nat.le_refl _, Nat.le_refl _, Nat.le_refl _⟩
+theorem PSz.refl (s : Solver) : PSz s s :=
+  ⟨rfl, Nat.le_refl _, Nat.le_refl _, Nat.le_refl _, Nat.le_refl _, Nat.le_refl _, rfl⟩
 
 theorem PSz.trans {a b c : Solver} (h1 : PSz a b) (h2 : PSz b c) : PSz a c := by
-  obtain ⟨a1, a2, a3, a4, a5, a6⟩ := h1; obtain ⟨b1, b2, b3, b4, b5, b6⟩ := h2
-  exact ⟨a1.trans b1, by omega, by omega, by omega, by omega, by omega⟩
+  obtain ⟨a1, a2, a3, a4, a5, a6, a7⟩ := h1; obtain ⟨b1, b2, b3, b4, b5, b6, b7⟩ := h2
+  exact ⟨a1.trans b1, by omega, by omega, by omega, by omega, by omega, a7.trans b7⟩
 
-theorem PSz.of_sz {t s : Solver} (h : SzMono t s) : PSz t s := ⟨h.size, h.marks, h.flags, h.qprev, h.qnext, h.hpos⟩
+theorem PSz.of_sz {t s : Solver} (h : SzMono t s) : PSz t s :=
+  ⟨h.size, h.marks, h.flags, h.qprev, h.qnext, h.hpos, h.hsize⟩
 
 theorem ASz.refl (a : Asg) : ASz a a := ⟨rfl, rfl, rfl, rfl⟩
 
@@ -805,19 +808,19 @@ theorem propagateLiteral_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {i : N
     cases hx
     rw [eL]; rw [eTr] at hl; exact hLv p l hp hl
   case sz =>
-    obtain ⟨⟨z1, -, z3, z4, z5, z6⟩, ⟨a1, a2, a3, a4⟩⟩ := hsz1
+    obtain ⟨⟨z1, -, z3, z4, z5, z6, z7⟩, ⟨a1, a2, a3, a4⟩⟩ := hsz1
     have hinit : (PS.init s cold).s = cold := rfl
     have hinitA : (PS.init s cold).a = s.asg := rfl
-    rw [hinit] at z1 z3 z4 z5 z6; rw [hinitA] at a1 a2 a3 a4
+    rw [hinit] at z1 z3 z4 z5 z6 z7; rw [hinitA] at a1 a2 a3 a4
     have c1 : cold.size = s.size := by rw [← hcold]
     have c3 : cold.flags = s.flags := by rw [← hcold]
     have c4 : cold.queue = s.queue := by rw [← hcold]
     have c6 : cold.scores = s.scores := by rw [← hcold]
-    rw [c3] at z3; rw [c4] at z4 z5; rw [c6] at z6
+    rw [c3] at z3; rw [c4] at z4 z5; rw [c6] at z6 z7
     refine ⟨by simp only at hfsz; rw [hfsz, z1, c1], by rw [ea, a1]; exact Nat.le_refl _, by rw [ea, a2]; exact Nat.le_refl _,
       by rw [ea, a3]; exact Nat.le_refl _, by rw [ea, a4]; exact Nat.le_refl _, by rw [ew, fw.1]; simp,
       by rw [hfrs.marks]; exact Nat.le_refl _, by rw [efl]; exact z3, by rw [eq1]; exact z4, by rw [eq1]; exact z5,
-      by rw [esc]; exact z6⟩
+      by rw [esc]; exact z6, by rw [esc]; exact z7⟩
   case lv =>
     have hL := hctx.levelOK
     refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, by rw [hfrs.frameUsed, hfrs.frameTrail]; exact hL.usz,

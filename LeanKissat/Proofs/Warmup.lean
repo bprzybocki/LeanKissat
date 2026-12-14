@@ -1,5 +1,6 @@
 import LeanKissat.Proofs.Walk
 import LeanKissat.Proofs.PropBeyond
+import LeanKissat.Proofs.SizesSearch
 
 /-!
 # Warming up the saved phases (`warmup.c`)
@@ -31,6 +32,7 @@ structure WS (Φ : (Nat → Bool) → Prop) (u s : Solver) : Prop where
   levels : s.levels = u.levels
   shrinkable : s.shrinkable = u.shrinkable
   analyzed : s.analyzed.size = u.analyzed.size
+  sz : SzMono s u
 
 theorem WS.sfr {Φ : (Nat → Bool) → Prop} {u s t : Solver} (h : WS Φ u s) (hf : SFr t s) : WS Φ u t :=
   ⟨hf.same.sinv h.inv, fun c hc => by
@@ -38,7 +40,8 @@ theorem WS.sfr {Φ : (Nat → Bool) → Prop} {u s t : Solver} (h : WS Φ u s) (
     by rw [hf.same.asg]; exact h.unfl, h.mono.trans hf.irrMono, fun j => by rw [hf.bits]; exact h.bits j,
     hf.clause.trans h.clause, hf.flg.trans h.flg, hf.marks.trans h.marks, hf.ll.trans h.ll,
     by unfold refsL; rw [hf.same.arena]; exact h.refs, h.act.of_dec hf.act hf.same.asg hf.same.vars hf.same.inDB hf.dec hf.fx hf.ukey,
-    h.x.congr hf.same.arena hf.same.watches hf.li, hf.same.levels.trans h.levels, hf.same.shrinkable.trans h.shrinkable, hf.same.analyzed.trans h.analyzed⟩
+    h.x.congr hf.same.arena hf.same.watches hf.li, hf.same.levels.trans h.levels, hf.same.shrinkable.trans h.shrinkable, hf.same.analyzed.trans h.analyzed,
+    hf.sz.trans h.sz⟩
 
 theorem propagateBeyondLoop_lkey {K : Solver → Prop} (hb : BeyondHooks K) : ∀ (s : Solver) (hs : K s) (i : Nat),
     LKey (propagateBeyondLoop hb s hs i).1 = LKey s := by
@@ -79,10 +82,14 @@ theorem decideOnW_spec {Φ : (Nat → Bool) → Prop} {u s W : Solver} (h : WS �
     have := congrArg UInt32.toNat e
     rw [show ({ s with level := s.level + 1 } : Solver).level = s.level + 1 from rfl, UInt32.toNat_add] at this
     simp at this; omega
+  have hsz0 : SzMono (W.pushFrame (if W.decidePhase idx then LIT idx else NOT (LIT idx))) s := sz_cast hS.sz
+  have hsz1 := (assign_sz (W.pushFrame (if W.decidePhase idx then LIT idx else NOT (LIT idx))) W.probing W.level
+    false (if W.decidePhase idx then LIT idx else NOT (LIT idx)) DECISION_REASON).trans (hsz0.trans h.sz)
   refine ⟨p1, p2, ?_, h.mono.trans p3, h.bits.trans p4, by rw [p6, hS.clause]; exact h.clause,
     by rw [p7, hS.flg]; exact h.flg, by rw [assign_marks]; exact hS.marks.trans h.marks,
     by rw [assign_lastLearned]; exact hS.ll.trans h.ll, ?_, ?_, ?_,
-    by rw [assign_levels]; exact hS.same.levels.trans h.levels, by rw [assign_shrinkable]; exact hS.same.shrinkable.trans h.shrinkable, by rw [assign_analyzed]; exact hS.same.analyzed.trans h.analyzed⟩
+    by rw [assign_levels]; exact hS.same.levels.trans h.levels, by rw [assign_shrinkable]; exact hS.same.shrinkable.trans h.shrinkable, by rw [assign_analyzed]; exact hS.same.analyzed.trans h.analyzed,
+    hsz1⟩
   rotate_left 2
   · have hWf : actF W.flags = actF s.flags := hS.act
     have hs1 : ActInv ({ s with level := s.level + 1 } : Solver) :=
@@ -136,20 +143,22 @@ theorem pbc_spec {Φ : (Nat → Bool) → Prop} {K : Solver → Prop} (hb : Beyo
   dsimp only
   have h0 : SFr ({ s with ticks := 0 } : Solver) s := by sf_rfl
   have hw0 := h.sfr h0
-  obtain ⟨l1, l2, l3, l4, l5, l6, l7, l8, l9⟩ := propagateBeyondLoop_spec (Φ := Φ) hb
+  obtain ⟨l1, l2, l3, l4, l5, l6, l7, l8, l9, l10⟩ := propagateBeyondLoop_spec (Φ := Φ) hb
     { s with ticks := 0 } (hb.ticks s hs) s.propagate (hw0.inv.setProp hw0.inv.levelOK.propLe (Nat.le_refl _))
     hw0.inv0 hw0.inv.levelOK.propLe
   have hlk := propagateBeyondLoop_lkey hb { s with ticks := 0 } (hb.ticks s hs) s.propagate
   generalize hR : propagateBeyondLoop hb { s with ticks := 0 } (hb.ticks s hs) s.propagate = R
-    at l1 l2 l3 l4 l5 l6 l7 l8 l9 hlk ⊢
+    at l1 l2 l3 l4 l5 l6 l7 l8 l9 l10 hlk ⊢
   obtain ⟨r, i⟩ := R
-  dsimp only at l1 l2 l3 l4 l5 l6 l7 l8 l9 hlk ⊢
+  dsimp only at l1 l2 l3 l4 l5 l6 l7 l8 l9 l10 hlk ⊢
   subst l8
+  have l10' : SzMono { r with propagate := r.trailL.length } { s with ticks := 0 } := sz_cast l10
   have hW : WS Φ u { r with propagate := r.trailL.length } :=
     ⟨l1, l5, l6 hw0.unfl, (hw0.mono.trans l4.irrMono).trans (IrrMono.of_eq rfl rfl rfl), hw0.bits.trans l3, l2.clause.trans hw0.clause,
       (frame_flg l2).trans hw0.flg, l2.marks.trans hw0.marks, l2.lastLearned.trans hw0.ll, l4.refs.trans hw0.refs,
       ActInv.of_key (s := r) (actKey_eq rfl rfl rfl rfl rfl rfl rfl rfl (fun _ => Iff.rfl) rfl rfl) (hw0.act.of_step l9 l2.vars l4 l2.extend l2.importLit l2.importBits),
-      (hw0.x.of_dbrel l4 hlk).congr (s := r) rfl rfl rfl, l2.levels.trans hw0.levels, l2.shrinkable.trans hw0.shrinkable, (congrArg U32Vec.size l2.analyzed).trans hw0.analyzed⟩
+      (hw0.x.of_dbrel l4 hlk).congr (s := r) rfl rfl rfl, l2.levels.trans hw0.levels, l2.shrinkable.trans hw0.shrinkable, (congrArg U32Vec.size l2.analyzed).trans hw0.analyzed,
+      l10'.trans hw0.sz⟩
   exact ⟨hW.sfr (by sf_rfl), rfl⟩
 
 theorem warmupLoop_spec {Φ : (Nat → Bool) → Prop} {u : Solver} {K W : Solver → Prop} (hk : WarmHooks K W)
@@ -165,7 +174,8 @@ theorem WS.searchInv {Φ : (Nat → Bool) → Prop} {u t : Solver} (h : WS Φ u 
   ⟨h.inv, hinv, clean_of_bits h.bits hS.clean, by rw [h.clause]; exact hS.clauseEmpty,
     fun e => hS.incons (by rw [← Flg.inconsistent h.flg]; exact e), by rw [Flg.watching h.flg]; exact hS.watching,
     hS.imp.flg h.flg, hS.marks.congr h.marks (Flg.vars h.flg), hS.ll.congr h.ll h.refs,
-    h.act, h.x, by rw [h.levels]; exact hS.levelsEmpty, by rw [h.shrinkable]; exact hS.shrinkEmpty, by rw [h.analyzed]; exact hS.anaEmpty⟩
+    h.act, h.x, by rw [h.levels]; exact hS.levelsEmpty, by rw [h.shrinkable]; exact hS.shrinkEmpty, by rw [h.analyzed]; exact hS.anaEmpty,
+    hS.cap.mono h.sz (Flg.vars h.flg)⟩
 
 /-- Without unflushed units the first decision level starts at trail position `0`. -/
 theorem frames0_zero {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInv Φ s) (hu : s.asg.unflushed = 0)
@@ -210,7 +220,7 @@ theorem warmup_spec {Φ : (Nat → Bool) → Prop} {u : Solver} {K W : Solver �
     exact UInt32.toNat_inj.mp (by rw [← hcnt]; rfl)
   have hWu : WS Φ u u :=
     ⟨hS.inv, fun c hc => by have := hS.invS c hc; unfold InvS at this; rw [hp] at this; exact this, hu0,
-      IrrMono.refl _, BitsShrink.refl _, rfl, rfl, rfl, rfl, rfl, hS.act, hS.x, rfl, rfl, rfl⟩
+      IrrMono.refl _, BitsShrink.refl _, rfl, rfl, rfl, rfl, rfl, hS.act, hS.x, rfl, rfl, rfl, SzMono.refl _⟩
   unfold warmup
   dsimp only
   have hs1 : SFr (INC! ({ u with warming := true } : Solver) warmups) u := by sf_rfl
@@ -249,7 +259,8 @@ theorem warmup_spec {Φ : (Nat → Bool) → Prop} {u : Solver} {K W : Solver �
     have ba := backtrack_anaSide w 0
     have bx := backtrack_auxSide w 0
     have by' := backtrack_xSide w 0
-    generalize w.backtrackWithoutUpdatingPhases 0 = t at b1 b2 b3 b4 b5 ba bx by' ⊢
+    have bz := backtrackWUP_sz w 0
+    generalize w.backtrackWithoutUpdatingPhases 0 = t at b1 b2 b3 b4 b5 ba bx by' bz ⊢
     have htt := trail_nil_of_unflushed b1 b2 (b5.unflushed.trans hw.unfl)
     have hp0 : t.propagate = 0 := by rw [b3, e0]
     have hinv0 : ∀ c, t.InDB c → t.InvSAt 0 c := by
@@ -260,7 +271,8 @@ theorem warmup_spec {Φ : (Nat → Bool) → Prop} {u : Solver} {K W : Solver �
         (anaSide_clause ba).trans hw.clause, (flg_of_anaSide ba).trans hw.flg,
         (auxSide_marks bx).trans hw.marks, (auxSide_ll bx).trans hw.ll,
         by unfold refsL; rw [auxSide_arena bx]; exact hw.refs, b5.actInv (ukey_of_sides ba bx) hw.act,
-        hw.x.congr (auxSide_arena bx) (xSide_watches by') (xSide_li by'), (anaSide_levels ba).trans hw.levels, (anaSide_shrinkable ba).trans hw.shrinkable, (congrArg U32Vec.size (anaSide_analyzed ba)).trans hw.analyzed⟩
+        hw.x.congr (auxSide_arena bx) (xSide_watches by') (xSide_li by'), (anaSide_levels ba).trans hw.levels, (anaSide_shrinkable ba).trans hw.shrinkable, (congrArg U32Vec.size (anaSide_analyzed ba)).trans hw.analyzed,
+        bz.trans hw.sz⟩
     exact hfin t (hWt.searchInv hS b4) (IMono.of hWt.mono hWt.flg) (by rw [Flg.inconsistent hWt.flg]; exact hc) b2 htt hp0
 
 /-- `kissat_walk` (with or without warming up). -/

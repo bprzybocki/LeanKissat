@@ -1,6 +1,7 @@
 import LeanKissat.Proofs.CompactP
 import LeanKissat.Proofs.RedMain
 import LeanKissat.Proofs.CompactDec
+import LeanKissat.Proofs.SizesCollect
 
 /-!
 # Compaction during `kissat_reduce`
@@ -135,7 +136,7 @@ theorem compact_out {Φ : (Nat → Bool) → Prop} {u : Solver} {Q : List Ref} (
   have hact : ActInv (u.sparseCollectP true 0) :=
     ⟨hcore, hR.dbAct hSa.act.db, hdec, hun, fun x _ _ hlt => hnv _ hlt⟩
   have hcov : CovRel u (u.sparseCollectP true 0) := fun F hF => H.cov hKA F ((hma.cov hSa.inv.core) F hF)
-  exact ⟨_, hR.searchInv hSa hshr hKA hMK himp hmk hact, ⟨phiR_unsat, hcov⟩⟩
+  exact ⟨_, hR.searchInv hSa hshr hKA hMK himp hmk hact (collect_cap hP hS.cap hR hmk), ⟨phiR_unsat, hcov⟩⟩
 
 theorem ROutC.pre {Φ : (Nat → Bool) → Prop} {s c t : Solver} (hm : IMono s c) (hc : c.Core) (h : ROutC Φ c t) :
     ROutC Φ s t :=

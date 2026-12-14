@@ -101,7 +101,8 @@ theorem VB.arena_sub {Φ : (Nat → Bool) → Prop} {s0 t u : Solver} (h : VB Φ
     (hlive : ∀ r, u.LiveRef r → t.LiveRef r)
     (hreason : ∀ l, t.IsTrue l → 0 < t.lvl l → t.binOf l = false → t.reasonOf l ≠ DECISION_REASON →
       u.LiveRef (t.reasonOf l))
-    (hact : ActInv u) (hll : u.lastLearned = t.lastLearned) (hcov : Cont Φ t Φ u) (hx : XInv u) : VB Φ s0 u := by
+    (hact : ActInv u) (hll : u.lastLearned = t.lastLearned) (hcov : Cont Φ t Φ u) (hx : XInv u) (hz : SzMono u t) :
+    VB Φ s0 u := by
   have hs := h.inv
   obtain ⟨hsu, hInDB⟩ := hs.arena_sub ha hw hd hv hl hft hp hfd hfu hlvs hlay hrefs hcl hlive hreason
   have eT : u.IsTrue = t.IsTrue := by funext l; simp [IsTrue, ha]
@@ -115,7 +116,7 @@ theorem VB.arena_sub {Φ : (Nat → Bool) → Prop} {s0 t u : Solver} (h : VB Φ
   refine ⟨hsu, fun c hc => ?_, by rw [ha]; exact h.unfl, fun q l hq => ?_, fun j hj1 hj2 => ?_,
     fun l hl hl0 hb hr => ?_, fun l hl hl0 hb => ?_, by rw [Flg.watching hf]; exact h.watching,
     by rw [Flg.inconsistent hf]; exact h.incons, h.imp.flg hf, h.ll.congr hll hrefs, hact, h.cont.trans hcov, hx,
-    by rw [hlvs]; exact h.levelsEmpty, by rw [hshv]; exact h.shrinkEmpty⟩
+    by rw [hlvs]; exact h.levelsEmpty, by rw [hshv]; exact h.shrinkEmpty, h.cap.mono hz hv⟩
   · rw [invSAt_congr ha hft]; exact h.r0 c (hInDB c hc)
   · rw [eTr] at hq; rw [eL, eP]; exact h.ord q l hq
   · rw [hl] at hj2; rw [hfd, eT, eL]; exact h.fd j hj1 hj2
@@ -207,7 +208,8 @@ theorem VB.garbage {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (h : VB Φ s0 
     VB Φ s0 (t.markClauseAsGarbage cand) := by
   have hs := h.inv
   have G := garbage_facts hs.layout hc.1
-  generalize t.markClauseAsGarbage cand = u at G hcov ⊢
+  have hz := markClauseAsGarbage_sz t cand
+  generalize t.markClauseAsGarbage cand = u at G hcov hz ⊢
   obtain ⟨f1, f2, f3, f4, f5, f6, _, f8, f9, f10, f11, f12, _, _, _, _⟩ := lf_fields G.lf
   have hInDB : ∀ c, u.InDB c → t.InDB c := by
     intro c hc'
@@ -234,7 +236,7 @@ theorem VB.garbage {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (h : VB Φ s0 
   refine h.arena_sub f1 G.watches f6 f12 f3 f4 f5 (lf_frameDecision G.lf) (lf_frameUsed G.lf) (lf_levels G.lf) (lf_shrinkable G.lf) G.flg G.layout G.refs G.arena
     (fun r hr => ((G.live r).mp hr).1) (fun l hl hl0 hb hnd => ?_) hact f8 hcont
     (h.x.of_new (lfTuple_li G.lf) (fun r hr => ⟨((G.live r).mp hr).1, G.red r ((G.live r).mp hr).1.1⟩)
-      (fun x hx => by rw [G.refs]; exact hx) (fun c hc => Or.inl (hInDB c hc)) G.rsn)
+      (fun x hx => by rw [G.refs]; exact hx) (fun c hc => Or.inl (hInDB c hc)) G.rsn) hz
   obtain ⟨_, hlive, _⟩ : t.binOf l = false ∧ t.LiveRef (t.reasonOf l) ∧ _ := by
     rcases hs.reasons l hl hl0 with ⟨_, e⟩ | ⟨e, _⟩ | ⟨e, hlv, rest⟩
     · exact absurd e hnd
@@ -311,6 +313,15 @@ def promIrr (x : Solver) (r : Ref) : Solver :=
   let x := INC! x clauses_irredundant
   let x := x.updateLastIrredundant r
   x.markAddedLiterals (x.arena.lits r)
+
+theorem promIrr_sz (x : Solver) (r : Ref) : SzMono (promIrr x r) x := by
+  unfold promIrr
+  extract_lets x1 x2 x3
+  have h3 : SzMono x3 x := (updateLastIrredundant_sz x2 r).trans (SzMono.trans (b := x1) (by sz_rfl) (by sz_rfl))
+  clear_value x3
+  unfold markAddedLiterals
+  rw [← Array.foldl_toList]
+  exact (markAddedLiteralsL_sz _ _).trans h3
 
 theorem promIrr_facts (x : Solver) (r : Ref) :
     stripL (promIrr x r) = stripL x ∧ actF (promIrr x r).flags = actF x.flags ∧
@@ -485,7 +496,8 @@ theorem vivifySubsumed_spec {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (h : 
       arena := (t.markClauseAsGarbage cand).arena.setRedundant r false } r).LiveRef cand ∧
     (∀ x ∈ t.refsL, (promIrr { t.markClauseAsGarbage cand with
       arena := (t.markClauseAsGarbage cand).arena.setRedundant r false } r).clauseL x = t.clauseL x)
-  generalize t.markClauseAsGarbage cand = u1 at G ⊢
+  have hzm := markClauseAsGarbage_sz t cand
+  generalize t.markClauseAsGarbage cand = u1 at G hzm ⊢
   have hr1 : r ∈ u1.arena.chain 0 u1.arena.sizeWards := by show r ∈ u1.refsL; rw [G.refs]; exact hrl.1
   -- the arena with the subsuming clause irredundant
   obtain ⟨H, H0⟩ := setWord0_hdr G.layout hr1 (w := u1.arena.word0 r &&& ~~~ClauseHeader.redundantBit)
@@ -494,8 +506,10 @@ theorem vivifySubsumed_spec {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (h : 
   rw [← eA2] at H H0
   obtain ⟨P1, P2, P3, P4⟩ := promIrr_facts { u1 with arena := u1.arena.setRedundant r false } r
   obtain ⟨P5, P6⟩ := promIrr_lkey { u1 with arena := u1.arena.setRedundant r false } r
-  generalize u1.arena.setRedundant r false = A2 at H H0 P1 P2 P3 P4 P5 P6 ⊢
-  generalize promIrr { u1 with arena := A2 } r = w at P1 P2 P3 P4 P5 P6 ⊢
+  have hzw : SzMono (promIrr { u1 with arena := u1.arena.setRedundant r false } r) t :=
+    (promIrr_sz _ r).trans (SzMono.trans (b := u1) (by sz_rfl) hzm)
+  generalize u1.arena.setRedundant r false = A2 at H H0 P1 P2 P3 P4 P5 P6 hzw ⊢
+  generalize promIrr { u1 with arena := A2 } r = w at P1 P2 P3 P4 P5 P6 hzw ⊢
   obtain ⟨f1, f2, f3, f4, f5, f6, f7, f8, f9, f10, f11, f12, _, _, _, _⟩ := lf_fields G.lf
   have wa : w.asg = t.asg := (congrArg Solver.asg P1).trans f1
   have wA : w.arena = A2 := congrArg Solver.arena P1
@@ -608,7 +622,7 @@ theorem vivifySubsumed_spec {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (h : 
       · subst e; unfold Arena.reason Arena.flag; rw [H0, rs_setRed]
       · unfold Arena.reason Arena.flag; rw [H.word0 x (hu1r x ht.1) e]
   refine ⟨h.arena_sub wa ww wd wv wl wft wp wfd wfu wlv wsh wf (by rw [wA]; exact H.layout) wrefs wcl
-    (fun x hx => ((G.live x).mp ((wlive x).mp hx)).1) (fun l hl hl0 hb hnd => ?_) hact wll hcont hxw,
+    (fun x hx => ((G.live x).mp ((wlive x).mp hx)).1) (fun l hl hl0 hb hnd => ?_) hact wll hcont hxw hzw,
     ⟨wa, wan, wm, wl, wp, wft, wrefs⟩, fun x hx hne => (wlive x).mpr ((G.live x).mpr ⟨hx, hne⟩),
     fun h => ((G.live cand).mp ((wlive cand).mp h)).2 rfl, wclL⟩
   obtain ⟨_, hlive, _⟩ : t.binOf l = false ∧ t.LiveRef (t.reasonOf l) ∧ _ := by

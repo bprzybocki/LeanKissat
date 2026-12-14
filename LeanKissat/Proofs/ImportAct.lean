@@ -77,7 +77,8 @@ theorem sinv_unas {Φ : (Nat → Bool) → Prop} (s : Solver) (u : UInt32) (hs :
 
 /-- Activation changes only flags, counters, queue, scores and the `unassigned` counter. -/
 theorem ImpBase.of_afr {Φ : (Nat → Bool) → Prop} {s t : Solver} (hb : ImpBase Φ s) (hA : AFr t s)
-    (hasg : t.asg = { s.asg with unassigned := t.asg.unassigned }) (hact : ActInv t) : ImpBase Φ t := by
+    (hasg : t.asg = { s.asg with unassigned := t.asg.unassigned }) (hact : ActInv t) (hsz : SzMono t s) :
+    ImpBase Φ t := by
   have hS : Same t { s with asg := { s.asg with unassigned := t.asg.unassigned } } :=
     ⟨hasg, hA.arena, hA.watches, hA.delayed, hA.vars, hA.level, hA.frameTrail, hA.propagate, hA.options, hA.frameDecision, hA.frameUsed, hA.levels, hA.shrinkable, congrArg U32Vec.size (hA.analyzed)⟩
   have hsi : SInv Φ t := hS.sinv (sinv_unas s _ hb.search.inv)
@@ -88,7 +89,8 @@ theorem ImpBase.of_afr {Φ : (Nat → Bool) → Prop} {s t : Solver} (hb : ImpBa
       hA.options,
     hb.search.marks.congr hA.marks hA.vars,
     hb.search.ll.congr hA.ll (by unfold refsL; rw [hA.arena]), hact, hb.search.x.congr hA.arena hA.watches hA.li,
-    by rw [hA.levels]; exact hb.search.levelsEmpty, by rw [hA.shrinkable]; exact hb.search.shrinkEmpty, by rw [hA.analyzed]; exact hb.search.anaEmpty⟩,
+    by rw [hA.levels]; exact hb.search.levelsEmpty, by rw [hA.shrinkable]; exact hb.search.shrinkEmpty, by rw [hA.analyzed]; exact hb.search.anaEmpty,
+    hb.search.cap.mono hsz hA.vars⟩,
     by rw [hA.level]; exact hb.level, by rw [hA.propagate, htr]; exact hb.prop,
     fun j => by rw [hA.marks]; exact hb.marks j, by rw [hA.cs]; exact hb.cs, by rw [hA.ct]; exact hb.ct,
     by rw [hA.csh]; exact hb.csh, by rw [hA.inconsistent]; exact hb.incons, fun hf => hb.flags ?_,
@@ -219,7 +221,7 @@ theorem activate_fold {Φ : (Nat → Bool) → Prop} {N : Nat} :
       · rfl
       · exact absurd ((hb.search.act.units.2.2.2.2.2 _ hxv).mp e) (hs.noElim _)
     obtain ⟨b1, b2, b3, b4⟩ := activateLiteral_actInv hb.search.act hxv hfs hxu hs.small hne
-    have hb1 : ImpBase Φ (s.activateLiteralP x) := hb.of_afr b4 (activateLiteral_asg s x) b1
+    have hb1 : ImpBase Φ (s.activateLiteralP x) := hb.of_afr b4 (activateLiteral_asg s x) b1 (activateLiteral_sz s x)
     have hs1 : ImpStruct N (s.activateLiteralP x) := hs.of_afr b4 (activateLiteral_sz s x)
     have hA : asgF (s.activateLiteralP x).asg = asgF s.asg := by funext v; unfold asgF; rw [b4.values]
     obtain ⟨c1, c2, c3, c4, c5, c6⟩ := ih (s.activateLiteralP x) hb1 hs1 (fun y hy => by

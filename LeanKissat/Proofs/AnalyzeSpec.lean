@@ -3,6 +3,7 @@ import LeanKissat.Proofs.FailedLit
 import LeanKissat.Proofs.Loop
 import LeanKissat.Proofs.Eager
 import LeanKissat.Proofs.OtfsStep
+import LeanKissat.Proofs.SizesAnalyze
 
 /-!
 # Conflict analysis (`analyze`)
@@ -350,6 +351,8 @@ structure AOut (Φ : (Nat → Bool) → Prop) (s0 t : Solver) : Prop where
   /-- `reset_levels` -/
   levelsEmpty : t.levels.size = 0
   shrinkEmpty : t.shrinkable.size = 0
+  /-- the array sizes -/
+  sz : SzMono t s0
 
 /-- Resetting after learning. -/
 theorem zeroUsed_size (levels : U32Vec) (n : Nat) : ∀ (fu : U32Vec) (i : Nat),
@@ -391,7 +394,7 @@ theorem resetLevels_usedIn (s : Solver) (h : s.UsedIn) : s.resetLevels.UsedIn :=
 
 theorem resetLevels_af (s : Solver) : AF s.resetLevels s :=
   ⟨⟨rfl, rfl, rfl, rfl, rfl, fun _ => rfl, rfl, Arena.Same.refl _, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-    zeroUsed_size _ _ _ _, resetLevels_usedIn s, rfl⟩, fun _ _ => rfl⟩
+    zeroUsed_size _ _ _ _, resetLevels_usedIn s, rfl, rfl⟩, fun _ _ => rfl⟩
 
 theorem resetLevels_levels (s : Solver) : s.resetLevels.levels.size = 0 := by
   unfold resetLevels; simp [U32Vec.clear, U32Vec.size_shrink]
@@ -424,7 +427,8 @@ theorem resetAnalysis_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SIn
     intro i b hb hne; rw [hab, r3 i b hne hb]
   have hrem : ∀ i, s2.abit i ABits.removable = false := by intro i; rw [hab]; exact r2 i
   refine ⟨⟨hAF.sinv hs, fun c hc => ?_, ?_, fun i b hb' => ?_, hcl2, hAF.flg, hAF.irrMono, hAF.marks, fun hl => hl.congr hAF.ll hAF.refsL,
-    fun r hr => by rw [hAF.refsL]; exact hr, ActInv.of_key hAF.actKey, XInv.of_af hAF, hAF.stable, hlv2, by rw [hsh2, r7]; exact hse⟩,
+    fun r hr => by rw [hAF.refsL]; exact hr, ActInv.of_key hAF.actKey, XInv.of_af hAF, hAF.stable, hlv2, by rw [hsh2, r7]; exact hse,
+    hAF.sz⟩,
     fun i => hbit i _ anaBit_analyzed (by decide),
     by rw [hana2, r5], hAF⟩
   · unfold InvS; rw [hAF.invSAt, hAF.propagate]; exact hinv c ((hAF.inDB c).mp hc)
@@ -706,7 +710,8 @@ theorem learnDeduced_of {Φ : (Nat → Bool) → Prop} {s0 : Solver} {c : CRef} 
   have hcact : ActInv s0 → ∀ y ∈ s2.clause.view, actF s2.flags (IDX y).toNat = true := fun ha y hy => by
     have hy' := M.lits y hy
     rw [M.af.act]; exact act_of_false ha.core hb.inv.core (hb.valid_false hy'.1) hy'.1 hy'.2
-  generalize s2.learnClause = s3 at hLR ⊢
+  have hz3 := learnClause_sz s2
+  generalize s2.learnClause = s3 at hLR hz3 ⊢
   have hfl3 := resetAnalysis_flags s3
   have hq3 : ActInv s0 → QPres s2 s3 → QueueOK s3.resetAnalysisButNotAnalyzedLiterals := fun ha hq =>
     QueueOK.of_key (resetAnalysis_qkey s3) (hq (hcact ha) (ActInv.of_key M.af.actKey ha))
@@ -733,7 +738,7 @@ theorem learnDeduced_of {Φ : (Nat → Bool) → Prop} {s0 : Solver} {c : CRef} 
         have hy' := M.lits y hy
         rw [M.af.act]; exact act_of_false ha.core hb.inv.core (hb.valid_false hy'.1) hy'.1 hy'.2)
         (ActInv.of_key M.af.actKey ha)), fun hx => r.x (lo.x (XInv.of_af M.af hx)),
-      r.stable.trans (lo.stable.trans M.af.stable), r.levelsEmpty, r.shrinkEmpty⟩
+      r.stable.trans (lo.stable.trans M.af.stable), r.levelsEmpty, r.shrinkEmpty, r.sz.trans (hz3.trans M.af.sz)⟩
 
 end Solver
 end LeanKissat
@@ -770,6 +775,8 @@ structure CleanOut (Φ : (Nat → Bool) → Prop) (s0 t : Solver) : Prop where
   levelsEmpty : t.levels.size = 0
   shrinkEmpty : t.shrinkable.size = 0
   anaEmpty : t.analyzed.size = 0
+  /-- the array sizes -/
+  sz : SzMono t s0
 
 theorem finish_flags (s : Solver) :
     s.finishAnalysisP.overflowed = s.overflowed ∧ s.finishAnalysisP.outOfResources = s.outOfResources := by
@@ -818,7 +825,8 @@ theorem finish_clean {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (h : AOut Φ
     fun r hr => by rw [f1.refsL, hrf]; exact h.refs r hr, fun ha => ActInv.of_key f1.actKey (hact (h.act ha)),
     fun hx => XInv.of_af f1 ((h.x hx).congr (s := t) hS.arena hS.watches (by rw [← hm])),
     f1.stable.trans ((show m.stable = t.stable by rw [← hm]).trans h.stable),
-    by rw [show t.finishAnalysisP.levels = t.levels from congrArg (fun x => x.2.2.2.2.1) f5]; exact h.levelsEmpty, by rw [show t.finishAnalysisP.shrinkable = t.shrinkable from congrArg (fun x => x.2.2.1) f5]; exact h.shrinkEmpty, finishAnalysisP_anaEmpty t⟩
+    by rw [show t.finishAnalysisP.levels = t.levels from congrArg (fun x => x.2.2.2.2.1) f5]; exact h.levelsEmpty, by rw [show t.finishAnalysisP.shrinkable = t.shrinkable from congrArg (fun x => x.2.2.1) f5]; exact h.shrinkEmpty, finishAnalysisP_anaEmpty t,
+    (finishAnalysisP_sz t).trans h.sz⟩
   · unfold InvS; rw [f1.invSAt, f6, hS.invSAt]
     exact h.invS c ((hS.inDB c).mp ((f1.inDB c).mp hc))
   · by_cases e : b = ABits.analyzed
@@ -905,27 +913,30 @@ structure CRel (s t : Solver) : Prop where
   act : ActInv s → ActInv t
   x : XInv s → XInv t
   stable : t.stable = s.stable
+  /-- the array sizes -/
+  sz : SzMono t s
 
 theorem CRel.trans {a b c : Solver} (h1 : CRel a b) (h2 : CRel b c) : CRel a c :=
   ⟨h2.incons.trans h1.incons, h1.mono.trans h2.mono, h2.marks.trans h1.marks, fun h => h2.ll (h1.ll h),
    fun r hr => h2.refs r (h1.refs r hr), fun h => h2.act (h1.act h), fun h => h2.x (h1.x h),
-   h2.stable.trans h1.stable⟩
+   h2.stable.trans h1.stable, h2.sz.trans h1.sz⟩
 
 theorem CRel.cleanOut {Φ : (Nat → Bool) → Prop} {s t u : Solver} (h1 : CRel s t) (h2 : CleanOut Φ t u) : CleanOut Φ s u :=
   ⟨h2.inv, h2.invS, h2.clean, h2.clauseEmpty, h2.incons.trans h1.incons, h1.mono.trans h2.mono,
    h2.marks.trans h1.marks, fun h => h2.ll (h1.ll h), fun r hr => h2.refs r (h1.refs r hr), fun h => h2.act (h1.act h),
-   fun h => h2.x (h1.x h), h2.stable.trans h1.stable, h2.levelsEmpty, h2.shrinkEmpty, h2.anaEmpty⟩
+   fun h => h2.x (h1.x h), h2.stable.trans h1.stable, h2.levelsEmpty, h2.shrinkEmpty, h2.anaEmpty, h2.sz.trans h1.sz⟩
 
 theorem AF.crel {t s : Solver} (h : AF t s) : CRel s t :=
   ⟨h.flg, h.irrMono, h.marks, fun hl => hl.congr h.ll h.refsL, fun r hr => by rw [h.refsL]; exact hr,
-   fun ha => ActInv.of_key h.actKey ha, XInv.of_af h, h.stable⟩
+   fun ha => ActInv.of_key h.actKey ha, XInv.of_af h, h.stable, h.toAF0.sz⟩
 
-theorem ONext.crel {Φ : (Nat → Bool) → Prop} {s t : Solver} {c : CRef} {L : Nat} (h : ONext Φ s t c L) : CRel s t := by
+theorem ONext.crel {Φ : (Nat → Bool) → Prop} {s t : Solver} {c : CRef} {L : Nat} (h : ONext Φ s t c L)
+    (hz : SzMono t s) : CRel s t := by
   have hflg : Flg t = Flg s := by
     unfold Flg; rw [h.fr.options, h.fr.inconsistent, h.fr.watching, h.fr.probing, h.fr.importLit, h.fr.importBits,
       h.fr.vars, h.fr.exportMap, h.fr.extend, h.fr.extended, h.fr.eliminated, h.fr.etrail]
   exact ⟨hflg, h.mono, h.fr.marks, fun hl => hl.congr h.fr.ll h.refs, fun r hr => by rw [h.refs]; exact hr, h.act, h.x,
-    h.fr.stable⟩
+    h.fr.stable, hz⟩
 
 /-- The next analysis round after on-the-fly strengthening. -/
 theorem otfs_finish {Φ : (Nat → Bool) → Prop} {s3 t : Solver} {c : CRef} {L : Nat} (N : ONext Φ s3 t c L)
@@ -1000,8 +1011,12 @@ theorem otfs_finish {Φ : (Nat → Bool) → Prop} {s3 t : Solver} {c : CRef} {L
   have hcr1 : CRel t7 m := by
     refine ⟨by rw [← hm]; rfl, IrrMono.of_eq hS.asg hS.arena hS.watches, by rw [← hm], fun hl => by rw [← hm]; exact hl,
       fun r hr => by rw [← hm]; exact hr, fun ha => ?_, fun hx => by rw [← hm]; exact hx.congr (s := t7) rfl rfl rfl,
-      by rw [← hm]⟩
-    rw [← hm]; exact ⟨ha.core, ha.db, finishAnalysis_dec ha.core ha.dec, ha.units.congr rfl rfl rfl rfl rfl rfl (fun _ => rfl), ha.ext⟩
+      by rw [← hm], ?_⟩
+    · rw [← hm]; exact ⟨ha.core, ha.db, finishAnalysis_dec ha.core ha.dec, ha.units.congr rfl rfl rfl rfl rfl rfl (fun _ => rfl), ha.ext⟩
+    · rw [← hm]
+      have F := finishAnalysisP_sz t7
+      exact ⟨rfl, Nat.le_refl _, Nat.le_refl _, Nat.le_refl _, Nat.le_refl _, Nat.le_refl _, Nat.le_refl _,
+        Nat.le_refl _, F.qprev, F.qnext, F.hpos, F.hsize⟩
   have hcr : CRel t t7.finishAnalysisP := A7.crel.trans (hcr1.trans f1.crel)
   have hlevu : t7.finishAnalysisP.level.toNat = L := by rw [f1.level, hS.level, A7.level, hlev]
   have hinvu := f1.sinvA hinvm
@@ -1039,10 +1054,11 @@ def AStepOut (Φ : (Nat → Bool) → Prop) (s : Solver) (r : (Int ⊕ CRef) × 
 theorem analyzeStep_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} (h : AStepPre Φ s c) :
     AStepOut Φ s (s.analyzeStepP c) := by
   have hco := oneLiteralOnConflictLevel_spec h.cpre
+  have hz1 := oneLiteralOnConflictLevel_sz s c
   unfold analyzeStepP
-  generalize s.oneLiteralOnConflictLevel c = R at hco ⊢
+  generalize s.oneLiteralOnConflictLevel c = R at hco hz1 ⊢
   obtain ⟨forced, cl, s1⟩ := R
-  dsimp only at hco ⊢
+  dsimp only at hco hz1 ⊢
   split
   · -- forced (or flagged)
     rename_i hf
@@ -1059,7 +1075,8 @@ theorem analyzeStep_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} 
         (by rcases hb with rfl | rfl | rfl <;> simp [AnaBit]), by rw [hcl]; exact h.clauseEmpty, hinc, lo.mono,
         lo.marks, lo.ll, lo.refs, lo.act (fun y hy => by
           rw [show s.clause.view = [] from List.eq_nil_of_length_eq_zero (by simp [h.clauseEmpty])] at hy
-          simp at hy), lo.x, lo.stable, by rw [anaRest_levels lo.rest]; exact h.levelsEmpty, by rw [anaRest_shrinkable lo.rest]; exact h.shrinkEmpty⟩
+          simp at hy), lo.x, lo.stable, by rw [anaRest_levels lo.rest]; exact h.levelsEmpty, by rw [anaRest_shrinkable lo.rest]; exact h.shrinkEmpty,
+          hz1⟩
     · have : forced = false := h1; rw [this] at hf; exact absurd hf (by simp)
   rename_i hf
   have hff : forced = false := by simpa using hf
@@ -1111,7 +1128,8 @@ theorem analyzeStep_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} 
         fun hl => hl.congr (fo.ll.trans hap.ll) (by rw [fo.refs, hap.refs]),
         fun r hr => by rw [fo.refs, hap.refs]; exact hr, fun ha => fo.act (hap.act ha), fun hx => fo.x (hap.x hx),
         fo.stable.trans hap.stable,
-        by rw [analyzeFailedLiteral_levels, anaSide_levels hap.ana]; exact h.levelsEmpty, by rw [analyzeFailedLiteral_shrinkable, anaSide_shrinkable hap.ana]; exact h.shrinkEmpty⟩
+        by rw [analyzeFailedLiteral_levels, anaSide_levels hap.ana]; exact h.levelsEmpty, by rw [analyzeFailedLiteral_shrinkable, anaSide_shrinkable hap.ana]; exact h.shrinkEmpty,
+        (analyzeFailedLiteral_sz s1 c).trans hz1⟩
   · -- first-UIP deduction
     rename_i h1
     have hL2 : 2 ≤ cl.toNat := by
@@ -1121,7 +1139,7 @@ theorem analyzeStep_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} 
     have hA : APreO Φ s1 c cl.toNat := ⟨⟨hap.inv, by rw [hap.level], hpos⟩, hap.conflict, hclean1,
       by rw [hcl1]; exact h.clauseEmpty, hap.hasL, hap.stp, by rw [anaSide_levels hap.ana]; exact h.levelsEmpty, by rw [anaSide_shrinkable hap.ana]; exact h.shrinkEmpty⟩
     have hcr1 : CRel s s1 := ⟨flg_of_anaSide hap.ana, hap.mono, hap.marks, fun hl => hl.congr hap.ll hap.refs,
-      fun r hr => by rw [hap.refs]; exact hr, hap.act, hap.x, hap.stable⟩
+      fun r hr => by rw [hap.refs]; exact hr, hap.act, hap.x, hap.stable, hz1⟩
     obtain ⟨P, hP, hD⟩ := deduceFirstUip_specO hA
     generalize s1.deduceFirstUipClause c = D at hD ⊢
     obtain ⟨o, s2⟩ := D
@@ -1139,9 +1157,10 @@ theorem analyzeStep_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} 
         exact hcr1.cleanOut (finish_clean ao)
     · obtain ⟨c', hc', N⟩ := otfs_tail_next hA.base hap.stale hP hap.invP hL2 hap.conflict O hpP hcov hsub
       rw [he]
-      generalize otfsTail s3 c (List.filter (fun x => s1.lvl x != 0) (confL s1 c)).length rr uip = T at hc' N
+      have hzT := otfsTail_sz s3 c (List.filter (fun x => s1.lvl x != 0) (confL s1 c)).length rr uip
+      generalize otfsTail s3 c (List.filter (fun x => s1.lvl x != 0) (confL s1 c)).length rr uip = T at hc' N hzT
       obtain ⟨o', t⟩ := T
-      simp only at hc' N
+      simp only at hc' N hzT
       subst hc'
       show AStepOut Φ s (.inr c', otfsNext t)
       have hAF := O.dinv.af
@@ -1160,7 +1179,7 @@ theorem analyzeStep_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} 
         rcases hb with rfl | rfl
         · exact O.dinv.others i _ (Or.inl rfl)
         · exact O.dinv.others i _ (Or.inr (Or.inr rfl))
-      have hcr3 : CRel s1 t := hAF.crel.trans N.crel
+      have hcr3 : CRel s1 t := hAF.crel.trans (N.crel hzT)
       obtain ⟨F1, F2⟩ := otfs_finish N hlev hpos N.inv.levelLt
         (by rw [N.fr.watching, hAF.watching, hw1]; exact h.cpre.watching) hlisted hoth
         (by rw [N.fr.shrinkable]; exact O.dinv.sempty)
@@ -1224,15 +1243,19 @@ theorem analyze_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} (h :
       (if !s.probing then s.updateAnalysisAverages else s).conflictLit1 = s.conflictLit1 := by
     have := hq.ana; simp only [anaSide, Prod.mk.injEq] at this
     exact ⟨this.2.2.2.2.2.2.2.2.2.2.2.2.2.1, this.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1⟩
+  have hz0 : SzMono (if !s.probing then s.updateAnalysisAverages else s) s := by
+    split
+    · exact updateAnalysisAverages_sz s
+    · exact SzMono.refl _
   dsimp only
-  generalize (if !s.probing then s.updateAnalysisAverages else s) = s1 at hq hc01 ⊢
+  generalize (if !s.probing then s.updateAnalysisAverages else s) = s1 at hq hc01 hz0 ⊢
   have h1 := hq.astepPre h hc01
   have hinc1 : Flg s1 = Flg s := flg_of_anaSide hq.ana
   -- the analysis loop: each round either finishes or continues with a strengthened conflict
   have hcr0 : CRel s s1 := ⟨hinc1, IrrMono.of_eq hq.same.asg hq.same.arena hq.same.watches, hq.marks,
     fun hl => hl.congr hq.ll (by unfold refsL; rw [hq.same.arena]),
     fun r hr => by unfold refsL at *; rw [hq.same.arena]; exact hr, fun ha => ActInv.of_key hq.actKey ha, hq.xinv,
-    hq.hq.2.2.1⟩
+    hq.hq.2.2.1, hz0⟩
   have hloop : ∀ (t : Solver) (c : CRef), AStepPre Φ t c → CRel s t →
       ((t.analyzeLoopP c).1 = -1 → ¬ ∃ β, Φ β) ∧ ((t.analyzeLoopP c).1 = 1 ∨ (t.analyzeLoopP c).1 = -1) ∧
       ((t.analyzeLoopP c).1 = 1 → (t.analyzeLoopP c).2.overflowed = true ∨
@@ -1555,8 +1578,7 @@ theorem analyzeStepCore_qok {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRe
         · rw [O.dinv.others i _ (Or.inl rfl)] at hi; exact absurd hi (by simp)
         · rw [O.dinv.others i _ (Or.inr (Or.inl rfl))] at hi; exact absurd hi (by simp)
         · rw [O.dinv.others i _ (Or.inr (Or.inr rfl))] at hi; exact absurd hi (by simp)
-      have hcr3 : CRel s1 t := hAF.crel.trans N.crel
-      exact (otfsPre_act hlisted (hcr3.act (hap.act ha))).queueOK
+      exact (otfsPre_act hlisted (N.act (ActInv.of_key hAF.actKey (hap.act ha)))).queueOK
 
 /-- The precondition of the learning step of an analysis round (`CorePre`): the deduced clause
   satisfies `MinDedPre` (`minimizeDeduced_spec`). -/

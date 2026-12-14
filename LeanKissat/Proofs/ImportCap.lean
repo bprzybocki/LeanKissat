@@ -16,6 +16,14 @@ theorem CapOK.room {N : Nat} {s : Solver} (h : CapOK N s) (hv : s.vars.toNat + 1
     by have := h.aReason; omega, by have := h.aBits; omega, by have := h.watches; omega,
     by have := h.qprev; omega, by have := h.qnext; omega, by have := h.hpos; omega, by have := h.flags; omega⟩
 
+/-- Importing a new variable within `size` keeps the capacity invariant. -/
+theorem CapS.newVar {s : Solver} (h : CapS s) (IL : U32Vec) (IB : ByteArray) (ST : Counters) (EM : U32Vec)
+    (hv : s.vars.toNat + 1 ≤ s.size.toNat) (hsm : s.vars.toNat + 1 < 2 ^ 32) : CapS (newVar s IL IB ST EM) := by
+  have e := newVar_vars s IL IB ST EM hsm
+  unfold CapS at *
+  exact ⟨by rw [e]; show _ ≤ s.size.toNat; omega, h.values, h.aLevel, h.aReason, h.aBits, h.watches, h.marks,
+    h.flags, h.qprev, h.qnext, h.hpos, h.heap⟩
+
 /-! ### Operations of the add phase keep the array sizes -/
 
 theorem activateLiterals_sz (L : List Lit) : ∀ s : Solver, SzMono (L.foldl activateLiteralP s) s := by
@@ -34,46 +42,6 @@ theorem clearClauseMarks_sz : ∀ (s : Solver) (i : Nat), SzMono (s.clearClauseM
   | case1 s i hi lit ih => exact ih.trans (SzMono.of_eq rfl rfl rfl rfl rfl rfl (by simp) rfl rfl rfl rfl)
   | case2 => exact SzMono.refl _
 
-/-! ### Search propagation keeps the array sizes -/
-
-theorem searchPropagateLoop_sz {Φ : (Nat → Bool) → Prop} (bound : Nat) (s : Solver) (i : Nat) :
-    SInv Φ s → bound = s.vars.toNat → s.propagate ≤ i → i ≤ s.trailL.length →
-    (∀ c, s.InDB c → s.InvSAt i c) → SzMono (searchPropagateLoopG bound s i).1 s := by
-  fun_induction searchPropagateLoopG bound s i with
-  | case1 s i hi lit s' res hpl hres =>
-    intro hs hb hp hil hinv
-    obtain ⟨po, _⟩ := propLit_step hs hi.1 hp hinv
-    simp only [lit, hpl] at po
-    exact po.sz
-  | case2 s i hi lit s' res hpl hres ih =>
-    intro hs hb hp hil hinv
-    obtain ⟨po, hs'⟩ := propLit_step hs hi.1 hp hinv
-    simp only [lit, hpl] at po hs'
-    have hres' : res = none := by simpa using hres
-    obtain ⟨ext, hext⟩ := po.trail
-    exact (ih hs' (by rw [po.frame.vars]; exact hb) (by rw [po.frame.propagate]; omega)
-      (by rw [hext]; simp; have := length_trailL s; omega) (po.invN hres')).trans po.sz
-  | case3 s i hi => intro _ _ _ _ _; exact SzMono.refl _
-
-theorem spTail_sz (saved : Nat) (c : Option CRef) (s : Solver) : SzMono (spTail saved c s).1 s := by
-  unfold spTail updateConflictsAndTrail updateSearchPropagationStatistics
-  cases c <;> dsimp only <;> repeat' split
-  all_goals sz_rfl
-
-theorem searchPropagate_sz {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInv Φ s)
-    (hinv : ∀ c, s.InDB c → s.InvS c) : SzMono s.searchPropagateG.1 s := by
-  rw [searchPropagate_eq]
-  have hs1 : SInv Φ { s with ticks := 0 } :=
-    Same.sinv (t := { s with ticks := 0 }) (s := s) ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ hs
-  have L := searchPropagateLoop_sz (Φ := Φ) s.vars.toNat { s with ticks := 0 } s.propagate hs1 rfl
-    (Nat.le_refl _) hs.levelOK.propLe hinv
-  have hT : SzMono ({ s with ticks := 0 } : Solver) s := by sz_rfl
-  generalize searchPropagateLoopG s.vars.toNat { s with ticks := 0 } s.propagate = r at L ⊢
-  obtain ⟨s2, conflict, i⟩ := r
-  rw [searchPropFinish_eq]
-  refine (spTail_sz _ _ _).trans (SzMono.trans (b := s2) ?_ (L.trans hT))
-  sz_rfl
-
 /-! ### Clause addition keeps the array sizes -/
 
 theorem markAddedLiteralsA_sz (s : Solver) (lits : Array Lit) : SzMono (s.markAddedLiterals lits) s := by
@@ -83,15 +51,6 @@ theorem markAddedLiteralsA_sz (s : Solver) (lits : Array Lit) : SzMono (s.markAd
 theorem activateLiteralsA_sz (s : Solver) (lits : Array Lit) : SzMono (s.activateLiteralsP lits) s := by
   have := activateLiterals_sz lits.toList s
   unfold activateLiteralsP; rw [Array.foldl_toList] at this; exact this
-
-theorem modifyWatches_sz (s : Solver) (lit : Lit) (f : WVec → WVec) : SzMono (s.modifyWatches lit f) s :=
-  SzMono.of_eq rfl rfl rfl rfl rfl (by simp [modifyWatches]) rfl rfl rfl rfl rfl
-
-theorem watchBinary_sz (s : Solver) (a b : Lit) : SzMono (s.watchBinary a b) s :=
-  (modifyWatches_sz _ _ _).trans (modifyWatches_sz _ _ _)
-
-theorem watchBlocking_sz (s : Solver) (lit b : Lit) (r : Ref) : SzMono (s.watchBlocking lit b r) s :=
-  modifyWatches_sz _ _ _
 
 theorem newBinaryClauseAux_sz (s : Solver) (o w : Bool) (a b : Lit) : SzMono (s.newBinaryClauseAux o w a b) s := by
   unfold newBinaryClauseAux
@@ -145,46 +104,6 @@ theorem newOriginalClause_sz (s : Solver) (hw : s.watching = true) : SzMono s.ne
   have hw1 : s1.watching = true := by rw [← hs1]; exact hw
   have h1 : SzMono s1 s := by rw [← hs1]; sz_rfl
   exact (newClause_sz s1 hw1 _ _ _ _).trans h1
-
-theorem backtrackLoop_sz (a : Asg) (s : Solver) (newLevel : UInt32) (p q stop : Nat) :
-    ASz (backtrackLoop a s newLevel p q stop).1 a ∧ SzMono (backtrackLoop a s newLevel p q stop).2.1 s := by
-  fun_induction backtrackLoop a s newLevel p q stop with
-  | case1 a s p q hp lit idx level hkeep a' ih => exact ⟨ih.1.trans ⟨rfl, rfl, rfl, rfl⟩, ih.2⟩
-  | case2 a s p q hp lit idx level hkeep notLit a' s' ih =>
-    refine ⟨ih.1.trans ⟨by simp [a'], rfl, rfl, rfl⟩, ih.2.trans ?_⟩
-    simp only [s']
-    split
-    · split
-      · exact SzMono.of_eq rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl (Heap.push_pos_size _ _)
-      · exact SzMono.refl _
-    · have e : ∀ q : Queue, (q.addUnassignedBack idx).prev = q.prev ∧ (q.addUnassignedBack idx).next = q.next := by
-        intro q; unfold Queue.addUnassignedBack; split <;> exact ⟨rfl, rfl⟩
-      exact SzMono.of_eq rfl rfl rfl rfl rfl rfl rfl rfl (by rw [(e _).1]) (by rw [(e _).2]) rfl
-  | case3 => exact ⟨ASz.refl _, SzMono.refl _⟩
-
-theorem backtrackWUP_sz (s : Solver) (k : UInt32) : SzMono (s.backtrackWithoutUpdatingPhases k) s := by
-  unfold backtrackWithoutUpdatingPhases
-  split
-  · exact SzMono.refl _
-  · dsimp only
-    have := backtrackLoop_sz (s.shrinkFrames (k.toNat + 1)).asg { s.shrinkFrames (k.toNat + 1) with asg := {} } k
-      (s.frameTrailAt (UInt32.ofNat (k.toNat + 1))).toNat (s.frameTrailAt (UInt32.ofNat (k.toNat + 1))).toNat
-      (s.shrinkFrames (k.toNat + 1)).asg.trail.size
-    generalize backtrackLoop (s.shrinkFrames (k.toNat + 1)).asg { s.shrinkFrames (k.toNat + 1) with asg := {} } k
-      (s.frameTrailAt (UInt32.ofNat (k.toNat + 1))).toNat (s.frameTrailAt (UInt32.ofNat (k.toNat + 1))).toNat
-      (s.shrinkFrames (k.toNat + 1)).asg.trail.size = r at this
-    obtain ⟨a, s', q⟩ := r
-    obtain ⟨⟨a1, a2, a3, a4⟩, h2⟩ := this
-    exact ⟨h2.size, Nat.le_of_eq a1.symm, Nat.le_of_eq a2.symm, Nat.le_of_eq a3.symm, Nat.le_of_eq a4.symm,
-      h2.watches, h2.marks, h2.flags, h2.qprev, h2.qnext, h2.hpos⟩
-
-theorem assignBinary_sz (s : Solver) (lit other : Lit) : SzMono (s.assignBinary lit other) s := by
-  unfold assignBinary
-  dsimp only
-  split <;> exact assign_sz _ _ _ _ _ _
-
-theorem assignReference_sz (s : Solver) (lit : Lit) (r : Ref) : SzMono (s.assignReference lit r) s := by
-  unfold assignReference; exact assign_sz _ _ _ _ _ _
 
 theorem addAssign_sz (s : Solver) (n : Nat) (a b : Lit) (r : Ref) : SzMono (s.addAssign n a b r) s := by
   unfold addAssign; split

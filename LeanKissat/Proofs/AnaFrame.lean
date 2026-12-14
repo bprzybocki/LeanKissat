@@ -56,6 +56,8 @@ structure AF0 (t s : Solver) : Prop where
   uin : s.UsedIn → t.UsedIn
   /-- analysis does not move trail literals -/
   atrail : t.asg.aTrail = s.asg.aTrail
+  /-- analysis keeps the capacity -/
+  size : t.size = s.size
 
 /-- `AF0` that also keeps the reason bits of the clauses (only `kissat_mark_reason_clauses` writes
   them, `RClr`). -/
@@ -65,7 +67,7 @@ structure AF (t s : Solver) : Prop extends AF0 t s where
 theorem AF0.refl (s : Solver) : AF0 s s :=
   ⟨rfl, rfl, rfl, rfl, rfl, fun _ => rfl, rfl, Arena.Same.refl _, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
    rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-   rfl, fun h => h, rfl⟩
+   rfl, fun h => h, rfl, rfl⟩
 
 theorem AF0.trans {a b c : Solver} (h1 : AF0 a b) (h2 : AF0 b c) : AF0 a c :=
   ⟨h1.values.trans h2.values, h1.trail.trans h2.trail, h1.aLevel.trans h2.aLevel,
@@ -81,13 +83,18 @@ theorem AF0.trans {a b c : Solver} (h1 : AF0 a b) (h2 : AF0 b c) : AF0 a c :=
    h1.exportMap.trans h2.exportMap, h1.fx.trans h2.fx, h1.units.trans h2.units,
    h1.frameDecision.trans h2.frameDecision, h1.extend.trans h2.extend,
    h1.extended.trans h2.extended, h1.eliminated.trans h2.eliminated, h1.etrail.trans h2.etrail, h1.li.trans h2.li,
-   h1.usz.trans h2.usz, fun h => h1.uin (h2.uin h), h1.atrail.trans h2.atrail⟩
+   h1.usz.trans h2.usz, fun h => h1.uin (h2.uin h), h1.atrail.trans h2.atrail, h1.size.trans h2.size⟩
 
 theorem AF.refl (s : Solver) : AF s s := ⟨AF0.refl s, fun _ _ => rfl⟩
 
 theorem AF.trans {a b c : Solver} (h1 : AF a b) (h2 : AF b c) : AF a c :=
   ⟨h1.toAF0.trans h2.toAF0, fun x hx => by
     rw [h1.rsn x (by rw [h2.arena.chain]; exact hx), h2.rsn x hx]⟩
+
+/-- An analysis frame keeps the array sizes. -/
+theorem AF0.sz {t s : Solver} (h : AF0 t s) : SzMono t s :=
+  SzMono.of_eq h.size (by rw [h.values]) (by rw [h.aLevel]) (by rw [h.aReason]) h.bitsSize (by rw [h.watches])
+    (by rw [h.marks]) (congrArg Prod.snd h.fx) (by rw [h.queue]) (by rw [h.queue]) (by rw [h.scores]) (by rw [h.scores])
 
 /-- An `AF0` step that keeps the reason bits. -/
 theorem AF0.af {t s : Solver} (h : AF0 t s)

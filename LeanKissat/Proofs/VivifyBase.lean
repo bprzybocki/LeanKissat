@@ -64,6 +64,7 @@ structure VB (Φ : (Nat → Bool) → Prop) (s0 t : Solver) : Prop where
   x : XInv t
   levelsEmpty : t.levels.size = 0
   shrinkEmpty : t.shrinkable.size = 0
+  cap : CapS t
 
 /-- The fields of the state that backtracking keeps. -/
 structure BR (t u : Solver) (L : UInt32) : Prop where
@@ -123,7 +124,8 @@ theorem VB.backtrack {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (h : VB Φ s
   have ba := backtrack_anaSide t L
   have bx := backtrack_auxSide t L
   have bxs := backtrack_xSide t L
-  generalize hu : t.backtrackWithoutUpdatingPhases L = u at b1 b2 b3 b5 ba bx bxs ⊢
+  have bz := backtrackWUP_sz t L
+  generalize hu : t.backtrackWithoutUpdatingPhases L = u at b1 b2 b3 b5 ba bx bxs bz ⊢
   generalize hN : t.framesL[L.toNat]'hfl = N at b3
   have hNt : N ≤ t.trailL.length := by
     rw [← hN]; exact Nat.le_trans (hLs.framesLe _ (List.getElem_mem _)) hLs.propLe
@@ -163,7 +165,8 @@ theorem VB.backtrack {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (h : VB Φ s
     by rw [Flg.inconsistent hflg]; exact h.incons, h.imp.flg hflg,
     h.ll.congr (auxSide_ll bx) (by unfold refsL; rw [auxSide_arena bx]), b5.actInv (ukey_of_sides ba bx) h.act,
     h.cont.trans (IMono.cont (IMono.of b5.irrMono hflg) b1.core),
-    h.x.congr (auxSide_arena bx) (xSide_watches bxs) (xSide_li bxs), by rw [anaSide_levels ba]; exact h.levelsEmpty, by rw [anaSide_shrinkable ba]; exact h.shrinkEmpty⟩,
+    h.x.congr (auxSide_arena bx) (xSide_watches bxs) (xSide_li bxs), by rw [anaSide_levels ba]; exact h.levelsEmpty, by rw [anaSide_shrinkable ba]; exact h.shrinkEmpty,
+    h.cap.mono bz (Flg.vars hflg)⟩,
     ⟨b2, by rw [b3, hlenU], b5.arena, b5.watches, auxSide_marks bx, ba, b5.aBits, b5.aLevel, b5.aReason,
       b5.trueTo, b5.keep, hfdk, by rw [hlenU]; exact hK⟩⟩
   · -- root watch invariant
@@ -251,6 +254,10 @@ theorem VB.assume {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (h : VB Φ s0 t
   have e1 : t.internalAssume lit = (({ t with level := t.level + 1 } : Solver).pushFrame lit).assign
       (({ t with level := t.level + 1 } : Solver).pushFrame lit).probing ({ t with level := t.level + 1 } : Solver).level
       false lit DECISION_REASON := rfl
+  have hz : SzMono (t.internalAssume lit) t := by
+    rw [e1]
+    exact (assign_sz _ _ _ _ _ _).trans (SzMono.trans (b := ({ t with level := t.level + 1 } : Solver))
+      (by sz_rfl) (by sz_rfl))
   have hunfl : (t.internalAssume lit).asg.unflushed = t.asg.unflushed := by
     rw [e1]; exact solver_assign_unflushed _ _ _ _ _ _ hk0
   rw [← e1] at p1 p2 p3 p4 p5 p6 p7 p8 p9 hact
@@ -304,7 +311,7 @@ theorem VB.assume {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (h : VB Φ s0 t
     h.imp.flg p7, h.ll.congr (by rw [e2]; rfl) (by unfold refsL; rw [e2]; rfl), hact,
     h.cont.trans (IMono.cont (IMono.of p3 p7) p1.core),
     h.x.congr (s := t) (by rw [e2]; rfl) (by rw [e2]; rfl) (by rw [e2]; rfl),
-    by rw [e2]; exact h.levelsEmpty, by rw [e2]; exact h.shrinkEmpty⟩,
+    by rw [e2]; exact h.levelsEmpty, by rw [e2]; exact h.shrinkEmpty, h.cap.mono hz (Flg.vars p7)⟩,
     ⟨by rw [p5], by rw [p9, hp], eTr, by rw [e2]; rfl, by rw [e2]; rfl, by rw [e2]; rfl, by rw [p6], by rw [e2]; rfl,
       p4, eT, eL, eLit, eFDo, eFDn, by rw [e2]; rfl, p7⟩⟩
   · -- level-sorted
@@ -398,7 +405,7 @@ theorem VB.propagate {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (h : VB Φ s
     h.act.of_step P.act (by rw [Flg.vars P.flg]) P.db (Flg.extend P.flg) (Flg.importLit P.flg) (Flg.importBits P.flg),
     h.cont.trans (IMono.cont (IMono.of P.db.irrMono P.flg) P.inv.core),
     h.x.of_dbrel P.db (by have := probingPropagate_lkey t (some cand) true; rw [hR] at this; exact this),
-    by rw [P.levels]; exact h.levelsEmpty, by rw [P.shrinkable]; exact h.shrinkEmpty⟩,
+    by rw [P.levels]; exact h.levelsEmpty, by rw [P.shrinkable]; exact h.shrinkEmpty, h.cap.mono P.sz (Flg.vars P.flg)⟩,
     ⟨P.level, P.frameTrail, P.frameDecision, P.analyzed, P.clause, P.marks, P.notPorted, P.flg, P.bits, P.db,
       P.propGe, P.done, P.conf, ⟨ext, hext⟩, P.top, P.newL, P.newNR, P.oldR, P.ow⟩⟩
   · -- level-sorted

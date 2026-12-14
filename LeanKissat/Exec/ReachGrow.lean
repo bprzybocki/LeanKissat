@@ -217,22 +217,53 @@ theorem g_actInv (hn : s.vars.toNat ≤ ns.toNat) (h : ActInv s) : ActInv (grown
       (fun l hl => by unfold RootTrue; rw [g_isTrue, g_lvl]; exact hl)
   · exact h.ext.of_nv' rfl rfl rfl rfl (fun v _ => by rw [eN])
 
-theorem g_searchInv {Φ : (Nat → Bool) → Prop} (hn : s.vars.toNat ≤ ns.toNat) (h : SearchInv Φ s) :
-    SearchInv Φ (grownS s ns) := by
+/-- `kissat_increase_size` gives room for `ns` variables: the heap had capacity at most `size`, so
+  `kissat_resize_heap` extends its position array to `ns`. -/
+theorem g_cap (hlt : s.size.toNat < ns.toNat) (h : CapS s) : CapS (grownS s ns) := by
+  have hh := h.heap_le
+  unfold CapS at h ⊢
+  obtain ⟨c0, c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, -⟩ := h
+  have hr : (s.scores.resize ns.toNat).size = ns.toNat ∧ ns.toNat ≤ (s.scores.resize ns.toNat).pos.size := by
+    generalize s.scores = H at c10 hh
+    obtain ⟨tainted, vars, size, stack, score, pos⟩ := H
+    simp only at c10 hh
+    unfold Heap.resize
+    dsimp only
+    rw [ite_eq_right (by omega)]
+    refine ⟨rfl, ?_⟩
+    show ns.toNat ≤ (Heap.pushN pos (ns.toNat - size) DISCONTAIN).size
+    rw [Heap.pushN_size]; omega
+  refine ⟨show s.vars.toNat ≤ ns.toNat by omega, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, hr.2,
+    show (s.scores.resize ns.toNat).size ≤ ns.toNat by rw [hr.1]; exact Nat.le_refl _⟩
+  · show 2 * ns.toNat ≤ (growBytes s.asg.values (2 * ns.toNat)).size; rw [growBytes_size]; omega
+  · show ns.toNat ≤ (growU32 s.asg.aLevel ns.toNat).size; rw [growU32_size]; omega
+  · show ns.toNat ≤ (growU32 s.asg.aReason ns.toNat).size; rw [growU32_size]; omega
+  · show ns.toNat ≤ (growBytes s.asg.aBits ns.toNat).size; rw [growBytes_size]; omega
+  · show 2 * ns.toNat ≤ (s.watches ++ Array.replicate (2 * ns.toNat - s.watches.size) WVec.empty).size
+    simp; omega
+  · show 2 * ns.toNat ≤ (growBytes s.marks (2 * ns.toNat)).size; rw [growBytes_size]; omega
+  · show ns.toNat ≤ (growU32 s.flags ns.toNat).size; rw [growU32_size]; omega
+  · show ns.toNat ≤ (s.queue.resizeLinks ns.toNat).prev.size
+    rw [(Queue.resizeLinks_fields _ _).1, Queue.resizeVec_size]; exact Nat.le_refl _
+  · show ns.toNat ≤ (s.queue.resizeLinks ns.toNat).next.size
+    rw [(Queue.resizeLinks_fields _ _).2.1, Queue.resizeVec_size]; exact Nat.le_refl _
+
+theorem g_searchInv {Φ : (Nat → Bool) → Prop} (hn : s.vars.toNat ≤ ns.toNat) (hlt : s.size.toNat < ns.toNat)
+    (h : SearchInv Φ s) : SearchInv Φ (grownS s ns) := by
   refine ⟨g_sinv s ns h.inv, fun c hc => ?_, fun i b hb => ?_, h.clauseEmpty, h.incons, h.watching,
     ImportOK.congr rfl rfl rfl rfl h.imp, ⟨fun j => by rw [g_marks]; exact h.marks.1 j, ?_⟩,
     LLOK.congr rfl rfl h.ll, g_actInv s ns hn h.act,
     ⟨h.x.li.congr rfl rfl, FROK.congr (s := s) rfl rfl h.x.fr, h.x.taut, fun a b hab => h.x.btaut a b (by rw [← g_binWatched s ns]; exact hab),
       h.x.rclr.congr rfl⟩,
-    h.levelsEmpty, h.shrinkEmpty, h.anaEmpty⟩
+    h.levelsEmpty, h.shrinkEmpty, h.anaEmpty, g_cap s ns hlt h.cap⟩
   · rw [g_inDB] at hc; exact (g_invSAt s ns _ c).mpr (h.invS c hc)
   · unfold abit abits; rw [g_aBits]; exact h.clean i b hb
   · show 2 * s.vars.toNat ≤ (growBytes s.marks (2 * ns.toNat)).size
     rw [growBytes_size]; have := h.marks.2; omega
 
-theorem ImpBase.grown {Φ : (Nat → Bool) → Prop} (hn : s.vars.toNat ≤ ns.toNat) (h : ImpBase Φ s) :
-    ImpBase Φ (grownS s ns) :=
-  ⟨g_searchInv s ns hn h.search, h.level, h.prop, fun j => by rw [g_marks]; exact h.marks j, h.cs, h.ct, h.csh,
+theorem ImpBase.grown {Φ : (Nat → Bool) → Prop} (hn : s.vars.toNat ≤ ns.toNat) (hlt : s.size.toNat < ns.toNat)
+    (h : ImpBase Φ s) : ImpBase Φ (grownS s ns) :=
+  ⟨g_searchInv s ns hn hlt h.search, h.level, h.prop, fun j => by rw [g_marks]; exact h.marks j, h.cs, h.ct, h.csh,
     h.incons, h.flags, h.llInv, h.fr⟩
 
 end G

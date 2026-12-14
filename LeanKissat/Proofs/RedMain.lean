@@ -382,7 +382,10 @@ theorem markGarbage_searchInv {Φ : (Nat → Bool) → Prop} {c v : Solver} {sta
     by have e : v.shrinkable = c.shrinkable := by have := congrArg Solver.shrinkable g1; exact this
        rw [e]; exact hSc.shrinkEmpty,
     by have e : v.analyzed = c.analyzed := by have := congrArg Solver.analyzed g1; exact this
-       rw [e]; exact hSc.anaEmpty⟩
+       rw [e]; exact hSc.anaEmpty,
+    hSc.cap.mono (SzMono.of_eq (by have := congrArg Solver.size g1; exact this) (by rw [ea]) (by rw [ea]) (by rw [ea])
+      (by rw [ea]) (by have := congrArg (fun x => x.watches.size) g1; exact this) (by rw [hvm]) (by rw [ef])
+      (by rw [eq]) (by rw [eq]) (by rw [eh]) (by rw [eh])) ev⟩
 
 /-- The non-compacting sparse collection keeps the search invariants. -/
 theorem collect_false_out {Φ : (Nat → Bool) → Prop} {v : Solver} {start : Ref} {P Q : List Ref}
@@ -414,7 +417,10 @@ theorem collect_false_out {Φ : (Nat → Bool) → Prop} {v : Solver} {start : R
         (fun d hd x hx => hC.dbMem hpv hd hx)
     refine ⟨hinc, Or.inr ⟨⟨f1, f2, fun i b hb => ?_, ?_, hinc, ?_, ?_,
       hSv.marks.congr hC.marks hC.vars, hll, hactF, hC.xinv hpv hSv.x hst,
-      by rw [hC.levels]; exact hSv.levelsEmpty, by rw [hC.shrinkable]; exact hSv.shrinkEmpty, by rw [hC.analyzed]; exact hSv.anaEmpty⟩, IMono.of f3 hC.flg, hC.act, hC.fx, hC.vars, by rw [hC.asg], hC.fq.1, hC.fq.2.1, hC.fq.2.2,
+      by rw [hC.levels]; exact hSv.levelsEmpty, by rw [hC.shrinkable]; exact hSv.shrinkEmpty, by rw [hC.analyzed]; exact hSv.anaEmpty,
+      hSv.cap.mono (SzMono.of_eq hC.size (by rw [hC.asg]) (by rw [hC.asg]) hC.rsz.1 hC.rsz.2 hC.wsz
+        (by rw [hC.marks]) (congrArg Prod.snd hC.fx) (by rw [hC.fq.1]) (by rw [hC.fq.1]) (by rw [hC.fq.2.1])
+        (by rw [hC.fq.2.1])) hC.vars⟩, IMono.of f3 hC.flg, hC.act, hC.fx, hC.vars, by rw [hC.asg], hC.fq.1, hC.fq.2.1, hC.fq.2.2,
       N, hC.refs, hC.shr⟩⟩
     · rw [hC.bits i b hb]; exact hSv.clean i b hb
     · rw [hC.clause]; exact hSv.clauseEmpty

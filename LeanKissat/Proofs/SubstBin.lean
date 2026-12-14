@@ -867,7 +867,7 @@ theorem sb_searchInv {A : Arena} (hY : SearchInv Φ { s1 with arena := A }) (hl0
     invSAt_bin0 hL hl0 (sb_comp hc h hn31 hev hW hB hR (fun x y hxy hf => binComp_of hY hl0 hp hxy hf) a b hab) _
   exact searchInv_bin hY hl0 hsh ((gAll_spec _ hlay).2.1) (sh_noLive hlay) (by rw [hrefs]; exact hrefY.symm)
     F1 (fun l b r hm => by rw [hrefs]; exact F2 l b r hm) F3
-    (by show 2 * s1.vars.toNat ≤ W.size; rw [hsz]; exact hws.watchesSize) F4 F5 F6 F7
+    (Nat.le_of_eq hsz.symm) F4 F5 F6 F7
     (fun l hl => by
       show ({ s1 with watches := W } : Solver).entries l = []
       rw [sb_entries_ge h (by simp only [sh] at hl; omega)]; exact hws.high l hl)

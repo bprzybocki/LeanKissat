@@ -86,7 +86,7 @@ theorem vivifyRoundLoop_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} (limit
 theorem SearchInvX.toSearchInv {Φ : (Nat → Bool) → Prop} {t : Solver} (h : SearchInvX Φ t)
     (hc : ∀ i b, AnaBit b → t.abit i b = false) (he : t.clause.size = 0) (ha : t.analyzed.size = 0) :
     SearchInv Φ t :=
-  ⟨h.inv, h.invS, hc, he, h.incons, h.watching, h.imp, h.marks, h.ll, h.act, h.x, h.levelsEmpty, h.shrinkEmpty, ha⟩
+  ⟨h.inv, h.invS, hc, he, h.incons, h.watching, h.imp, h.marks, h.ll, h.act, h.x, h.levelsEmpty, h.shrinkEmpty, ha, h.cap⟩
 
 /-- A round state at the root is a probing state. -/
 theorem VC.pgood {Φ : (Nat → Bool) → Prop} {S t : Solver} (h : VC Φ S t) (hl : t.level = 0) : PGood Φ S t := by

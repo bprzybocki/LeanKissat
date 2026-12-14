@@ -545,7 +545,8 @@ theorem markElim_searchInv {Y : Solver} (hY : SearchInv Φ Y) {x : UInt32} (hP :
     ?_, ?_, ⟨?_, fun c hc l hl hlt => ?_, ?_, markElim_unitsOK hY.imp hY.act.units hA hY.inv.core hv30 hP,
       markElim_extAct hY.imp hY.act.units hA hY.inv.core hv30 hP hY.act.ext⟩,
     hY.x.congr (s := Y) hSame.arena hSame.watches (by rw [hE]; exact g LKey (fun _ => rfl)),
-    by rw [hSame.levels]; exact hY.levelsEmpty, by rw [hSame.shrinkable]; exact hY.shrinkEmpty, by rw [hSame.analyzed]; exact hY.anaEmpty⟩
+    by rw [hSame.levels]; exact hY.levelsEmpty, by rw [hSame.shrinkable]; exact hY.shrinkEmpty, by rw [hSame.analyzed]; exact hY.anaEmpty,
+    hY.cap.mono (markElim_sz Y x) hvars⟩
   · unfold InvS; rw [hSame.invSAt, hSame.propagate]; exact hY.invS c ((hSame.inDB c).mp hc)
   · unfold abit abits; rw [has]; exact hY.clean i b hb
   · rw [hE]; rw [g (·.clause) (fun _ => rfl)]; exact hY.clauseEmpty
@@ -603,7 +604,7 @@ theorem searchInv_push {s : Solver} (hs : SearchInv Φ s) {b : Bool} {l : Lit} (
   refine ⟨hsame.sinv hs.inv, fun c hc => hs.invS c hc, hs.clean, hs.clauseEmpty, hs.incons, hs.watching,
     ⟨hs.imp.1, hs.imp.2.1, ⟨hS.1, fun y hy => ?_, fun y hy hy' => ?_, hS.2.2.2.1, hS.2.2.2.2.1, hS.2.2.2.2.2.1,
       hS.2.2.2.2.2.2⟩, hs.imp.2.2.2.1, hs.imp.2.2.2.2⟩, hs.marks, hs.ll,
-    ⟨hs.act.core, hs.act.db, hs.act.dec, hs.act.units, fun y hy hI hlt => ?_⟩, hs.x.congr (s := s) rfl rfl rfl, hs.levelsEmpty, hs.shrinkEmpty, hs.anaEmpty⟩
+    ⟨hs.act.core, hs.act.db, hs.act.dec, hs.act.units, fun y hy hI hlt => ?_⟩, hs.x.congr (s := s) rfl rfl rfl, hs.levelsEmpty, hs.shrinkEmpty, hs.anaEmpty, hs.cap⟩
   · rcases hmem y hy with h | rfl
     · exact hS.2.1 y h
     · exact ⟨exportLiteral_ne s l h0, by show s.ImpBit (s.exportLiteral l).natAbs; rw [hab]; exact himpb⟩

@@ -57,6 +57,7 @@ structure NW (Φ : (Nat → Bool) → Prop) (S t : Solver) : Prop where
   high : ∀ l : Lit, 2 * t.vars.toNat ≤ l.toNat → t.entries l = []
   x : XInv t
   anaEmpty : t.analyzed.size = 0
+  cap : CapS t
 
 theorem NW.nonFalse1 {Φ : (Nat → Bool) → Prop} {S t : Solver} (h : NW Φ S t) (r : Ref) (hr : t.LiveRef r) :
     ∃ x ∈ t.clauseL r, ¬ t.IsFalse x := by
@@ -219,7 +220,8 @@ theorem NW.rewatch {Φ : (Nat → Bool) → Prop} {S t : Solver} (h : NW Φ S t)
     have := h.x.taut r hr'; rw [clauseL_eq_litsL] at this
     exact this.perm (hdone r hr').2.1
   refine ⟨⟨hsu, fun c hc' => ?_, h.unfl, fun q l hq => ?_, fun j hj1 hj2 => ?_, fun l hl hl0 _ _ => ?_,
-    fun l hl hl0 _ => ?_, h.watching, h.incons, h.imp.flg rfl, LLOK.congr (t := ({ t with watches := W, arena := A } : Solver)) (s := t) rfl hrefs h.ll, ?_, h.cont.trans ?_, hxu, h.levelsEmpty, h.shrinkEmpty⟩,
+    fun l hl hl0 _ => ?_, h.watching, h.incons, h.imp.flg rfl, LLOK.congr (t := ({ t with watches := W, arena := A } : Solver)) (s := t) rfl hrefs h.ll, ?_, h.cont.trans ?_, hxu, h.levelsEmpty, h.shrinkEmpty,
+    h.cap.mono (SzMono.of_eq rfl rfl rfl rfl rfl hI.wsz rfl rfl rfl rfl rfl) rfl⟩,
     by show t.propagate = t.trailL.length; rw [h.prop, h.trail]; rfl, h.clean, h.clauseEmpty, h.marks, h.anaEmpty⟩
   · rw [invSAt_congr (t := ({ t with watches := W, arena := A } : Solver)) (s := t) rfl rfl]
     rcases hInDB c hc' with ⟨r, hr, rfl⟩ | ⟨a, b, hab, rfl⟩
@@ -557,7 +559,8 @@ theorem NW.arenaPerm {Φ : (Nat → Bool) → Prop} {S t : Solver} (h : NW Φ S 
     h.rsizes, fun c hc' => ?_, h.level, h.trail, h.prop, h.unfl,
     h.words, fun l b r hm => ?_, h.bin, h.delayed, h.watchesSize, h.varsBound, h.binCnt, fun r hr => ?_,
     fun r hr => ?_, h.binRoot, h.clean, h.clauseEmpty, h.levelsEmpty, h.shrinkEmpty, h.incons, h.watching, h.imp, h.marks,
-    LLOK.congr (t := ({ t with arena := A } : Solver)) (s := t) rfl hrefs h.ll, ?_, h.cont.trans ?_, h.high, ?_, h.anaEmpty⟩
+    LLOK.congr (t := ({ t with arena := A } : Solver)) (s := t) rfl hrefs h.ll, ?_, h.cont.trans ?_, h.high, ?_, h.anaEmpty,
+    h.cap.mono (SzMono.of_eq rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl) rfl⟩
   rotate_right
   · have hLS : LiveSub t ({ t with arena := A } : Solver) :=
       fun r hr => ⟨(hlive r).mp hr, hred r ((hlive r).mp hr).1⟩

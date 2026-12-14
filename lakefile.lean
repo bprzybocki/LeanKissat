@@ -31,3 +31,6 @@ lean_exe phasebench where
 
 lean_exe wordbench where
   root := `bench2.WordBench
+
+lean_exe «kittentest» where
+  root := `Test.KittenDriver

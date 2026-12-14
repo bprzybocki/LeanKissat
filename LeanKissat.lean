@@ -6,3 +6,4 @@ import LeanKissat.Core.StatsTable
 import LeanKissat.Proofs.Soundness
 import LeanKissat.Exec.Solve
 import LeanKissat.Proofs.KittenApiInv
+import LeanKissat.Proofs.KittenSemMain

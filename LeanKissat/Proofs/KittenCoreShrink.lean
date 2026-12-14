@@ -5,7 +5,8 @@ import LeanKissat.Proofs.KittenDecide
 
 Shrinking to the clausal core keeps the invariant `KInv`. The compaction loop moves the original
 core clauses down, clears their core flags and rebuilds the watches and units with the new
-references.
+references. The result consists of exactly the original core clauses
+(`KInv.kittenShrinkToClausalCore_spec`).
 -/
 
 namespace LeanKissat
@@ -27,6 +28,12 @@ private theorem and_not_core_learned (x : UInt32) :
     (x &&& ~~~CORE_FLAG) &&& LEARNED_FLAG = x &&& LEARNED_FLAG := by
   apply UInt32.toBitVec_inj.mp
   simp only [UInt32.toBitVec_and, UInt32.toBitVec_not, BitVec.and_assoc]
+  rfl
+
+private theorem and_not_core_core (x : UInt32) : (x &&& ~~~CORE_FLAG) &&& CORE_FLAG = 0 := by
+  apply UInt32.toBitVec_inj.mp
+  simp only [UInt32.toBitVec_and, UInt32.toBitVec_not, BitVec.and_assoc]
+  rw [show ~~~CORE_FLAG.toBitVec &&& CORE_FLAG.toBitVec = 0#32 from rfl, BitVec.and_zero]
   rfl
 
 private theorem beq_two_iff (x : UInt32) : (x == 2) = true ↔ x.toNat = 2 := by
@@ -374,6 +381,31 @@ private theorem next_pos {ant : Bool} {A : Array UInt32} (hp : Parse ant A 0 (st
         · exact Or.inr h
   exact key 0 _ hp c hc
 
+/-- The clause `d` is an original core clause before the end of the original clauses. -/
+private def keepQ (k7 : Kitten) (d : Nat) : Bool :=
+  decide (d < k7.endOriginalRef) && !(k7.klauses[d + 2]! &&& LEARNED_FLAG != 0) &&
+    (k7.klauses[d + 2]! &&& CORE_FLAG != 0)
+
+private theorem starts_cons {ant : Bool} {A : Array UInt32} {c : Nat} (h : c < A.size) :
+    starts ant A c = c :: starts ant A (nextK ant A c) := by
+  conv => lhs; rw [starts]
+  rw [ite_eq_left h]
+
+private theorem starts_ge_aux {ant : Bool} {A : Array UInt32} :
+    ∀ n c, A.size - c = n → ∀ d ∈ starts ant A c, c ≤ d := by
+  intro n
+  induction n using Nat.strongRecOn with
+  | ind n ih =>
+  intro c hn d hd
+  rw [starts] at hd
+  split at hd
+  · rcases List.mem_cons.mp hd with rfl | hd
+    · exact Nat.le_refl _
+    · have := nextK_gt ant A c
+      have := ih _ (by omega) _ rfl d hd
+      omega
+  · exact absurd hd List.not_mem_nil
+
 /-- The context of the compaction loop. -/
 private structure SC (k7 : Kitten) : Prop where
   arena : ArenaP k7.antecedents k7.klauses k7.lits
@@ -394,10 +426,13 @@ private structure SI (k7 : Kitten) (c q : Nat) (M : List (Nat × Nat)) (k : Kitt
   wsize : k.watches.size = k7.watches.size
   wi : WI k7.klauses M k.watches
   ui : UI k7.klauses M k.units
-  inc : k.inconsistent = INVALID ∨ (∃ p ∈ M, k.inconsistent.toNat = p.2) ∨
+  inc : k.inconsistent = INVALID ∨ (∃ p ∈ M, k.inconsistent.toNat = p.2 ∧ csize k7.klauses p.1 = 0) ∨
     (c = 0 ∧ k.inconsistent = 0 ∧ 0 < k7.endOriginalRef ∧ NL k7.klauses 0 ∧
       (k7.klauses[0 + 2]! &&& CORE_FLAG != 0) = true ∧ csize k7.klauses 0 = 0)
   inc0 : k7.inconsistent = INVALID → k.inconsistent = INVALID
+  inc1 : k7.inconsistent ≠ INVALID → k.inconsistent ≠ INVALID
+  refs : M.reverse.map Prod.fst ++ (starts k7.antecedents k7.klauses c).filter (keepQ k7) =
+    (starts k7.antecedents k7.klauses 0).filter (keepQ k7)
 
 /-- The kitten after keeping the clause `c` at `q` (before moving it). -/
 private def keepK (k : Kitten) (c q : Nat) : Kitten :=
@@ -451,7 +486,8 @@ private theorem keepK_spec {k7 k : Kitten} (hC : SC k7) {c q : Nat} {M : List (N
         klauses := k.klauses.set! (c + 2) (k.klauses[c + 2]! &&& ~~~CORE_FLAG),
         watches := W, units := U, inconsistent := I } ∧
       W.size = k7.watches.size ∧ WI k7.klauses ((c, q) :: M) W ∧ UI k7.klauses ((c, q) :: M) U ∧
-      (I = INVALID ∨ ∃ p ∈ (c, q) :: M, I.toNat = p.2) ∧ (k7.inconsistent = INVALID → I = INVALID) := by
+      (I = INVALID ∨ ∃ p ∈ (c, q) :: M, I.toNat = p.2 ∧ csize k7.klauses p.1 = 0) ∧
+      (k7.inconsistent = INVALID → I = INVALID) ∧ (k7.inconsistent ≠ INVALID → I ≠ INVALID) := by
   have hp := hC.arena.parse
   have hb := IsCl.bounds hp hcl
   have hq : q < 2 ^ 32 := by
@@ -462,6 +498,7 @@ private theorem keepK_spec {k7 k : Kitten} (hC : SC k7) {c q : Nat} {M : List (N
   have hui := hI.ui
   have hinc := hI.inc
   have hinc0 := hI.inc0
+  have hinc1 := hI.inc1
   have hsuf := hI.suffix
   obtain ⟨A, W, U, I, rfl⟩ := hI.shape
   have hsuf' : ∀ i, c ≤ i → A[i]! = k7.klauses[i]! := hsuf
@@ -487,20 +524,25 @@ private theorem keepK_spec {k7 k : Kitten} (hC : SC k7) {c q : Nat} {M : List (N
     · rw [ite_eq_left hI0]
       refine ⟨W, U, UInt32.ofNat q, rfl, hws, hwi.cons _ (by show csize k7.klauses c < 2; omega),
         hui.cons _ (by show csize k7.klauses c ≠ 1; omega),
-        Or.inr ⟨(c, q), List.mem_cons_self .., toNat_ofNat_lt hq⟩, fun h => ?_⟩
-      have := hinc0 h
-      rw [beq_iff_eq] at hI0
-      exact absurd (this.symm.trans hI0) (by decide)
+        Or.inr ⟨(c, q), List.mem_cons_self .., toNat_ofNat_lt hq, hc0⟩, fun h => ?_, fun _ e => ?_⟩
+      · have := hinc0 h
+        rw [beq_iff_eq] at hI0
+        exact absurd (this.symm.trans hI0) (by decide)
+      · have h1 := congrArg UInt32.toNat e
+        have := hC.arena.ref_lt c hcl
+        have := hI.qle
+        rw [toNat_ofNat_lt hq, toNat_INVALID] at h1
+        unfold MAX_REF at *; omega
     · rw [ite_eq_right hI0]
       refine ⟨W, U, I, rfl, hws, hwi.cons _ (by show csize k7.klauses c < 2; omega),
-        hui.cons _ (by show csize k7.klauses c ≠ 1; omega), ?_, hinc0⟩
+        hui.cons _ (by show csize k7.klauses c ≠ 1; omega), ?_, hinc0, hinc1⟩
       rcases hinc with e | ⟨p, hp', e⟩ | ⟨_, e, _⟩
       · exact Or.inl e
       · exact Or.inr ⟨p, List.mem_cons_of_mem _ hp', e⟩
       · have e' : I = 0 := e
         exact absurd (by rw [e']; rfl) hI0
   · have hc0 : csize k7.klauses c ≠ 0 := fun h => h0 ((beq_zero_iff _).mpr h)
-    have hinc' : I = INVALID ∨ ∃ p ∈ (c, q) :: M, I.toNat = p.2 := by
+    have hinc' : I = INVALID ∨ ∃ p ∈ (c, q) :: M, I.toNat = p.2 ∧ csize k7.klauses p.1 = 0 := by
       rcases hinc with e | ⟨p, hp', e⟩ | ⟨e1, _, _, _, _, hz⟩
       · exact Or.inl e
       · exact Or.inr ⟨p, List.mem_cons_of_mem _ hp', e⟩
@@ -510,7 +552,7 @@ private theorem keepK_spec {k7 k : Kitten} (hC : SC k7) {c q : Nat} {M : List (N
     · have hc1 : csize k7.klauses c = 1 := (beq_one_iff _).mp h1
       rw [ite_eq_left h1]
       exact ⟨W, U.push (UInt32.ofNat q), I, rfl, hws, hwi.cons _ (by show csize k7.klauses c < 2; omega),
-        hui.push hq hc1, hinc', hinc0⟩
+        hui.push hq hc1, hinc', hinc0, hinc1⟩
     · have hc1 : csize k7.klauses c ≠ 1 := fun h => h1 ((beq_one_iff _).mpr h)
       rw [ite_eq_right h1]
       have h2 : 2 ≤ csize k7.klauses c := by omega
@@ -520,7 +562,7 @@ private theorem keepK_spec {k7 k : Kitten} (hC : SC k7) {c q : Nat} {M : List (N
       have hl1 := hC.arena.lit_lt c hcl 1 (by omega)
       have hw7 := hC.wsize
       refine ⟨_, U, I, ?_, ?_, hwi.add hq hlt h2 hne (by omega) (by omega),
-        hui.cons _ (by show csize k7.klauses c ≠ 1; omega), hinc', hinc0⟩
+        hui.cons _ (by show csize k7.klauses c ≠ 1; omega), hinc', hinc0, hinc1⟩
       · simp only [watchKlauseOf, klit, ksize, elit, e2, xor_xor_self_left, xor_xor_self_right]
       · simp only [Array.size_modify]; exact hws
 
@@ -569,7 +611,12 @@ private theorem shrinkLoop_spec (k7 : Kitten) (hC : SC k7) : ∀ (n c q : Nat) (
             unfold NL at hnl
             rcases hsk with hsk | hsk
             · rw [hnl] at hsk; exact absurd hsk (by decide)
-            · rw [hcore] at hsk; exact absurd hsk (by decide) }
+            · rw [hcore] at hsk; exact absurd hsk (by decide)
+        refs := by
+          have e1 := hI.refs
+          rw [starts_cons (show c < k7.klauses.size by omega), List.filter_cons,
+            ite_eq_right (by unfold keepQ; rcases hsk with hsk | hsk <;> simp [hsk])] at e1
+          exact e1 }
     by_cases hlearn : k.isLearned c = true
     · rw [shrinkLoop_skip k _ c q hcs (Or.inl hlearn), hnext]
       have hl' : (k7.klauses[c + 2]! &&& LEARNED_FLAG != 0) = true := by
@@ -589,7 +636,11 @@ private theorem shrinkLoop_spec (k7 : Kitten) (hC : SC k7) : ∀ (n c q : Nat) (
       unfold nextK; unfold NL at hnl; rw [hnl, Bool.and_false]
       unfold csize; simp only [Bool.false_eq_true, ↓reduceIte]; omega
     rw [shrinkLoop_keep k _ c q hcs hl hcr, hnext]
-    obtain ⟨W', U', I', ek, hws', hwi', hui', hinc', hinc0'⟩ := keepK_spec hC hI hcl
+    obtain ⟨W', U', I', ek, hws', hwi', hui', hinc', hinc0', hinc1'⟩ := keepK_spec hC hI hcl
+    have hkq : keepQ k7 c = true := by
+      have hc' : (k7.klauses[c + 2]! &&& CORE_FLAG != 0) = true := by
+        unfold isCore at hcr; rw [hfl] at hcr; exact hcr
+      unfold keepQ; unfold NL at hnl; simp [hcs, hnl, hc']
     have hqc := hI.qle
     have hks := hI.size
     have common : ∀ A' : Array UInt32, A'.size = k7.klauses.size →
@@ -637,7 +688,13 @@ private theorem shrinkLoop_spec (k7 : Kitten) (hC : SC k7) : ∀ (n c q : Nat) (
           rcases hinc' with e | e
           · exact Or.inl e
           · exact Or.inr (Or.inl e)
-        inc0 := hinc0' }
+        inc0 := hinc0'
+        inc1 := hinc1'
+        refs := by
+          have e1 := hI.refs
+          rw [starts_cons (show c < k7.klauses.size by omega), List.filter_cons, ite_eq_left hkq] at e1
+          rw [← e1, List.reverse_cons, List.map_append, List.append_assoc]
+          rfl }
     by_cases hcq : (c == q) = true
     · rw [ite_eq_left hcq]
       have e : c = q := by simpa using hcq
@@ -724,19 +781,16 @@ private theorem shrink_eq (k : Kitten)
       (k.isLearned k.inconsistent.toNat ∨ k.ksize k.inconsistent.toNat ≠ 0 ∨ k.inconsistent = 0)) :
     k.kittenShrinkToClausalCore hs = finOf (k7of ((k4of k).clearWatches 0 k.lits)) := rfl
 
-private theorem shrink_final {k : Kitten} (h : KInv k) (hst : k.status = 21)
-    (hinc : k.inconsistent ≠ INVALID) (W5 : Array (Array Katch)) (hW5s : W5.size = k.watches.size)
+/-- The start of the compaction loop. -/
+private theorem shrink_start {k : Kitten} (h : KInv k) (W5 : Array (Array Katch))
+    (hW5s : W5.size = k.watches.size)
     (hW5 : ∀ j, W5[j]! = if 0 ≤ j ∧ j < k.lits then #[] else k.watches[j]!) (I6 : UInt32)
     (hI6 : I6 = INVALID ∨ (I6 = 0 ∧ 0 < k.endOriginalRef ∧ NL k.klauses 0 ∧
       (k.klauses[0 + 2]! &&& CORE_FLAG != 0) = true ∧ csize k.klauses 0 = 0)) :
-    KInv (finOf { k4of k with watches := W5, inconsistent := I6, units := #[] }) := by
+    SC { k4of k with watches := W5, inconsistent := I6, units := #[] } ∧
+      SI { k4of k with watches := W5, inconsistent := I6, units := #[] } 0 0 []
+        { k4of k with watches := W5, inconsistent := I6, units := #[] } := by
   have hks := h.1
-  have hf : k.outOfResources = false := hks.status_flag (by rw [hst]; decide)
-  have hw := h.2.2 hf
-  have hstle : k.endOriginalRef ≤ k.klauses.size := by
-    rcases hks.endOrig with e | e
-    · have := IsCl.bounds hks.arena.parse e; omega
-    · omega
   have hC : SC { k4of k with watches := W5, inconsistent := I6, units := #[] } :=
     ⟨hks.arena, hks.endOrig, by
       show k.lits ≤ W5.size
@@ -787,7 +841,25 @@ private theorem shrink_final {k : Kitten} (h : KInv k) (hst : k.status = 21)
       rcases hI6 with e | ⟨e1, e2, e3, e4, e5⟩
       · exact Or.inl e
       · exact Or.inr (Or.inr ⟨rfl, e1, e2, e3, e4, e5⟩)
-    inc0 := fun e => e }
+    inc0 := fun e => e
+    inc1 := fun e => e
+    refs := rfl }
+  exact ⟨hC, h0⟩
+
+private theorem shrink_final {k : Kitten} (h : KInv k) (hst : k.status = 21)
+    (hinc : k.inconsistent ≠ INVALID) (W5 : Array (Array Katch)) (hW5s : W5.size = k.watches.size)
+    (hW5 : ∀ j, W5[j]! = if 0 ≤ j ∧ j < k.lits then #[] else k.watches[j]!) (I6 : UInt32)
+    (hI6 : I6 = INVALID ∨ (I6 = 0 ∧ 0 < k.endOriginalRef ∧ NL k.klauses 0 ∧
+      (k.klauses[0 + 2]! &&& CORE_FLAG != 0) = true ∧ csize k.klauses 0 = 0)) :
+    KInv (finOf { k4of k with watches := W5, inconsistent := I6, units := #[] }) := by
+  have hks := h.1
+  have hf : k.outOfResources = false := hks.status_flag (by rw [hst]; decide)
+  have hw := h.2.2 hf
+  have hstle : k.endOriginalRef ≤ k.klauses.size := by
+    rcases hks.endOrig with e | e
+    · have := IsCl.bounds hks.arena.parse e; omega
+    · omega
+  obtain ⟨hC, h0⟩ := shrink_start h W5 hW5s hW5 I6 hI6
   obtain ⟨M, kf, qf, hl, hSI⟩ := shrinkLoop_spec _ hC _ 0 0 [] _ rfl h0
   unfold finOf
   rw [hl]
@@ -815,9 +887,9 @@ private theorem shrink_final {k : Kitten} (h : KInv k) (hst : k.status = 21)
     have : W.size = W5.size := hSI.wsize
     rw [this, hW5s, hks.watches_size]
   have hincR : I = INVALID ∨ ∃ p ∈ M, I.toNat = p.2 := by
-    rcases hSI.inc with e | e | ⟨e1, _, e3, _⟩
+    rcases hSI.inc with e | ⟨p, hp, e, _⟩ | ⟨e1, _, e3, _⟩
     · exact Or.inl e
-    · exact Or.inr e
+    · exact Or.inr ⟨p, hp, e⟩
     · omega
   have hBs : (A.shrink qf).size = qf := by rw [Array.size_shrink]; omega
   have hBg : ∀ i, i < qf → (A.shrink qf)[i]! = A[i]! := fun i hi => gshrink A hi
@@ -940,6 +1012,99 @@ private theorem shrink_final {k : Kitten} (h : KInv k) (hst : k.status = 21)
     qok := qok_last hw.qok V
     ant := fun _ c hc hl => by rw [hlearn c hc] at hl; exact absurd hl (by decide) }⟩
 
+/-- The state after shrinking: the values are cleared, the status is 0, and the arena consists of
+  the original core clauses (pairs of old and new references `M`) with their words, without
+  learned or core bits; the inconsistent clause is cleared or a kept empty clause. -/
+private theorem shrink_final_spec {k : Kitten} (h : KInv k) (W5 : Array (Array Katch)) (hW5s : W5.size = k.watches.size)
+    (hW5 : ∀ j, W5[j]! = if 0 ≤ j ∧ j < k.lits then #[] else k.watches[j]!) (I6 : UInt32)
+    (hI6 : I6 = INVALID ∨ (I6 = 0 ∧ 0 < k.endOriginalRef ∧ NL k.klauses 0 ∧
+      (k.klauses[0 + 2]! &&& CORE_FLAG != 0) = true ∧ csize k.klauses 0 = 0)) (r : Kitten)
+    (hr : r = finOf { k4of k with watches := W5, inconsistent := I6, units := #[] }) :
+    r.antecedents = k.antecedents ∧ r.exports = k.exports ∧ r.imports = k.imports ∧
+    r.assumptions = k.assumptions ∧ r.status = 0 ∧ r.outOfResources = k.outOfResources ∧
+    r.endOriginalRef = r.klauses.size ∧ (∀ x : Nat, r.values[x]! = 0) ∧
+    ∃ M : List (Nat × Nat),
+      starts r.antecedents r.klauses 0 = M.reverse.map Prod.snd ∧
+      M.reverse.map Prod.fst = (starts k.antecedents k.klauses 0).filter (fun d =>
+        decide (d < k.endOriginalRef) && !(k.klauses[d + 2]! &&& LEARNED_FLAG != 0) &&
+          (k.klauses[d + 2]! &&& CORE_FLAG != 0)) ∧
+      (∀ p ∈ M, IsCl k.antecedents k.klauses p.1 ∧ r.klauses[p.2]! = k.klauses[p.1]! ∧
+        csize r.klauses p.2 = csize k.klauses p.1 ∧
+        (∀ i, i < csize k.klauses p.1 → clit r.klauses p.2 i = clit k.klauses p.1 i) ∧
+        (r.klauses[p.2 + 2]! &&& LEARNED_FLAG != 0) = false ∧
+        (r.klauses[p.2 + 2]! &&& CORE_FLAG != 0) = false) ∧
+      (r.inconsistent = INVALID ∨ ∃ p ∈ M, r.inconsistent.toNat = p.2 ∧ csize k.klauses p.1 = 0) ∧
+      (I6 ≠ INVALID → r.inconsistent ≠ INVALID) := by
+  have hks := h.1
+  have hstle : k.endOriginalRef ≤ k.klauses.size := by
+    rcases hks.endOrig with e | e
+    · have := IsCl.bounds hks.arena.parse e; omega
+    · omega
+  obtain ⟨hC, h0⟩ := shrink_start h W5 hW5s hW5 I6 hI6
+  obtain ⟨M, kf, qf, hl, hSI⟩ := shrinkLoop_spec _ hC _ 0 0 [] _ rfl h0
+  obtain ⟨A, W, U, I, rfl⟩ := hSI.shape
+  have er : r = { k with
+      trail := #[], unassigned := UInt32.ofNat (k.lits / 2), propagated := 0, level := 0,
+      qsearch := k.qlast, values := clearValues k.values 0 k.lits, watches := W, inconsistent := I,
+      units := U, klauses := A.shrink qf, endOriginalRef := (A.shrink qf).size, core := #[],
+      status := 0 } := by
+    rw [hr]; unfold finOf; rw [hl]; rfl
+  subst er
+  have hAs : A.size = k.klauses.size := hSI.size
+  have hqf : qf ≤ k.endOriginalRef := hSI.qle
+  have hlay : LayR k.klauses A M qf := hSI.lay
+  have hmem : ∀ p ∈ M, IsCl k.antecedents k.klauses p.1 ∧ p.2 ≤ p.1 ∧ NL k.klauses p.1 := hSI.mem
+  have hinc := hSI.inc
+  have hinc1 := hSI.inc1
+  have hrefs := hSI.refs
+  have hBs : (A.shrink qf).size = qf := by rw [Array.size_shrink]; omega
+  have hBg : ∀ i, i < qf → (A.shrink qf)[i]! = A[i]! := fun i hi => gshrink A hi
+  obtain ⟨_, hVg⟩ := clearValues_spec k.values 0 k.lits
+  refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun x => ?_, ?_⟩
+  · show (clearValues k.values 0 k.lits)[x]! = 0
+    rw [hVg]
+    split
+    · rfl
+    · exact hks.vals.inactive x (by omega)
+  generalize A.shrink qf = B at hBs hBg ⊢
+  have hpp := hlay.pp (ant := k.antecedents) (fun p hp => (hmem p hp).2.2) hBg
+  rw [← hBs] at hpp
+  have hst' : starts k.antecedents B 0 = M.reverse.map Prod.snd := hpp.parse.eq_starts.symm
+  have hword : ∀ p ∈ M, ∀ j, j < 3 + csize k.klauses p.1 → B[p.2 + j]! = fl k.klauses p.1 j :=
+    fun p hp j hj => by
+      rw [hBg _ (by have := hlay.bound p hp; omega)]; exact hlay.words p hp j hj
+  refine ⟨M, hst', ?_, fun p hp => ⟨(hmem p hp).1, ?_, ?_, fun i hi => ?_, ?_, ?_⟩, ?_, hinc1⟩
+  · have e : (starts k.antecedents k.klauses k.endOriginalRef).filter
+        (keepQ { k4of k with watches := W5, inconsistent := I6, units := #[] }) = [] :=
+      List.filter_eq_nil_iff.mpr fun d hd => by
+        have := starts_ge_aux _ _ rfl d hd
+        unfold keepQ
+        simp only [Bool.and_eq_true, decide_eq_true_eq]
+        rintro ⟨⟨h1, -⟩, -⟩
+        exact absurd h1 (by show ¬ d < k.endOriginalRef; omega)
+    have hr' : M.reverse.map Prod.fst ++
+        (starts k.antecedents k.klauses k.endOriginalRef).filter
+          (keepQ { k4of k with watches := W5, inconsistent := I6, units := #[] }) =
+        (starts k.antecedents k.klauses 0).filter
+          (keepQ { k4of k with watches := W5, inconsistent := I6, units := #[] }) := hrefs
+    rw [e, List.append_nil] at hr'
+    exact hr'
+  · have := hword p hp 0 (by omega)
+    rw [Nat.add_zero] at this
+    exact this
+  · unfold csize; rw [hword p hp 1 (by omega), fl_one]
+  · unfold clit
+    rw [show p.2 + 3 + i = p.2 + (3 + i) by omega, hword p hp (3 + i) (by omega), fl_lit]
+  · rw [hword p hp 2 (by omega), fl_learned]; exact (hmem p hp).2.2
+  · rw [hword p hp 2 (by omega)]
+    unfold fl
+    rw [ite_eq_left rfl, and_not_core_core]
+    rfl
+  · rcases hinc with e | e | ⟨e1, _, e3, _⟩
+    · exact Or.inl e
+    · exact Or.inr e
+    · exact absurd e3 (by show ¬ 0 < k.endOriginalRef; omega)
+
 /-- Shrinking to the clausal core keeps the invariant. The extra hypothesis `hkeep` is needed
   when the inconsistent clause is kept (an empty original clause at reference 0): it must be in
   the core and before the end of the original clauses, so that it stays at reference 0. -/
@@ -989,6 +1154,84 @@ theorem KInv.kittenShrinkToClausalCore {k : Kitten} (h : KInv k)
     show (k.klauses[0 + 1]!).toNat = 0
     have : k.klauses[0 + 1]! = 0 := hz
     rw [this]; rfl
+
+/-- Shrinking to the clausal core keeps exactly the original core clauses: the arena consists of
+  them in arena order (`M` pairs their old and new references) with the same identifiers, sizes
+  and literals and without learned or core bits. The inconsistent clause is cleared or a kept
+  empty clause, and an empty original inconsistent clause is kept. The values are cleared, the
+  status is 0 and the original clauses end at the end of the arena. -/
+theorem KInv.kittenShrinkToClausalCore_spec {k : Kitten} (h : KInv k)
+    (hs : k.status = 21 ∧ k.inconsistent ≠ INVALID ∧
+      (k.isLearned k.inconsistent.toNat ∨ k.ksize k.inconsistent.toNat ≠ 0 ∨ k.inconsistent = 0))
+    (hkeep : k.isLearned k.inconsistent.toNat = false → k.ksize k.inconsistent.toNat = 0 →
+      k.isCore k.inconsistent.toNat = true ∧ k.inconsistent.toNat < k.endOriginalRef) :
+    let r := k.kittenShrinkToClausalCore hs
+    r.antecedents = k.antecedents ∧ r.exports = k.exports ∧ r.imports = k.imports ∧
+    r.assumptions = k.assumptions ∧ r.status = 0 ∧ r.outOfResources = k.outOfResources ∧
+    r.endOriginalRef = r.klauses.size ∧ (∀ x : Nat, r.values[x]! = 0) ∧
+    ∃ M : List (Nat × Nat),
+      starts r.antecedents r.klauses 0 = M.reverse.map Prod.snd ∧
+      M.reverse.map Prod.fst = (starts k.antecedents k.klauses 0).filter (fun d =>
+        decide (d < k.endOriginalRef) && !(k.klauses[d + 2]! &&& LEARNED_FLAG != 0) &&
+          (k.klauses[d + 2]! &&& CORE_FLAG != 0)) ∧
+      (∀ p ∈ M, IsCl k.antecedents k.klauses p.1 ∧ r.klauses[p.2]! = k.klauses[p.1]! ∧
+        csize r.klauses p.2 = csize k.klauses p.1 ∧
+        (∀ i, i < csize k.klauses p.1 → clit r.klauses p.2 i = clit k.klauses p.1 i) ∧
+        (r.klauses[p.2 + 2]! &&& LEARNED_FLAG != 0) = false ∧
+        (r.klauses[p.2 + 2]! &&& CORE_FLAG != 0) = false) ∧
+      (r.inconsistent = INVALID ∨ ∃ p ∈ M, r.inconsistent.toNat = p.2 ∧ csize k.klauses p.1 = 0) ∧
+      (k.isLearned k.inconsistent.toNat = false → k.ksize k.inconsistent.toNat = 0 →
+        r.inconsistent ≠ INVALID) := by
+  intro r
+  have hr : r = finOf (k7of ((k4of k).clearWatches 0 k.lits)) := shrink_eq k hs
+  obtain ⟨W5, e5, hW5s, hW5⟩ := clearWatches_spec (k4of k) 0 k.lits
+  rw [e5] at hr
+  by_cases hc : (k.isLearned k.inconsistent.toNat || k.ksize k.inconsistent.toNat != 0) = true
+  · have hc' : (({ k4of k with watches := W5 } : Kitten).isLearned
+        ({ k4of k with watches := W5 } : Kitten).inconsistent.toNat ||
+        ({ k4of k with watches := W5 } : Kitten).ksize
+          ({ k4of k with watches := W5 } : Kitten).inconsistent.toNat != 0) = true := hc
+    have e7 : k7of { k4of k with watches := W5 } =
+        { k4of k with watches := W5, inconsistent := INVALID, units := #[] } := by
+      unfold k7of; rw [ite_eq_left hc']
+    rw [e7] at hr
+    obtain ⟨a1, a2, a3, a4, a5, a6, a7, a8, M, b1, b2, b3, b4, -⟩ :=
+      shrink_final_spec h W5 hW5s hW5 INVALID (Or.inl rfl) r hr
+    refine ⟨a1, a2, a3, a4, a5, a6, a7, a8, M, b1, b2, b3, b4, fun hl hz => ?_⟩
+    rw [hl, hz] at hc
+    exact absurd hc (by decide)
+  · have hc' : ¬ (({ k4of k with watches := W5 } : Kitten).isLearned
+        ({ k4of k with watches := W5 } : Kitten).inconsistent.toNat ||
+        ({ k4of k with watches := W5 } : Kitten).ksize
+          ({ k4of k with watches := W5 } : Kitten).inconsistent.toNat != 0) = true := hc
+    have e7 : k7of { k4of k with watches := W5 } =
+        { k4of k with watches := W5, inconsistent := k.inconsistent, units := #[] } := by
+      unfold k7of; rw [ite_eq_right hc']; rfl
+    rw [e7] at hr
+    have hl : k.isLearned k.inconsistent.toNat = false := by
+      cases e : k.isLearned k.inconsistent.toNat
+      · rfl
+      · rw [e] at hc; exact absurd rfl hc
+    have hz : k.ksize k.inconsistent.toNat = 0 := by
+      by_cases e : k.ksize k.inconsistent.toNat = 0
+      · exact e
+      · exact absurd (by simp [e]) hc
+    have h0 : k.inconsistent = 0 := by
+      rcases hs.2.2 with e | e | e
+      · rw [hl] at e; exact absurd e (by decide)
+      · exact absurd hz e
+      · exact e
+    obtain ⟨hcore, hlt⟩ := hkeep hl hz
+    rw [h0] at hl hz hcore hlt
+    have hI6 : k.inconsistent = INVALID ∨ (k.inconsistent = 0 ∧ 0 < k.endOriginalRef ∧
+        NL k.klauses 0 ∧ (k.klauses[0 + 2]! &&& CORE_FLAG != 0) = true ∧ csize k.klauses 0 = 0) := by
+      refine Or.inr ⟨h0, hlt, hl, hcore, ?_⟩
+      show (k.klauses[0 + 1]!).toNat = 0
+      have : k.klauses[0 + 1]! = 0 := hz
+      rw [this]; rfl
+    obtain ⟨a1, a2, a3, a4, a5, a6, a7, a8, M, b1, b2, b3, b4, b5⟩ :=
+      shrink_final_spec h W5 hW5s hW5 k.inconsistent hI6 r hr
+    exact ⟨a1, a2, a3, a4, a5, a6, a7, a8, M, b1, b2, b3, b4, fun _ _ => b5 hs.2.1⟩
 
 end Kitten
 end LeanKissat

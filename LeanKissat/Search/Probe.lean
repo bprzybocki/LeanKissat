@@ -3,13 +3,14 @@ import LeanKissat.Search.Search
 import LeanKissat.Search.Vivify
 import LeanKissat.Search.Substitute
 import LeanKissat.Search.ProbeCert
+import LeanKissat.Search.Factor
 
 /-!
 Probing (`probe.c`): the probing rounds with the binary clause backbone (`backbone.c`),
 transitive reduction (`transitive.c`), substitution (`substitute.c`, in `Substitute.lean`) and
-vivification (`vivify.c`, in `Vivify.lean`). The other probing techniques (congruence closure,
-sweeping, factorization) are not ported: when one of them would run, the solver stops with
-`unknown` (`notPorted`).
+vivification (`vivify.c`, in `Vivify.lean`) and factorization (`factor.c`, in `Factor.lean`). The
+other probing techniques (congruence closure, sweeping) are not ported: when one of them would run,
+the solver stops with `unknown` (`notPorted`).
 
 Counters of kind `METRIC` and `STATISTIC` are not kept (as everywhere in the port); only the
 `COUNTER`s that steer the search are.
@@ -64,22 +65,6 @@ def sweepEntry (s : Solver) : Bool × Solver :=
     if d.count != 0 then
       (false, { s with delays := { s.delays with sweep := { d with count := d.count - 1 } } })
     else (false, { s with notPorted := true })
-
-/-- Port of `kissat_factoring` (factor.c). -/
-def factoring (s : Solver) : Bool :=
-  if s.options.factor == 0 then false
-  else if s.active == 0 then false
-  else
-    let logActive : UInt64 := (Float.log10 s.active.toFloat).toUInt64
-    let limit := s.stats.eliminations + UInt64.ofNat s.options.factordelay
-    logActive ≤ limit
-
-/-- Port of the entry of `kissat_factor` (factor.c). -/
-def factorEntry (s : Solver) : Solver :=
-  if s.inconsistent then s
-  else if !s.factoring then s
-  else if s.limits.factorMarked ≥ s.stats.literals_factor then s
-  else { s with notPorted := true }
 
 /-! ### `backbone.c` -/
 
@@ -1143,6 +1128,10 @@ def vivStep {Kv : Solver → Prop} {Kl : Array Ref → Solver → Prop} {Kc : Re
     (hk : VivHooks Kv Kl Kc) (s : Solver) (h : s.notPorted = false → Kv s) : Solver :=
   if hn : s.notPorted then s else vivify hk s (h (by simpa using hn))
 
+/-- `kissat_factor` unless stopped (`unlessNP`). -/
+def facStep (s : Solver) (h : s.notPorted = false → FactorPre s) : Solver :=
+  if hn : s.notPorted then s else s.factor (h (by simpa using hn))
+
 /-- The invariants of the probing rounds (erased): `J0` at the start of a round, `J` between the
   techniques. They give the invariants of the backtrack (`BpftPre`), of substitution (`Ks`), of
   vivification (`Kv`), of the backbone computation (`Kb`) and of transitive reduction (`Kt`, `KSt`),
@@ -1160,7 +1149,8 @@ structure ProbeHooks (J0 J : Solver → Prop) (Kb : Solver → Array Lit → Nat
   vivPre : ∀ t, J t → t.notPorted = false → Kv t
   viv : ∀ t (ht : J t), J (vivStep hviv t (vivPre t ht))
   sweep : ∀ t, J t → J (unlessNP (fun t => t.sweepEntry.2) t)
-  factor : ∀ t, J t → J (unlessNP factorEntry t)
+  facPre : ∀ t, J t → t.notPorted = false → FactorPre t
+  factor : ∀ t (ht : J t), J (facStep t (facPre t ht))
   htr : TRHooks Kt KSt
   tr : ∀ t, J t → t.notPorted = false → t.inconsistent = false → Kt t.prioritizeBinaries
   trKeep : ∀ t (ht : J t), J (trStep htr t (tr t ht))
@@ -1196,7 +1186,8 @@ def probeRound (H : ProbeHooks J0 J Kb Kt KSt Ks Kr Ke Kv Kl Kc) (s : Solver) (h
   have h7 := H.subst s6 h6
   let s8 := trStep H.htr s7 (H.tr s7 h7)
   let s9 := bbStep H.hbb s8 (H.bbT s6 h6)
-  unlessNP factorEntry s9
+  have h9 := H.bbKeep s8 (H.bbT s6 h6) (H.trKeep s7 h7)
+  facStep s9 (H.facPre s9 h9)
 
 theorem probeRound_J (H : ProbeHooks J0 J Kb Kt KSt Ks Kr Ke Kv Kl Kc) (s : Solver) (h : J0 s) :
     J (probeRound H s h) :=

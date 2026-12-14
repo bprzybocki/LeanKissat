@@ -212,6 +212,7 @@ structure BMaps (u b : Solver) : Prop where
   em : ∀ p < cntK u.flags u.vars.toNat, b.exportMap.get! p = u.exportMap.get! (sigV u.flags u.vars.toNat p)
   units : b.units = u.units
   ilsz : b.importLit.size = u.importLit.size
+  ibsz : b.importBits.size = u.importBits.size
   ibit : ∀ e, b.ImpBit e ↔ u.ImpBit e ∧ ∀ j < u.vars.toNat, clrV u.flags j = true → (u.exportMap.get! j).toNat ≠ e
   eil : ∀ e, u.ElimImp e → b.importLit.get! e = u.importLit.get! e
 
@@ -601,7 +602,7 @@ theorem bmaps_diff {Φ : (Nat → Bool) → Prop} {u : Solver} (h : CmpPre Φ u)
     · rintro ⟨⟨a, b⟩, c⟩; exact ⟨i1.mpr ⟨a, (h.nclr_iff ⟨a, b⟩).mpr c⟩, b⟩
   have hF := fun e (he : (finTail { X with exportMap := clearExport X } st.2.2.2.2 st.2.2.2.1).Imported e) =>
     ilu_facts h hU hI hO hUn ((hIb e).mp he).1 ((hIb e).mp he).2
-  refine ⟨hIb, fun e => ?_, fun e he hf => ?_, fun e he hf hr => ?_, fun e he hf hr => ?_, ?_, ?_, ?_, ?_,
+  refine ⟨hIb, fun e => ?_, fun e he hf => ?_, fun e he hf hr => ?_, fun e he hf hr => ?_, ?_, ?_, ?_, ?_, ?_,
     fun e => ?_, fun e he => ?_⟩
   · rw [fb1]; show (X.importBits.get! e &&& _) = _; rw [x2]; exact (ib1_imported hI e).2
   · rw [t4]; exact (hF e he).1 hf
@@ -614,6 +615,7 @@ theorem bmaps_diff {Φ : (Nat → Bool) → Prop} {u : Solver} (h : CmpPre Φ u)
   · rw [t4, hILU]; split
     · rw [hcu.size, hI.ilsz]
     · exact hI.ilsz
+  · rw [fb1]; show X.importBits.size = u.importBits.size; rw [x2]; exact hI.ibsz
   · have := (ib1_imported hI e).1; unfold ImpBit at this ⊢
     rw [fb1]; show (X.importBits.get! e &&& _) ≠ 0 ↔ _; rw [x2]; exact this
   · rw [t4, hO e (fun i hi hie => by
@@ -674,6 +676,7 @@ theorem bmaps_same {Φ : (Nat → Bool) → Prop} {u : Solver} (h : CmpPre Φ u)
       exact (lit_of_idx l).symm
   refine ⟨hIb, fun e => by rw [x2]; exact (ib1_imported hI e).2, fun e he hf => ?_, fun e he hf hr => ?_,
     fun e he hf hr => ?_, by rw [x3, hI.emsz, hU.2.2.2.2.1, hcn], fun p hp => ?_, x4, by rw [x1, hI.ilsz],
+    by rw [x2]; exact hI.ibsz,
     fun e => by have := (ib1_imported hI e).1; unfold ImpBit at this ⊢; rw [x2]; exact this,
     fun e he => by
       rw [x1, hI.ilB e (fun j hj hd hje => by
@@ -699,7 +702,8 @@ theorem BMaps.congr {u F b : Solver} (h : BMaps u F) (hq : impQ b = impQ F) : BM
     fun e he hf hr => by rw [e5]; exact h.fixedT e ((hI e).mp he) hf hr,
     fun e he hf hr => by rw [e5]; exact h.fixedF e ((hI e).mp he) hf hr,
     by rw [e7]; exact h.emsz, fun p hp => by rw [e7]; exact h.em p hp, by rw [e4]; exact h.units,
-    by rw [e5]; exact h.ilsz, fun e => by have := h.ibit e; unfold ImpBit at this ⊢; rw [e6]; exact this,
+    by rw [e5]; exact h.ilsz, by rw [e6]; exact h.ibsz,
+    fun e => by have := h.ibit e; unfold ImpBit at this ⊢; rw [e6]; exact this,
     fun e he => by rw [e5]; exact h.eil e he⟩
 
 theorem collect_bmaps {Φ : (Nat → Bool) → Prop} {u : Solver} (h : CmpPre Φ u) (hU : UnitsOK u) :

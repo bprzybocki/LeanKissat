@@ -16,7 +16,7 @@ instantiation, `propPreI_of_sinv`) or with the root invariant `SearchInvX` (lear
 
 namespace LeanKissat
 namespace Solver
-open Arena
+open _root_.LeanKissat.Arena
 
 variable {Φ : (Nat → Bool) → Prop}
 

@@ -65,7 +65,15 @@ that clause is falsified but not yet propagated; so a plain "no clause is learne
 argument does **not** work for Kissat; this two-level argument is needed.
 
 The clause universe is finite: fresh variables (BVA/`factor`) come from
-`kissat_fresh_literal`, which refuses beyond `EXTERNAL_MAX_VAR` (`import.c:85`).
+`kissat_fresh_literal`. C refuses a fresh variable when the import stack has exactly
+`EXTERNAL_MAX_VAR` entries and asserts that it never has more. That assertion fails when the
+input uses the external variable `EXTERNAL_MAX_VAR = 2^30 − 1` (the stack then has `2^30`
+entries), and release Kissat would go on importing variables beyond the legal range. The port
+refuses when the stack has `EXTERNAL_MAX_VAR` or more entries (a documented deviation,
+`freshLiteral` in `Search/Factor.lean`), which agrees with C wherever C's assertion holds. So a
+fresh variable is imported only when the assertion holds (`freshLiteral_imps`), fresh variables
+never push the stack beyond `EXTERNAL_MAX_VAR` entries (`freshLiteral_size`), and there are at
+most `2^30` external variables, hence fewer than `2^30` internal ones.
 ⇒ conflicts per *event-free window* (no reduce/probe/eliminate/rephase-walk, the only
 steps that delete non-subsumed clauses, or add arbitrary ones) are bounded by a constant B.
 
@@ -187,3 +195,12 @@ decisions and propagations keep `warming` and `stable`) down to the walk and the
 * `backboneAnalyzeLoop` (`backbone.c`): recurses on the trail position `t`
   with the erased certificate `BBAnaAt s t` (two analyzed literals stay in `[d, t)` until the
   UIP), so it never walks past the start of the trail and has no `| 0` case.
+* `runLoop` (`run_factorization`, `factor.c`): every round pops a candidate from the
+  schedule heap; only a successful `apply_factoring` pushes candidates again, and it imports a
+  fresh external variable (`applyFactoring_imports`). The loop recurses on
+  `(EXTERNAL_MAX_VAR − imported, heap size)` lexicographically, without the ticks limit.
+* `quotientLoop` (the `next_factor`/`factorize_next` loop of `run_factorization`): every round
+  marks a new factor, a literal at most `initial` without the `FACTOR` mark, so the loop recurses
+  on the number of such literals (`unfactored`). The scores are `double`s and are not used by
+  the measure; the certificate `QPre` (marks cover the literals, `counted` empty,
+  `initial < INVALID_LIT`) is kept by every round.

@@ -78,6 +78,67 @@ theorem PStepOK.of_sfr {Φ : (Nat → Bool) → Prop} {s0 : Solver} {f : Solver 
       by rw [hs.same.propagate, d]; simp [trailL, hs.same.asg], by rw [hs.same.asg]; exact g⟩
   · exact Or.inl hn
 
+/-! ### A changing formula
+
+Factorization adds extension variables, so the formula changes during probing: `PGoodX Φ0 s0 t`
+holds when `t` refutes `Φ0` or has the search invariants for some formula `Φ` continuing the
+formula `Φ0` of `s0`. Every step that keeps `PGood` for all formulas keeps `PGoodX`. -/
+
+/-- `PGood` with a formula that continues `Φ0`. -/
+def PGoodX (Φ0 : (Nat → Bool) → Prop) (s0 t : Solver) : Prop :=
+  (t.inconsistent = true → (¬ ∃ β, Φ0 β) ∧ t.level = 0) ∧
+  (t.inconsistent = false → ∃ Φ, SearchInv Φ t ∧ Cont Φ0 s0 Φ t ∧ t.level = 0 ∧
+    t.propagate = t.trailL.length ∧ t.asg.unflushed = 0)
+
+/-- `PGoodX` or stopped. -/
+def PResX (Φ0 : (Nat → Bool) → Prop) (s0 t : Solver) : Prop := t.notPorted = true ∨ PGoodX Φ0 s0 t
+
+theorem PGood.x {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (h : PGood Φ s0 t) : PGoodX Φ s0 t :=
+  ⟨h.1, fun e => ⟨Φ, h.2 e⟩⟩
+
+theorem PRes.x {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (h : PRes Φ s0 t) : PResX Φ s0 t :=
+  h.imp id PGood.x
+
+/-- `PGoodX` is `PGood` for a formula and a state that continue `Φ0` and `s0`. -/
+theorem PGoodX.split {Φ0 : (Nat → Bool) → Prop} {s0 t : Solver} (h : PGoodX Φ0 s0 t) :
+    ∃ Φ s, PGood Φ s t ∧ Cont Φ0 s0 Φ s := by
+  cases hi : t.inconsistent
+  · obtain ⟨Φ, a, c, l, p, u⟩ := h.2 hi
+    exact ⟨Φ, t, ⟨fun e => (by rw [hi] at e; cases e), fun _ => ⟨a, Cont.refl Φ t, l, p, u⟩⟩, c⟩
+  · exact ⟨Φ0, s0, ⟨h.1, fun e => (by rw [hi] at e; cases e)⟩, Cont.refl Φ0 s0⟩
+
+theorem PGoodX.trans {Φ0 Φ : (Nat → Bool) → Prop} {s0 s t : Solver} (hc : Cont Φ0 s0 Φ s)
+    (h : PGoodX Φ s t) : PGoodX Φ0 s0 t := by
+  refine ⟨fun e => ⟨hc.unsat (h.1 e).1, (h.1 e).2⟩, fun e => ?_⟩
+  obtain ⟨Φ', a, c, l, p, u⟩ := h.2 e
+  exact ⟨Φ', a, hc.trans c, l, p, u⟩
+
+theorem PResX.trans {Φ0 Φ : (Nat → Bool) → Prop} {s0 s t : Solver} (hc : Cont Φ0 s0 Φ s)
+    (h : PResX Φ s t) : PResX Φ0 s0 t :=
+  h.imp id (PGoodX.trans hc)
+
+/-- A step from `t` to `u` that keeps `PRes` for every formula keeps `PResX`. -/
+theorem PResX.bind {Φ0 : (Nat → Bool) → Prop} {s0 t u : Solver} (h : PResX Φ0 s0 t)
+    (hf : ∀ Φ s, PRes Φ s t → PResX Φ s u) : PResX Φ0 s0 u := by
+  rcases h with hn | hg
+  · exact hf Φ0 s0 (Or.inl hn)
+  · obtain ⟨Φ, s, hP, hc⟩ := hg.split
+    exact (hf Φ s (Or.inr hP)).trans hc
+
+theorem PResX.lift {Φ0 : (Nat → Bool) → Prop} {s0 t u : Solver} (h : PResX Φ0 s0 t)
+    (hf : ∀ Φ s, PRes Φ s t → PRes Φ s u) : PResX Φ0 s0 u :=
+  h.bind fun Φ s q => (hf Φ s q).x
+
+theorem PResX.ex {Φ0 : (Nat → Bool) → Prop} {s0 t : Solver} (h : PResX Φ0 s0 t) : ∃ Φ s, PRes Φ s t := by
+  rcases h with hn | hg
+  · exact ⟨Φ0, s0, Or.inl hn⟩
+  · obtain ⟨Φ, s, hP, -⟩ := hg.split
+    exact ⟨Φ, s, Or.inr hP⟩
+
+theorem unlessNP_resX {Φ0 : (Nat → Bool) → Prop} {s0 : Solver} {f : Solver → Solver}
+    (hf : ∀ Φ s, PStepOK Φ s f) {t : Solver} (h : PResX Φ0 s0 t) : PResX Φ0 s0 (unlessNP f t) :=
+  h.lift fun Φ s q => unlessNP_res (hf Φ s) q
+
 /-! ### The binary watches of the invariant (`BinOK`) -/
 
 /-- Every word with the binary bit of a parsing watch list is a binary entry. -/

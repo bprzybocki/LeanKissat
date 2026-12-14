@@ -319,6 +319,21 @@ theorem exportOK_newVar {s : Solver} (e : Nat) (ST : Counters) (hok : ImportOKS 
     refine ⟨g1, (hI _).mpr (Or.inr g2), ?_⟩
     rw [newIL_get s e _ hne (hok.1 _ g2).1]; exact g3
 
+/-- Different internal variables export different external variables when no exported external
+  variable is eliminated. -/
+theorem einj_of_live {s : Solver} (h : ExportOK s) (hne : ∀ v < s.vars.toNat, ¬ s.ElimImp (s.exportMap.get! v).toNat)
+    (hsm : s.vars.toNat < 2 ^ 31) :
+    ∀ v < s.vars.toNat, ∀ w < s.vars.toNat, s.exportMap.get! v = s.exportMap.get! w → v = w := by
+  intro v hv w hw hq
+  have h1 := (h.live hv (hne v hv)).2
+  have h2 := (h.live hw (hne w hw)).2
+  rw [hq, h2] at h1
+  have hv' : (UInt32.ofNat v).toNat = v := UInt32.toNat_ofNat_of_lt' (by simp [UInt32.size]; omega)
+  have hw' : (UInt32.ofNat w).toNat = w := UInt32.toNat_ofNat_of_lt' (by simp [UInt32.size]; omega)
+  have := congrArg IDX h1
+  rw [IDX_LIT' _ (by rw [hw']; omega), IDX_LIT' _ (by rw [hv']; omega)] at this
+  rw [← hv', ← hw', this]
+
 /-- The external units after importing a new external variable `e` (a fresh unfixed variable). -/
 theorem unitsOK_newVar {s : Solver} (e : Nat) (ST : Counters) (hok : ImportOKS s) (hu : UnitsOK s)
     (hni : ¬ s.Imported e) (he : 0 < e) (he31 : e < 2 ^ 31) (hsm : s.vars.toNat + 1 < 2 ^ 31)

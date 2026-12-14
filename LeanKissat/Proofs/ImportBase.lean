@@ -207,7 +207,9 @@ theorem newVar_noElim {N : Nat} {base : Solver} (hs : ImpStruct N base) (e : Nat
     · exact h.1 (by decide)
 
 theorem newVar_extS {N : Nat} {base : Solver} (hs : ImpStruct N base) (hx : ExtS base) (e : Nat) (ST : Counters)
-    (EM : U32Vec) (hni : ¬ base.Imported e) (hsm : base.vars.toNat + 1 < 2 ^ 31) :
+    (EM : U32Vec) (hni : ¬ base.Imported e) (hsm : base.vars.toNat + 1 < 2 ^ 31)
+    (hEI : ∀ v < (newVar base (newIL base e) (newIB base e) ST EM).vars.toNat,
+      ∀ w < (newVar base (newIL base e) (newIB base e) ST EM).vars.toNat, EM.get! v = EM.get! w → v = w) :
     ExtS (newVar base (newIL base e) (newIB base e) ST EM) := by
   have hne := newVar_noElim hs e ST EM
   have hok := importOKS_newVar e ST EM hs.imp hs.bsize hni hsm
@@ -223,7 +225,8 @@ theorem newVar_extS {N : Nat} {base : Solver} (hs : ImpStruct N base) (hx : ExtS
     · exact hj
     · rename_i hsz; rw [ByteArray.get!_oob _ _ (by omega)] at hj; exact absurd rfl hj
   refine ⟨fun j hj => ?_, fun x hx' => ?_, fun x hx' hb => absurd (hx.wit x hx' hb) (hs.noElim _), fun j hj => absurd hj (hne j),
-    fun j _ hj _ _ => absurd hj (hne j), fun i hi => ?_, fun j hj => absurd hj (hne j)⟩
+    fun j _ hj _ _ => absurd hj (hne j), fun i hi => ?_, fun j hj => absurd hj (hne j), hEI,
+    by show (newIB base e).size = (newIL base e).size; unfold newIB newIL; simp [growU32_size, growBytes_size, hs.bsize]⟩
   rotate_right
   · obtain ⟨j, hj, -⟩ := hx.surj i hi; exact absurd hj (hs.noElim j)
   · have hI : (newVar base (newIL base e) (newIB base e) ST EM).Imported j :=
@@ -257,7 +260,10 @@ theorem newVar_base {Φ : (Nat → Bool) → Prop} (hs : ImpStruct N base) (he1 
     hb.search.incons, hb.search.watching,
     (importOKS_newVar e ST _ hs.imp hs.bsize hni hsm).weak
       (exportOK_newVar e ST hs.imp hb.search.imp.2.1 hni (by omega) (by omega) hsm hs.noElim)
-      (newVar_extS hs hb.search.imp.2.2.1 e ST _ hni hsm) hb.search.imp.2.2.2.1 hb.search.imp.2.2.2.2,
+      (newVar_extS hs hb.search.imp.2.2.1 e ST _ hni hsm
+        (einj_of_live (exportOK_newVar e ST hs.imp hb.search.imp.2.1 hni (by omega) (by omega) hsm hs.noElim)
+          (fun _ _ => newVar_noElim hs e ST _ _) (by rw [newVar_vars _ _ _ _ _ (by omega)]; omega)))
+      hb.search.imp.2.2.2.1 hb.search.imp.2.2.2.2,
     ⟨hb.search.marks.1, by rw [newVar_vars _ _ _ _ _ (by omega)]; have := hs.cap.marks; show _ ≤ base.marks.size; omega⟩,
     hb.search.ll, actInv_newVar _ _ _ _ hb.search.inv hr hb.search.act
       (unitsOK_newVar e ST hs.imp hb.search.act.units hni (by omega) (by omega) hsm

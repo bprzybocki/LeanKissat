@@ -501,6 +501,9 @@ def main(argv=None):
                     help="stop scheduling after this many failures (0 = never)")
     ap.add_argument("--show", type=int, default=5, help="mismatching counters to print")
     ap.add_argument("-v", "--verbose", action="store_true", help="print every result")
+    ap.add_argument("--fired", default="",
+                    help="comma list of counters: count the runs where the reference's "
+                         "counter is positive (e.g. 'factored')")
     a = ap.parse_args(argv)
 
     cfg = Config()
@@ -528,6 +531,8 @@ def main(argv=None):
     tmp = tempfile.mkdtemp(prefix="difftest-")
     lock = threading.Lock()
     counts = {}
+    fired_names = [c for c in a.fired.split(",") if c]
+    fired = {c: 0 for c in fired_names}
     failures = []
     stop = threading.Event()
     t0 = time.time()
@@ -552,6 +557,12 @@ def main(argv=None):
         kind = res["kind"] or "ok"
         with lock:
             counts[kind] = counts.get(kind, 0) + 1
+            for c in fired_names:
+                try:
+                    if float(res["ref_parsed"]["stats"].get(c, 0)) > 0:
+                        fired[c] += 1
+                except (KeyError, TypeError, ValueError):
+                    pass
             done[0] += 1
             n = done[0]
         optstr = " ".join(job["opts"]) or "<default>"
@@ -603,6 +614,8 @@ def main(argv=None):
     print("reference: %s" % " ".join(cfg.reference))
     print("candidate: %s" % " ".join(cfg.candidate))
     print("results:   " + ", ".join("%s=%d" % kv for kv in sorted(counts.items())))
+    if fired_names:
+        print("fired:     " + ", ".join("%s>0 in %d runs" % (c, fired[c]) for c in fired_names))
     nfail = len(failures)
     print("FAILURES:  %d" % nfail)
     for job, res, d in failures[:20]:

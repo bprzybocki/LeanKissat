@@ -244,7 +244,16 @@ theorem CmpCtx.extS : ExtS b := by
   have hIB : ∀ e, a.ImpBit e ↔ u.ImpBit e := fun e => by unfold ImpBit; rw [H.aib]
   have hEA : ∀ e, a.ElimImp e ↔ u.ElimImp e := fun e => by unfold ElimImp; rw [H.aib]
   refine ⟨fun e he => ?_, fun x hx => ?_, fun x hx hw => ?_, fun e he => ?_, fun e e' he he' hq => ?_,
-    fun i hi => ?_, fun e he => hA.bnd e ((hEA e).mpr ((H.elimImp e).mp he))⟩
+    fun i hi => ?_, fun e he => hA.bnd e ((hEA e).mpr ((H.elimImp e).mp he)), fun v hv w hw hq => by
+      rw [H.vars_b] at hv hw
+      have hEM := H.pre.em
+      obtain ⟨g1, g2, g3⟩ := sigV_spec u.flags hv
+      obtain ⟨k1, -, k3⟩ := sigV_spec u.flags hw
+      rw [H.maps.em v hv, H.maps.em w hw] at hq
+      have hne := hEM.nelim g1 (keepV_not_drop g2)
+      have := hEM.inj _ g1 _ k1 hne (congrArg UInt32.toNat hq)
+      rw [← g3, ← k3, this],
+    by rw [H.maps.ibsz, H.maps.ilsz, ← H.aib, ← H.ail]; exact hA.bsize⟩
   rotate_right
   · rw [x3] at hi
     obtain ⟨e, he, hq⟩ := hA.surj i hi

@@ -560,7 +560,8 @@ structure ProbeHooksG (J0 J : Solver → Prop) (Kb : Solver → Array Lit → Na
   subst : ∀ t, J t → J (unlessNP (substituteG false) t)
   viv : ∀ t, J t → J (unlessNP vivifyG t)
   sweep : ∀ t, J t → J (unlessNP (fun t => t.sweepEntry.2) t)
-  factor : ∀ t, J t → J (unlessNP factorEntry t)
+  facPre : ∀ t, J t → t.notPorted = false → FactorPre t
+  factor : ∀ t (ht : J t), J (facStep t (facPre t ht))
   htr : TRHooksG Kt KSt
   tr : ∀ t, J t → t.notPorted = false → t.inconsistent = false → Kt t.prioritizeBinaries
   trKeep : ∀ t (ht : J t), J (trStepG htr t (tr t ht))
@@ -591,7 +592,8 @@ def probeRoundG (H : ProbeHooksG J0 J Kb Kt KSt) (s : Solver) (h : J0 s) : Solve
   have h7 := H.subst s6 h6
   let s8 := trStepG H.htr s7 (H.tr s7 h7)
   let s9 := bbStepG H.hbb s8 (H.bbT s6 h6)
-  unlessNP factorEntry s9
+  have h9 := H.bbKeep s8 (H.bbT s6 h6) (H.trKeep s7 h7)
+  facStep s9 (H.facPre s9 h9)
 
 theorem probeRound_JG (H : ProbeHooksG J0 J Kb Kt KSt) (s : Solver) (h : J0 s) : J (probeRoundG H s h) :=
   H.factor _ (H.bbKeep _ _ (H.trKeep _ (H.subst _ (H.sweep _ (H.viv _ (H.bbKeep _ _ (H.subst _ (H.cong _

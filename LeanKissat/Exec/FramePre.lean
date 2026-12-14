@@ -489,11 +489,6 @@ theorem sweepEntry_lk (s : Solver) : LKey s.sweepEntry.2 = LKey s := by
   repeat' split
   all_goals rfl
 
-theorem factorEntry_lk (s : Solver) : LKey s.factorEntry = LKey s := by
-  unfold factorEntry
-  repeat' split
-  all_goals rfl
-
 theorem fastVariableElimination_sk (s : Solver) : SKey s.fastVariableElimination = SKey s := by
   unfold fastVariableElimination
   repeat' split
@@ -505,10 +500,10 @@ theorem fastVariableElimination_lk (s : Solver) : LKey s.fastVariableElimination
   all_goals rfl
 
 /-- The scheduling fields and `first_reducible`. -/
-def PreKey (s : Solver) := (SKey s, LKey s)
+def PreKey (s : Solver) := (SKey s, s.firstReducible)
 
 theorem PreKey.mk' {s t : Solver} (h1 : SKey t = SKey s) (h2 : LKey t = LKey s) : PreKey t = PreKey s := by
-  unfold PreKey; rw [h1, h2]
+  unfold PreKey; rw [h1, LKey.fr h2]
 
 theorem PreKey.options {s t : Solver} (h : PreKey t = PreKey s) : t.options = s.options := by
   simp only [PreKey, SKey, Prod.mk.injEq] at h; exact h.1.1
@@ -517,7 +512,7 @@ theorem PreKey.stable {s t : Solver} (h : PreKey t = PreKey s) : t.stable = s.st
   simp only [PreKey, SKey, Prod.mk.injEq] at h; exact h.1.2.1
 
 theorem PreKey.fr {s t : Solver} (h : PreKey t = PreKey s) : t.firstReducible = s.firstReducible := by
-  simp only [PreKey, Prod.mk.injEq] at h; exact h.2.2
+  simp only [PreKey, Prod.mk.injEq] at h; exact h.2
 
 theorem unlessNP_prk {f : Solver → Solver} (hf : ∀ t, PreKey (f t) = PreKey t) (s : Solver) :
     PreKey (Solver.unlessNP f s) = PreKey s := by
@@ -541,10 +536,13 @@ theorem sweepIf_prk (t : Solver) : PreKey (sweepIf t).2 = PreKey t := by
     exact unlessNP_prk (fun u => PreKey.mk' (sweepEntry_sk u) (sweepEntry_lk u)) t
   · rfl
 
-theorem factorIf_prk (t : Solver) : PreKey (factorIf t) = PreKey t := by
+theorem factorIf_prk (t : Solver) (hc : t.notPorted = false → FactorPre t) :
+    PreKey (factorIf t hc) = PreKey t := by
   unfold factorIf
   split
-  · exact unlessNP_prk (fun u => PreKey.mk' (factorEntry_sk u) (factorEntry_lk u)) t
+  · unfold facStep; split
+    · rfl
+    · unfold PreKey; rw [factor_sk, factor_fr]
   · rfl
 
 theorem fastelIf_prk (t : Solver) : PreKey (fastelIf t) = PreKey t := by
@@ -576,7 +574,7 @@ theorem preprocessRounds_prk (H : PreHooks J0 J KbI Ks Kr Ke) (t : Solver) (ht :
       (probeInitially_inv H _ (fun u q => (show PreKey u.probeStart = PreKey u from rfl).trans q)
         (fun u q => (congIf_prk u).trans q) (fun b c u hu q => (substIf_prk H b c u hu).trans q)
         (fun u hu q => (bbIf_prk H u hu).trans q) (fun u q => (sweepIf_prk u).trans q)
-        (fun u q => (factorIf_prk u).trans q)
+        (fun u hc q => (factorIf_prk u hc).trans q)
         (fun u q => (show PreKey u.probeInitiallyFinish = PreKey u from rfl).trans q))
       (fun u q => (fastelIf_prk u).trans q)) t ht r m hrm rfl
 
@@ -585,7 +583,7 @@ theorem preprocessRounds_prk (H : PreHooks J0 J KbI Ks Kr Ke) (t : Solver) (ht :
 /-- The end of preprocessing from the state `R` after the rounds, which continue the state `t1` after
   the initial propagation with the formula `Φ'`. -/
 theorem preprocessFinish_at {Φ Φ' : (Nat → Bool) → Prop} {s t1 R : Solver}
-    (hlink : (¬ ∃ β, Φ' β) → ¬ ∃ β, Φ β) (hcov : CovRel s t1) (hQ : PRes Φ' t1 R)
+    (hlink : (¬ ∃ β, Φ' β) → ¬ ∃ β, Φ β) (hcov : CovRel s t1) (hQ : PResX Φ' t1 R)
     (hk : R.notPorted = false → R.firstReducible = INVALID_REF ∧ R.options = s.options ∧ R.stable = s.stable) :
     (R.preprocessFinish.1 = 20 → ¬ ∃ β, Φ β) ∧ (R.preprocessFinish.1 = 0 ∨ R.preprocessFinish.1 = 20) ∧
     (R.preprocessFinish.1 = 0 → Flagged R.preprocessFinish.2 ∨ ∃ Φ'', SearchInv Φ'' R.preprocessFinish.2 ∧
@@ -608,10 +606,10 @@ theorem preprocessFinish_at {Φ Φ' : (Nat → Bool) → Prop} {s t1 R : Solver}
     · rw [hn] at hQ; exact absurd hQ (by simp)
     obtain ⟨k1, k2, k3⟩ := hk hn
     cases hi : R.inconsistent
-    · obtain ⟨a, c, l, p, -⟩ := hQ.2 hi
+    · obtain ⟨Φ'', a, c, l, p, -⟩ := hQ.2 hi
       have hS := hsf.searchInv a
-      refine ⟨fun e => by simp at e, Or.inl rfl, fun _ => Or.inr ⟨Φ', hS,
-        ⟨hlink, hcov.trans (c.cov.trans (hsf.imono.cov hS.inv.core))⟩, by rw [Flg.inconsistent hsf.flg, hi],
+      refine ⟨fun e => by simp at e, Or.inl rfl, fun _ => Or.inr ⟨Φ'', hS,
+        ⟨fun h => hlink (c.unsat h), hcov.trans (c.cov.trans (hsf.imono.cov hS.inv.core))⟩, by rw [Flg.inconsistent hsf.flg, hi],
         by rw [hsf.same.options, k2], by rw [f2, k3], by rw [hsf.same.level, l],
         by rw [hsf.same.propagate, f4, p], by rw [f3, k1]⟩⟩
     · exact ⟨fun _ => hlink (hQ.1 hi).1, Or.inr rfl, fun e => by simp at e⟩
@@ -655,7 +653,7 @@ theorem preprocess_spec (H : PreHooks PreState PJC KbI Ks Kr Ke) (Φ : (Nat → 
       (fun e => by rw [preprocessRounds_np H _ _ _ _ _ hs] at e; cases e)
   · have hR := preprocessRounds_prk H _ (he.start (s.initialPropagation he.prop).1 e H.hk
       (he.coll (s.initialPropagation he.prop).1 e)) 1 _ (he.rounds (s.initialPropagation he.prop).1 e)
-    exact preprocessFinish_at q1 hcov (q2.preprocessRounds H _ _ _ _ _).1
+    exact preprocessFinish_at q1 hcov (q2.x.preprocessRounds H _ _ _ _ _).1
       (fun _ => ⟨(PreKey.fr hR).trans q3, (PreKey.options hR).trans q4, (PreKey.stable hR).trans q5⟩)
 
 end Solver

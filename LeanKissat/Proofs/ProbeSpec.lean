@@ -2,13 +2,16 @@ import LeanKissat.Proofs.ProbeTransitive
 import LeanKissat.Proofs.VivifyRound
 import LeanKissat.Proofs.SubstRoundSpec
 import LeanKissat.Proofs.ProbeBBLev
+import LeanKissat.Proofs.FactorSpec
 
 /-!
 # Probing (`kissat_probe`)
 
 `probe_ok`: the probing procedure (backbone computation and transitive reduction) meets `ProbeOK`.
 During probing the state is at the root, propagated and flushed (`PGood`); every technique keeps
-`PGood` or stops at an unported procedure or a failed check (`notPorted`).
+`PGood` or stops at an unported procedure or a failed check (`notPorted`). Factorization changes the
+formula (extension variables), so across the rounds the formula is one that continues the formula
+before probing (`PResX`).
 -/
 
 namespace LeanKissat
@@ -33,18 +36,11 @@ theorem sweepEntry_cases (t : Solver) : SFr t.sweepEntry.2 t ∨ t.sweepEntry.2.
   repeat' split
   all_goals first | exact Or.inl (SFr.refl _) | exact Or.inr rfl | exact Or.inl (sfr_delays _ _)
 
-theorem factorEntry_cases (t : Solver) : SFr t.factorEntry t ∨ t.factorEntry.notPorted = true := by
-  unfold factorEntry
-  repeat' split
-  all_goals first | exact Or.inl (SFr.refl _) | exact Or.inr rfl
-
 theorem congruenceEntry_ok (Φ : (Nat → Bool) → Prop) (s0 : Solver) :
     PStepOK Φ s0 (fun t => t.congruenceEntry.2) :=
   PStepOK.of_sfr congruenceEntry_cases
 theorem sweepEntry_ok (Φ : (Nat → Bool) → Prop) (s0 : Solver) : PStepOK Φ s0 (fun t => t.sweepEntry.2) :=
   PStepOK.of_sfr sweepEntry_cases
-theorem factorEntry_ok (Φ : (Nat → Bool) → Prop) (s0 : Solver) : PStepOK Φ s0 factorEntry :=
-  PStepOK.of_sfr factorEntry_cases
 theorem substitute_ok (Φ : (Nat → Bool) → Prop) (s0 : Solver) : PStepOK Φ s0 (substituteG false) :=
   substitute_ok' Φ s0 false
 
@@ -69,26 +65,29 @@ variable {J0 J : Solver → Prop} {Kb : Solver → Array Lit → Nat → Array L
 
 theorem probeRound_res (H : ProbeHooksG J0 J Kb Kt KSt) (hKl : ∀ {s c f u}, Kb s c f u → LcwOK s)
     {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (ht : J0 t)
-    (h : PRes Φ s0 (unlessNP backtrackPropagateAndFlushTrailG t)) : PRes Φ s0 (probeRoundG H t ht) := by
+    (h : PResX Φ s0 (unlessNP backtrackPropagateAndFlushTrailG t)) : PResX Φ s0 (probeRoundG H t ht) := by
   unfold probeRoundG
   dsimp only
-  exact unlessNP_res (factorEntry_ok Φ s0) (bbStep_res H.hbb hKl _ (trStep_res H.htr _
+  refine facStep_resX (h.lift fun Φ s0 h => ?_) _
+  exact bbStep_res H.hbb hKl _ (trStep_res H.htr _
     (unlessNP_res (substitute_ok Φ s0) (unlessNP_res (sweepEntry_ok Φ s0) (unlessNP_res (vivify_ok Φ s0)
-    (bbStep_res H.hbb hKl _ (unlessNP_res (substitute_ok Φ s0) (unlessNP_res (congruenceEntry_ok Φ s0) h))))))))
+    (bbStep_res H.hbb hKl _ (unlessNP_res (substitute_ok Φ s0) (unlessNP_res (congruenceEntry_ok Φ s0) h)))))))
 
 /-- The state after the probing rounds. -/
 def PEnd (Φ : (Nat → Bool) → Prop) (s0 t : Solver) : Prop :=
   t.notPorted = true ∨ ((t.inconsistent = true → ¬ ∃ β, Φ β) ∧
-    (t.inconsistent = false → SearchInv Φ t ∧ Cont Φ s0 Φ t))
+    (t.inconsistent = false → ∃ Φ', SearchInv Φ' t ∧ Cont Φ s0 Φ' t))
 
-theorem PRes.toEnd {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (h : PRes Φ s0 t) : PEnd Φ s0 t := by
+theorem PResX.toEnd {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (h : PResX Φ s0 t) : PEnd Φ s0 t := by
   rcases h with h | h
   · exact Or.inl h
-  · exact Or.inr ⟨fun e => (h.1 e).1, fun e => ⟨(h.2 e).1, (h.2 e).2.1⟩⟩
+  · refine Or.inr ⟨fun e => (h.1 e).1, fun e => ?_⟩
+    obtain ⟨Φ', a, b, -⟩ := h.2 e
+    exact ⟨Φ', a, b⟩
 
 theorem probeRounds_end (H : ProbeHooksG J0 J Kb Kt KSt) (hKl : ∀ {s c f u}, Kb s c f u → LcwOK s)
     {Φ : (Nat → Bool) → Prop} {s0 : Solver} (t : Solver)
-    (ht : J0 t) (r m : Nat) (h1 : PRes Φ s0 (unlessNP backtrackPropagateAndFlushTrailG t)) (h2 : PEnd Φ s0 t) :
+    (ht : J0 t) (r m : Nat) (h1 : PResX Φ s0 (unlessNP backtrackPropagateAndFlushTrailG t)) (h2 : PEnd Φ s0 t) :
     PEnd Φ s0 (probeRoundsG H t ht r m) := by
   rw [probeRoundsG]
   split
@@ -96,7 +95,7 @@ theorem probeRounds_end (H : ProbeHooksG J0 J Kb Kt KSt) (hKl : ∀ {s c f u}, K
     have hr := probeRound_res H hKl ht h1
     split
     · exact hr.toEnd
-    · exact probeRounds_end H hKl _ _ (r + 1) m (unlessNP_res (bpft_ok Φ s0) hr) hr.toEnd
+    · exact probeRounds_end H hKl _ _ (r + 1) m (unlessNP_resX bpft_ok hr) hr.toEnd
   · exact h2
 termination_by m - r
 
@@ -106,8 +105,8 @@ theorem PEnd.of_sfr {Φ : (Nat → Bool) → Prop} {s0 t t' : Solver} (h : PEnd 
   · exact Or.inl (by rw [hn]; exact h)
   · refine Or.inr ⟨fun e => h1 (by rw [← Flg.inconsistent hs.flg]; exact e), fun e => ?_⟩
     rw [Flg.inconsistent hs.flg] at e
-    obtain ⟨a, b⟩ := h2 e
-    exact ⟨hs.searchInv a, b.trans (hs.imono.cont (hs.searchInv a).inv.core)⟩
+    obtain ⟨Φ', a, b⟩ := h2 e
+    exact ⟨Φ', hs.searchInv a, b.trans (hs.imono.cont (hs.searchInv a).inv.core)⟩
 
 theorem updateProbeLimit_sf (s : Solver) : SFr s.updateProbeLimit s ∧ s.updateProbeLimit.notPorted = s.notPorted := by
   unfold updateProbeLimit
@@ -148,7 +147,8 @@ theorem finish_res {Φ : (Nat → Bool) → Prop} {s0 X : Solver} (hX : PEnd Φ 
           cases hi : X.inconsistent
           · rfl
           · rw [hi, hn] at e; simp at e
-        exact Or.inr ⟨Φ, (h2 hi).1, (h2 hi).2, hi⟩
+        obtain ⟨Φ', a, b⟩ := h2 hi
+        exact Or.inr ⟨Φ', a, b, hi⟩
     · exact Or.inl (Or.inr (Or.inr hn))
 
 theorem probeFinish_ok {Φ : (Nat → Bool) → Prop} {s0 s3 : Solver} (hE3 : PEnd Φ s0 s3) :
@@ -164,8 +164,9 @@ theorem probeFinish_ok {Φ : (Nat → Bool) → Prop} {s0 s3 : Solver} (hE3 : PE
       ticksProbe := s3.classify.updateProbeLimit.stats.search_ticks } } : Solver) with probing := false } := by
     rcases hE6 with h | ⟨h1, h2⟩
     · exact Or.inl h
-    · exact Or.inr ⟨h1, fun e => ⟨(h2 e).1.withProbing false,
-        (h2 e).2.trans ((IMono.withProbing _ false).cont ((h2 e).1.withProbing false).inv.core)⟩⟩
+    · refine Or.inr ⟨h1, fun e => ?_⟩
+      obtain ⟨Φ', a, b⟩ := h2 e
+      exact ⟨Φ', a.withProbing false, b.trans ((IMono.withProbing _ false).cont (a.withProbing false).inv.core)⟩
   exact finish_res hE7
 
 /-- The start of probing. -/
@@ -189,7 +190,7 @@ theorem probeStart_res {Φ : (Nat → Bool) → Prop} {s : Solver} (hS : SearchI
       ({ s1 with probing := true } : Solver).asg.unflushed = 0 := by
     show s1.level = 0 → s1.asg.unflushed = 0; rw [hS1.same.level, hS1.same.asg]; exact hu0
   generalize hs2 : ({ s1 with probing := true } : Solver) = s2 at hT2 hM2 hC2 hc2 hp2 hu2
-  have hE2 : PEnd Φ s s2 := Or.inr ⟨fun e => by rw [hc2] at e; simp at e, fun _ => ⟨hT2, hC2⟩⟩
+  have hE2 : PEnd Φ s s2 := Or.inr ⟨fun e => by rw [hc2] at e; simp at e, fun _ => ⟨Φ, hT2, hC2⟩⟩
   have hR2 : PRes Φ s (unlessNP backtrackPropagateAndFlushTrailG s2) := by
     unfold unlessNP
     cases hn : s2.notPorted
@@ -209,7 +210,7 @@ theorem probe_ok (H : ProbeHooksG J0 J Kb Kt KSt) (hKl : ∀ {s c f u}, Kb s c f
   intro s h hS hc hp hu0
   obtain ⟨hR2, hE2⟩ := probeStart_res hS hc hp hu0
   unfold probeG
-  exact probeFinish_ok (probeRounds_end H hKl _ h 0 _ hR2 hE2)
+  exact probeFinish_ok (probeRounds_end H hKl _ h 0 _ hR2.x hE2)
 
 /-! ### The erased invariants of probing -/
 
@@ -233,6 +234,14 @@ def J0I (t : Solver) : Prop := JI (unlessNP backtrackPropagateAndFlushTrailG t)
 theorem JI.step {f : Solver → Solver} (hf : ∀ Φ s0, PStepOK Φ s0 f) {t : Solver} (h : JI t) :
     JI (unlessNP f t) := by
   obtain ⟨Φ, s0, h⟩ := h; exact ⟨Φ, s0, unlessNP_res (hf Φ s0) h⟩
+
+theorem JI.facPre {t : Solver} (h : JI t) (hn : t.notPorted = false) : FactorPre t := by
+  obtain ⟨Φ, s0, h | h⟩ := h
+  · rw [hn] at h; exact absurd h (by decide)
+  · exact factorPre_of h hn
+
+theorem JI.facStep {t : Solver} (h : JI t) (hc : t.notPorted = false → FactorPre t) : JI (facStep t hc) := by
+  obtain ⟨Φ, s0, h⟩ := h; exact (facStep_resX h.x hc).ex
 
 theorem JI.rstart {t : Solver} (h : JI t) (hn : t.notPorted = false) (hi : t.inconsistent = false) :
     ∃ Φ s0, RStart Φ s0 t := by
@@ -362,7 +371,8 @@ theorem probeHooks : ProbeHooksG J0I JI KbI KtI KStI where
   subst := fun _ h => h.step substitute_ok
   viv := fun _ h => h.step vivify_ok
   sweep := fun _ h => h.step sweepEntry_ok
-  factor := fun _ h => h.step factorEntry_ok
+  facPre := fun _ h => h.facPre
+  factor := fun _ h => h.facStep _
   hbb := bbHooks
   bbS := probe_bbS
   bbT := fun t ht => probe_bbT t ht _

@@ -220,7 +220,8 @@ theorem reserved_extS {opts : Options} {n : Nat} {s : Solver} (hr : Reserved s o
     rw [this] at h1; exact h1 rfl
   refine ⟨fun e he => (hr.imp.1 e ⟨he, Classical.byContradiction fun hc => hne e ⟨he, hc⟩⟩).1,
     fun x hx => ?_, fun x hx => ?_, fun e he => absurd he (hne e), fun e _ he => absurd he (hne e),
-    fun i hi => by rw [hf.ext0.2.2.2.2] at hi; omega, fun e he => absurd he (hne e)⟩
+    fun i hi => by rw [hf.ext0.2.2.2.2] at hi; omega, fun e he => absurd he (hne e),
+    einj_of_live hr.exp (fun _ _ => hne _) (by have := (hf.sinv (Φ := fun _ => True)).ws.varsBound; omega), hr.bsize⟩
   · rw [hf.ext0.1] at hx; simp at hx
   · rw [hf.ext0.1] at hx; simp at hx
 

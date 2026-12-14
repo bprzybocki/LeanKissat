@@ -29,16 +29,18 @@ or `bv_decide`.
   subsumption and strengthening (`forward`) and the extraction of equivalence, AND and
   if-then-else gates; general definitions (`definitions`) need Kissat's `kitten` sub-solver, which
   is not ported, so elimination requires `--definitions=0` or `--extract=0`, as in
-  `--plain --simplify=1 --probe=0 --definitions=0`. The initial preprocessing (`preprocess`:
-  initial propagation, the initial garbage collection and rounds of initial probing with the
-  backbone computation and substitution) is ported, so the default configuration runs to
-  completion with `--congruence=0 --sweep=0 --factor=0 --definitions=0`. Kissat's other techniques
-  (congruence closure, sweeping, factorization, fast variable elimination and the remaining
+  `--plain --simplify=1 --probe=0 --definitions=0`. Factorization (`factor`: bounded variable
+  addition, which introduces extension variables) is ported. The initial preprocessing
+  (`preprocess`: initial propagation, the initial garbage collection and rounds of initial probing
+  with the backbone computation, substitution and factorization) is ported, so the default
+  configuration runs to completion with `--congruence=0 --sweep=0 --definitions=0`. Kissat's other
+  techniques (congruence closure, sweeping, fast variable elimination and the remaining
   inprocessing techniques) are not ported. Under configurations that use them, including the
   default, the solver stops with `s UNKNOWN` when it reaches an unported procedure.
 * **Faithfulness:** `--plain`, alone and with each of the options above, was compared against
-  C Kissat 4.0.4 on thousands of random instances, and so were probing, elimination and the
-  default configuration with `--congruence=0 --sweep=0 --factor=0 --definitions=0`. Results and
+  C Kissat 4.0.4 on thousands of random instances, and so were probing, elimination,
+  factorization and the default configuration with `--congruence=0 --sweep=0 --definitions=0`
+  (also with `--factor=0`). Results and
   all statistics counters printed by both (conflicts, decisions, propagations, restarts,
   reductions, ...) matched exactly. A few small, documented deviations exist where the proof
   required a runtime check (see `LeanKissat/Proofs/PROOF_PLAN.md`). Option values are clamped to
@@ -146,7 +148,8 @@ Verified (checked by Lean's kernel):
   * the lucky phases and the initial preprocessing;
   * probing: backbone computation, transitive reduction, vivification and substitution;
   * bounded variable elimination with forward subsumption and gate extraction, and the
-    extension of the model to eliminated variables.
+    extension of the model to eliminated variables;
+  * factorization, including the fresh extension variables it adds.
 * Termination of every function.
 
 The theorems cover soundness only. When `solveCNF` reaches a procedure that is not ported, it

@@ -5,9 +5,9 @@ Initial preprocessing (`preprocess.c`): the initial propagation (`propinitially.
 sparse collection (`collect.c`) and the preprocessing rounds of initial probing (`probe.c`) and
 fast variable elimination (`fastel.c`). Initial probing runs congruence closure, the binary clause
 backbone (`backbone.c`), sweeping, substitution (`substitute.c`, in `Substitute.lean`) and
-factorization. Congruence closure, sweeping, factorization and fast variable elimination are not
-ported: when one of them would run, the solver stops with `unknown` (`notPorted`) and the
-techniques after it are skipped (`unlessNP`).
+factorization (`factor.c`, in `Factor.lean`). Congruence closure, sweeping and fast variable
+elimination are not ported: when one of them would run, the solver stops with `unknown`
+(`notPorted`) and the techniques after it are skipped (`unlessNP`).
 
 Counters of kind `METRIC` and `STATISTIC` are not kept (as everywhere in the port); only the
 `COUNTER`s that steer the search are.
@@ -76,8 +76,8 @@ def sweepIf (s : Solver) : Bool × Solver :=
   if s.options.preprocessweep != 0 then unlessNPB sweepEntry s else (false, s)
 
 /-- `if (GET_OPTION (preprocessfactor)) kissat_factor (solver)` (probe.c). -/
-def factorIf (s : Solver) : Solver :=
-  if s.options.preprocessfactor != 0 then unlessNP factorEntry s else s
+def factorIf (s : Solver) (h : s.notPorted = false → FactorPre s) : Solver :=
+  if s.options.preprocessfactor != 0 then facStep s h else s
 
 /-- `if (GET_OPTION (fastel)) kissat_fast_variable_elimination (solver)` (preprocess.c). -/
 def fastelIf (s : Solver) : Solver :=
@@ -115,7 +115,8 @@ structure PreHooks (J0 J : Solver → Prop) (Kb : Solver → Array Lit → Nat �
   bbPre : ∀ t, J t → BBPre Kb t
   bbKeep : ∀ t (hb : BBPre Kb t), J t → J (bbStep hbb t hb)
   sweep : ∀ t, J t → J (sweepIf t).2
-  factor : ∀ t, J t → J (factorIf t)
+  facPre : ∀ t, J t → t.notPorted = false → FactorPre t
+  factor : ∀ t (ht : J t), J (factorIf t (facPre t ht))
   finish : ∀ t, J t → J t.probeInitiallyFinish
   fastel : ∀ t, J t → J (fastelIf t)
 
@@ -162,7 +163,8 @@ def probeInitially (H : PreHooks J0 J Kb Ks Kr Ke) (s : Solver) (h : J s) : Solv
   have h6 := substIf_J H r5.1 true r5.2 h5
   let substituteAtTheEnd := !r2.1 && !r5.1
   let s7 := substIf H substituteAtTheEnd false s6 h6
-  (factorIf s7).probeInitiallyFinish
+  have h7 := substIf_J H substituteAtTheEnd false s6 h6
+  (factorIf s7 (H.facPre s7 h7)).probeInitiallyFinish
 
 theorem probeInitially_J (H : PreHooks J0 J Kb Ks Kr Ke) (s : Solver) (h : J s) :
     J (probeInitially H s h) :=

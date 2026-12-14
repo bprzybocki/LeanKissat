@@ -708,8 +708,9 @@ Code changes for provability (behavior-preserving, difftested `--plain`, `--basi
     `first_reducible` (`PreKey`, `preprocessRounds_prk`). The round loop terminates by C's bound
     `preprocessrounds - round` (at least one round: the options are clamped). The hooks
     (`PreHooks`, `preHooksOf`, `preHooksC`) reuse those of search-time probing (`substHooksC`,
-    `bbHooksC`, `subPreC`, `bbPre_of`). Congruence closure, sweeping, factorization and fast
-    variable elimination are stubs that set `notPorted` when they would run; the techniques after a
+    `bbHooksC`, `subPreC`, `bbPre_of`). Congruence closure, sweeping and fast variable
+    elimination are stubs that set `notPorted` when they would run (factorization was a stub too
+    and is now ported, see `factor` below); the techniques after a
     stop are skipped (`unlessNP`), and the round loop then ends by C's own exit test, since nothing
     changes. The entries of `kissat_congruence` and `kissat_sweep` return their `bool` (false on
     every early return), which selects `kissat_substitute (solver, true)` and
@@ -732,7 +733,79 @@ Code changes for provability (behavior-preserving, difftested `--plain`, `--basi
     collection re-establishes it after `kissat_decrease_size` (`collect_cap`, `finTail_caps`).
     Proof-only: no code changed.
 
+  * `factor` (`factor.c`, `kissat_fresh_literal` in `import.c`; `Search/Factor.lean`,
+    `Exec/FrameFactor.lean`, `Proofs/FactorInv.lean`, `FactorRound`, `FactorQuot`, `FactorFresh`,
+    `FactorAdjust`, `FactorStart`, `FactorAdd`, `FactorDel`, `FactorSpec`). Verified:
+    `factorPre_of` (the certificates of the scheduling loop from the hooks `factorHooks`),
+    `factor_res` (`PResX`: the search invariants for a formula over the extension variables that
+    continues the formula before) and `factor_lcw`. Termination: `runLoop` on
+    `(EXTERNAL_MAX_VAR − imported, heap size)` (a round that applies a quotient imports a fresh
+    variable), `quotientLoop` on the unfactored literals with the certificate `QPre`; the induction
+    principle of the scheduling loop is `runLoop_rec`.
+    The dense state of factorization (`FI`): the invariant `DI` of dense mode at the root with an
+    empty trail and the trivial coverage predicate, watch lists without duplicates whose large
+    watches are occurrences of live irredundant clauses in the lists of all their literals (`FWL`),
+    live clauses of activated or assigned variables (`NV`), and the coverage of the binary view
+    while no allocation has failed. `factorStart_spec` establishes it after
+    `kissat_enter_dense_mode` and `connect_clauses_to_factor` (`flush_large_watches` removes
+    duplicate binary watches, so `FWL.nodup` holds); `factor_resume` gives the search invariants
+    after `kissat_resume_sparse_mode` (the trail is empty, so the final propagation changes
+    nothing). The scheduling loop keeps `FJ` (`FI` for the formula of the rounds so far, cleared
+    marks, the factoring record between rounds `FP` once there is a variable, since
+    `init_factoring` allocates `2 * vars` entries and a round needs an active candidate, and the
+    fresh variables `FreshOK`: distinct active unassigned positive literals, which
+    `adjust_scores_and_phases_of_fresh_variables` needs to relink the queue).
+    A round computes the quotients (`quotients_spec`, `QOut`): the state changes only in the marks,
+    the `quotient` bits and the statistics, and the quotients satisfy `QM` (the clauses of a
+    quotient are distinct watches of its factor, the factors are distinct active literals, each
+    clause matches a clause of the previous quotient with the same quotient literals: a matched
+    clause has no repeated literals and the size of the clause it matches, so a count shows that it
+    consists of the next factor and the other literals, `match_rest`); after
+    `flush_unmatched_clauses` the quotients up to the best one form a matrix (`flushAll_mx`, `Mx`:
+    the clauses at the same position have the same quotient literals). The formula after a round
+    with the fresh variable `x` (`facF`, `roundF`) is the formula before on the other variables
+    with `x` true iff every quotient clause `R_k` holds: refuting it refutes the formula before
+    (`facF_unsat`), it agrees below the old variables (`facF_proj`, `fi_reformula`), and it implies
+    the dividers `x ∨ f_p` (`round_div`, from the matrix: every clause of `f_p` is `f_p ∨ R_k`) and
+    the quotient clauses `¬x ∨ R_k` (`round_quo`). `kissat_fresh_literal` keeps `FI` with an
+    unassigned active fresh variable with empty watch lists (`fresh_spec`, `FrOut`; the variable
+    growth relies on the capacity invariant `CapS`, and the new external variable is
+    `importLit.size`, fresh by `ExtS.bsize` and below `EXTERNAL_MAX_VAR` by the injectivity of the
+    export map, `ExtS.einj`); `addClauses_dk` and `del_hooks` carry the
+    invariant `DK` of the deletion loops (the dividers, the factored quotient while no allocation
+    has failed, and the matrix clauses still to delete, so that `eagerly_remove_watch` finds its
+    watch: the erased certificates `DelPre`, `DelOK`, `ApplyPre`). `FacLoopHooks` gives the rounds
+    that the candidate is active (`runLoop` checks it before the round) and the apply hook the
+    best quotient.
+    Coverage of the import map across the growth: `ExtS` gained the injectivity of the export map
+    on the internal variables and `importBits.size = importLit.size`; the elimination proofs use
+    `DGoodL` for any bound of the live literals (the fresh variables enlarge it).
+    DEVIATION: when the arena is exhausted while a factored quotient clause is allocated, C aborts
+    (`kissat_fatal`); the port sets `outOfResources`, finishes factorization and then stops with
+    `unknown` (`notPorted`), since the matrix was deleted without its replacement. The coverage of
+    `FI` is only claimed while `outOfResources` is unset.
+    Difftested against C Kissat with `--congruence=0 --sweep=0 --definitions=0` and variants of the
+    factorization options (`preprocessfactor`, `factordelay`, `factoreffort`, `factorstructural`,
+    `factorsize`, `factorhops`, `factorcandrounds`, `factoriniticks`) on families with at-most-one
+    constraints (answers and all statistics; factorization fires in about 40% of the runs).
+
 ### Findings (not bugs, implicit invariants made explicit)
+* `kissat_fresh_literal` asserts `imported <= EXTERNAL_MAX_VAR` and refuses a fresh variable only
+  when `imported == EXTERNAL_MAX_VAR`. If the input uses the external variable `2^30 − 1`, the
+  import stack has `2^30` entries, the assertion fails, and release Kissat imports the extension
+  variable `2^30`, outside the legal range (with enough of them the internal literals no longer fit
+  in 31 bits). The port refuses when `imported >= EXTERNAL_MAX_VAR` (a documented deviation that
+  agrees with C wherever the assertion holds).
+* `next_factor` skips candidate literals with `next > initial`, where `initial` is the number of
+  literals at the start of factorization; `>=` was probably intended (to skip the literals of the
+  extension variables). This only affects heuristics (the port follows C).
+* `first_factor` skips binary watches with a `continue` only in debug builds (`#ifndef NDEBUG`), so
+  release and debug builds count different ticks. The port follows the release build.
+* `apply_factoring` deletes the clauses of the matrix with `eagerly_remove_watch`, which only
+  asserts that the watch is present (`p != end`). This holds because the watch lists have no
+  duplicates during factorization: `kissat_enter_dense_mode` removes duplicate binary watches
+  (`flush_large_watches`), every new binary clause contains the fresh literal or its negation,
+  whose lists start empty, and two binary clauses of one quotient differ (`FWL.nodup`, `DK.rem`).
 * `last_irredundant` does not always bound the live irredundant clauses. `reduce` collects from
   `first_reducible`; if every clause from there on is dropped, `sparse_sweep_garbage_clauses` sets
   `last_irredundant` to `INVALID_REF` although irredundant clauses precede `first_reducible`.

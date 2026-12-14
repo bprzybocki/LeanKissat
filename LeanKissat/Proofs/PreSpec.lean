@@ -39,6 +39,28 @@ def PQ (Φ : (Nat → Bool) → Prop) (s0 t : Solver) : Prop :=
 /-- The erased invariant of the preprocessing rounds. -/
 def PJC (t : Solver) : Prop := ∃ Φ s0, PQ Φ s0 t
 
+/-- `PQ` with a formula that continues `Φ0` (factorization adds extension variables). -/
+def PQX (Φ0 : (Nat → Bool) → Prop) (s0 t : Solver) : Prop :=
+  PResX Φ0 s0 t ∧ (t.notPorted = false → t.inconsistent = false → LcwOK t)
+
+theorem PQ.x {s0 t : Solver} (h : PQ Φ s0 t) : PQX Φ s0 t := ⟨h.1.x, h.2⟩
+
+theorem PQX.bind {s0 t u : Solver} (h : PQX Φ s0 t) (hf : ∀ Φ' s, PQ Φ' s t → PQX Φ' s u) : PQX Φ s0 u := by
+  rcases h.1 with hn | hg
+  · exact hf Φ s0 ⟨Or.inl hn, h.2⟩
+  · obtain ⟨Φ', s, hP, hc⟩ := hg.split
+    have q := hf Φ' s ⟨Or.inr hP, h.2⟩
+    exact ⟨q.1.trans hc, q.2⟩
+
+theorem PQX.lift {s0 t u : Solver} (h : PQX Φ s0 t) (hf : ∀ Φ' s, PQ Φ' s t → PQ Φ' s u) : PQX Φ s0 u :=
+  h.bind fun Φ' s q => (hf Φ' s q).x
+
+theorem PQX.ex {s0 t : Solver} (h : PQX Φ s0 t) : ∃ Φ' s, PQ Φ' s t := by
+  rcases h.1 with hn | hg
+  · exact ⟨Φ, s0, Or.inl hn, h.2⟩
+  · obtain ⟨Φ', s, hP, -⟩ := hg.split
+    exact ⟨Φ', s, Or.inr hP, h.2⟩
+
 theorem PJC.ji {t : Solver} (h : PJC t) : JI t := by
   obtain ⟨Φ, s0, h⟩ := h; exact ⟨Φ, s0, h.1⟩
 
@@ -112,11 +134,6 @@ theorem sweepEntry_lcwOK (t : Solver) (h : LcwOK t) : LcwOK t.sweepEntry.2 := by
   repeat' split
   all_goals exact h
 
-theorem factorEntry_lcwOK (t : Solver) (h : LcwOK t) : LcwOK t.factorEntry := by
-  unfold factorEntry
-  repeat' split
-  all_goals exact h
-
 theorem fastVariableElimination_cases (t : Solver) :
     SFr t.fastVariableElimination t ∨ t.fastVariableElimination.notPorted = true := by
   unfold fastVariableElimination
@@ -140,11 +157,23 @@ theorem PQ.sweepIf {s0 t : Solver} (h : PQ Φ s0 t) : PQ Φ s0 (sweepIf t).2 := 
   · rw [unlessNPB_snd]; exact h.unlessNP sweepEntry_cases sweepEntry_lcwOK
   · exact h
 
-theorem PQ.factorIf {s0 t : Solver} (h : PQ Φ s0 t) : PQ Φ s0 (factorIf t) := by
+theorem PQ.facStep {s0 t : Solver} (h : PQ Φ s0 t) (hc : t.notPorted = false → FactorPre t) :
+    PQX Φ s0 (facStep t hc) := by
+  unfold Solver.facStep
+  split
+  · exact h.x
+  · rename_i hn
+    have hn' : t.notPorted = false := by simpa using hn
+    rcases h.1 with q | q
+    · rw [hn'] at q; exact absurd q (by decide)
+    · exact ⟨factor_res q hn' _, fun _ hi => factor_lcw q hn' _ (h.2 hn') hi⟩
+
+theorem PQ.factorIf {s0 t : Solver} (h : PQ Φ s0 t) (hc : t.notPorted = false → FactorPre t) :
+    PQX Φ s0 (factorIf t hc) := by
   unfold Solver.factorIf
   split
-  · exact h.unlessNP factorEntry_cases factorEntry_lcwOK
-  · exact h
+  · exact h.facStep hc
+  · exact h.x
 
 theorem PQ.fastelIf {s0 t : Solver} (h : PQ Φ s0 t) : PQ Φ s0 (fastelIf t) := by
   unfold Solver.fastelIf
@@ -280,12 +309,12 @@ variable {J0 J : Solver → Prop} {Kb : Solver → Array Lit → Nat → Array L
 theorem probeInitially_inv (H : PreHooks J0 J Kb Ks Kr Ke) (P : Solver → Prop)
     (h1 : ∀ t, P t → P t.probeStart) (h2 : ∀ t, P t → P (congIf t).2)
     (h3 : ∀ b c t ht, P t → P (substIf H b c t ht)) (h4 : ∀ t ht, P t → P (bbIf H t ht))
-    (h5 : ∀ t, P t → P (sweepIf t).2) (h6 : ∀ t, P t → P (factorIf t))
+    (h5 : ∀ t, P t → P (sweepIf t).2) (h6 : ∀ t hc, P t → P (factorIf t hc))
     (h7 : ∀ t, P t → P t.probeInitiallyFinish) (t : Solver) (ht : J t) (h : P t) :
     P (probeInitially H t ht) := by
   unfold probeInitially
   dsimp only
-  exact h7 _ (h6 _ (h3 _ _ _ _ (h3 _ _ _ _ (h5 _ (h4 _ _ (h3 _ _ _ _ (h2 _ (h1 _ h))))))))
+  exact h7 _ (h6 _ _ (h3 _ _ _ _ (h3 _ _ _ _ (h5 _ (h4 _ _ (h3 _ _ _ _ (h2 _ (h1 _ h))))))))
 
 /-- A property kept by every step of a preprocessing round. -/
 theorem preprocessRound_inv (H : PreHooks J0 J Kb Ks Kr Ke) (P : Solver → Prop)
@@ -330,14 +359,16 @@ theorem PQ.bbIf (H : PreHooks J0 J KbI Ks Kr Ke) {s0 t : Solver} (ht : J t) (h :
   · rw [bbStep_eqG H.hbb bbHooks]; exact h.backbone _
   · exact h
 
-theorem PQ.preprocessRounds (H : PreHooks J0 J KbI Ks Kr Ke) {s0 : Solver} (t : Solver) (ht : J t)
-    (r m : Nat) (hrm : r ≤ m) (h : PQ Φ s0 t) : PQ Φ s0 (preprocessRounds H t ht r m hrm) :=
-  preprocessRounds_inv H (PQ Φ s0)
-    (preprocessRound_inv H (PQ Φ s0)
-      (probeInitially_inv H (PQ Φ s0) (fun _ q => q.probeStart) (fun _ q => q.congIf)
-        (fun b c _ ht q => q.substIf H b c ht) (fun _ ht q => q.bbIf H ht) (fun _ q => q.sweepIf)
-        (fun _ q => q.factorIf) (fun _ q => q.finish))
-      (fun _ q => q.fastelIf)) t ht r m hrm h
+theorem PQX.preprocessRounds (H : PreHooks J0 J KbI Ks Kr Ke) {s0 : Solver} (t : Solver) (ht : J t)
+    (r m : Nat) (hrm : r ≤ m) (h : PQX Φ s0 t) : PQX Φ s0 (preprocessRounds H t ht r m hrm) :=
+  preprocessRounds_inv H (PQX Φ s0)
+    (preprocessRound_inv H (PQX Φ s0)
+      (probeInitially_inv H (PQX Φ s0) (fun _ q => q.lift fun _ _ q => q.probeStart)
+        (fun _ q => q.lift fun _ _ q => q.congIf)
+        (fun b c _ ht q => q.lift fun _ _ q => q.substIf H b c ht) (fun _ ht q => q.lift fun _ _ q => q.bbIf H ht)
+        (fun _ q => q.lift fun _ _ q => q.sweepIf)
+        (fun _ hc q => q.bind fun _ _ q => q.factorIf hc) (fun _ q => q.lift fun _ _ q => q.finish))
+      (fun _ q => q.lift fun _ _ q => q.fastelIf)) t ht r m hrm h
 
 /-- A stopped state stays stopped. -/
 theorem preprocessRounds_np (H : PreHooks J0 J Kb Ks Kr Ke) (t : Solver) (ht : J t) (r m : Nat) (hrm : r ≤ m)
@@ -358,8 +389,8 @@ theorem preprocessRounds_np (H : PreHooks J0 J Kb Ks Kr Ke) (t : Solver) (ht : J
   · intro u q; unfold sweepIf; split
     · rw [unlessNPB_snd]; exact hu _ _ q
     · exact q
-  · intro u q; unfold factorIf; split
-    · exact hu _ _ q
+  · intro u hc q; unfold factorIf; split
+    · unfold facStep; rw [dite_eq_left q]; exact q
     · exact q
   · intro u q; unfold fastelIf; split
     · exact hu _ _ q
@@ -757,7 +788,8 @@ theorem preHooksOf (hk : CollectHooks) : PreHooks PreState PJC KbI KsC KrC KeC w
   bbPre t ht := bbPre_of t ht.ji ht.lcw
   bbKeep t hb ht := ht.of fun _ _ q => by rw [bbStep_eqG bbHooksC bbHooks]; exact q.backbone hb
   sweep t h := h.of fun _ _ q => q.sweepIf
-  factor t h := h.of fun _ _ q => q.factorIf
+  facPre t ht hn := ht.ji.facPre hn
+  factor t ht := by obtain ⟨Φ, s0, q⟩ := ht; exact (q.factorIf _).ex
   finish t h := h.of fun _ _ q => q.finish
   fastel t h := h.of fun _ _ q => q.fastelIf
 

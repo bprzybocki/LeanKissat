@@ -275,7 +275,8 @@ theorem cr_large {S : Solver → Prop} {P : Nat} {conn : Bool} {t : Solver} (h :
     {r : Ref} {b : Arena} (ha : t.arena.allocate false 0 lits = (some r, b)) :
     DI Φ S P conn (t.newLargeClause false false 0 lits).2 ∧ XFr x t (t.newLargeClause false false 0 lits).2 ∧
     (bv (t.newLargeClause false false 0 lits).2).InIrrDB lits.view := by
-  obtain ⟨D, ⟨W, F, St, e⟩, hlr, hrr, hcl, hold, hch, hm, fa, fx⟩ := h.addLarge h3 hnd hv himp htaut hnf hact ha
+  obtain ⟨D, ⟨W, F, St, e⟩, hlr, hrr, hcl, hold, hch, hm, fa, fx⟩ :=
+    h.addLarge h3 hnd hv himp htaut (dgoodL_of_nf hnd (by simp; omega) hnf) hact ha
   have hrr' : (t.newLargeClause false false 0 lits).2.arena.redundant r = false := by rw [e]; exact hrr
   refine ⟨D, ?_, Or.inl ⟨r, hlr, hrr', hcl.symm⟩⟩
   generalize (t.newLargeClause false false 0 lits).2 = N at e hlr hcl hm fa fx hrr'

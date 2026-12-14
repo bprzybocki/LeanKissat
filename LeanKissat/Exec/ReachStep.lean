@@ -105,7 +105,9 @@ theorem newVar_noElimG {base : Solver} (hNE : ∀ j, ¬ base.ElimImp j) (e : Nat
 
 theorem newVar_extSG {base : Solver} (hNE : ∀ j, ¬ base.ElimImp j) (hIMP : ImportOKS base)
     (hBS : base.importBits.size = base.importLit.size) (hx : ExtS base) (e : Nat) (ST : Counters)
-    (EM : U32Vec) (hni : ¬ base.Imported e) (hsm : base.vars.toNat + 1 < 2 ^ 31) :
+    (EM : U32Vec) (hni : ¬ base.Imported e) (hsm : base.vars.toNat + 1 < 2 ^ 31)
+    (hEI : ∀ v < (newVar base (newIL base e) (newIB base e) ST EM).vars.toNat,
+      ∀ w < (newVar base (newIL base e) (newIB base e) ST EM).vars.toNat, EM.get! v = EM.get! w → v = w) :
     ExtS (newVar base (newIL base e) (newIB base e) ST EM) := by
   have hne := newVar_noElimG hNE e ST EM
   have hok := importOKS_newVar e ST EM hIMP hBS hni hsm
@@ -121,7 +123,8 @@ theorem newVar_extSG {base : Solver} (hNE : ∀ j, ¬ base.ElimImp j) (hIMP : Im
     · exact hj
     · rename_i hsz; rw [ByteArray.get!_oob _ _ (by omega)] at hj; exact absurd rfl hj
   refine ⟨fun j hj => ?_, fun x hx' => ?_, fun x hx' hb => absurd (hx.wit x hx' hb) (hNE _), fun j hj => absurd hj (hne j),
-    fun j _ hj _ _ => absurd hj (hne j), fun i hi => ?_, fun j hj => absurd hj (hne j)⟩
+    fun j _ hj _ _ => absurd hj (hne j), fun i hi => ?_, fun j hj => absurd hj (hne j), hEI,
+    by show (newIB base e).size = (newIL base e).size; unfold newIB newIL; simp [growU32_size, growBytes_size, hBS]⟩
   rotate_right
   · obtain ⟨j, hj, -⟩ := hx.surj i hi; exact absurd hj (hNE j)
   · have hI : (newVar base (newIL base e) (newIB base e) ST EM).Imported j :=
@@ -159,7 +162,10 @@ theorem newVar_baseG {Φ : (Nat → Bool) → Prop} (hs : GStr g) (hr : Room g)
     hb.search.incons, hb.search.watching,
     (importOKS_newVar e ST _ hs.imp hs.bsize hni hsm).weak
       (exportOK_newVar e ST hs.imp hb.search.imp.2.1 hni (by omega) (by omega) hsm hs.noElim)
-      (newVar_extSG hs.noElim hs.imp hs.bsize hb.search.imp.2.2.1 e ST _ hni hsm) hb.search.imp.2.2.2.1
+      (newVar_extSG hs.noElim hs.imp hs.bsize hb.search.imp.2.2.1 e ST _ hni hsm
+        (einj_of_live (exportOK_newVar e ST hs.imp hb.search.imp.2.1 hni (by omega) (by omega) hsm hs.noElim)
+          (fun _ _ => newVar_noElimG hs.noElim e ST _ _) (by rw [newVar_vars _ _ _ _ _ (by omega)]; omega)))
+      hb.search.imp.2.2.2.1
       hb.search.imp.2.2.2.2,
     ⟨hb.search.marks.1, by rw [newVar_vars _ _ _ _ _ (by omega)]; show _ ≤ g.marks.size; omega⟩,
     hb.search.ll, actInv_newVar _ _ _ _ hb.search.inv hr hb.search.act
@@ -452,7 +458,10 @@ theorem adj0_importOK (h : ImportOK s) : ImportOK (adj0 s) := by
     refine ⟨Nat.lt_of_lt_of_le a (adj0_size s), by rw [adj0_IL]; exact b, by rw [adj0_bits]; exact c⟩
   · refine ⟨fun e he => ?_, ?_⟩
     · rw [adj0_impBit] at he; exact Nat.lt_of_lt_of_le (h3.1 e he) (adj0_size s)
-    · rw [adj0_impBit, adj0_elim, adj0_IL]; exact h3.2
+    · rw [adj0_impBit, adj0_elim, adj0_IL]
+      refine ⟨h3.2.1, h3.2.2.1, h3.2.2.2.1, h3.2.2.2.2.1, h3.2.2.2.2.2.1, h3.2.2.2.2.2.2.1, h3.2.2.2.2.2.2.2.1, ?_⟩
+      show (growBytes s.importBits 1).size = (growU32 s.importLit 1).size
+      simp [growU32_size, growBytes_size, h3.bsize]
 
 theorem adj0_unitsOK (h : UnitsOK s) : UnitsOK (adj0 s) := by
   obtain ⟨u0, u1, u2, u3, u4, u5⟩ := h

@@ -25,7 +25,9 @@ theorem ImportOKS.congr {s t : Solver} (h1 : t.importLit = s.importLit) (h2 : t.
   unfold ImportOKS Imported at *; rw [h1, h2, h3]; exact h
 
 /-- The extension stack: its literals are imported and non-zero, its witnesses eliminated, and
-  the eliminated variables have distinct positions on the `eliminated` stack. -/
+  the eliminated variables have distinct positions on the `eliminated` stack; different internal
+  variables export different external variables, and the import bits and literals have the same
+  size. -/
 def ExtS (s : Solver) : Prop :=
   (∀ e, s.ImpBit e → e < s.importLit.size) ∧
   (∀ x ∈ s.extend.toList, x.lit ≠ 0 ∧ s.ImpBit x.lit.natAbs) ∧
@@ -33,7 +35,9 @@ def ExtS (s : Solver) : Prop :=
   (∀ e, s.ElimImp e → (s.importLit.get! e).toNat < s.eliminated.size) ∧
   (∀ e e', s.ElimImp e → s.ElimImp e' → s.importLit.get! e = s.importLit.get! e' → e = e') ∧
   (∀ i < s.eliminated.size, ∃ e, s.ElimImp e ∧ (s.importLit.get! e).toNat = i) ∧
-  (∀ e, s.ElimImp e → e < 2 ^ 31)
+  (∀ e, s.ElimImp e → e < 2 ^ 31) ∧
+  (∀ v < s.vars.toNat, ∀ w < s.vars.toNat, s.exportMap.get! v = s.exportMap.get! w → v = w) ∧
+  s.importBits.size = s.importLit.size
 
 theorem ExtS.size {s : Solver} (h : ExtS s) : ∀ e, s.ImpBit e → e < s.importLit.size := h.1
 theorem ExtS.lits {s : Solver} (h : ExtS s) : ∀ x ∈ s.extend.toList, x.lit ≠ 0 ∧ s.ImpBit x.lit.natAbs := h.2.1
@@ -45,17 +49,23 @@ theorem ExtS.inj {s : Solver} (h : ExtS s) :
     ∀ e e', s.ElimImp e → s.ElimImp e' → s.importLit.get! e = s.importLit.get! e' → e = e' := h.2.2.2.2.1
 theorem ExtS.surj {s : Solver} (h : ExtS s) :
     ∀ i < s.eliminated.size, ∃ e, s.ElimImp e ∧ (s.importLit.get! e).toNat = i := h.2.2.2.2.2.1
-theorem ExtS.bnd {s : Solver} (h : ExtS s) : ∀ e, s.ElimImp e → e < 2 ^ 31 := h.2.2.2.2.2.2
+theorem ExtS.bnd {s : Solver} (h : ExtS s) : ∀ e, s.ElimImp e → e < 2 ^ 31 := h.2.2.2.2.2.2.1
+theorem ExtS.einj {s : Solver} (h : ExtS s) :
+    ∀ v < s.vars.toNat, ∀ w < s.vars.toNat, s.exportMap.get! v = s.exportMap.get! w → v = w := h.2.2.2.2.2.2.2.1
+theorem ExtS.bsize {s : Solver} (h : ExtS s) : s.importBits.size = s.importLit.size := h.2.2.2.2.2.2.2.2
 
 /-- No extension happened yet: the values of the eliminated variables are clear. -/
 def EClean (s : Solver) : Prop := s.extended = false ∧ s.etrail.size = 0 ∧ ∀ i, s.eliminated.get! i = 0
 
 theorem ExtS.congr {s t : Solver} (hS : ExtS s) (f1 : t.extend = s.extend) (f2 : t.importLit = s.importLit)
-    (f3 : t.importBits = s.importBits) (f5 : t.eliminated.size = s.eliminated.size) : ExtS t := by
+    (f3 : t.importBits = s.importBits) (f5 : t.eliminated.size = s.eliminated.size)
+    (f6 : t.exportMap = s.exportMap := by first | rfl | assumption)
+    (f7 : t.vars = s.vars := by first | rfl | assumption) : ExtS t := by
   have eI : ∀ e, t.ImpBit e ↔ s.ImpBit e := fun e => by unfold ImpBit; rw [f3]
   have eE : ∀ e, t.ElimImp e ↔ s.ElimImp e := fun e => by unfold ElimImp; rw [f3]
   refine ⟨fun e he => ?_, fun x hx => ?_, fun x hx hb => ?_, fun e he => ?_, fun e e' he he' hq => ?_,
-    fun i hi => ?_, fun e he => hS.bnd e ((eE e).mp he)⟩
+    fun i hi => ?_, fun e he => hS.bnd e ((eE e).mp he), by rw [f6, f7]; exact hS.einj,
+    by rw [f2, f3]; exact hS.bsize⟩
   · rw [f2]; exact hS.size e ((eI e).mp he)
   · rw [f1] at hx; obtain ⟨a, b⟩ := hS.lits x hx; exact ⟨a, (eI _).mpr b⟩
   · rw [f1] at hx; exact (eE _).mpr (hS.wit x hx hb)
@@ -103,7 +113,7 @@ theorem ImportOK.congr {s t : Solver} (h1 : t.importLit = s.importLit) (h2 : t.i
     (h8 : t.etrail = s.etrail := by first | rfl | assumption)
     (h9 : t.options = s.options := by first | rfl | assumption) : ImportOK t := by
   obtain ⟨a, b, c, d, o⟩ := h
-  refine ⟨?_, ?_, c.congr h5 h1 h2 (by rw [h7]), d.congr h6 h8 h7, o.congr h9⟩
+  refine ⟨?_, ?_, c.congr h5 h1 h2 (by rw [h7]) h4 h3, d.congr h6 h8 h7, o.congr h9⟩
   · unfold Imported at *; rw [h1, h2, h3]; exact a
   · exact b.congr h1 h2 h4 h3
 

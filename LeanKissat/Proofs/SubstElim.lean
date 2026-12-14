@@ -406,7 +406,8 @@ theorem markElim_importOK {Y : Solver} {x : UInt32} (hImp : ImportOK Y) (hU : Un
   have hopt : (Y.markEliminatedVariable x).options = Y.options := by
     rw [markElim_eq]; exact (meF_same Y x).options
   refine ⟨fun e' he' => ?_, markElim_exportOK hImp hU hA hv30 hP, ⟨fun e' he' => ?_, fun y hy => ?_,
-    fun y hy hb => ?_, fun e' he' => ?_, fun e1 e2 h1 h2 hq => ?_, fun i hi => ?_, fun e' he' => ?_⟩, ?_,
+    fun y hy hb => ?_, fun e' he' => ?_, fun e1 e2 h1 h2 hq => ?_, fun i hi => ?_, fun e' he' => ?_,
+    by rw [Mexp, Mvars]; exact hS.einj, by rw [MBsz, MLsz]; exact hS.bsize⟩, ?_,
     hImp.2.2.2.2.congr hopt⟩
   · obtain ⟨hI', hne⟩ := (MImp e').mp he'
     obtain ⟨a1, a2, a3⟩ := hImp.1 e' hI'

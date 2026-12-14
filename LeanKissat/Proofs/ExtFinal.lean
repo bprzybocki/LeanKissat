@@ -176,6 +176,9 @@ theorem extendAssign_fields (s : Solver) (l : Int) : (s.extendAssign l).extend =
     (s.extendAssign l).asg = s.asg ∧ (s.extendAssign l).eliminated.size = s.eliminated.size := by
   unfold extendAssign; exact ⟨rfl, rfl, rfl, rfl, by simp⟩
 
+theorem extendAssign_ev (s : Solver) (l : Int) :
+    (s.extendAssign l).exportMap = s.exportMap ∧ (s.extendAssign l).vars = s.vars := ⟨rfl, rfl⟩
+
 theorem view_extendAssign {s : Solver} (hS : ExtS s) {l : Int} (hl0 : l ≠ 0) (hE : s.ElimImp l.natAbs) :
     (s.extendAssign l).view = Ext.set s.view l := by
   funext e
@@ -215,7 +218,7 @@ theorem view_extendAssign {s : Solver} (hS : ExtS s) {l : Int} (hl0 : l ≠ 0) (
 
 theorem ExtS.assign {s : Solver} (hS : ExtS s) (l : Int) : ExtS (s.extendAssign l) := by
   obtain ⟨f1, f2, f3, _, f5⟩ := extendAssign_fields s l
-  exact hS.congr f1 f2 f3 f5
+  exact hS.congr f1 f2 f3 f5 (extendAssign_ev s l).1 (extendAssign_ev s l).2
 
 theorem ExtV.assign {s : Solver} (hS : ExtS s) (hV : ExtV s) {l : Int} (hE : s.ElimImp l.natAbs) :
     ExtV (s.extendAssign l) := by
@@ -344,7 +347,7 @@ theorem extendIfNeeded_ext {s : Solver} (hS : ExtS s) (hC : EClean s)
       exact ⟨rfl, rfl, rfl, rfl, undo_eliminated (s := ({ s with extended := true } : Solver)) hC.2.1⟩
     obtain ⟨g1, g2, g3, g4, g5⟩ := e2
     have hv2 : s2.view = s.view := by funext e; unfold view value; rw [g2, g3, g4, g5]
-    have hS2 : ExtS s2 := hS.congr g1 g2 g3 (by rw [g5])
+    have hS2 : ExtS s2 := hS.congr g1 g2 g3 (by rw [g5]) (by rw [← hs2]; rfl) (by rw [← hs2]; rfl)
     have hV2 : ExtV s2 := by
       have eI : ∀ e, s2.Imported e ↔ s.Imported e := fun e => by unfold Imported; rw [g3]
       refine ⟨fun e _ => Or.inl (by rw [g5]; exact hC.2.2 _), fun x hx hl => ?_⟩
@@ -390,6 +393,40 @@ theorem extendLoop_fields : ∀ (p : Nat) (s : Solver) (sat : Bool) (pos : UInt3
       obtain ⟨a1, a2, a3, a4, a5⟩ := ih s' false UINT_MAX 0
       exact ⟨a1.trans h'.1, a2.trans h'.2.1, a3.trans h'.2.2.1, a4.trans h'.2.2.2.1, a5.trans h'.2.2.2.2⟩
     · exact ih s sat' pos' el'
+
+theorem extendLoop_ev : ∀ (p : Nat) (s : Solver) (sat : Bool) (pos : UInt32) (el : Int),
+    (s.extendLoop p sat pos el).exportMap = s.exportMap ∧ (s.extendLoop p sat pos el).vars = s.vars := by
+  intro p
+  induction p with
+  | zero => intro s _ _ _; exact ⟨rfl, rfl⟩
+  | succ p ih =>
+    intro s sat pos el
+    unfold extendLoop
+    dsimp only
+    generalize (if sat = true then (true, pos, el) else s.extendExamine s.extend[p]!.lit pos el) = R
+    obtain ⟨sat', pos', el'⟩ := R
+    dsimp only
+    split
+    · generalize hs' : (if sat' = true then s
+        else if (el' != 0 && el' != s.extend[p]!.lit) = true then s.extendAssign el' else s.extendAssign s.extend[p]!.lit) = s'
+      have h' : s'.exportMap = s.exportMap ∧ s'.vars = s.vars := by
+        rw [← hs']
+        split
+        · exact ⟨rfl, rfl⟩
+        · split
+          · exact extendAssign_ev s el'
+          · exact extendAssign_ev s s.extend[p]!.lit
+      obtain ⟨a1, a2⟩ := ih s' false UINT_MAX 0
+      exact ⟨a1.trans h'.1, a2.trans h'.2⟩
+    · exact ih s sat' pos' el'
+
+theorem extendIfNeeded_ev (t : Solver) : t.extendIfNeeded.exportMap = t.exportMap ∧ t.extendIfNeeded.vars = t.vars := by
+  unfold extendIfNeeded
+  split
+  · unfold extendSolution
+    dsimp only
+    exact extendLoop_ev _ _ false UINT_MAX 0
+  · exact ⟨rfl, rfl⟩
 
 theorem foldl_set_size (f : Nat → Nat) : ∀ (L : List Nat) (ev : ByteArray),
     (L.foldl (fun ev i => ev.set! (f i) 0) ev).size = ev.size := by
@@ -513,6 +550,7 @@ theorem sat_final {Φ : (Nat → Bool) → Prop} {F : CNF Nat} {s0 t : Solver} (
       s'.eliminated.size = t.eliminated.size := by
     rw [← hs']; exact extendIfNeeded_fields t
   have hS' : ExtS s' := hS.congr e'.2.2.2.1 e'.1 e'.2.1 e'.2.2.2.2
+    (by rw [← hs']; exact (extendIfNeeded_ev t).1) (by rw [← hs']; exact (extendIfNeeded_ev t).2)
   have hdom : ∀ x : Lit, s'.value x = 0 ∨ s'.value x = VAL_TRUE ∨ s'.value x = VAL_FALSE := fun x => by
     unfold value; rw [e'.2.2.1]; exact hcore.domain x.toNat
   have hSat := hcv t.view s'.view hG hE _ (model_completes hS' hdom)

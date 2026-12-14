@@ -60,6 +60,11 @@ def DGood (t : Solver) (P : Nat) (r : Ref) : Prop :=
   (∃ x ∈ t.clauseL r, ∃ y ∈ t.clauseL r, x ≠ y ∧ ¬ t.IsFalse x ∧ ¬ t.IsFalse y) ∨
   ∃ x ∈ t.clauseL r, ∃ p, P ≤ p ∧ t.trailL[p]? = some (NOT x)
 
+/-- `DGood` of a list of literals. -/
+def DGoodL (t : Solver) (P : Nat) (c : List Lit) : Prop :=
+  (∃ x ∈ c, t.IsTrue x) ∨ (∃ x ∈ c, ∃ y ∈ c, x ≠ y ∧ ¬ t.IsFalse x ∧ ¬ t.IsFalse y) ∨
+  ∃ x ∈ c, ∃ p, P ≤ p ∧ t.trailL[p]? = some (NOT x)
+
 /-- The first two literals of a redundant clause are not false before the elimination unless the
   clause is satisfied. -/
 def RGood (t : Solver) (r : Ref) : Prop :=
@@ -80,6 +85,12 @@ theorem DGood.transfer {t u : Solver} {P : Nat} {r r' : Ref} (hc : u.clauseL r' 
   · exact Or.inr (Or.inl ⟨y, by rw [hc]; exact hy, z, by rw [hc]; exact hz, hyz,
       fun e => hny ((eF y).mp e), fun e => hnz ((eF z).mp e)⟩)
   · exact Or.inr (Or.inr ⟨y, by rw [hc]; exact hy, p, hp, by rw [eTr]; exact hpe⟩)
+
+/-- A list of at least two distinct non-false literals is `DGoodL`. -/
+theorem dgoodL_of_nf {t : Solver} {P : Nat} {c : List Lit} (hnd : c.Nodup) (h2 : 2 ≤ c.length)
+    (hnf : ∀ x ∈ c, ¬ t.IsFalse x) : DGoodL t P c := by
+  obtain ⟨y, hy, z, hz, hyz⟩ := exists_two_of_nodup hnd h2
+  exact Or.inr (Or.inl ⟨y, hy, z, hz, hyz, hnf y hy, hnf z hz⟩)
 
 theorem binOnly_data (ws : WVec) : (binOnly ws).data.toList = ws.data.toList.filter watchIsBinary := by
   unfold binOnly; simp

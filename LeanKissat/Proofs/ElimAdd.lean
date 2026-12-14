@@ -60,7 +60,7 @@ theorem ref_lt_sizeWards {a : Arena} (hl : a.Layout) {x : Ref} (hx : x ∈ a.cha
 theorem DI.alloc {S : Solver → Prop} {P : Nat} {t : Solver} (h : DI Φ S P false t)
     {lits : U32Vec} (h3 : 3 ≤ lits.size) (hnd : lits.view.Nodup) (hv : ∀ x ∈ lits.view, t.ValidLit x)
     (himp : Implied Φ lits.view) (htaut : NoTaut lits.view)
-    (hnf : ∀ x ∈ lits.view, ¬ t.IsFalse x)
+    (hgood : DGoodL t P lits.view)
     (hact : ∀ x ∈ lits.view, nvF t.flags t.asg (IDX x).toNat = false)
     {r : Ref} {b : Arena} (ha : t.arena.allocate false 0 lits = (some r, b)) :
     DI Φ S P false { t with arena := b, lastIrredundant := r } ∧
@@ -171,9 +171,11 @@ theorem DI.alloc {S : Solver → Prop} {P : Nat} {t : Solver} (h : DI Φ S P fal
     rcases (hlive x).mp hx with hx | rfl
     · rw [hredo x hx.1] at hred
       exact (h.good x hx hred).transfer (hclo x hx.1) eXT eXF eXtr
-    · obtain ⟨y, hy, z, hz, hyz⟩ := exists_two_of_nodup hnd (by simp; omega)
-      exact Or.inr (Or.inl ⟨y, by rw [hclr]; exact hy, z, by rw [hclr]; exact hz, hyz,
-        fun e => hnf y hy ((eXF y).mp e), fun e => hnf z hz ((eXF z).mp e)⟩)
+    · rcases hgood with ⟨y, hy, hyt⟩ | ⟨y, hy, z, hz, hyz, hny, hnz⟩ | ⟨y, hy, p, hp, hpe⟩
+      · exact Or.inl ⟨y, by rw [hclr]; exact hy, (eXT y).mpr hyt⟩
+      · exact Or.inr (Or.inl ⟨y, by rw [hclr]; exact hy, z, by rw [hclr]; exact hz, hyz,
+          fun e => hny ((eXF y).mp e), fun e => hnz ((eXF z).mp e)⟩)
+      · exact Or.inr (Or.inr ⟨y, by rw [hclr]; exact hy, p, hp, by rw [eXtr]; exact hpe⟩)
   · -- red
     intro x hx hred
     rcases (hlive x).mp hx with hx | rfl
@@ -266,7 +268,7 @@ theorem DI.withConn {S : Solver → Prop} {P : Nat} {t : Solver} (h : DI Φ S P 
 theorem DI.addLarge {S : Solver → Prop} {P : Nat} {conn : Bool} {t : Solver} (h : DI Φ S P conn t)
     {lits : U32Vec} (h3 : 3 ≤ lits.size) (hnd : lits.view.Nodup) (hv : ∀ x ∈ lits.view, t.ValidLit x)
     (himp : Implied Φ lits.view) (htaut : NoTaut lits.view)
-    (hnf : ∀ x ∈ lits.view, ¬ t.IsFalse x)
+    (hgood : DGoodL t P lits.view)
     (hact : ∀ x ∈ lits.view, nvF t.flags t.asg (IDX x).toNat = false)
     {r : Ref} {b : Arena} (ha : t.arena.allocate false 0 lits = (some r, b)) :
     DI Φ S P conn (t.newLargeClause false false 0 lits).2 ∧
@@ -281,7 +283,7 @@ theorem DI.addLarge {S : Solver → Prop} {P : Nat} {conn : Bool} {t : Solver} (
       w ∈ (t.watchesOf l).data.toList ∨ (w = largeWatch r ∧ l ∈ lits.view)) ∧
     actF (t.newLargeClause false false 0 lits).2.flags = actF t.flags ∧
     fxS (t.newLargeClause false false 0 lits).2.flags = fxS t.flags := by
-  obtain ⟨A1, A2, A3, A4, A5, A6, A7⟩ := DI.alloc h.forget h3 hnd hv himp htaut hnf hact ha
+  obtain ⟨A1, A2, A3, A4, A5, A6, A7⟩ := DI.alloc h.forget h3 hnd hv himp htaut hgood hact ha
   generalize hX : ({ t with arena := b, lastIrredundant := r } : Solver) = X at A1 A2 A4 A5
   obtain ⟨C1, C2, C3⟩ := A1.connect A2 (by rw [← hX]; exact A3)
   have eXc : ∀ l, X.watchesOf l = t.watchesOf l := fun l => by rw [← hX]; rfl

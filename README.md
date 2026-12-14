@@ -37,8 +37,10 @@ or `bv_decide`.
   inprocessing techniques) are not ported. Under configurations that use them, including the
   default, the solver stops with `s UNKNOWN` when it reaches an unported procedure.
 * **Faithfulness:** `--plain`, alone and with each of the options above, was compared against
-  C Kissat 4.0.4 on thousands of random instances. Results and search statistics (conflicts, decisions, propagations, restarts,
-  reductions) matched exactly. A few small, documented deviations exist where the proof
+  C Kissat 4.0.4 on thousands of random instances, and so were probing, elimination and the
+  default configuration with `--congruence=0 --sweep=0 --factor=0 --definitions=0`. Results and
+  all statistics counters printed by both (conflicts, decisions, propagations, restarts,
+  reductions, ...) matched exactly. A few small, documented deviations exist where the proof
   required a runtime check (see `LeanKissat/Proofs/PROOF_PLAN.md`). Option values are clamped to
   Kissat's ranges, as Kissat's own option setter does.
 * **Performance:** it is much slower than C Kissat, roughly 5–7× under `--plain` on the
@@ -137,10 +139,18 @@ theorem solveCNF_sat_sound (hv : CNF.ValidVars F) :
 
 Verified (checked by Lean's kernel):
 
-* The whole search inside `solveCNF`: propagation, conflict analysis, minimization,
-  learning, backtracking, restarts, decisions, clause database reduction and garbage
-  collection (including compaction), with any combination of the options listed under
-  *Supported configurations*.
+* Everything `solveCNF` runs, for every option setting:
+  * the search: propagation, conflict analysis, minimization and shrinking, learning,
+    backtracking, restarts, decisions, mode switching, rephasing (with walking), reordering,
+    clause database reduction and garbage collection (including compaction);
+  * the lucky phases and the initial preprocessing;
+  * probing: backbone computation, transitive reduction, vivification and substitution;
+  * bounded variable elimination with forward subsumption and gate extraction, and the
+    extension of the model to eliminated variables.
+* Termination of every function.
+
+The theorems cover soundness only. When `solveCNF` reaches a procedure that is not ported, it
+returns 0 (unknown), and the theorems allow that answer.
 
 Not verified (part of the trusted base):
 

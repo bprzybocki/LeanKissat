@@ -821,15 +821,11 @@ theorem findAndGate_kw {B : Solver} (hl : B.arena.Layout) {lit : Lit} (hN : LW B
   · exact AB.umb lit
   · exact (AB.marks _).marks _
 
-theorem findGates_kw {B : Solver} (hl : B.arena.Layout) {lit : Lit} (hL : LW B lit) (hN : LW B (NOT lit))
-    {t : Solver} (h : KW B t) : KW B (t.findGates lit).2.2 := by
+theorem findGatesChain_kw {B : Solver} (hl : B.arena.Layout) {lit : Lit} (hL : LW B lit) (hN : LW B (NOT lit))
+    {t : Solver} (h : KW B t) : KW B (t.findGatesChain lit).2.2 := by
   have hNN : LW B (NOT (NOT lit)) := by rw [NOT_NOT]; exact hL
-  unfold findGates
+  unfold findGatesChain
   dsimp only
-  split
-  · exact h
-  split
-  · exact h
   have e1 := findEquivalenceGate_kw h lit {}
   generalize t.findEquivalenceGate lit {} = r at e1 ⊢
   obtain ⟨r1, g1, t1⟩ := r
@@ -869,6 +865,31 @@ theorem learnedUnit_sched (s : Solver) (x : Lit) : (s.learnedUnit x).schedule = 
 theorem KFr.unit {B t : Solver} (h : KFr B t) (u : Lit) : KFr B (t.learnedUnit u) :=
   h.step (slotFr_learnedUnit t u) (learnedUnit_fields t u).1 (learnedUnit_fields t u).2.2.2
     (by rw [learnedUnit_sched]; exact Nat.le_refl _)
+
+theorem findGates_kw {B : Solver} (hl : B.arena.Layout) {lit : Lit} (hL : LW B lit) (hN : LW B (NOT lit))
+    {t : Solver} (h : KW B t) : KW B (t.findGatesG lit).2.2 := by
+  unfold findGatesG
+  dsimp only
+  split
+  · exact h
+  split
+  · exact h
+  have hc := findGatesChain_kw hl hL hN h
+  split
+  · rename_i g t' heq; rw [heq] at hc; exact hc
+  · rename_i g t' heq
+    rw [heq] at hc
+    split
+    · rename_i hd
+      rcases findDefinition_shape t' lit g hd with e | ⟨b, u, k, e⟩
+      · rw [e]; exact hc
+      · rw [e]
+        have hu : KW B (if b then t'.learnedUnit u else t') := by
+          split
+          · exact ⟨hc.1.unit u, (learnedUnit_fields t' u).2.1.trans hc.2⟩
+          · exact hc
+        exact hu.upd rfl rfl rfl rfl rfl rfl rfl
+    · exact hc
 
 theorem kfr_if {B t : Solver} (hl : B.arena.Layout) (h : KFr B t) {w : UInt32}
     (hw : watchIsBinary w = false → B.LiveRef (watchRef w)) (o : Lit) :
@@ -977,15 +998,16 @@ variable {Φ : (Nat → Bool) → Prop}
   occurrences, and schedules no variable otherwise. -/
 theorem generateResolvents_kfr {S : Solver → Prop} {P : Nat} {conn : Bool} {s : Solver} (D : DI Φ S P conn s)
     {idx : UInt32} (hidx : idx.toNat < s.vars.toNat) (hun : ¬ s.IsTrue (LIT idx) ∧ ¬ s.IsFalse (LIT idx))
-    (h0 : ∀ j, s.marks.get! j = 0) (hocc : s.options.eliminateocclim < 2 ^ 31) :
-    KFr s (s.generateResolvents idx).2 := by
+    (h0 : ∀ j, s.marks.get! j = 0) (hocc : s.options.eliminateocclim < 2 ^ 31)
+    (hact : actF s.flags idx.toNat = true) :
+    KFr s (s.generateResolventsG idx).2 := by
   have hv30 : s.vars.toNat < 2 ^ 30 := D.shd.inv.ws.varsBound
   have hv : s.ValidLit (LIT idx) := by unfold ValidLit; rw [IDX_LIT_toNat idx (by omega)]; exact hidx
   have hvn : s.ValidLit (NOT (LIT idx)) := by unfold ValidLit at hv ⊢; rw [IDX_NOT]; exact hv
   obtain ⟨D1, O1⟩ := occurrencesLiteral_spec D hv false
   have K1 := kfr_occ D hv false
   obtain ⟨Q1, Q2⟩ := occurrencesLiteral_facts D hv false
-  unfold generateResolvents
+  unfold generateResolventsG
   dsimp only
   generalize s.occurrencesLiteral (LIT idx) false = r1 at D1 O1 Q1 Q2 K1 ⊢
   obtain ⟨c1, u1, s1⟩ := r1
@@ -1057,11 +1079,17 @@ theorem generateResolvents_kfr {S : Solver → Prop} {P : Nat} {conn : Bool} {s 
   have LWN : LW s2 (NOT L) := hliv _ hvNL gN
   have hlay : s2.arena.Layout := D2.lay
   -- the gates
-  have FG := findGates_spec D2 hvL hunL h02
+  have hIL : IDX L = idx := by
+    rcases hL with rfl | rfl
+    · exact IDX_LIT' idx (by omega)
+    · rw [IDX_NOT]; exact IDX_LIT' idx (by omega)
+  have hnvL : nvF s2.flags s2.asg (IDX L).toNat = false := by
+    rw [F02.nvv, hIL]; unfold nvF; rw [hact]; rfl
+  have FG := findGates_spec D2 hvL hunL h02 hnvL LWL LWN
   have KG := findGates_kw hlay LWL LWN (⟨KFr.refl s2, rfl⟩ : KW s2 s2)
-  generalize s2.findGates L = r at FG KG ⊢
+  generalize s2.findGatesG L = r at FG KG ⊢
   obtain ⟨gates, g, s3⟩ := r
-  obtain ⟨-, -, -, G4, G5⟩ := FG
+  obtain ⟨-, -, G4, G5⟩ := FG
   dsimp only at G4 G5 KG ⊢
   refine K02.trans D.lay ?_
   split
@@ -1122,12 +1150,16 @@ theorem ev_frame {s : Solver} (D : DI Φ (fun _ => True) s.propagate true s) (h0
   have D1 : DI Φ (fun _ => True) s1.propagate true s1 := by rw [← hs1]; exact D.clearEliminate idx
   have K0 : KFr s s1 := by
     rw [← hs1]; exact (KFr.refl s).step (slotFr_setVarFlag s idx _ false (by decide)) rfl rfl (Nat.le_refl _)
+  have hact1 : actF s1.flags idx.toNat = true := by
+    rw [e1]
+    show actF (s.flags.set! idx.toNat (s.flags.get! idx.toNat &&& ~~~VarFlags.eliminate)) idx.toNat = true
+    rw [actF_set_and _ _ _ (by decide)]; exact hact
   have K := generateResolvents_kfr D1 (by rw [e1]; exact hidx) (by rw [e1]; exact hun) (by rw [e1]; exact h0)
-    (by rw [e1]; exact hocc)
+    (by rw [e1]; exact hocc) hact1
   unfold eliminateVariableG
   dsimp only
   rw [hs1]
-  generalize s1.generateResolvents idx = r at K ⊢
+  generalize s1.generateResolventsG idx = r at K ⊢
   obtain ⟨o, t⟩ := r
   have K' := K0.trans D.lay K
   cases o with

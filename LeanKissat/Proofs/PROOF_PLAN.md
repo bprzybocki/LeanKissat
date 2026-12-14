@@ -670,10 +670,8 @@ Code changes for provability (behavior-preserving, difftested `--plain`, `--basi
     elimination loop terminates on `elimMeasure` (no fuel), the rounds stop on C's
     `round == eliminaterounds` (`UInt32` round counter); a full arena
     (C aborts) leaves the resolvent out and sets `outOfResources`; a conflict of the propagation at
-    the start of `eliminate` (C asserts there is none) stops with `notPorted`; general definitions
-    (`definition.c`) need the `kitten` sub-solver, which is not ported, so `kissat_eliminate` stops
-    with `notPorted` when `extract` and `definitions` are both enabled. The gates are kept in a
-    local structure instead of `solver->gates`, and the AND-gate loop is split into named steps
+    the start of `eliminate` (C asserts there is none) stops with `notPorted`. The gates are kept in
+    a local structure instead of `solver->gates`, and the AND-gate loop is split into named steps
     (behavior-preserving). Options are clamped to their ranges (`OptsOK`), so
     `eliminateocclim < UINT_MAX` and occurrence counts saturated at `UINT_MAX` never pass the limit.
     Difftested against C Kissat with `--plain --simplify=1 --probe=0 --definitions=0
@@ -681,6 +679,48 @@ Code changes for provability (behavior-preserving, difftested `--plain`, `--basi
     `--forward=0`, `--extract=0`, `--ands=0 --ifthenelse=0`, `--incremental=1`, compaction,
     `--stable=1`, `--eliminatebound=0`, `--eliminaterounds=1 --eliminatebound=8192`, together with
     probing, and with all Part 1 options on top (about 30,000 runs on random instances).
+
+  * General definitions (`definition.c`, `init_map_and_kitten` and `reset_map_and_kitten` of
+    `eliminate.c`; `Search/Definition.lean`, `ElimDef`, `KittenDef`, `KittenDefCore`,
+    `KittenKeep`): `findDefinition_spec`: `kissat_find_definition`, the last gate kind of
+    `kissat_find_gates` (`findGates_spec`), meets `FGOut` like the other gate kinds: the found
+    gate clauses satisfy `GateOK` (`GateOK.dfn`), `DI` and the frame `GFr` are kept. The solver
+    holds the kitten in the field `kitten` with kitten's invariant between API calls (`KInv`);
+    `initMapAndKitten` embeds a new kitten before dense mode, and `findDefinition` copies the
+    embedding (`kitten->kissat`: the counters `kitten_ticks`, `kitten_propagations`,
+    `kitten_solved` and the termination flag) into the kitten at its start and back into the solver
+    at its end (`endDefinition`). The occurrences of `lit` and `NOT lit` are exported without the
+    pivot (`kitten_clause_with_id_and_exception`) with their watch positions as identifiers.
+    kitten's invariant for this use, `DK` (`KittenDef`, kept by exporting, solving, computing and
+    shrinking the core and shuffling, `KittenKeep`), relates every kitten clause to an exported
+    clause (`KC`, `Corr`); `defCore_falsified` (`KittenDefCore`) turns the unsatisfiable core
+    (`DK.core_unsat`, from kitten's semantic theorems) into: every assignment of the external
+    variables falsifies some core clause without its exception. With the assignment of the solver
+    literals as external variables (`litT_tau`), the core clauses are a gate of `lit`, and a core
+    with clauses of one side only implies the other literal, which is learned as a unit
+    (`kissat_learned_unit`; `Implied`, `DI.unit`, `GFr.unit`). kitten's preconditions (distinct
+    variables, importable literals, a literal other than the exception, fewer than `2^32`
+    identifiers) are the certificate `DefPre`, passed through `findGates` and `generateResolvents`
+    (`FGCert`, `GRCert`; `findGates_eqG` and `generateResolvents_eqG` relate them to the models
+    `findGatesG` and `generateResolventsG`) and discharged by `grCert_of` from `DI`: live large
+    clauses have no duplicate literal and are not tautological (`DI.expOK`, `IDX_eq_iff`), literals
+    are below `2^31`, the occurrence counts are below `eliminateocclim < 2^31`, and the gate chain
+    before it does not change the exported clauses (`defLits_eq`). C asserts that a core round
+    answers 0 or 20 (`DK.round20`) and that a core identifier names a watch (`KC.coreIds_lt`); both
+    are proven. The core rounds stop at `definitioncores` (`defCores`, measure `cores + 1 - i`).
+    The counters `definitions_checked`, `definitions_extracted`, `definition_units` and
+    `definitions_eliminated` are `METRIC`s and `STATISTIC`s and not kept; the branch with
+    `traverse_one_sided_core_lemma` is only for proof output and internal checking.
+    Port change: if kitten runs out of resources (its flag `outOfResources`; C aborts),
+    `resetMapAndKitten` sets the solver's `outOfResources`, so the run ends with `unknown`.
+    Difftested against C Kissat (`gate_def`: about 11,000 runs) with
+    `--plain --simplify=1 --probe=0 --eliminateinit=10 --eliminateint=10`, alone and with
+    `--definitions=0`, `--definitioncores=1`, `--definitioncores=4`, `--definitionticks=1000`,
+    `--definitionticks=0`, `--ands=0 --ifthenelse=0 --equivalences=0`, compaction, `--stable=1`,
+    and with the default options with `--congruence=0 --sweep=0` (also with
+    `--eliminateinit=10 --eliminateint=10`), on XOR chains, threshold, random, planted and
+    pigeon-hole instances and on miters, where a metrics build of C Kissat reports extracted
+    definitions; the kitten counters match.
 
   * `preprocess` (`preprocess.c`, `propinitially.c`, `kissat_initial_sparse_collect`,
     `kissat_probe_initially`, the entry of `kissat_fast_variable_elimination`;

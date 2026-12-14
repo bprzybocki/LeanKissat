@@ -19,25 +19,21 @@ structure FGOut (Φ : (Nat → Bool) → Prop) (S : Solver → Prop) (P : Nat) (
     (r : Bool × Gates × Solver) : Prop where
   di : DI Φ S P conn r.2.2
   fr : GFr s r.2.2
-  asg : r.2.2.asg = s.asg
   gate : r.1 = true → GateOK r.2.2 lit r.2.1
   empty : r.1 = false → r.2.1.g0 = #[] ∧ r.2.1.g1 = #[]
 
-theorem findGates_spec {S : Solver → Prop} {P : Nat} {conn : Bool} {s : Solver} (D : DI Φ S P conn s) {lit : Lit}
+/-- The gate kinds of `kissat_find_gates` before general definitions keep the assignment. -/
+theorem findGatesChain_spec {S : Solver → Prop} {P : Nat} {conn : Bool} {s : Solver} (D : DI Φ S P conn s) {lit : Lit}
     (hv : s.ValidLit lit) (hun : ¬ s.IsTrue lit ∧ ¬ s.IsFalse lit) (h0 : ∀ j, s.marks.get! j = 0) :
-    FGOut Φ S P conn s lit (s.findGates lit) := by
+    FGOut Φ S P conn s lit (s.findGatesChain lit) ∧ (s.findGatesChain lit).2.2.asg = s.asg := by
   have hvn : s.ValidLit (NOT lit) := by unfold ValidLit at hv ⊢; rw [IDX_NOT]; exact hv
   have hunn : ¬ s.IsTrue (NOT lit) ∧ ¬ s.IsFalse (NOT lit) := by
     have hc := D.core
     refine ⟨fun h => hun.2 ?_, fun h => hun.1 ?_⟩
     · have := (hc.valCons (NOT lit)).1.mp h; rwa [NOT_NOT] at this
     · exact (hc.valCons lit).1.mpr h
-  unfold findGates
+  unfold findGatesChain
   dsimp only
-  split
-  · exact ⟨D, GFr.refl s, rfl, fun h => absurd h (by simp), fun _ => ⟨rfl, rfl⟩⟩
-  split
-  · exact ⟨D, GFr.refl s, rfl, fun h => absurd h (by simp), fun _ => ⟨rfl, rfl⟩⟩
   -- equivalence gates
   obtain ⟨E1, E2, E3⟩ := findEquivalenceGate_spec D hv h0
   generalize s.findEquivalenceGate lit {} = r at E1 E2 E3 ⊢
@@ -92,15 +88,15 @@ theorem findGates_spec {S : Solver → Prop} {P : Nat} {conn : Bool} {s : Solver
           generalize si.findIfThenElseGate (NOT lit) true gi = r at J1 J2 Ja J3 J4 ⊢
           obtain ⟨rj, gj, sj⟩ := r
           dsimp only at J1 J2 Ja J3 J4 ⊢
-          exact ⟨J1, Fi.trans J2, Ja.trans hai, fun h => (J4 h).swap, J3⟩
+          exact ⟨⟨J1, Fi.trans J2, fun h => (J4 h).swap, J3⟩, Ja.trans hai⟩
         · simp only [ite_true]
-          exact ⟨I1, Fi, hai, fun _ => I4 rfl, fun h => absurd h (by simp)⟩
+          exact ⟨⟨I1, Fi, fun _ => I4 rfl, fun h => absurd h (by simp)⟩, hai⟩
       · simp only [ite_true]
-        exact ⟨B1, Fb, hab, fun _ => (B4 rfl).swap, fun h => absurd h (by simp)⟩
+        exact ⟨⟨B1, Fb, fun _ => (B4 rfl).swap, fun h => absurd h (by simp)⟩, hab⟩
     · simp only [ite_true]
-      exact ⟨A1, A2, Aa, fun _ => A4 rfl, fun h => absurd h (by simp)⟩
+      exact ⟨⟨A1, A2, fun _ => A4 rfl, fun h => absurd h (by simp)⟩, Aa⟩
   · simp only [ite_true]
-    exact ⟨D, GFr.refl se, rfl, fun _ => E3 rfl, fun h => absurd h (by simp)⟩
+    exact ⟨⟨D, GFr.refl se, fun _ => E3 rfl, fun h => absurd h (by simp)⟩, trivial⟩
 
 /-! ### Antecedents -/
 

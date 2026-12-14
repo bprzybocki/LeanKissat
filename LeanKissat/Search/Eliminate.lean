@@ -3,9 +3,9 @@ import LeanKissat.Search.Resolve
 /-!
 Bounded variable elimination (`eliminate.c`).
 
-Counters of kind `METRIC` and `STATISTIC` are not kept. General definitions (`definition.c`)
-need the `kitten` sub-solver, which is not ported: with `extract` and `definitions` enabled
-`kissat_eliminate` stops with `notPorted`.
+Counters of kind `METRIC` and `STATISTIC` are not kept. General definitions (`definition.c`) use
+the kitten sub-solver of the solver, created by `init_map_and_kitten` before entering dense mode
+and released by `reset_map_and_kitten` after resuming sparse mode.
 -/
 
 namespace LeanKissat
@@ -75,8 +75,9 @@ structure VarHooks (K : Solver → Nat → Prop) (W : Solver → Lit → Prop) (
     let s3 := weakenLoop (NOT lit) (!optimize) negWatches 0 s2
     let s4 := if optimize && negWatches.size != 0 then s3.weakenUnit (NOT lit) else s3
     KAt K (s4.modifyWatches (NOT lit) (fun _ => WVec.empty))
+  gen : ∀ (s : Solver) (idx : UInt32), V s idx → GRCert (s.setVarFlag idx VarFlags.eliminate false) idx
   weak : ∀ (s : Solver) (idx : UInt32) (lit : Lit) (res : Array Lit) (t : Solver), V s idx →
-    (s.setVarFlag idx VarFlags.eliminate false).generateResolvents idx = (some (lit, res), t) →
+    ∀ hc, (s.setVarFlag idx VarFlags.eliminate false).generateResolvents idx hc = (some (lit, res), t) →
     (!(t.connectResolvents res).inconsistent) = true → W (t.connectResolvents res) lit
 
 /-- Port of `weaken_clauses` (eliminate.c). -/
@@ -124,11 +125,11 @@ def setNextEliminationBound (s : Solver) (complete : Bool) : Solver :=
 def eliminateVariable {K : Solver → Nat → Prop} {W : Solver → Lit → Prop} {V : Solver → UInt32 → Prop}
     (hk : VarHooks K W V) (s0 : Solver) (idx : UInt32) (hs : V s0 idx) : Bool × Solver :=
   let s := s0.setVarFlag idx VarFlags.eliminate false
-  match hg : s.generateResolvents idx with
+  match hg : s.generateResolvents idx (hk.gen s0 idx hs) with
   | (none, s) => (false, s)
   | (some (lit, res), s) =>
     let s := s.connectResolvents res
-    let s := if hc : !s.inconsistent then s.weakenClauses hk lit (hk.weak s0 idx lit res _ hs hg hc) else s
+    let s := if hc : !s.inconsistent then s.weakenClauses hk lit (hk.weak s0 idx lit res _ hs _ hg hc) else s
     let s := INC! s eliminated
     (true, s.markEliminatedVariable idx)
 
@@ -349,6 +350,20 @@ def updateEliminateLimit (s : Solver) : Solver :=
   let (lim, s) := s.conflictsPlus delta
   { s with limits := { s.limits with eliminateConflicts := lim } }
 
+/-- Port of `init_map_and_kitten` (eliminate.c): with general definitions, a new kitten embedded
+  in the solver (`kitten_embedded`). -/
+def initMapAndKitten (s : Solver) : Solver :=
+  if s.options.definitions == 0 then s else
+  { s with kitten := ⟨Kitten.kittenEmbedded s.kittenEmbedding, Kitten.KInv.kittenEmbedded _⟩ }
+
+/-- Port of `reset_map_and_kitten` (eliminate.c): `kitten_release` and `solver->kitten = 0`; here
+  a fresh kitten replaces the kitten. DEVIATION: if kitten ran out of resources (its flag
+  `outOfResources`, see `Kitten.lean`), the solver is out of resources as well, so that the run
+  ends with `unknown`. -/
+def resetMapAndKitten (s : Solver) : Solver :=
+  let s := if s.kitten.1.outOfResources then { s with outOfResources := true } else s
+  { s with kitten := default }
+
 /-- The erased certificates of `kissat_eliminate`: `Pe` at the start gives `Pc` for
   `eliminate`, which gives the certificate of the backtrack, the round invariant `R` in dense mode
   and the certificate of the propagation after resuming the sparse mode. -/
@@ -358,13 +373,12 @@ structure ElimHooks (K : Solver → Nat → Prop) (C : Solver → Ref → Prop) 
   round : RoundHooks K C L A D F W V Lp R
   bpre : ∀ (s : Solver), Pc s → BpftPre s
   core : ∀ (s : Solver) (h : Pc s), ¬ (s.backtrackPropagateAndFlushTrail (bpre s h)).notPorted = true →
-    R { (s.backtrackPropagateAndFlushTrail (bpre s h)).flushLargeWatches with watching := false }
+    R { (s.backtrackPropagateAndFlushTrail (bpre s h)).initMapAndKitten.flushLargeWatches with watching := false }
   resume : ∀ (s : Solver) (h : Pc s) (hn : ¬ (s.backtrackPropagateAndFlushTrail (bpre s h)).notPorted = true),
     ResumeElimPre
-      ({ (s.backtrackPropagateAndFlushTrail (bpre s h)).flushLargeWatches with watching := false }.eliminateVariables
-        round (core s h hn))
-  elim : ∀ (s : Solver), Pe s → ¬ (s.options.extract != 0 && s.options.definitions != 0) = true →
-    Pc (INC! s eliminations)
+      ({ (s.backtrackPropagateAndFlushTrail (bpre s h)).initMapAndKitten.flushLargeWatches with
+        watching := false }.eliminateVariables round (core s h hn))
+  elim : ∀ (s : Solver), Pe s → Pc (INC! s eliminations)
 
 /-- Port of `eliminate` (eliminate.c). -/
 def eliminateCore {K : Solver → Nat → Prop} {C : Solver → Ref → Prop} {L : Array Ref → Nat → Nat → Solver → Prop}
@@ -374,20 +388,20 @@ def eliminateCore {K : Solver → Nat → Prop} {C : Solver → Ref → Prop} {L
   -- C asserts `!solver->inconsistent`: a conflict of this propagation (impossible in C) stops the
   -- port (`notPorted`), as after the same call in `reduce`
   if hn : s.notPorted then s else
+  let s := s.initMapAndKitten
   -- `kissat_enter_dense_mode (solver, 0)`
   let s := s.flushLargeWatches
   let s := { s with watching := false }
   let s := s.eliminateVariables hk.round (hk.core s0 hs hn)
-  s.resumeSparseModeElim (by exact hk.resume s0 hs hn)
+  let s := s.resumeSparseModeElim (by exact hk.resume s0 hs hn)
+  s.resetMapAndKitten
 
 /-- Port of `kissat_eliminate` (eliminate.c). -/
 def eliminate {K : Solver → Nat → Prop} {C : Solver → Ref → Prop} {L : Array Ref → Nat → Nat → Solver → Prop}
     {A D F : Solver → Prop} {W : Solver → Lit → Prop} {V : Solver → UInt32 → Prop} {Lp R Pc Pe : Solver → Prop}
     (hk : ElimHooks K C L A D F W V Lp R Pc Pe) (s : Solver) (hs : Pe s) : UInt32 × Solver :=
-  -- general definitions need `kitten`, which is not ported
-  if hx : s.options.extract != 0 && s.options.definitions != 0 then (0, { s with notPorted := true }) else
   let s' := INC! s eliminations
-  let s' := s'.eliminateCore hk (hk.elim s hs hx)
+  let s' := s'.eliminateCore hk (hk.elim s hs)
   let s' := s'.classify
   let s' := s'.updateEliminateLimit
   let s' := { s' with last := { s'.last with ticksEliminate := s'.stats.search_ticks } }

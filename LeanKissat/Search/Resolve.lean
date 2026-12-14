@@ -1,4 +1,4 @@
-import LeanKissat.Search.Forward
+import LeanKissat.Search.Definition
 
 /-!
 Gate extraction (`gates.c`, `ands.c`, `equivalences.c`, `ifthenelse.c`) and resolution
@@ -8,23 +8,13 @@ The C stacks `solver->gates`, `solver->antecedents` and `solver->resolvents` are
 each use; here they are local values (`Gates`, the antecedent arrays and the resolvent array).
 `solver->gate_eliminated` only feeds statistics and is not kept.
 
-General definitions (`definition.c`) need the `kitten` sub-solver, which is not ported:
-`kissat_eliminate` stops with `notPorted` when they are enabled (see `Eliminate.lean`).
+General definitions (`definition.c`, the last gate kind of `kissat_find_gates`) are in
+`Definition.lean`. The certificates `FGCert` and `GRCert` give the certificate `DefPre` of
+`kissat_find_definition` at its call.
 -/
 
 namespace LeanKissat
 namespace Solver
-
-/-- The gate clauses found by `kissat_find_gates` (`solver->gates[0]`, `solver->gates[1]`, as
-  watches) and `solver->resolve_gate`. -/
-structure Gates where
-  g0 : Array UInt32 := #[]
-  g1 : Array UInt32 := #[]
-  resolveGate : Bool := false
-
-/-- Push a gate watch on `gates[negative]`. -/
-@[inline] def Gates.push (g : Gates) (negative : Bool) (w : UInt32) : Gates :=
-  if negative then { g with g1 := g.g1.push w } else { g with g0 := g.g0.push w }
 
 /-! ### Marking binary clauses (`gates.c`) -/
 
@@ -283,14 +273,11 @@ def findIfThenElseGate (s : Solver) (lit : Lit) (negative : Bool) (g : Gates) : 
 
 /-! ### Gates (`gates.c`) -/
 
-/-- Port of `kissat_find_gates` (gates.c) without general definitions (`definitions = 0`; see
-  `kissat_eliminate`). -/
-def findGates (s : Solver) (lit : Lit) : Bool × Gates × Solver :=
+/-- The gate kinds of `kissat_find_gates` (gates.c) before general definitions: equivalence, AND
+  and if-then-else gates. -/
+def findGatesChain (s : Solver) (lit : Lit) : Bool × Gates × Solver :=
   let g : Gates := {}
-  if s.options.extract == 0 then (false, g, s) else
-  -- INC (gates_checked): STATISTIC
   let notLit := NOT lit
-  if (s.watchesOf notLit).size == 0 then (false, g, s) else
   let (r, g, s) := s.findEquivalenceGate lit g
   if r then (true, g, s) else
   let (r, g, s) := s.findAndGate lit false g
@@ -300,6 +287,23 @@ def findGates (s : Solver) (lit : Lit) : Bool × Gates × Solver :=
   let (r, g, s) := s.findIfThenElseGate lit false g
   if r then (true, g, s) else
   s.findIfThenElseGate notLit true g
+
+/-- The certificate of `kissat_find_gates`: the certificate of `kissat_find_definition` after the
+  other gate kinds failed. -/
+def FGCert (s : Solver) (lit : Lit) : Prop :=
+  ∀ g t, s.findGatesChain lit = (false, g, t) → DefPre t lit
+
+/-- Port of `kissat_find_gates` (gates.c). -/
+def findGates (s : Solver) (lit : Lit) (hc : FGCert s lit) : Bool × Gates × Solver :=
+  let g : Gates := {}
+  if s.options.extract == 0 then (false, g, s) else
+  -- INC (gates_checked): METRIC
+  let notLit := NOT lit
+  if (s.watchesOf notLit).size == 0 then (false, g, s) else
+  match h : s.findGatesChain lit with
+  | (true, g, s) => (true, g, s)
+  | (false, g, s) => s.findDefinition lit g (hc g s h)
+  -- INC (gates_extracted): METRIC
 
 /-- The merge loop of `get_antecedents` (gates.c): the watches of `ws` from position `w` that are
   not the gate watches `gs` from position `j` (the gates are a subsequence of the watches). -/
@@ -477,23 +481,39 @@ def resolveAll (s : Solver) (lit : Lit) (gates : Bool) (g : Gates) (a0 a1 : Arra
     else (false, s, res, resolved)
   else generateResolventsWith s #[] 0 lit a0 a1 limit
 
+/-- The certificate of `kissat_generate_resolvents` for the variable `idx`: after counting the
+  occurrences of both literals and ordering them, if the occurrence limit is not hit, the
+  certificate of `kissat_find_gates`. -/
+def GRCert (s : Solver) (idx : UInt32) : Prop :=
+  ∀ pc u s1, s.occurrencesLiteral (LIT idx) false = (pc, u, s1) →
+  ∀ nc u2 s2, s1.occurrencesLiteral (NOT (LIT idx)) u = (nc, u2, s2) →
+  ∀ L pc' nc', (if pc > nc then (NOT (LIT idx), nc, pc) else (LIT idx, pc, nc)) = (L, pc', nc') → pc' ≠ 0 →
+    ¬ (pc'.toUInt64 + nc'.toUInt64 > UInt64.ofNat s2.options.eliminateocclim) → FGCert s2 L
+
 /-- Port of `kissat_generate_resolvents` (resolve.c): `none` if the variable is not eliminated,
   otherwise the literal to eliminate and the resolvents (separated by `INVALID_LIT`). -/
-def generateResolvents (s : Solver) (idx : UInt32) : Option (Lit × Array Lit) × Solver :=
+def generateResolvents (s : Solver) (idx : UInt32) (hc : GRCert s idx) : Option (Lit × Array Lit) × Solver :=
   let lit := LIT idx
   let notLit := NOT lit
-  let (posCount, update, s) := s.occurrencesLiteral lit false
-  let (negCount, update, s) := s.occurrencesLiteral notLit update
+  let r1 := s.occurrencesLiteral lit false
+  let r2 := r1.2.2.occurrencesLiteral notLit r1.2.1
+  let s := r2.2.2
+  let update := r2.2.1
   -- the swapped `not_lit` is `NOT lit` again (used by `resolveAll`)
-  let (lit, posCount, negCount) :=
-    if posCount > negCount then (notLit, negCount, posCount) else (lit, posCount, negCount)
+  let r3 := if r1.1 > r2.1 then (notLit, r2.1, r1.1) else (lit, r1.1, r2.1)
+  let lit := r3.1
+  let posCount := r3.2.1
+  let negCount := r3.2.2
   let occlim : UInt64 := UInt64.ofNat s.options.eliminateocclim
   let limit : UInt64 := posCount.toUInt64 + negCount.toUInt64
-  if posCount != 0 && limit > occlim then (none, s) else
+  if h4 : posCount != 0 && limit > occlim then (none, s) else
   -- INC (eliminate_attempted): STATISTIC
-  if posCount == 0 then (some (lit, #[]), s) else
+  if h5 : posCount == 0 then (some (lit, #[]), s) else
   let limit := limit + UInt64.ofNat s.bounds.eliminateAdditionalClauses.toNat
-  let (gates, g, s) := s.findGates lit
+  have hne : posCount ≠ 0 := fun e => h5 (beq_iff_eq.mpr e)
+  have hf : FGCert s lit := hc r1.1 r1.2.1 r1.2.2 rfl r2.1 r2.2.1 r2.2.2 rfl r3.1 r3.2.1 r3.2.2 rfl hne
+    (fun hg => h4 (Bool.and_eq_true_iff.mpr ⟨bne_iff_ne.mpr hne, decide_eq_true hg⟩))
+  let (gates, g, s) := s.findGates lit hf
   if s.value lit != 0 then (none, s) else
   let (a0, a1) := s.getAntecedents lit g
   let (failed, s, res, _) := s.resolveAll lit gates g a0 a1 limit

@@ -23,9 +23,7 @@ theorem eliminate_prog (s : Solver) (h : LoopInv s)
     · simp at hr
     rename_i h4
     simpa using h4
-  by_cases hx : (s.options.extract != 0 && s.options.definitions != 0) = true
-  · unfold eliminateG at hf; rw [ite_eq_left hx] at hf; exact absurd (Or.inr (Or.inr rfl)) hf
-  rw [eliminate_eq s hx] at hf hc ⊢
+  rw [eliminate_eq s] at hf hc ⊢
   unfold elimTail at hf hc ⊢
   have h2 : SKey (INC! s eliminations).eliminateCoreG = SKey s := (eliminateCore_sk _).trans rfl
   generalize (INC! s eliminations).eliminateCoreG = s2 at h2 hf hc ⊢

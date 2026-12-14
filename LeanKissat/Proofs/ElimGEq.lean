@@ -103,8 +103,8 @@ theorem eliminateVariable_eqG {K : Solver → Nat → Prop} {W : Solver → Lit 
   unfold eliminateVariable eliminateVariableG
   simp only [weakenClauses_eqG]
   split
-  · rename_i t heq; rw [heq]
-  · rename_i lit res t heq; rw [heq]; rfl
+  · rename_i t heq; rw [generateResolvents_eqG] at heq; rw [heq]
+  · rename_i lit res t heq; rw [generateResolvents_eqG] at heq; rw [heq]; rfl
 
 theorem elimLoop_eqG {K : Solver → Nat → Prop} {W : Solver → Lit → Prop} {V : Solver → UInt32 → Prop}
     {Lp : Solver → Prop} (hk : LoopHooks K W V Lp) (limit : UInt64) (complete : Bool) (eliminated : Nat)
@@ -211,7 +211,7 @@ theorem eliminate_eqG {K : Solver → Nat → Prop} {C : Solver → Ref → Prop
     {V : Solver → UInt32 → Prop} {Lp R Pc Pe : Solver → Prop} (hk : ElimHooks K C L A D F W V Lp R Pc Pe)
     (s : Solver) (hs : Pe s) : s.eliminate hk hs = s.eliminateG := by
   unfold eliminate eliminateG
-  simp only [eliminateCore_eqG, dite_eq_ite]
+  simp only [eliminateCore_eqG]
 
 end Solver
 end LeanKissat

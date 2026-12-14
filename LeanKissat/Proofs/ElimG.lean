@@ -160,10 +160,75 @@ def weakenClausesG (s : Solver) (lit : Lit) : Solver :=
   let s := s.modifyWatches notLit (fun _ => WVec.empty)
   s.flushUnitsWhileConnectedG
 
+instance (elits : Array UInt32) (except : UInt32) : Decidable (ExpOK elits except) := by
+  unfold ExpOK; infer_instance
+
+instance (s : Solver) (lit : Lit) : Decidable (DefPre s lit) := by
+  unfold DefPre; infer_instance
+
+/-- Model of the port of `kissat_find_gates` (gates.c): the model tests the certificate of
+  `kissat_find_definition` (it holds on the states of the proofs). -/
+def findGatesG (s : Solver) (lit : Lit) : Bool × Gates × Solver :=
+  let g : Gates := {}
+  if s.options.extract == 0 then (false, g, s) else
+  let notLit := NOT lit
+  if (s.watchesOf notLit).size == 0 then (false, g, s) else
+  match s.findGatesChain lit with
+  | (true, g, s) => (true, g, s)
+  | (false, g, s) => if h : DefPre s lit then s.findDefinition lit g h else (false, g, s)
+
+theorem findGates_eqG (s : Solver) (lit : Lit) (hc : FGCert s lit) : s.findGates lit hc = s.findGatesG lit := by
+  unfold findGates findGatesG
+  dsimp only
+  split
+  · rfl
+  split
+  · rfl
+  split
+  · rename_i g t heq; rw [heq]
+  · rename_i g t heq; conv => rhs; rw [heq]
+    dsimp only; rw [dite_eq_left (hc g t heq)]
+
+/-- Model of the port of `kissat_generate_resolvents` (resolve.c). -/
+def generateResolventsG (s : Solver) (idx : UInt32) : Option (Lit × Array Lit) × Solver :=
+  let lit := LIT idx
+  let notLit := NOT lit
+  let (posCount, update, s) := s.occurrencesLiteral lit false
+  let (negCount, update, s) := s.occurrencesLiteral notLit update
+  let (lit, posCount, negCount) :=
+    if posCount > negCount then (notLit, negCount, posCount) else (lit, posCount, negCount)
+  let occlim : UInt64 := UInt64.ofNat s.options.eliminateocclim
+  let limit : UInt64 := posCount.toUInt64 + negCount.toUInt64
+  if posCount != 0 && limit > occlim then (none, s) else
+  if posCount == 0 then (some (lit, #[]), s) else
+  let limit := limit + UInt64.ofNat s.bounds.eliminateAdditionalClauses.toNat
+  let (gates, g, s) := s.findGatesG lit
+  if s.value lit != 0 then (none, s) else
+  let (a0, a1) := s.getAntecedents lit g
+  let (failed, s, res, _) := s.resolveAll lit gates g a0 a1 limit
+  if failed then
+    let s := if update then s.updateVariableScore idx else s
+    (none, s)
+  else (some (lit, res), s)
+
+theorem generateResolvents_eqG (s : Solver) (idx : UInt32) (hc : GRCert s idx) :
+    s.generateResolvents idx hc = s.generateResolventsG idx := by
+  unfold generateResolvents generateResolventsG
+  dsimp only
+  obtain ⟨pc, u, s1, e1⟩ : ∃ a b c, s.occurrencesLiteral (LIT idx) false = (a, b, c) := ⟨_, _, _, rfl⟩
+  simp only [e1]
+  obtain ⟨nc, u2, s2, e2⟩ : ∃ a b c, s1.occurrencesLiteral (NOT (LIT idx)) u = (a, b, c) := ⟨_, _, _, rfl⟩
+  simp only [e2, findGates_eqG]
+  by_cases hp : pc > nc
+  · simp only [hp, ↓reduceIte]
+    rfl
+  · simp only [hp, ↓reduceIte]
+    rfl
+
 /-- Model of the port of `eliminate_variable` (eliminate.c). -/
 def eliminateVariableG (s : Solver) (idx : UInt32) : Bool × Solver :=
   let s := s.setVarFlag idx VarFlags.eliminate false
-  match s.generateResolvents idx with
+  match s.generateResolventsG idx with
   | (none, s) => (false, s)
   | (some (lit, res), s) =>
     let s := s.connectResolvents res
@@ -288,16 +353,16 @@ def eliminateCoreG (s : Solver) : Solver :=
   -- C asserts `!solver->inconsistent`: a conflict of this propagation (impossible in C) stops the
   -- port (`notPorted`), as after the same call in `reduce`
   if s.notPorted then s else
+  let s := s.initMapAndKitten
   -- `kissat_enter_dense_mode (solver, 0)`
   let s := s.flushLargeWatches
   let s := { s with watching := false }
   let s := s.eliminateVariablesG
-  s.resumeSparseModeElimG
+  let s := s.resumeSparseModeElimG
+  s.resetMapAndKitten
 
 /-- Model of the port of `kissat_eliminate` (eliminate.c). -/
 def eliminateG (s : Solver) : UInt32 × Solver :=
-  -- general definitions need `kitten`, which is not ported
-  if s.options.extract != 0 && s.options.definitions != 0 then (0, { s with notPorted := true }) else
   let s := INC! s eliminations
   let s := s.eliminateCoreG
   let s := s.classify

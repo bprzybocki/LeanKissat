@@ -345,7 +345,7 @@ theorem ev_mid {Φ : (Nat → Bool) → Prop} {s : Solver} (D : DI Φ (fun _ => 
     (h0 : ∀ j, s.marks.get! j = 0) (hocc : s.options.eliminateocclim < 2 ^ 31)
     {idx : UInt32} (hidx : idx.toNat < s.vars.toNat) (hact : actF s.flags idx.toNat = true)
     {L : Lit} {res : Array Lit} {t : Solver}
-    (hg : (s.setVarFlag idx VarFlags.eliminate false).generateResolvents idx = (some (L, res), t))
+    (hg : (s.setVarFlag idx VarFlags.eliminate false).generateResolventsG idx = (some (L, res), t))
     (hc : (t.connectResolvents res).inconsistent = false) :
     DI Φ (fun _ => True) (t.connectResolvents res).propagate true (t.connectResolvents res) ∧
       (t.connectResolvents res).ValidLit L := by
@@ -356,8 +356,12 @@ theorem ev_mid {Φ : (Nat → Bool) → Prop} {s : Solver} (D : DI Φ (fun _ => 
   have e1 : s1 = { s with flags := s.flags.set! idx.toNat (s.flags.get! idx.toNat &&& ~~~VarFlags.eliminate) } := by
     rw [← hs1]; rfl
   have D1 : DI Φ (fun _ => True) s1.propagate true s1 := by rw [← hs1]; exact D.clearEliminate idx
+  have hact1 : actF s1.flags idx.toNat = true := by
+    rw [e1]
+    show actF (s.flags.set! idx.toNat (s.flags.get! idx.toNat &&& ~~~VarFlags.eliminate)) idx.toNat = true
+    rw [actF_set_and _ _ _ (by decide)]; exact hact
   have GR := generateResolvents_spec D1 (by rw [e1]; exact hidx) (by rw [e1]; exact hun) (by rw [e1]; exact h0)
-    (by rw [e1]; exact hocc)
+    (by rw [e1]; exact hocc) hact1
   rw [hg] at GR
   have hv1 : s1.vars = s.vars := by rw [e1]
   obtain ⟨hc2, hL, -, -, Rs, hRL, hRV, -⟩ := GR.ok L res rfl
@@ -381,9 +385,14 @@ theorem varHooks : VarHooks KD WW VE where
     rw [weakenPre_eq]
     obtain ⟨DW, -⟩ := weakenPF_spec D hv
     exact ⟨Φ, _, P, true, (s.weakenPF lit).extend, DW⟩
-  weak s idx lit res t h hg hc := by
+  gen s idx h := by
+    obtain ⟨Φ, D, h0, hocc, hidx, hact⟩ := h
+    have hun := D.unassigned_of_active hidx hact
+    exact grCert_of (D.clearEliminate idx) hidx hun h0 hocc
+  weak s idx lit res t h hgc hg hc := by
     obtain ⟨Φ, D, h0, hocc, hidx, hact⟩ := h
     have hc' : (t.connectResolvents res).inconsistent = false := by simpa using hc
+    rw [generateResolvents_eqG] at hg
     obtain ⟨D3, hv⟩ := ev_mid D h0 hocc hidx hact hg hc'
     exact ⟨Φ, _, _, D3, hv⟩
 
@@ -583,7 +592,7 @@ theorem elimBpre (s : Solver) (h : PE s) : BpftPre s := by
   exact bpftPre_of hS
 
 theorem elimCore_preG (s : Solver) (h : PE s) (hn : ¬ s.backtrackPropagateAndFlushTrailG.notPorted = true) :
-    RE { s.backtrackPropagateAndFlushTrailG.flushLargeWatches with watching := false } := by
+    RE { s.backtrackPropagateAndFlushTrailG.initMapAndKitten.flushLargeWatches with watching := false } := by
   obtain ⟨Φ, hT1, hc1, hp1, hu1⟩ := h
   obtain ⟨-, b2⟩ := bpft_spec hT1 hp1
   have bu := bpft_unflushed s hu1
@@ -597,7 +606,15 @@ theorem elimCore_preG (s : Solver) (h : PE s) (hn : ¬ s.backtrackPropagateAndFl
     rcases bc with h | h
     · exact absurd h hn
     · exact h
-  exact elimDense_start bS bl bp (bu bl) hbc
+  have hk : ∀ x : Solver, (x = b ∨ ∃ k, x = { b with kitten := k }) → x.level = b.level ∧ x.propagate = b.propagate ∧
+      x.trailL = b.trailL ∧ x.asg = b.asg ∧ x.inconsistent = b.inconsistent := by
+    rintro x (rfl | ⟨k, rfl⟩) <;> exact ⟨rfl, rfl, rfl, rfl, rfl⟩
+  obtain ⟨k1, k2, k3, k4, k5⟩ := hk b.initMapAndKitten (by
+    unfold initMapAndKitten; split
+    · exact Or.inl rfl
+    · exact Or.inr ⟨_, rfl⟩)
+  exact elimDense_start (searchInv_initMapAndKitten bS) (k1.trans bl) (by rw [k2, k3]; exact bp)
+    (by rw [k4]; exact bu bl) (k5.trans hbc)
 
 /-- The certificate of resuming sparse mode after the elimination rounds. -/
 theorem resumeElimPre_of_RE {t : Solver} (hd : RE t) : ResumeElimPre t.eliminateVariablesG := by
@@ -623,7 +640,7 @@ theorem elimHooks : ElimHooks KD CF LC AFw DF AFw WW VE LE RE PE PE where
     rw [eliminateVariables_eqG]
     simp only [backtrackPropagateAndFlushTrail_eqG]
     exact resumeElimPre_of_RE (elimCore_preG s h (by rwa [backtrackPropagateAndFlushTrail_eqG] at hn))
-  elim s h _ := by
+  elim s h := by
     obtain ⟨Φ, hS, hc, hp, hu0⟩ := h
     have hS1 : SFr (INC! s eliminations) s := by sf_rfl
     refine ⟨Φ, hS1.searchInv hS, by rw [Flg.inconsistent hS1.flg]; exact hc, ?_, ?_⟩

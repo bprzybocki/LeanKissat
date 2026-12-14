@@ -1,4 +1,4 @@
-import LeanKissat.Proofs.ElimGates
+import LeanKissat.Proofs.ElimDef
 
 /-!
 # The resolution of `kissat_generate_resolvents` (resolve.c)
@@ -13,11 +13,6 @@ namespace Solver
 
 section Resolve
 variable {Φ : (Nat → Bool) → Prop}
-
-/-- The watches of the watch list of a valid literal stand for clauses of the database. -/
-theorem DI.wof {S : Solver → Prop} {P : Nat} {conn : Bool} {t : Solver} (h : DI Φ S P conn t) {l : Lit} (hl : t.ValidLit l)
-    {w : UInt32} (hw : w ∈ (t.watchesOf l).data.toList) : WOf t l w :=
-  ⟨fun hb => ⟨w, hw, hb, rfl⟩, fun hb => h.occ l (validLit_lt hl) w hw hb⟩
 
 /-- The outcome of the resolution. -/
 structure RAOut' (Φ : (Nat → Bool) → Prop) (S : Solver → Prop) (P : Nat) (conn : Bool) (s : Solver) (lit : Lit)
@@ -337,14 +332,15 @@ def CntOK (t : Solver) (x : Lit) (c : UInt32) : Prop :=
 
 theorem generateResolvents_spec {S : Solver → Prop} {P : Nat} {conn : Bool} {s : Solver} (D : DI Φ S P conn s) {idx : UInt32}
     (hidx : idx.toNat < s.vars.toNat) (hun : ¬ s.IsTrue (LIT idx) ∧ ¬ s.IsFalse (LIT idx))
-    (h0 : ∀ j, s.marks.get! j = 0) (hocc : s.options.eliminateocclim < 2 ^ 31) :
-    GROut Φ S P conn s idx (s.generateResolvents idx) := by
+    (h0 : ∀ j, s.marks.get! j = 0) (hocc : s.options.eliminateocclim < 2 ^ 31)
+    (hact : actF s.flags idx.toNat = true) :
+    GROut Φ S P conn s idx (s.generateResolventsG idx) := by
   have hv30 : s.vars.toNat < 2 ^ 30 := D.shd.inv.ws.varsBound
   have hv : s.ValidLit (LIT idx) := by unfold ValidLit; rw [IDX_LIT_toNat idx (by omega)]; exact hidx
   have hvn : s.ValidLit (NOT (LIT idx)) := by unfold ValidLit at hv ⊢; rw [IDX_NOT]; exact hv
   obtain ⟨D1, O1⟩ := occurrencesLiteral_spec D hv false
   obtain ⟨Q1, Q2⟩ := occurrencesLiteral_facts D hv false
-  unfold generateResolvents
+  unfold generateResolventsG
   dsimp only
   generalize s.occurrencesLiteral (LIT idx) false = r1 at D1 O1 Q1 Q2 ⊢
   obtain ⟨c1, u1, s1⟩ := r1
@@ -429,20 +425,25 @@ theorem generateResolvents_spec {S : Solver → Prop} {P : Nat} {conn : Bool} {s
       ∀ w ∈ (s2.watchesOf l).data.toList, watchIsBinary w = false → s2.LiveRef (watchRef w) :=
     fun l hl hg w hw hb => ⟨(D2.occ l (validLit_lt hl) w hw hb).1, hg w hw hb⟩
   -- the gates
-  have FG := findGates_spec D2 hvL hunL h02
-  generalize s2.findGates L = r at FG ⊢
+  have hIL : IDX L = idx := by
+    rcases hL with rfl | rfl
+    · exact IDX_LIT' idx (by omega)
+    · rw [IDX_NOT]; exact IDX_LIT' idx (by omega)
+  have hnvL : nvF s2.flags s2.asg (IDX L).toNat = false := by
+    rw [F02.nvv, hIL]; unfold nvF; rw [hact]; rfl
+  have FG := findGates_spec D2 hvL hunL h02 hnvL (hliv L hvL gL) (hliv _ hvNL gN)
+  generalize s2.findGatesG L = r at FG ⊢
   obtain ⟨gates, g, s3⟩ := r
-  obtain ⟨G1, G2, G3, G4, G5⟩ := FG
-  dsimp only at G1 G2 G3 G4 G5 ⊢
+  obtain ⟨G1, G2, G4, G5⟩ := FG
+  dsimp only at G1 G2 G4 G5 ⊢
   have h03 : ∀ j, s3.marks.get! j = 0 := fun j => by rw [G2.marks]; exact h02 j
-  have hunL3 : ¬ s3.IsTrue L ∧ ¬ s3.IsFalse L := by
-    refine ⟨fun h => hunL.1 ?_, fun h => hunL.2 ?_⟩
-    · unfold IsTrue at h ⊢; rw [G3] at h; exact h
-    · unfold IsFalse at h ⊢; rw [G3] at h; exact h
   split
   · exact ⟨fun h => by rw [G1.incons] at h; simp at h, fun _ => G1, h03, G2.vars.trans F02.vars,
       fun v hv => (G2.nvv (by rw [F02.vars]; exact hv30) v (by rw [F02.vars]; exact hv)).trans (F02.nvv v),
       G2.oor.trans F02.oor, G2.opts.trans F02.opts, fun _ _ h => absurd h (by simp)⟩
+  rename_i hval
+  have hunL3 : ¬ s3.IsTrue L ∧ ¬ s3.IsFalse L :=
+    (value_zero G1.core L).mp (by simpa using hval)
   have hvL3 : s3.ValidLit L := by unfold ValidLit at hvL ⊢; rw [G2.vars]; exact hvL
   have hw3 : ∀ l, s3.watchesOf l = s2.watchesOf l := fun l => by unfold watchesOf; rw [G2.watches]
   have RA := resolveAll_spec G1 hvL3 hunL3 h03 G2
@@ -476,6 +477,158 @@ theorem generateResolvents_spec {S : Solver → Prop} {P : Nat} {conn : Bool} {s
     rw [hpe]
     exact ⟨R1, fun h => (R2 h).schedule hp, h04, hv4, hnv4, R3.oor.trans (G2.oor.trans F02.oor),
       R3.opts.trans (G2.opts.trans F02.opts), fun _ _ h => absurd h (by simp)⟩
+
+/-! ### The certificate of `kissat_find_definition` -/
+
+theorem udiv2_eq_IDX (a : UInt32) : a / 2 = IDX a := by
+  apply UInt32.toNat_inj.mp; rw [UInt32.toNat_div, IDX_toNat]; rfl
+
+/-- The clauses exported for the watches of `l` meet kitten's preconditions (Kissat's literals are
+  below `2^31`, and the clauses have no duplicated variable). -/
+theorem DI.expOK {S : Solver → Prop} {P : Nat} {conn : Bool} {t : Solver} (D : DI Φ S P conn t) {l : Lit}
+    (hlv : ∀ w ∈ (t.watchesOf l).data.toList, watchIsBinary w = false → t.LiveRef (watchRef w)) :
+    ∀ w ∈ (t.watchesOf l).data.toList, ExpOK (t.defLits w) (defExcept l w) := by
+  intro w hw
+  have hv30 : t.vars.toNat < 2 ^ 30 := D.shd.inv.ws.varsBound
+  unfold ExpOK defLits defExcept
+  by_cases hb : watchIsBinary w = true
+  · rw [ite_eq_left hb, ite_eq_left hb]
+    obtain ⟨-, -, hv, -⟩ := D.dbin ⟨w, hw, hb, rfl⟩
+    have h1 := validLit_lt hv
+    refine ⟨fun i hi j hj hij _ _ => absurd (show i = j by simp at hi hj; omega) hij, fun i hi _ => ?_, ⟨0, by simp, ?_⟩⟩
+    · simp only [List.size_toArray, List.length_cons, List.length_nil, Nat.zero_add, Nat.lt_one_iff] at hi
+      subst hi
+      unfold Kitten.ExtLitOK
+      simp only [List.getElem!_toArray, List.getElem!_cons_zero]
+      omega
+    · simp only [List.getElem!_toArray, List.getElem!_cons_zero, ne_eq]
+      intro e; rw [e] at h1; simp [INVALID_LIT] at h1; omega
+  · rw [ite_eq_right hb, ite_eq_right hb]
+    have hL := hlv w hw (by simpa using hb)
+    obtain ⟨h3, hnd, hval⟩ := D.live _ hL
+    have hnt := D.taut _ hL
+    have e : (t.arena.lits (watchRef w)).toList = t.clauseL (watchRef w) := by
+      rw [lits_toList, clauseL_eq_litsL]
+    have hsz : (t.arena.lits (watchRef w)).size = (t.arena.size (watchRef w)).toNat := by
+      rw [← Array.length_toList, e]; unfold clauseL; simp
+    have gi : ∀ i (hi : i < (t.arena.lits (watchRef w)).size),
+        (t.arena.lits (watchRef w))[i]! = (t.arena.lits (watchRef w)).toList[i]'(by simpa using hi) := by
+      intro i hi; rw [getElem!_pos _ i hi]; simp
+    have gm : ∀ i (hi : i < (t.arena.lits (watchRef w)).size),
+        (t.arena.lits (watchRef w))[i]! ∈ t.clauseL (watchRef w) := by
+      intro i hi; rw [gi i hi, ← e]; exact List.getElem_mem _
+    have hnd' : (t.arena.lits (watchRef w)).toList.Nodup := by rw [e]; exact hnd
+    have gne : ∀ i j (hi : i < (t.arena.lits (watchRef w)).size) (hj : j < (t.arena.lits (watchRef w)).size), i ≠ j →
+        (t.arena.lits (watchRef w))[i]! ≠ (t.arena.lits (watchRef w))[j]! := by
+      intro i j hi hj hij heq
+      rw [gi i hi, gi j hj] at heq
+      exact hij (hnd'.eq_of_getElem_eq _ _ heq)
+    refine ⟨fun i hi j hj hij _ _ => ?_, fun i hi _ => ?_, ?_⟩
+    · rw [udiv2_eq_IDX, udiv2_eq_IDX]
+      intro hI
+      rcases (IDX_eq_iff _ _).mp hI with h | h
+      · exact gne i j hi hj hij h
+      · have := hnt _ (gm j hj)
+        apply this; rw [← h]; exact gm i hi
+    · have := validLit_lt (hval _ (gm i hi))
+      unfold Kitten.ExtLitOK; omega
+    · have h0 : 0 < (t.arena.lits (watchRef w)).size := by omega
+      have h1 : 1 < (t.arena.lits (watchRef w)).size := by omega
+      by_cases e0 : (t.arena.lits (watchRef w))[0]! = l
+      · exact ⟨1, h1, fun e1 => gne 0 1 h0 h1 (by omega) (e0.trans e1.symm)⟩
+      · exact ⟨0, h0, e0⟩
+
+theorem defLits_eq {s t : Solver} (F : GFr s t) {w : UInt32}
+    (hr : watchIsBinary w = false → watchRef w ∈ s.refsL) : t.defLits w = s.defLits w := by
+  unfold defLits
+  by_cases hb : watchIsBinary w = true
+  · rw [ite_eq_left hb, ite_eq_left hb]
+  · rw [ite_eq_right hb, ite_eq_right hb]
+    apply Array.toList_inj.mp
+    rw [lits_toList, lits_toList, ← clauseL_eq_litsL, ← clauseL_eq_litsL]
+    exact F.cls _ (hr (by simpa using hb))
+
+/-- The certificate of `kissat_find_definition` carries over the other gate kinds. -/
+theorem defPre_gfr {s t : Solver} (F : GFr s t) {lit : Lit}
+    (hr0 : ∀ w ∈ (s.watchesOf lit).data.toList, watchIsBinary w = false → watchRef w ∈ s.refsL)
+    (hr1 : ∀ w ∈ (s.watchesOf (NOT lit)).data.toList, watchIsBinary w = false → watchRef w ∈ s.refsL)
+    (h : DefPre s lit) : DefPre t lit := by
+  have hwo : ∀ l, t.watchesOf l = s.watchesOf l := fun l => by unfold watchesOf; rw [F.watches]
+  refine ⟨fun w hw => ?_, fun w hw => ?_, by rw [hwo, hwo]; exact h.2.2⟩
+  · rw [hwo] at hw; rw [defLits_eq F (hr0 w hw)]; exact h.1 w hw
+  · rw [hwo] at hw; rw [defLits_eq F (hr1 w hw)]; exact h.2.1 w hw
+
+/-- The certificate of `kissat_generate_resolvents`. -/
+theorem grCert_of {S : Solver → Prop} {P : Nat} {conn : Bool} {s : Solver} (D : DI Φ S P conn s) {idx : UInt32}
+    (hidx : idx.toNat < s.vars.toNat) (hun : ¬ s.IsTrue (LIT idx) ∧ ¬ s.IsFalse (LIT idx))
+    (h0 : ∀ j, s.marks.get! j = 0) (hocc : s.options.eliminateocclim < 2 ^ 31) : GRCert s idx := by
+  intro c1 u1 s1 e1 c2 u2 s2 e2 L pc nc hsw hp hlim
+  have hv30 : s.vars.toNat < 2 ^ 30 := D.shd.inv.ws.varsBound
+  have hv : s.ValidLit (LIT idx) := by unfold ValidLit; rw [IDX_LIT_toNat idx (by omega)]; exact hidx
+  have hvn : s.ValidLit (NOT (LIT idx)) := by unfold ValidLit at hv ⊢; rw [IDX_NOT]; exact hv
+  obtain ⟨D1, O1⟩ := occurrencesLiteral_spec D hv false
+  obtain ⟨Q1, Q2⟩ := occurrencesLiteral_facts D hv false
+  rw [e1] at D1 O1 Q1 Q2
+  dsimp only at D1 O1 Q1 Q2
+  have hvn1 : s1.ValidLit (NOT (LIT idx)) := by unfold ValidLit at hvn ⊢; rw [O1.vars]; exact hvn
+  obtain ⟨D2, O2⟩ := occurrencesLiteral_spec D1 hvn1 u1
+  obtain ⟨Q3, Q4⟩ := occurrencesLiteral_facts D1 hvn1 u1
+  rw [e2] at D2 O2 Q3 Q4
+  dsimp only at D2 O2 Q3 Q4
+  have F02 : OF s s2 := O1.trans O2
+  have hl2 : s2.watchesOf (LIT idx) = s1.watchesOf (LIT idx) := by
+    apply Q4 (LIT idx) (fun e => NOT_ne' _ e.symm)
+    rintro ⟨w, hw, hb, he⟩
+    exact D1.btaut _ _ ⟨w, hw, hb, he⟩ (by rw [NOT_NOT])
+  have C1 : CntOK s2 (LIT idx) c1 := fun h => by
+    obtain ⟨a, b⟩ := Q1 h
+    rw [hl2, O2.arena]; exact ⟨a, b⟩
+  have C2 : CntOK s2 (NOT (LIT idx)) c2 := Q3
+  have hT : ∀ x, s2.IsTrue x ↔ s.IsTrue x := fun x => by unfold IsTrue; rw [F02.asg]
+  have hF : ∀ x, s2.IsFalse x ↔ s.IsFalse x := fun x => by unfold IsFalse; rw [F02.asg]
+  have hun2 : ¬ s2.IsTrue (LIT idx) ∧ ¬ s2.IsFalse (LIT idx) :=
+    ⟨fun h => hun.1 ((hT _).mp h), fun h => hun.2 ((hF _).mp h)⟩
+  have hunn2 : ¬ s2.IsTrue (NOT (LIT idx)) ∧ ¬ s2.IsFalse (NOT (LIT idx)) := by
+    have hc := D2.core
+    refine ⟨fun h => hun2.2 ?_, fun h => hun2.1 ?_⟩
+    · have := (hc.valCons (NOT (LIT idx))).1.mp h; rwa [NOT_NOT] at this
+    · exact (hc.valCons (LIT idx)).1.mpr h
+  have h02 : ∀ j, s2.marks.get! j = 0 := fun j => by rw [F02.marks]; exact h0 j
+  obtain ⟨hL, CL, CN, hunL⟩ : (L = LIT idx ∨ L = NOT (LIT idx)) ∧ CntOK s2 L pc ∧ CntOK s2 (NOT L) nc ∧
+      (¬ s2.IsTrue L ∧ ¬ s2.IsFalse L) := by
+    split at hsw
+    · simp only [Prod.mk.injEq] at hsw
+      obtain ⟨rfl, rfl, rfl⟩ := hsw
+      exact ⟨Or.inr rfl, C2, by rw [NOT_NOT]; exact C1, hunn2⟩
+    · simp only [Prod.mk.injEq] at hsw
+      obtain ⟨rfl, rfl, rfl⟩ := hsw
+      exact ⟨Or.inl rfl, C1, C2, hun2⟩
+  have hvL : s2.ValidLit L := by
+    rcases hL with rfl | rfl
+    · unfold ValidLit at hv ⊢; rw [F02.vars]; exact hv
+    · unfold ValidLit at hvn ⊢; rw [F02.vars]; exact hvn
+  have hvNL : s2.ValidLit (NOT L) := by unfold ValidLit at hvL ⊢; rw [IDX_NOT]; exact hvL
+  have hocc2 : s2.options.eliminateocclim < 2 ^ 31 := by rw [F02.opts]; exact hocc
+  have hle : pc.toNat + nc.toNat ≤ s2.options.eliminateocclim := by
+    have h1 := pc.toNat_lt; have h2 := nc.toNat_lt
+    have hlim' : ¬ (UInt64.ofNat s2.options.eliminateocclim < pc.toUInt64 + nc.toUInt64) := hlim
+    rw [UInt64.lt_iff_toNat_lt, UInt64.toNat_add, UInt32.toNat_toUInt64, UInt32.toNat_toUInt64,
+      UInt64.toNat_ofNat_of_lt' (by unfold UInt64.size; omega), Nat.mod_eq_of_lt (by omega)] at hlim'
+    omega
+  have hum : ∀ c : UInt32, c.toNat < 2 ^ 31 → c ≠ UINT_MAX := fun c hc e => by
+    rw [e] at hc; exact absurd hc (by decide)
+  obtain ⟨gL, sL⟩ := CL (hum pc (by omega))
+  obtain ⟨gN, sN⟩ := CN (hum nc (by omega))
+  have hliv : ∀ l, s2.ValidLit l → (∀ w ∈ (s2.watchesOf l).data.toList, watchIsBinary w = false →
+      s2.arena.garbage (watchRef w) = false) →
+      ∀ w ∈ (s2.watchesOf l).data.toList, watchIsBinary w = false → s2.LiveRef (watchRef w) :=
+    fun l hl hg w hw hb => ⟨(D2.occ l (validLit_lt hl) w hw hb).1, hg w hw hb⟩
+  have hpre : DefPre s2 L := ⟨D2.expOK (hliv L hvL gL), D2.expOK (hliv _ hvNL gN), by omega⟩
+  intro g t heq
+  have C := (findGatesChain_spec D2 hvL hunL h02).1
+  rw [heq] at C
+  exact defPre_gfr C.fr (fun w hw hb => (hliv L hvL gL w hw hb).1) (fun w hw hb => (hliv _ hvNL gN w hw hb).1) hpre
+
 
 end Resolve
 

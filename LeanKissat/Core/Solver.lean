@@ -9,6 +9,7 @@ import LeanKissat.Core.Smooth
 import LeanKissat.Core.Reluctant
 import LeanKissat.Core.Random
 import LeanKissat.Util.WVec
+import LeanKissat.Proofs.KittenMisc
 
 /-
 The solver state (`struct kissat` in `internal.h`), restricted to the default
@@ -149,6 +150,10 @@ structure Asg where
   unflushed : UInt32 := 0
   deriving Inhabited
 
+/-- A kitten with its invariant between API calls (`kitten_embedded` gives one). -/
+instance : Inhabited {k : Kitten // Kitten.KInv k} :=
+  ⟨⟨Kitten.kittenEmbedded {}, Kitten.KInv.kittenEmbedded {}⟩⟩
+
 /-- `struct kissat`. -/
 structure Solver where
   asg : Asg := {}
@@ -270,6 +275,11 @@ structure Solver where
 
   mode : Mode := {}
   ticks : UInt64 := 0
+
+  /-- `solver->kitten` (kitten.c, embedded mode) with its invariant between API calls. C
+    allocates it in `init_map_and_kitten` (eliminate.c) and frees it in `reset_map_and_kitten`;
+    here a fresh kitten replaces it (`kitten_embedded`). -/
+  kitten : {k : Kitten // Kitten.KInv k} := ⟨Kitten.kittenEmbedded {}, Kitten.KInv.kittenEmbedded {}⟩
 
   options : Options := {}
   stats : Counters := Counters.empty

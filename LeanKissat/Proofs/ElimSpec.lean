@@ -172,9 +172,33 @@ def elimTail (s2 : Solver) : UInt32 × Solver :=
   let s := { s with last := { s.last with ticksEliminate := s.stats.search_ticks } }
   (if s.inconsistent && !s.notPorted then 20 else 0, s)
 
-theorem eliminate_eq (s : Solver) (h : ¬ (s.options.extract != 0 && s.options.definitions != 0) = true) :
-    Solver.eliminateG s = elimTail (INC! s eliminations).eliminateCoreG := by
-  unfold eliminateG; rw [ite_eq_right h]; rfl
+theorem eliminate_eq (s : Solver) : Solver.eliminateG s = elimTail (INC! s eliminations).eliminateCoreG := by
+  unfold eliminateG; rfl
+
+/-- The kitten is not part of the search invariant. -/
+theorem searchInv_initMapAndKitten {Φ : (Nat → Bool) → Prop} {s : Solver} (h : SearchInv Φ s) :
+    SearchInv Φ s.initMapAndKitten := by
+  unfold initMapAndKitten
+  split
+  · exact h
+  · have hf : SFr { s with kitten := ⟨Kitten.kittenEmbedded s.kittenEmbedding, Kitten.KInv.kittenEmbedded _⟩ } s := by
+      sf_rfl
+    exact hf.searchInv h
+
+theorem covRel_initMapAndKitten (b : Solver) : CovRel b b.initMapAndKitten := by
+  unfold initMapAndKitten
+  split
+  · exact CovRel.refl b
+  · exact CovRel.of_tau (s := b) (fun _ hτ => ⟨hτ.neg, fun d hd => hτ.irr d hd, fun y hy => hτ.roots y hy⟩) rfl rfl rfl
+
+/-- `reset_map_and_kitten`: the kitten is not part of the invariant, and running out of resources
+  in kitten flags the state. -/
+theorem EEnd.reset {Φ : (Nat → Bool) → Prop} {s0 X : Solver} (h : EEnd Φ s0 X) : EEnd Φ s0 X.resetMapAndKitten := by
+  unfold resetMapAndKitten
+  dsimp only
+  split
+  · exact ⟨fun e => h.1 e, fun _ => Or.inl (Or.inr (Or.inl rfl))⟩
+  · exact h.of_sfr (by sf_rfl) (by fm_rfl)
 
 /-- The state after `eliminateCoreG`. -/
 theorem elimCore_end {Φ : (Nat → Bool) → Prop} {s : Solver} (hS : SearchInv Φ s) (hc : s.inconsistent = false)
@@ -206,11 +230,19 @@ theorem elimCore_end {Φ : (Nat → Bool) → Prop} {s : Solver} (hS : SearchInv
     rcases bc with h | h
     · exact absurd h hn
     · exact h
-  obtain ⟨d1, d2⟩ := elimDense_spec bS bl bp (bu bl) hbc
-  refine ⟨d1, fun e => ?_⟩
+  have hk : ∀ x : Solver, (x = b ∨ ∃ k, x = { b with kitten := k }) → x.level = b.level ∧ x.propagate = b.propagate ∧
+      x.trailL = b.trailL ∧ x.asg = b.asg ∧ x.inconsistent = b.inconsistent := by
+    rintro x (rfl | ⟨k, rfl⟩) <;> exact ⟨rfl, rfl, rfl, rfl, rfl⟩
+  obtain ⟨k1, k2, k3, k4, k5⟩ := hk b.initMapAndKitten (by
+    unfold initMapAndKitten; split
+    · exact Or.inl rfl
+    · exact Or.inr ⟨_, rfl⟩)
+  obtain ⟨d1, d2⟩ := elimDense_spec (searchInv_initMapAndKitten bS) (k1.trans bl) (by rw [k2, k3]; exact bp)
+    (by rw [k4]; exact bu bl) (k5.trans hbc)
+  refine EEnd.reset ⟨d1, fun e => ?_⟩
   rcases d2 e with g | ⟨g1, g2⟩
   · exact Or.inl g
-  · exact Or.inr ⟨g1, hC1.trans ⟨id, (bM.cov bS.inv.core).trans g2⟩⟩
+  · exact Or.inr ⟨g1, hC1.trans ⟨id, (bM.cov bS.inv.core).trans ((covRel_initMapAndKitten b).trans g2)⟩⟩
 
 theorem elimTail_spec {Φ : (Nat → Bool) → Prop} {s s2 : Solver} (hE : EEnd Φ s s2) :
     ((elimTail s2).1 = 20 → ¬ ∃ β, Φ β) ∧ ((elimTail s2).1 = 0 ∨ (elimTail s2).1 = 20) ∧
@@ -229,11 +261,7 @@ theorem elimTail_spec {Φ : (Nat → Bool) → Prop} {s s2 : Solver} (hE : EEnd 
 /-- Elimination keeps the search invariants. -/
 theorem eliminate_ok (Φ : (Nat → Bool) → Prop) : ProbeOK Φ Solver.eliminateG := by
   intro s hS hc hp hu0
-  by_cases hx : (s.options.extract != 0 && s.options.definitions != 0) = true
-  · unfold eliminateG
-    rw [ite_eq_left hx]
-    exact ⟨fun e => by simp at e, Or.inl rfl, fun _ => Or.inl (Or.inr (Or.inr rfl))⟩
-  rw [eliminate_eq s hx]
+  rw [eliminate_eq s]
   exact elimTail_spec (elimCore_end hS hc hp hu0)
 
 end Solver

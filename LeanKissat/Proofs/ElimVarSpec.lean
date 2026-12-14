@@ -791,12 +791,16 @@ theorem eliminateVariable_spec {S0 : Solver} {s : Solver}
   have hnv1 : ∀ v, nvF s1.flags s1.asg v = nvF s.flags s.asg v := fun v => by
     rw [e1]; unfold nvF; rw [show actF (s.flags.set! idx.toNat (s.flags.get! idx.toNat &&& ~~~VarFlags.eliminate)) =
       actF s.flags from actF_set_and _ _ _ (by decide)]
+  have hact1 : actF s1.flags idx.toNat = true := by
+    rw [e1]
+    show actF (s.flags.set! idx.toNat (s.flags.get! idx.toNat &&& ~~~VarFlags.eliminate)) idx.toNat = true
+    rw [actF_set_and _ _ _ (by decide)]; exact hact
   have GR := generateResolvents_spec D1 (by rw [e1]; exact hidx) (by rw [e1]; exact hun) (by rw [e1]; exact h0)
-    (by rw [e1]; exact hocc)
-  have GRc : s.outOfResources = false → GROut Φ (CovRel S0) s1.propagate true s1 idx (s1.generateResolvents idx) :=
+    (by rw [e1]; exact hocc) hact1
+  have GRc : s.outOfResources = false → GROut Φ (CovRel S0) s1.propagate true s1 idx (s1.generateResolventsG idx) :=
     fun h => generateResolvents_spec (D1c h) (by rw [e1]; exact hidx) (by rw [e1]; exact hun) (by rw [e1]; exact h0)
-      (by rw [e1]; exact hocc)
-  generalize s1.generateResolvents idx = r at GR GRc ⊢
+      (by rw [e1]; exact hocc) hact1
+  generalize s1.generateResolventsG idx = r at GR GRc ⊢
   obtain ⟨o, s2⟩ := r
   have hv1 : s1.vars = s.vars := by rw [e1]
   have ho1 : s1.options = s.options := by rw [e1]

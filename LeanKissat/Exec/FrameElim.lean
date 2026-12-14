@@ -680,13 +680,9 @@ theorem findIfThenElseGate_sk (s : Solver) (l : Lit) (neg : Bool) (g : Gates) :
   · rfl
   · exact iteOuter_sk _ _ _ _ _ _ _ _
 
-theorem findGates_sk (s : Solver) (l : Lit) : SKey (s.findGates l).2.2 = SKey s := by
-  unfold findGates
+theorem findGatesChain_sk (s : Solver) (l : Lit) : SKey (s.findGatesChain l).2.2 = SKey s := by
+  unfold findGatesChain
   dsimp only
-  split
-  · rfl
-  split
-  · rfl
   have h1 := findEquivalenceGate_sk s l {}
   generalize s.findEquivalenceGate l {} = R1 at h1 ⊢
   obtain ⟨r1, g1, t1⟩ := R1
@@ -712,6 +708,32 @@ theorem findGates_sk (s : Solver) (l : Lit) : SKey (s.findGates l).2.2 = SKey s 
   split
   · exact h4.trans (h3.trans (h2.trans h1))
   · exact (findIfThenElseGate_sk _ _ _ _).trans (h4.trans (h3.trans (h2.trans h1)))
+
+theorem findDefinition_sk (t : Solver) (lit : Lit) (g : Gates) (hc : DefPre t lit) :
+    SKey (t.findDefinition lit g hc).2.2 = SKey t := by
+  rcases findDefinition_shape t lit g hc with e | ⟨b, u, k, e⟩
+  · rw [e]
+  · rw [e]
+    show SKey (if b then t.learnedUnit u else t) = SKey t
+    split
+    · exact learnedUnit_skx _ _
+    · rfl
+
+theorem findGates_sk (s : Solver) (l : Lit) : SKey (s.findGatesG l).2.2 = SKey s := by
+  unfold findGatesG
+  dsimp only
+  split
+  · rfl
+  split
+  · rfl
+  have h := findGatesChain_sk s l
+  split
+  · rename_i g t heq; rw [heq] at h; exact h
+  · rename_i g t heq
+    rw [heq] at h
+    split
+    · rename_i hd; exact (findDefinition_sk t l g hd).trans h
+    · exact h
 
 theorem occLoop_sk (lit : Lit) (clslim : Nat) (ws : WVec) : ∀ (p : Nat) (out : Array UInt32) (res : UInt32)
     (s : Solver), SKey (occLoop lit clslim ws p out res s).2.2.2 = SKey s := by
@@ -817,8 +839,8 @@ theorem resolveAll_sk (s : Solver) (lit : Lit) (gates : Bool) (g : Gates) (a0 a1
     · exact h2.trans h1
   · exact generateResolventsWith_sk _ _ _ _ _ _ _
 
-theorem generateResolvents_sk (s : Solver) (idx : UInt32) : SKey (s.generateResolvents idx).2 = SKey s := by
-  unfold generateResolvents
+theorem generateResolvents_sk (s : Solver) (idx : UInt32) : SKey (s.generateResolventsG idx).2 = SKey s := by
+  unfold generateResolventsG
   dsimp only
   have h1 := occurrencesLiteral_sk s (LIT idx) false
   generalize s.occurrencesLiteral (LIT idx) false = R1 at h1 ⊢
@@ -837,7 +859,7 @@ theorem generateResolvents_sk (s : Solver) (idx : UInt32) : SKey (s.generateReso
   split
   · exact h12
   have h3 := findGates_sk t2 lit
-  generalize t2.findGates lit = R3 at h3 ⊢
+  generalize t2.findGatesG lit = R3 at h3 ⊢
   obtain ⟨gates, g, t3⟩ := R3
   dsimp only at h3 ⊢
   split
@@ -1042,6 +1064,12 @@ theorem eliminateVariables_sk (s : Solver) : SKey s.eliminateVariablesG = SKey s
   · rw [sk_foldl_list (fun s i => s.setVarFlag (UInt32.ofNat i) VarFlags.eliminate false) (fun _ _ => rfl),
       setNextEliminationBound_sk, sk_schedule]; exact h1
 
+theorem initMapAndKitten_sk (s : Solver) : SKey s.initMapAndKitten = SKey s := by
+  unfold initMapAndKitten; split <;> rfl
+
+theorem resetMapAndKitten_sk (s : Solver) : SKey s.resetMapAndKitten = SKey s := by
+  unfold resetMapAndKitten; dsimp only; split <;> rfl
+
 theorem eliminateCore_sk (s : Solver) : SKey s.eliminateCoreG = SKey s := by
   unfold eliminateCoreG
   have h1 := bpft_sk s
@@ -1049,7 +1077,8 @@ theorem eliminateCore_sk (s : Solver) : SKey s.eliminateCoreG = SKey s := by
   dsimp only
   split
   · exact h1
-  · rw [resumeSparseModeElim_sk, eliminateVariables_sk, sk_watching, flushLargeWatches_sk]; exact h1
+  · rw [resetMapAndKitten_sk, resumeSparseModeElim_sk, eliminateVariables_sk, sk_watching, flushLargeWatches_sk,
+      initMapAndKitten_sk]; exact h1
 
 end Solver
 end LeanKissat

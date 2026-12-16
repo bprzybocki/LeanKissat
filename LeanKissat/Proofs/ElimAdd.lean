@@ -362,11 +362,12 @@ theorem watchBinary_lists {t : Solver} {a b : Lit} (ha : a.toNat < t.watches.siz
     · simp [e1, e2]
 
 /-- Watching a new binary clause `(a ∨ b)` of unassigned literals keeps the invariant of dense mode. -/
-theorem DI.watchBin {S : Solver → Prop} {P : Nat} {conn : Bool} {t : Solver} (h : DI Φ S P conn t) {a b : Lit}
+theorem DI.watchBin {S : Solver → Prop} {P : Nat} {conn : Bool} {t : Solver} {sb : Bool} (h : DI Φ S P conn t sb)
+    {a b : Lit}
     (hva : t.ValidLit a) (hvb : t.ValidLit b) (hab : a ≠ b) (hnt : b ≠ NOT a) (himp : Implied Φ [a, b])
     (hfa : ¬ t.IsFalse a) (hfb : ¬ t.IsFalse b)
     (hna : nvF t.flags t.asg (IDX a).toNat = false) (hnb : nvF t.flags t.asg (IDX b).toNat = false) :
-    DI Φ S P conn (t.watchBinary a b) ∧ (t.watchBinary a b) = { t with watches := (t.watchBinary a b).watches } ∧
+    DI Φ S P conn (t.watchBinary a b) sb ∧ (t.watchBinary a b) = { t with watches := (t.watchBinary a b).watches } ∧
     (∀ x y, DBin (t.watchBinary a b) x y ↔ DBin t x y ∨ (x = a ∧ y = b) ∨ (x = b ∧ y = a)) ∧
     (∀ l, l ≠ a → l ≠ b → (t.watchBinary a b).watchesOf l = t.watchesOf l) := by
   have hWs := h.watchesSize
@@ -529,11 +530,12 @@ theorem DI.watchBin {S : Solver → Prop} {P : Nat} {conn : Bool} {t : Solver} (
 
 /-- A new binary clause `(a ∨ b)` of unassigned literals (`new_binary_clause`) keeps the invariant of
   dense mode. -/
-theorem DI.addBin {S : Solver → Prop} {P : Nat} {conn : Bool} {t : Solver} (h : DI Φ S P conn t) {a b : Lit}
+theorem DI.addBin {S : Solver → Prop} {P : Nat} {conn : Bool} {t : Solver} {sb : Bool} (h : DI Φ S P conn t sb)
+    {a b : Lit}
     (hva : t.ValidLit a) (hvb : t.ValidLit b) (hab : a ≠ b) (hnt : b ≠ NOT a) (himp : Implied Φ [a, b])
     (hfa : ¬ t.IsFalse a) (hfb : ¬ t.IsFalse b)
     (hna : nvF t.flags t.asg (IDX a).toNat = false) (hnb : nvF t.flags t.asg (IDX b).toNat = false) :
-    DI Φ S P conn (t.newBinaryClauseAux false true a b) ∧
+    DI Φ S P conn (t.newBinaryClauseAux false true a b) sb ∧
     (∃ W F St, t.newBinaryClauseAux false true a b = { t with watches := W, flags := F, stats := St }) ∧
     (∀ x y, DBin (t.newBinaryClauseAux false true a b) x y ↔ DBin t x y ∨ (x = a ∧ y = b) ∨ (x = b ∧ y = a)) ∧
     (∀ l, l ≠ a → l ≠ b → (t.newBinaryClauseAux false true a b).watchesOf l = t.watchesOf l) := by

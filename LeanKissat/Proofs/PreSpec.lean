@@ -129,22 +129,23 @@ theorem congruenceEntry_lcwOK (t : Solver) (h : LcwOK t) : LcwOK t.congruenceEnt
   repeat' split
   all_goals exact h
 
-theorem sweepEntry_lcwOK (t : Solver) (h : LcwOK t) : LcwOK t.sweepEntry.2 := by
-  unfold sweepEntry
-  dsimp only
-  repeat' split
-  all_goals exact h
-
 theorem PQ.congIf {s0 t : Solver} (h : PQ Φ s0 t) : PQ Φ s0 (congIf t).2 := by
   unfold Solver.congIf
   split
   · rw [unlessNPB_snd]; exact h.unlessNP congruenceEntry_cases congruenceEntry_lcwOK
   · exact h
 
-theorem PQ.sweepIf {s0 t : Solver} (h : PQ Φ s0 t) : PQ Φ s0 (sweepIf t).2 := by
+theorem PQ.sweepIf {s0 t : Solver} (h : PQ Φ s0 t) (hc : t.notPorted = false → SweepPre t) :
+    PQ Φ s0 (sweepIf t hc).2 := by
   unfold Solver.sweepIf
   split
-  · rw [unlessNPB_snd]; exact h.unlessNP sweepEntry_cases sweepEntry_lcwOK
+  · split
+    · exact h
+    · rename_i hn
+      have hn' : t.notPorted = false := by simpa using hn
+      rcases h.1 with q | q
+      · rw [hn'] at q; exact absurd q (by decide)
+      · exact ⟨sweep_res q hn' _, fun hn2 hi => sweep_lcw q hn' _ (h.2 hn') hn2 hi⟩
   · exact h
 
 theorem PQ.facStep {s0 t : Solver} (h : PQ Φ s0 t) (hc : t.notPorted = false → FactorPre t) :
@@ -297,12 +298,12 @@ variable {J0 J : Solver → Prop} {Kb : Solver → Array Lit → Nat → Array L
 theorem probeInitially_inv (H : PreHooks J0 J Kb Ks Kr Ke) (P : Solver → Prop)
     (h1 : ∀ t, P t → P t.probeStart) (h2 : ∀ t, P t → P (congIf t).2)
     (h3 : ∀ b c t ht, P t → P (substIf H b c t ht)) (h4 : ∀ t ht, P t → P (bbIf H t ht))
-    (h5 : ∀ t, P t → P (sweepIf t).2) (h6 : ∀ t hc, P t → P (factorIf t hc))
+    (h5 : ∀ t hc, P t → P (sweepIf t hc).2) (h6 : ∀ t hc, P t → P (factorIf t hc))
     (h7 : ∀ t, P t → P t.probeInitiallyFinish) (t : Solver) (ht : J t) (h : P t) :
     P (probeInitially H t ht) := by
   unfold probeInitially
   dsimp only
-  exact h7 _ (h6 _ _ (h3 _ _ _ _ (h3 _ _ _ _ (h5 _ (h4 _ _ (h3 _ _ _ _ (h2 _ (h1 _ h))))))))
+  exact h7 _ (h6 _ _ (h3 _ _ _ _ (h3 _ _ _ _ (h5 _ _ (h4 _ _ (h3 _ _ _ _ (h2 _ (h1 _ h))))))))
 
 /-- A property kept by every step of a preprocessing round. -/
 theorem preprocessRound_inv (H : PreHooks J0 J Kb Ks Kr Ke) (P : Solver → Prop)
@@ -354,7 +355,7 @@ theorem PQX.preprocessRounds (H : PreHooks J0 J KbI Ks Kr Ke) {s0 : Solver} (t :
       (probeInitially_inv H (PQX Φ s0) (fun _ q => q.lift fun _ _ q => q.probeStart)
         (fun _ q => q.lift fun _ _ q => q.congIf)
         (fun b c _ ht q => q.lift fun _ _ q => q.substIf H b c ht) (fun _ ht q => q.lift fun _ _ q => q.bbIf H ht)
-        (fun _ q => q.lift fun _ _ q => q.sweepIf)
+        (fun _ hc q => q.lift fun _ _ q => q.sweepIf hc)
         (fun _ hc q => q.bind fun _ _ q => q.factorIf hc) (fun _ q => q.lift fun _ _ q => q.finish))
       (fun _ hc q => q.lift fun _ _ q => q.fastelIf hc)) t ht r m hrm h
 
@@ -374,9 +375,7 @@ theorem preprocessRounds_np (H : PreHooks J0 J Kb Ks Kr Ke) (t : Solver) (ht : J
   · intro u hu' q; unfold bbIf; split
     · unfold bbStep; rw [dite_eq_left q]; exact q
     · exact q
-  · intro u q; unfold sweepIf; split
-    · rw [unlessNPB_snd]; exact hu _ _ q
-    · exact q
+  · intro u hc q; unfold sweepIf; rw [dite_eq_left q]; split <;> exact q
   · intro u hc q; unfold factorIf; split
     · unfold facStep; rw [dite_eq_left q]; exact q
     · exact q
@@ -775,7 +774,8 @@ theorem preHooksOf (hk : CollectHooks) : PreHooks PreState PJC KbI KsC KrC KeC w
   hbb := bbHooksC
   bbPre t ht := bbPre_of t ht.ji ht.lcw
   bbKeep t hb ht := ht.of fun _ _ q => by rw [bbStep_eqG bbHooksC bbHooks]; exact q.backbone hb
-  sweep t h := h.of fun _ _ q => q.sweepIf
+  swPre t ht hn := ht.ji.swPre hn
+  sweep t ht := ht.of fun _ _ q => q.sweepIf _
   facPre t ht hn := ht.ji.facPre hn
   factor t ht := by obtain ⟨Φ, s0, q⟩ := ht; exact (q.factorIf _).ex
   finish t h := h.of fun _ _ q => q.finish

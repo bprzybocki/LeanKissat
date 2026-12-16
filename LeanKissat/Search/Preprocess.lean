@@ -5,9 +5,9 @@ import LeanKissat.Search.Fastel
 Initial preprocessing (`preprocess.c`): the initial propagation (`propinitially.c`), the initial
 sparse collection (`collect.c`) and the preprocessing rounds of initial probing (`probe.c`) and
 fast variable elimination (`fastel.c`, in `Fastel.lean`). Initial probing runs congruence closure,
-the binary clause backbone (`backbone.c`), sweeping, substitution (`substitute.c`, in
-`Substitute.lean`) and factorization (`factor.c`, in `Factor.lean`). Congruence closure and
-sweeping are not ported: when one of them would run, the solver stops with `unknown`
+the binary clause backbone (`backbone.c`), sweeping (`sweep.c`, in `Sweep.lean`), substitution
+(`substitute.c`, in `Substitute.lean`) and factorization (`factor.c`, in `Factor.lean`). Congruence
+closure is not ported: when it would run, the solver stops with `unknown`
 (`notPorted`) and the techniques after it are skipped (`unlessNP`).
 
 Counters of kind `METRIC` and `STATISTIC` are not kept (as everywhere in the port); only the
@@ -64,8 +64,10 @@ def congIf (s : Solver) : Bool × Solver :=
 
 /-- `if (GET_OPTION (preprocessweep)) kissat_sweep (solver)` (probe.c), with its result (`false`
   when it does not run). -/
-def sweepIf (s : Solver) : Bool × Solver :=
-  if s.options.preprocessweep != 0 then unlessNPB sweepEntry s else (false, s)
+def sweepIf (s : Solver) (h : s.notPorted = false → SweepPre s) : Bool × Solver :=
+  if s.options.preprocessweep != 0 then
+    if hn : s.notPorted then (false, s) else s.sweep (h (by simpa using hn))
+  else (false, s)
 
 /-- `if (GET_OPTION (preprocessfactor)) kissat_factor (solver)` (probe.c). -/
 def factorIf (s : Solver) (h : s.notPorted = false → FactorPre s) : Solver :=
@@ -109,7 +111,8 @@ structure PreHooks (J0 J : Solver → Prop) (Kb : Solver → Array Lit → Nat �
   hbb : BBHooks Kb
   bbPre : ∀ t, J t → BBPre Kb t
   bbKeep : ∀ t (hb : BBPre Kb t), J t → J (bbStep hbb t hb)
-  sweep : ∀ t, J t → J (sweepIf t).2
+  swPre : ∀ t, J t → t.notPorted = false → SweepPre t
+  sweep : ∀ t (ht : J t), J (sweepIf t (swPre t ht)).2
   facPre : ∀ t, J t → t.notPorted = false → FactorPre t
   factor : ∀ t (ht : J t), J (factorIf t (facPre t ht))
   finish : ∀ t, J t → J t.probeInitiallyFinish
@@ -153,7 +156,7 @@ def probeInitially (H : PreHooks J0 J Kb Ks Kr Ke) (s : Solver) (h : J s) : Solv
   have h3 := substIf_J H r2.1 true r2.2 h2
   let s4 := bbIf H s3 h3
   have h4 := bbIf_J H s3 h3
-  let r5 := sweepIf s4
+  let r5 := sweepIf s4 (H.swPre s4 h4)
   have h5 := H.sweep s4 h4
   let s6 := substIf H r5.1 true r5.2 h5
   have h6 := substIf_J H r5.1 true r5.2 h5

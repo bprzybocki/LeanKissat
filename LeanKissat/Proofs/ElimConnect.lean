@@ -79,7 +79,7 @@ theorem connectClause_spec (s : Solver) (ref : Ref)
           · subst e'; exact absurd hie.symm e
           · exact Or.inr ⟨a, i, by omega, hie⟩
 
-theorem DI.watchesSize {S : Solver → Prop} {P : Nat} {conn : Bool} {t : Solver} (h : DI Φ S P conn t) :
+theorem DI.watchesSize {S : Solver → Prop} {P : Nat} {conn : Bool} {t : Solver} {sb : Bool} (h : DI Φ S P conn t sb) :
     2 * t.vars.toNat ≤ t.watches.size := by
   have := h.shd.inv.ws.watchesSize
   simpa [dsh] using this
@@ -362,12 +362,13 @@ theorem flushLargeConnected_bin (s : Solver) :
     rw [Array.getElem!_set!_ne _ _ _ _ (by omega), Array.getElem!_set!_ne _ _ _ _ (by omega)]
     exact h3 l (by omega)
 
-theorem DI.forget {S : Solver → Prop} {P : Nat} {conn : Bool} {t : Solver} (h : DI Φ S P conn t) : DI Φ S P false t :=
+theorem DI.forget {S : Solver → Prop} {P : Nat} {conn : Bool} {t : Solver} {sb : Bool} (h : DI Φ S P conn t sb) :
+    DI Φ S P false t sb :=
   ⟨h.shd, h.lay, h.level, h.incons, h.dense, h.p0, fun e => absurd e (by simp), h.occ, h.hiw, h.live, h.db, h.act,
     h.ract, fun e => absurd e (by simp), h.good, h.red, h.cov, h.li, h.fr, h.taut, h.btaut, h.rclr⟩
 
 /-- Removing every occurrence. -/
-theorem DI.flushLarge {S : Solver → Prop} {P : Nat} {conn : Bool} {t : Solver} (h : DI Φ S P conn t) :
+theorem DI.flushLarge {S : Solver → Prop} {P : Nat} {conn : Bool} {t : Solver} {sb : Bool} (h : DI Φ S P conn t sb) :
     DI Φ S P false t.flushLargeConnected ∧ t.flushLargeConnected = { t with watches := t.flushLargeConnected.watches } ∧
     ∀ (l : Lit), ∀ w ∈ (t.flushLargeConnected.watchesOf l).data.toList, watchIsBinary w = true := by
   obtain ⟨W, e, hs, hlow, hhigh⟩ := flushLargeConnected_bin t

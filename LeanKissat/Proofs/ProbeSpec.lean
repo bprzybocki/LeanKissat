@@ -3,6 +3,7 @@ import LeanKissat.Proofs.VivifyRound
 import LeanKissat.Proofs.SubstRoundSpec
 import LeanKissat.Proofs.ProbeBBLev
 import LeanKissat.Proofs.FactorSpec
+import LeanKissat.Proofs.SweepSpec
 
 /-!
 # Probing (`kissat_probe`)
@@ -30,17 +31,9 @@ theorem congruenceEntry_cases (t : Solver) :
   repeat' split
   all_goals first | exact Or.inl (SFr.refl _) | exact Or.inr rfl | exact Or.inl (sfr_delays _ _)
 
-theorem sweepEntry_cases (t : Solver) : SFr t.sweepEntry.2 t ∨ t.sweepEntry.2.notPorted = true := by
-  unfold sweepEntry
-  dsimp only
-  repeat' split
-  all_goals first | exact Or.inl (SFr.refl _) | exact Or.inr rfl | exact Or.inl (sfr_delays _ _)
-
 theorem congruenceEntry_ok (Φ : (Nat → Bool) → Prop) (s0 : Solver) :
     PStepOK Φ s0 (fun t => t.congruenceEntry.2) :=
   PStepOK.of_sfr congruenceEntry_cases
-theorem sweepEntry_ok (Φ : (Nat → Bool) → Prop) (s0 : Solver) : PStepOK Φ s0 (fun t => t.sweepEntry.2) :=
-  PStepOK.of_sfr sweepEntry_cases
 theorem substitute_ok (Φ : (Nat → Bool) → Prop) (s0 : Solver) : PStepOK Φ s0 (substituteG false) :=
   substitute_ok' Φ s0 false
 
@@ -70,8 +63,8 @@ theorem probeRound_res (H : ProbeHooksG J0 J Kb Kt KSt) (hKl : ∀ {s c f u}, Kb
   dsimp only
   refine facStep_resX (h.lift fun Φ s0 h => ?_) _
   exact bbStep_res H.hbb hKl _ (trStep_res H.htr _
-    (unlessNP_res (substitute_ok Φ s0) (unlessNP_res (sweepEntry_ok Φ s0) (unlessNP_res (vivify_ok Φ s0)
-    (bbStep_res H.hbb hKl _ (unlessNP_res (substitute_ok Φ s0) (unlessNP_res (congruenceEntry_ok Φ s0) h)))))))
+    (unlessNP_res (substitute_ok Φ s0) (swStep_res (unlessNP_res (vivify_ok Φ s0)
+    (bbStep_res H.hbb hKl _ (unlessNP_res (substitute_ok Φ s0) (unlessNP_res (congruenceEntry_ok Φ s0) h)))) _)))
 
 /-- The state after the probing rounds. -/
 def PEnd (Φ : (Nat → Bool) → Prop) (s0 t : Solver) : Prop :=
@@ -240,6 +233,14 @@ theorem JI.facPre {t : Solver} (h : JI t) (hn : t.notPorted = false) : FactorPre
 theorem JI.facStep {t : Solver} (h : JI t) (hc : t.notPorted = false → FactorPre t) : JI (facStep t hc) := by
   obtain ⟨Φ, s0, h⟩ := h; exact (facStep_resX h.x hc).ex
 
+theorem JI.swPre {t : Solver} (h : JI t) (hn : t.notPorted = false) : SweepPre t := by
+  obtain ⟨Φ, s0, h | h⟩ := h
+  · rw [hn] at h; exact absurd h (by decide)
+  · exact sweepPre_of h hn
+
+theorem JI.swStep {t : Solver} (h : JI t) (hc : t.notPorted = false → SweepPre t) : JI (swStep t hc) := by
+  obtain ⟨Φ, s0, h⟩ := h; exact ⟨Φ, s0, swStep_res h hc⟩
+
 theorem JI.rstart {t : Solver} (h : JI t) (hn : t.notPorted = false) (hi : t.inconsistent = false) :
     ∃ Φ s0, RStart Φ s0 t := by
   obtain ⟨Φ, s0, h | h⟩ := h
@@ -367,7 +368,8 @@ theorem probeHooks : ProbeHooksG J0I JI KbI KtI KStI where
   cong := fun _ h => h.step congruenceEntry_ok
   subst := fun _ h => h.step substitute_ok
   viv := fun _ h => h.step vivify_ok
-  sweep := fun _ h => h.step sweepEntry_ok
+  swPre := fun _ h => h.swPre
+  sweep := fun _ h => h.swStep _
   facPre := fun _ h => h.facPre
   factor := fun _ h => h.facStep _
   hbb := bbHooks

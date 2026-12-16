@@ -125,9 +125,9 @@ theorem finTail_maps (S : Solver) (vars : UInt32) (mf : Lit) :
     · exact ⟨rfl, rfl⟩
     · exact ⟨rfl, rfl⟩
   obtain ⟨q1, q2⟩ := compactQueue_m U
-  obtain ⟨c1, c2⟩ := compactScores_m U.compactQueueP vars
-  obtain ⟨f1, f2⟩ := compactFrames_m (U.compactQueueP.compactScores vars)
-  generalize (U.compactQueueP.compactScores vars).compactFrames = T at f1 f2 ⊢
+  obtain ⟨c1, c2⟩ := compactScores_m U.compactQueueP.compactSweepSchedule vars
+  obtain ⟨f1, f2⟩ := compactFrames_m (U.compactQueueP.compactSweepSchedule.compactScores vars)
+  generalize (U.compactQueueP.compactSweepSchedule.compactScores vars).compactFrames = T at f1 f2 ⊢
   have tD : impD T = impD U := f1.trans (c1.trans q1)
   have tE : T.exportMap = U.exportMap := f2.trans (c2.trans q2)
   have x1 := compactExport_m T vars

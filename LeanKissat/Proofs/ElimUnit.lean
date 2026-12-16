@@ -183,9 +183,9 @@ theorem dgood_learnedUnit {t : Solver} {P : Nat} {r : Ref} (hc : t.Core) {x : Li
     have hpl' : p < t.trailL.length := (List.getElem?_eq_some_iff.mp hpe).1
     rw [hTr, List.getElem?_append_left hpl']; exact hpe
 
-theorem DI.unit {S : Solver → Prop} {P0 : Nat} {conn : Bool} {t : Solver} (h : DI Φ S P0 conn t) {x : Lit}
+theorem DI.unit {S : Solver → Prop} {P0 : Nat} {conn : Bool} {t : Solver} {sb : Bool} (h : DI Φ S P0 conn t sb) {x : Lit}
     (hx : t.ValidLit x) (hun : ¬ t.IsTrue x ∧ ¬ t.IsFalse x) (hnv : nvF t.flags t.asg (IDX x).toNat = false)
-    (hi : Implied Φ [x]) : DI Φ S P0 conn (t.learnedUnit x) := by
+    (hi : Implied Φ [x]) : DI Φ S P0 conn (t.learnedUnit x) sb := by
   obtain ⟨f1, f2, f3, f4⟩ := learnedUnit_fields t x
   obtain ⟨g1, g2, -, g4⟩ := learnedUnit_frame (s := t) x
   have hY := h.shd
@@ -215,7 +215,7 @@ theorem DI.unit {S : Solver → Prop} {P0 : Nat} {conn : Bool} {t : Solver} (h :
   · unfold watchesOf at hw; rw [f2] at hw
     rw [g2] at hl
     obtain ⟨o1, o2, o3⟩ := h.occ l hl w hw hb
-    refine ⟨by unfold refsL; rw [f1]; exact o1, by rw [f1]; exact o2, fun hg => ?_⟩
+    refine ⟨by unfold refsL; rw [f1]; exact o1, by rw [f1]; exact o2, o3.imp fun o3 hg => ?_⟩
     rw [hcl]; exact o3 (by rw [f1] at hg; exact hg)
   · unfold watchesOf; rw [f2]; rw [g2] at hl; exact h.hiw l hl
   · obtain ⟨a1, a2, a3⟩ := h.live r ((hlive r).mp hr)
@@ -307,9 +307,9 @@ theorem markClauseAsGarbage_shape (s : Solver) (r : Ref) :
     rfl
 
 /-- Marking a live clause as garbage keeps the invariant of dense mode, given the coverage. -/
-theorem DI.garbage {S : Solver → Prop} {P0 : Nat} {conn : Bool} {t : Solver} (h : DI Φ S P0 conn t) {r : Ref}
-    (hr : r ∈ t.refsL) (hcov : CovP S (bv (t.markClauseAsGarbage r))) :
-    DI Φ S P0 conn (t.markClauseAsGarbage r) := by
+theorem DI.garbage {S : Solver → Prop} {P0 : Nat} {conn : Bool} {t : Solver} {sb : Bool} (h : DI Φ S P0 conn t sb)
+    {r : Ref} (hr : r ∈ t.refsL) (hcov : CovP S (bv (t.markClauseAsGarbage r))) :
+    DI Φ S P0 conn (t.markClauseAsGarbage r) sb := by
   have hsh := markClauseAsGarbage_shape t r
   obtain ⟨-, m2, m3, m4⟩ := markClauseAsGarbage_lf t r
   have m5 := markClauseAsGarbage_fxS t r
@@ -369,7 +369,7 @@ theorem DI.garbage {S : Solver → Prop} {P0 : Nat} {conn : Bool} {t : Solver} (
   · rw [hv] at hl
     have hw' : w ∈ (t.watchesOf l).data.toList := by unfold watchesOf at hw ⊢; rw [← m3]; exact hw
     obtain ⟨o1, o2, o3⟩ := h.occ l hl w hw' hb
-    refine ⟨by rw [hrefs]; exact o1, by rw [hred _ o1]; exact o2, fun hg => ?_⟩
+    refine ⟨by rw [hrefs]; exact o1, by rw [hred _ o1]; exact o2, o3.imp fun o3 hg => ?_⟩
     have hne : watchRef w ≠ r := fun e => by rw [e, hgr] at hg; simp at hg
     rw [hcl _ o1]; exact o3 (by rw [← hgar _ o1 hne]; exact hg)
   · unfold watchesOf; rw [m3]; rw [hv] at hl; exact h.hiw l hl
@@ -406,7 +406,7 @@ theorem DI.garbage {S : Solver → Prop} {P0 : Nat} {conn : Bool} {t : Solver} (
     exact h.li.mono e (fun r hr => ⟨(hlive r hr).1, hred r (hlive r hr).1.1⟩) x hx hrd
 
 /-- The coverage after removing a satisfied clause. -/
-theorem DI.cov_sat {S : Solver → Prop} {P0 : Nat} {conn : Bool} {t : Solver} (h : DI Φ S P0 conn t) {r : Ref}
+theorem DI.cov_sat {S : Solver → Prop} {P0 : Nat} {conn : Bool} {t : Solver} {sb : Bool} (h : DI Φ S P0 conn t sb) {r : Ref}
     (hr : r ∈ t.refsL) (hsat : ∃ y ∈ t.clauseL r, t.IsTrue y) : CovP S (bv (t.markClauseAsGarbage r)) := by
   have hsh := markClauseAsGarbage_shape t r
   obtain ⟨-, m2, m3, -⟩ := markClauseAsGarbage_lf t r
@@ -446,8 +446,8 @@ theorem DI.cov_sat {S : Solver → Prop} {P0 : Nat} {conn : Bool} {t : Solver} (
     rw [m3]; exact hab
 
 /-- Removing a satisfied clause keeps the invariant of dense mode. -/
-theorem DI.garbageSat {S : Solver → Prop} {P0 : Nat} {conn : Bool} {t : Solver} (h : DI Φ S P0 conn t) {r : Ref}
-    (hr : r ∈ t.refsL) (hsat : ∃ y ∈ t.clauseL r, t.IsTrue y) : DI Φ S P0 conn (t.markClauseAsGarbage r) :=
+theorem DI.garbageSat {S : Solver → Prop} {P0 : Nat} {conn : Bool} {t : Solver} {sb : Bool} (h : DI Φ S P0 conn t sb)
+    {r : Ref} (hr : r ∈ t.refsL) (hsat : ∃ y ∈ t.clauseL r, t.IsTrue y) : DI Φ S P0 conn (t.markClauseAsGarbage r) sb :=
   h.garbage hr (h.cov_sat hr hsat)
 
 /-- The schedule of the elimination candidates is not part of the invariant. -/

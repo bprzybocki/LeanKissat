@@ -17,8 +17,8 @@ theorem zm_eq {m m' : ByteArray} (h : m.size = m'.size) : zm m = zm m' := by
   unfold zm; rw [h]
 
 /-- The marks are not part of the invariant (only their size). -/
-theorem DI.marks {S : Solver → Prop} {P : Nat} {conn : Bool} {t : Solver} (h : DI Φ S P conn t) (m : ByteArray)
-    (hm : m.size = t.marks.size) : DI Φ S P conn { t with marks := m } := by
+theorem DI.marks {S : Solver → Prop} {P : Nat} {conn : Bool} {t : Solver} {sb : Bool} (h : DI Φ S P conn t sb)
+    (m : ByteArray) (hm : m.size = t.marks.size) : DI Φ S P conn { t with marks := m } sb := by
   have hd : dsh { t with marks := m } = dsh t := by
     show ({ t with arena := gAll t.arena, watches := t.watches.map binOnly, watching := true, marks := zm m } : Solver) = _
     rw [zm_eq hm]; rfl
@@ -27,9 +27,9 @@ theorem DI.marks {S : Solver → Prop} {P : Nat} {conn : Bool} {t : Solver} (h :
       fun y hy => hτ.roots y hy⟩) rfl rfl rfl), h.li, h.fr, h.taut, h.btaut, h.rclr⟩
 
 /-- Flags with the same `active`, `fixed` and `eliminated` bits, and other statistics. -/
-theorem DI.flagsStats {S : Solver → Prop} {P : Nat} {conn : Bool} {t : Solver} (h : DI Φ S P conn t) (f : U32Vec)
-    (st : Counters) (ha : actF f = actF t.flags) (hx : fxS f = fxS t.flags) :
-    DI Φ S P conn { t with flags := f, stats := st } := by
+theorem DI.flagsStats {S : Solver → Prop} {P : Nat} {conn : Bool} {t : Solver} {sb : Bool} (h : DI Φ S P conn t sb)
+    (f : U32Vec) (st : Counters) (ha : actF f = actF t.flags) (hx : fxS f = fxS t.flags) :
+    DI Φ S P conn { t with flags := f, stats := st } sb := by
   have hY : SearchInv Φ ({ dsh t with flags := f, stats := st } : Solver) :=
     (sfr_of_stripX (t := { dsh t with flags := f, stats := st }) (s := dsh t) rfl rfl rfl ha hx).searchInv h.shd
   have hnv : ∀ v, nvF f t.asg v = nvF t.flags t.asg v := by

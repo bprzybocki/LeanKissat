@@ -210,3 +210,19 @@ decisions and propagations keep `warming` and `stable`) down to the walk and the
   loops on their remaining positions. `flush_occurrences` compacts the list in place below its
   size at the start, as C; the loops of `resolvents_limited` and `do_fast_eliminate` read the two
   lists of the pivot once, since their contents do not change while they run (`CRF`, `XRF`).
+* `sweepMainLoop` (`kissat_sweep`, `sweep.c`): recurses on `sweepMeasure` = 2 · (representative
+  variables) + (scheduled variables). Every round dequeues a variable, and in the loop
+  `schedule_inner` schedules a variable again only after a new equivalence, which makes a
+  representative a non-representative (`SweepHooks.dec`, part of the erased certificate
+  `SweepPre`); C's ticks limit is not needed. `next_scheduled` and the scheduling walks follow
+  the `next` links of the schedule, which reach `INVALID_IDX` (`SchedChain`, on the least number
+  of steps `leastW`). The representatives are found by `reprRoot`/`reprCompress` on the previous
+  literal, since every representative link points to a literal of a smaller variable (`ReprOK`).
+* The environment loop of `sweep_variable` (`envLoop`) recurses on
+  `(limDepth − depth, next − expand)` lexicographically (a new depth starts when `expand` reaches
+  `next`, and the loop stops at C's depth limit). The backbone loop recurses on the size of the
+  backbone stack (flipping only removes literals, every candidate pops one); the partition loop
+  on `partMeasure` (the stop flag, the pairs of literals in a class, the size of the partition:
+  every refinement keeps or splits the classes, and every candidate pair removes one literal).
+  The flip rounds recurse on `sweepfliprounds − round`, and the other loops of sweeping on their
+  remaining positions.

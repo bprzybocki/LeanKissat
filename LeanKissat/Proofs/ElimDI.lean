@@ -197,10 +197,27 @@ theorem CovP.covRel {E v : Solver} (h : CovP (CovRel E) v) : CovRel E v := by
 theorem CovP.tRel {W v : Solver} (h : CovP (TRel W) v) : TRel W v := by
   obtain ⟨u, hu, h1⟩ := h; exact hu.trans h1
 
+/-- `p` if `strict`, and `True` otherwise. -/
+abbrev IfStrict : Bool → Prop → Prop
+  | true, p => p
+  | false, _ => True
+
+theorem IfStrict.imp {b : Bool} {p q : Prop} (h : IfStrict b p) (f : p → q) : IfStrict b q := by
+  cases b
+  · trivial
+  · exact f h
+
 /-- The invariant of dense mode during elimination, with the coverage predicate `S`. `P0` is the trail
   position from which the units still have to be propagated over the connected clauses, and
-  `conn` states that every live irredundant large clause is connected. -/
-structure DI (Φ : (Nat → Bool) → Prop) (S : Solver → Prop) (P0 : Nat) (conn : Bool) (t : Solver) : Prop where
+  `conn` states that every live irredundant large clause is connected.
+
+  `strict` (the default, used by elimination, fast elimination and factorization) states that the
+  clause of every large watch of `l` that is not garbage contains `l`. Without `strict` the watch
+  lists may also hold stale large watches whose clause no longer contains `l`: those that
+  `substitute_connected_clauses` (sweep.c) leaves in dense mode when it substitutes `l` in a clause
+  that keeps more than two literals. -/
+structure DI (Φ : (Nat → Bool) → Prop) (S : Solver → Prop) (P0 : Nat) (conn : Bool) (t : Solver)
+    (strict : Bool := true) : Prop where
   shd : SearchInv Φ (dsh t)
   lay : t.arena.Layout
   level : t.level = 0
@@ -210,7 +227,7 @@ structure DI (Φ : (Nat → Bool) → Prop) (S : Solver → Prop) (P0 : Nat) (co
   pconn : conn = true → P0 = t.propagate
   occ : ∀ (l : Lit), l.toNat < 2 * t.vars.toNat → ∀ w ∈ (t.watchesOf l).data.toList, watchIsBinary w = false →
     watchRef w ∈ t.refsL ∧ t.arena.redundant (watchRef w) = false ∧
-    (t.arena.garbage (watchRef w) = false → l ∈ t.clauseL (watchRef w))
+    IfStrict strict (t.arena.garbage (watchRef w) = false → l ∈ t.clauseL (watchRef w))
   hiw : ∀ (l : Lit), 2 * t.vars.toNat ≤ l.toNat → (t.watchesOf l).data.toList = []
   live : ∀ r, t.LiveRef r → 3 ≤ (t.arena.size r).toNat ∧ (t.clauseL r).Nodup ∧ ∀ x ∈ t.clauseL r, t.ValidLit x
   db : ∀ r, t.LiveRef r → Implied Φ (t.clauseL r)

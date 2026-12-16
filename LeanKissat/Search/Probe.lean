@@ -4,13 +4,14 @@ import LeanKissat.Search.Vivify
 import LeanKissat.Search.Substitute
 import LeanKissat.Search.ProbeCert
 import LeanKissat.Search.Factor
+import LeanKissat.Search.Sweep
 
 /-!
 Probing (`probe.c`): the probing rounds with the binary clause backbone (`backbone.c`),
 transitive reduction (`transitive.c`), substitution (`substitute.c`, in `Substitute.lean`) and
-vivification (`vivify.c`, in `Vivify.lean`) and factorization (`factor.c`, in `Factor.lean`). The
-other probing techniques (congruence closure, sweeping) are not ported: when one of them would run,
-the solver stops with `unknown` (`notPorted`).
+vivification (`vivify.c`, in `Vivify.lean`), sweeping (`sweep.c`, in `Sweep.lean`) and factorization
+(`factor.c`, in `Factor.lean`). The other probing technique (congruence closure) is not ported: when
+it would run, the solver stops with `unknown` (`notPorted`).
 
 Counters of kind `METRIC` and `STATISTIC` are not kept (as everywhere in the port); only the
 `COUNTER`s that steer the search are.
@@ -52,18 +53,6 @@ def congruenceEntry (s : Solver) : Bool × Solver :=
     let d := s.delays.congruence
     if d.count != 0 then
       (false, { s with delays := { s.delays with congruence := { d with count := d.count - 1 } } })
-    else (false, { s with notPorted := true })
-
-/-- Port of the entry of `kissat_sweep` (sweep.c). Returns `false` on every early return (C:
-  whether equivalences were found); after `notPorted` the value does not matter. -/
-def sweepEntry (s : Solver) : Bool × Solver :=
-  if s.options.sweep == 0 then (false, s)
-  else if s.inconsistent then (false, s)
-  else if s.terminationFlagged then (false, s)
-  else
-    let d := s.delays.sweep
-    if d.count != 0 then
-      (false, { s with delays := { s.delays with sweep := { d with count := d.count - 1 } } })
     else (false, { s with notPorted := true })
 
 /-! ### `backbone.c` -/
@@ -1128,6 +1117,10 @@ def vivStep {Kv : Solver → Prop} {Kl : Array Ref → Solver → Prop} {Kc : Re
     (hk : VivHooks Kv Kl Kc) (s : Solver) (h : s.notPorted = false → Kv s) : Solver :=
   if hn : s.notPorted then s else vivify hk s (h (by simpa using hn))
 
+/-- `kissat_sweep` unless stopped (`unlessNP`); its result is ignored. -/
+def swStep (s : Solver) (h : s.notPorted = false → SweepPre s) : Solver :=
+  if hn : s.notPorted then s else (s.sweep (h (by simpa using hn))).2
+
 /-- `kissat_factor` unless stopped (`unlessNP`). -/
 def facStep (s : Solver) (h : s.notPorted = false → FactorPre s) : Solver :=
   if hn : s.notPorted then s else s.factor (h (by simpa using hn))
@@ -1148,7 +1141,8 @@ structure ProbeHooks (J0 J : Solver → Prop) (Kb : Solver → Array Lit → Nat
   hviv : VivHooks Kv Kl Kc
   vivPre : ∀ t, J t → t.notPorted = false → Kv t
   viv : ∀ t (ht : J t), J (vivStep hviv t (vivPre t ht))
-  sweep : ∀ t, J t → J (unlessNP (fun t => t.sweepEntry.2) t)
+  swPre : ∀ t, J t → t.notPorted = false → SweepPre t
+  sweep : ∀ t (ht : J t), J (swStep t (swPre t ht))
   facPre : ∀ t, J t → t.notPorted = false → FactorPre t
   factor : ∀ t (ht : J t), J (facStep t (facPre t ht))
   htr : TRHooks Kt KSt
@@ -1180,7 +1174,7 @@ def probeRound (H : ProbeHooks J0 J Kb Kt KSt Ks Kr Ke Kv Kl Kc) (s : Solver) (h
   have h4 := H.bbKeep s3 _ h3
   let s5 := vivStep H.hviv s4 (H.vivPre s4 h4)
   have h5 := H.viv s4 h4
-  let s6 := unlessNP (fun t => t.sweepEntry.2) s5
+  let s6 := swStep s5 (H.swPre s5 h5)
   have h6 := H.sweep s5 h5
   let s7 := substStep H.hsub false s6 (H.subPre s6 h6)
   have h7 := H.subst s6 h6

@@ -153,6 +153,7 @@ theorem compactTrail_sk (s : Solver) : SKey s.compactTrail = SKey s := by unfold
 theorem compactLiteralsLoop_sk (s : Solver) : SKey s.compactLiteralsLoop = SKey s := by
   unfold compactLiteralsLoop; rfl
 theorem compactQueue_sk (s : Solver) : SKey s.compactQueueP = SKey s := by rw [compactQueueP_with]; rfl
+theorem compactSweepSchedule_sk (s : Solver) : SKey s.compactSweepSchedule = SKey s := rfl
 theorem compactScores_sk (s : Solver) (v : UInt32) : SKey (s.compactScores v) = SKey s := by
   unfold compactScores; simp only [Id.run, bind, pure]; split <;> rfl
 theorem compactFrames_sk (s : Solver) : SKey s.compactFrames = SKey s := by unfold compactFrames; rfl
@@ -176,10 +177,10 @@ theorem finalizeCompacting_sk (s : Solver) (v : UInt32) (m : Lit) :
     split
     · show SKey (decreaseSize _) = _
       rw [decreaseSize_sk, hv, compactBestAndTargetValues_sk, compactExport_sk, compactFrames_sk,
-        compactScores_sk, compactQueue_sk, compactUnits_sk, compactLiteralsLoop_sk, compactTrail_sk]; rfl
+        compactScores_sk, compactSweepSchedule_sk, compactQueue_sk, compactUnits_sk, compactLiteralsLoop_sk, compactTrail_sk]; rfl
     · show SKey (decreaseSize _) = _
       rw [decreaseSize_sk, hv, compactBestAndTargetValues_sk, compactExport_sk, compactFrames_sk,
-        compactScores_sk, compactQueue_sk, compactLiteralsLoop_sk, compactTrail_sk]; rfl
+        compactScores_sk, compactSweepSchedule_sk, compactQueue_sk, compactLiteralsLoop_sk, compactTrail_sk]; rfl
   · unfold finalizeCompactingP; rw [ite_eq_left h]; rfl
 
 theorem fwmLoop_sk (lit : Lit) (lf : Value) (st : Ref) (ws : WVec) : ∀ (p : Nat) (s : Solver) (out : WVec),

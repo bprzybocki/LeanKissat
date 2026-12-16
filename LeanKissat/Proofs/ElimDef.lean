@@ -234,8 +234,8 @@ section Spec
 variable {Φ : (Nat → Bool) → Prop}
 
 /-- The statistics and the kitten are not part of the invariant. -/
-theorem DI.statsKitten {S : Solver → Prop} {P : Nat} {conn : Bool} {t : Solver} (h : DI Φ S P conn t)
-    (st : Counters) (k : {k : Kitten // Kitten.KInv k}) : DI Φ S P conn { t with stats := st, kitten := k } := by
+theorem DI.statsKitten {S : Solver → Prop} {P : Nat} {conn : Bool} {t : Solver} {sb : Bool} (h : DI Φ S P conn t sb)
+    (st : Counters) (k : {k : Kitten // Kitten.KInv k}) : DI Φ S P conn { t with stats := st, kitten := k } sb := by
   have hf : SFr ({ dsh t with stats := st, kitten := k } : Solver) (dsh t) := by sf_rfl
   refine ⟨hf.searchInv h.shd, h.lay, h.level, h.incons, h.dense, h.p0, h.pconn, h.occ, h.hiw, h.live, h.db, h.act,
     h.ract, h.conn, h.good, h.red, h.cov.trans (TRel.of_tau (fun _ hτ => ⟨hτ.neg, fun d hd => hτ.irr d hd,

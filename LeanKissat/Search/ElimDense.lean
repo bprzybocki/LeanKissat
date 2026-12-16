@@ -1,4 +1,5 @@
-import LeanKissat.Search.Probe
+import LeanKissat.Search.Search
+import LeanKissat.Search.Vivify
 
 /-!
 Dense mode for variable elimination (`dense.c`, `propdense.c`, `collect.c`, `watch.c`) and the

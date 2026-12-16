@@ -116,12 +116,6 @@ termination_by cores + 1 - i
 
 /-! ### `kissat_find_definition` -/
 
-/-- The embedding of the kitten (`kitten->kissat`): the kitten counters of the solver and its
-  termination flag. -/
-def kittenEmbedding (s : Solver) : Kitten.Embedding :=
-  { kitten_ticks := GET! s kitten_ticks, kitten_propagations := GET! s kitten_propagations,
-    kitten_solved := GET! s kitten_solved, terminated := s.terminationFlagged }
-
 /-- The end of `kissat_find_definition` (`CLEAR_STACK (solver->analyzed)`): the kitten and its
   counters go back into the solver. -/
 def endDefinition (s : Solver) (k : {k : Kitten // Kitten.KInv k}) : Solver :=

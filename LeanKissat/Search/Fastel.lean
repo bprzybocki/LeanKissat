@@ -1,4 +1,5 @@
 import LeanKissat.Search.ElimDense
+import LeanKissat.Search.Probe
 
 /-!
 Fast variable elimination (`fastel.c`), run in the rounds of the initial preprocessing

@@ -34,6 +34,20 @@ theorem compactQueueP_with (s : Solver) : s.compactQueueP = { s with queue := s.
   · exact compactQueue_with _ _
   · rfl
 
+/-- `compact_stack` of the sweep schedule after `compactQueueP` only changes the queue and the
+  schedule. -/
+theorem compactQueueP_sched_with (s : Solver) : s.compactQueueP.compactSweepSchedule =
+    { s with queue := s.compactQueueP.queue, sweepSchedule := s.compactSweepSchedule.sweepSchedule } := by
+  conv => lhs; rw [compactQueueP_with]
+  rfl
+
+/-- `compactScores` does not read the sweep schedule. -/
+theorem compactScores_sched (s : Solver) (v : UInt32) :
+    (s.compactSweepSchedule.compactScores v).scores = (s.compactScores v).scores := by
+  unfold compactScores compactSweepSchedule mapIdx
+  dsimp only [Id.run]
+  split <;> rfl
+
 /-- `kissat_finalize_compacting` with `compactQueueP`. -/
 noncomputable def finalizeCompactingP (s : Solver) (vars : UInt32) (mfixed : Lit) : Solver := Id.run do
   if vars == s.vars then return s
@@ -50,6 +64,7 @@ noncomputable def finalizeCompactingP (s : Solver) (vars : UInt32) (mfixed : Lit
   s := s.compactLiteralsLoop
   if mfixed != INVALID_LIT then s := s.compactUnits mfixed
   s := s.compactQueueP
+  s := s.compactSweepSchedule
   s := s.compactScores vars
   s := s.compactFrames
   s := s.compactExport vars

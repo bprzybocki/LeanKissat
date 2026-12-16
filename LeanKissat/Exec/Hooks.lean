@@ -593,6 +593,7 @@ theorem probeHooksG' : ProbeHooksG J0C JI KbI KtI KStI where
   cong := probeHooks.cong
   subst := probeHooks.subst
   viv := probeHooks.viv
+  swPre := probeHooks.swPre
   sweep := probeHooks.sweep
   facPre := probeHooks.facPre
   factor := probeHooks.factor
@@ -623,6 +624,7 @@ theorem probeHooksC : ProbeHooks J0C JI KbI KtI KStI KsC KrC KeC KvC KlC KcC whe
   hviv := vivHooksC
   vivPre := vivPreC
   viv t h := by rw [vivStep_eqG]; exact probeHooks.viv t h
+  swPre := probeHooks.swPre
   sweep := probeHooks.sweep
   facPre := probeHooks.facPre
   factor := probeHooks.factor

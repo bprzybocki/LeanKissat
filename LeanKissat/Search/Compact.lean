@@ -11,7 +11,7 @@ map, the units, the trail and binary reasons, all per-variable arrays
 (`assigned`, `flags`, phases, values), the queue links, the score heap and the
 frames. The watch lists and arena literals are remapped by the compacting paths of
 `collect.c` (see `Collect.lean`). The C function also compacts
-`solver->sweep_schedule`, which is empty outside of sweeping (not ported yet).
+`solver->sweep_schedule` (`compactSweepSchedule`).
 -/
 namespace LeanKissat
 namespace Solver
@@ -288,10 +288,18 @@ def finalizeHead (s : Solver) (mfixed : Lit) : Solver := Id.run do
 theorem finalizeHead_queue (s : Solver) (mfixed : Lit) : (s.finalizeHead mfixed).queue = s.queue := by
   unfold finalizeHead; simp only [Id.run]; split <;> rfl
 
+/-- Port of `compact_stack (solver, &solver->sweep_schedule)` (compact.c): the scheduled
+  variables are mapped (`map_idx`), and those without a new index are dropped. -/
+def compactSweepSchedule (s : Solver) : Solver :=
+  let sched := s.sweepSchedule.foldl (fun (acc : Array UInt32) idx =>
+    let midx := s.mapIdx idx
+    if midx == INVALID_IDX then acc else acc.push midx) #[]
+  { s with sweepSchedule := sched }
+
 /-- `kissat_finalize_compacting` (compact.c) from `compact_queue`. -/
 def finalizeTail (s : Solver) (vars : UInt32) (h : Queue.ChainPre s.queue.next s.queue.first) : Solver :=
   let s := s.compactQueue h
-  -- compact_stack (solver, &solver->sweep_schedule): empty outside of sweeping
+  let s := s.compactSweepSchedule
   let s := s.compactScores vars
   let s := s.compactFrames
   let s := s.compactExport vars

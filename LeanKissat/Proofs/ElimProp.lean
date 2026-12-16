@@ -159,28 +159,28 @@ theorem markClauseAsGarbage_prop (s : Solver) (r : Ref) (q : Nat) :
 /-! ### Root facts of dense mode -/
 
 section Root
-variable {Φ : (Nat → Bool) → Prop} {S : Solver → Prop} {P : Nat} {conn : Bool} {t : Solver}
+variable {Φ : (Nat → Bool) → Prop} {S : Solver → Prop} {P : Nat} {conn : Bool} {t : Solver} {sb : Bool}
 
-theorem DI.core (h : DI Φ S P conn t) : t.Core := core_congr (t := t) (v := dsh t) rfl rfl h.shd.inv.core
+theorem DI.core (h : DI Φ S P conn t sb) : t.Core := core_congr (t := t) (v := dsh t) rfl rfl h.shd.inv.core
 
-theorem DI.lvl0 (h : DI Φ S P conn t) {y : Lit} (hy : t.IsTrue y) : t.lvl y = 0 := by
+theorem DI.lvl0 (h : DI Φ S P conn t sb) {y : Lit} (hy : t.IsTrue y) : t.lvl y = 0 := by
   have h' := h.shd.inv.levelOK.trueLe y hy
   rw [show (dsh t).level = 0 from h.level] at h'
   show (dsh t).lvl y = 0
   simpa using h'
 
-theorem DI.lvl0F (h : DI Φ S P conn t) {y : Lit} (hy : t.IsFalse y) : t.lvl y = 0 := by
+theorem DI.lvl0F (h : DI Φ S P conn t sb) {y : Lit} (hy : t.IsFalse y) : t.lvl y = 0 := by
   have hT : t.IsTrue (NOT y) := (h.core.valCons (NOT y)).1.mpr (by rw [NOT_NOT]; exact hy)
   have := h.lvl0 hT
   unfold lvl at this ⊢; rw [IDX_NOT] at this; exact this
 
 /-- The negation of a false literal is implied. -/
-theorem DI.notImplied (h : DI Φ S P conn t) {y : Lit} (hy : t.IsFalse y) : Implied Φ [NOT y] := by
+theorem DI.notImplied (h : DI Φ S P conn t sb) {y : Lit} (hy : t.IsFalse y) : Implied Φ [NOT y] := by
   have hT : t.IsTrue (NOT y) := (h.core.valCons (NOT y)).1.mpr (by rw [NOT_NOT]; exact hy)
   exact h.shd.inv.roots _ hT (h.lvl0 hT)
 
 /-- An implied clause whose literals other than `u` are false implies `u`. -/
-theorem DI.unit_of (h : DI Φ S P conn t) {c : List Lit} {u : Lit} (hi : Implied Φ c)
+theorem DI.unit_of (h : DI Φ S P conn t sb) {c : List Lit} {u : Lit} (hi : Implied Φ c)
     (hf : ∀ y ∈ c, y ≠ u → t.IsFalse y) : Implied Φ [u] := by
   intro β hβ
   obtain ⟨x, hx, hv⟩ := hi β hβ
@@ -191,7 +191,7 @@ theorem DI.unit_of (h : DI Φ S P conn t) {c : List Lit} {u : Lit} (hi : Implied
     simp at hz; subst hz; rw [litVal_NOT, hv] at hv'; simp at hv'
 
 /-- An implied clause with only false literals: the formula is unsatisfiable. -/
-theorem DI.unsat_of (h : DI Φ S P conn t) {c : List Lit} (hi : Implied Φ c)
+theorem DI.unsat_of (h : DI Φ S P conn t sb) {c : List Lit} (hi : Implied Φ c)
     (hf : ∀ y ∈ c, t.IsFalse y) : ¬ ∃ β, Φ β := by
   rintro ⟨β, hβ⟩
   obtain ⟨x, hx, hv⟩ := hi β hβ
@@ -199,7 +199,7 @@ theorem DI.unsat_of (h : DI Φ S P conn t) {c : List Lit} (hi : Implied Φ c)
   simp at hz; subst hz; rw [litVal_NOT, hv] at hv'; simp at hv'
 
 /-- The binary clauses of the dense watch lists are implied, active and symmetric. -/
-theorem DI.dbin (h : DI Φ S P conn t) {a b : Lit} (hab : DBin t a b) :
+theorem DI.dbin (h : DI Φ S P conn t sb) {a b : Lit} (hab : DBin t a b) :
     DBin t b a ∧ t.ValidLit a ∧ t.ValidLit b ∧ a ≠ b ∧ Implied Φ [a, b] ∧
     nvF t.flags t.asg (IDX a).toNat = false ∧ nvF t.flags t.asg (IDX b).toNat = false := by
   have hab' : (dsh t).BinWatched a b := (dsh_bin t a b).mpr hab
@@ -263,10 +263,10 @@ theorem shadow_advance {t : Solver} (hY : SearchInv Φ (dsh t)) (hlay : t.arena.
     exact invSAt_bin_succ (s := dsh t) hY.inv.core hn hl0 (fun e => hb a (e ▸ hba)) (fun e => hb b (e ▸ hab'))
       (hY.invS _ (Or.inr ⟨a, b, hab, rfl⟩))
 
-theorem DI.setProp {S : Solver → Prop} {P : Nat} {conn : Bool} {t : Solver} (h : DI Φ S P conn t) {q P' : Nat}
+theorem DI.setProp {S : Solver → Prop} {P : Nat} {conn : Bool} {t : Solver} {sb : Bool} (h : DI Φ S P conn t sb) {q P' : Nat}
     (hshd : SearchInv Φ (dsh { t with propagate := q })) (hP' : P' ≤ q) (hpc : conn = true → P' = q)
     (hgood : ∀ r, t.LiveRef r → t.arena.redundant r = false → DGood t P' r) :
-    DI Φ S P' conn { t with propagate := q } :=
+    DI Φ S P' conn { t with propagate := q } sb :=
   ⟨hshd, h.lay, h.level, h.incons, h.dense, hP', hpc, h.occ, h.hiw, h.live, h.db, h.act, h.ract, h.conn, hgood, h.red,
     h.cov.trans (TRel.of_tau (fun _ hτ => ⟨hτ.neg, fun d hd => hτ.irr d hd, fun y hy => hτ.roots y hy⟩) rfl rfl rfl),
     h.li, h.fr, h.taut, h.btaut, h.rclr⟩
@@ -356,17 +356,17 @@ theorem WDone.step {s : Solver} {i : Nat} {ws : WVec} {j : Nat} (h : WDone s i w
 
 /-- The outcome of the watch loop for trail position `i`. -/
 structure WOut (Φ : (Nat → Bool) → Prop) (S : Solver → Prop) (P : Nat) (conn : Bool) (i : Nat) (ws : WVec) (s : Solver)
-    (r : Bool × Solver) : Prop where
+    (r : Bool × Solver) (strict : Bool := true) : Prop where
   prop : r.2.propagate = s.propagate
   watches : r.2.watches = s.watches
   vars : r.2.vars = s.vars
   trail : ∃ L, r.2.trailL = s.trailL ++ L
-  ok : r.1 = true → DI Φ S P conn { r.2 with propagate := i } ∧ WDone r.2 i ws ws.size
+  ok : r.1 = true → DI Φ S P conn { r.2 with propagate := i } strict ∧ WDone r.2 i ws ws.size
   bad : r.1 = false → ¬ ∃ β, Φ β
 
 theorem WOut.pre {S : Solver → Prop} {P : Nat} {conn : Bool} {i : Nat} {ws : WVec} {s s1 : Solver} {r : Bool × Solver}
-    (h : WOut Φ S P conn i ws s1 r) (hp : s1.propagate = s.propagate) (hw : s1.watches = s.watches)
-    (hv : s1.vars = s.vars) (ht : ∃ L, s1.trailL = s.trailL ++ L) : WOut Φ S P conn i ws s r := by
+    {sb : Bool} (h : WOut Φ S P conn i ws s1 r sb) (hp : s1.propagate = s.propagate) (hw : s1.watches = s.watches)
+    (hv : s1.vars = s.vars) (ht : ∃ L, s1.trailL = s.trailL ++ L) : WOut Φ S P conn i ws s r sb := by
   obtain ⟨L1, e1⟩ := ht
   obtain ⟨L2, e2⟩ := h.trail
   exact ⟨h.prop.trans hp, h.watches.trans hw, h.vars.trans hv, ⟨L1 ++ L2, by rw [e2, e1, List.append_assoc]⟩,
@@ -377,10 +377,10 @@ end Watch
 section WLoop
 variable {Φ : (Nat → Bool) → Prop}
 
-theorem denseWatchLoop_spec {S : Solver → Prop} {P : Nat} {conn : Bool} {i : Nat} {n : Lit} {ws : WVec} :
-    ∀ m j (s : Solver), ws.size - j = m → DI Φ S P conn { s with propagate := i } →
+theorem denseWatchLoop_spec {S : Solver → Prop} {P : Nat} {conn : Bool} {i : Nat} {n : Lit} {ws : WVec} {sb : Bool} :
+    ∀ m j (s : Solver), ws.size - j = m → DI Φ S P conn { s with propagate := i } sb →
       s.watchesOf n = ws → i < s.trailL.length → s.trailL[i]? = some (NOT n) → WDone s i ws j →
-      WOut Φ S P conn i ws s (denseWatchLoop n ws j s) := by
+      WOut Φ S P conn i ws s (denseWatchLoop n ws j s) sb := by
   intro m
   induction m with
   | zero =>
@@ -391,9 +391,9 @@ theorem denseWatchLoop_spec {S : Solver → Prop} {P : Nat} {conn : Bool} {i : N
   intro j s hm D hws hi hn hW
   have hj : j < ws.size := by omega
   have hc : s.Core := core_congr (t := s) (v := dsh { s with propagate := i }) rfl rfl D.shd.inv.core
-  have next : ∀ s1, DI Φ S P conn { s1 with propagate := i } → s1.watchesOf n = ws → s1.propagate = s.propagate →
+  have next : ∀ s1, DI Φ S P conn { s1 with propagate := i } sb → s1.watchesOf n = ws → s1.propagate = s.propagate →
       s1.watches = s.watches → s1.vars = s.vars → (∃ L, s1.trailL = s.trailL ++ L) → WDone s1 i ws (j + 1) →
-      WOut Φ S P conn i ws s (denseWatchLoop n ws (j + 1) s1) := by
+      WOut Φ S P conn i ws s (denseWatchLoop n ws (j + 1) s1) sb := by
     intro s1 D1 hws1 hp1 hw1 hv1 ht1 hW1
     obtain ⟨L, hL⟩ := ht1
     have hi1 : i < s1.trailL.length := by rw [hL, List.length_append]; omega
@@ -462,7 +462,6 @@ theorem denseWatchLoop_spec {S : Solver → Prop} {P : Nat} {conn : Bool} {i : N
       exact hW.step hj (fun h => absurd h (by rw [hb']; simp)) (fun _ hl _ => absurd hl.2 (by rw [hg]; simp))
     have hg' : s.arena.garbage (watchRef ws[j]) = false := by simpa using (by assumption : ¬ s.arena.garbage (watchRef ws[j]) = true)
     have hr : s.LiveRef (watchRef ws[j]) := ⟨o1, hg'⟩
-    have hnm := o3 hg'
     have hlive := D.live _ hr
     have hscan := denseScan_spec hc (watchRef ws[j]) n hlive.2.1 _ 0 0 INVALID_LIT rfl
       (fun _ k hk => absurd hk (by omega)) (fun h => absurd h (by simp)) (by omega)
@@ -542,9 +541,9 @@ theorem trailL_length (s : Solver) : s.trailL.length = s.asg.trail.size := by
 
 /-- Propagating trail position `i` after the watch loop. -/
 theorem DI.advance {S : Solver → Prop} {P : Nat} {conn : Bool} {s : Solver} {i : Nat} {n : Lit} {ws : WVec}
-    (D : DI Φ S P conn { s with propagate := i }) (hws : s.watchesOf n = ws)
+    {sb : Bool} (D : DI Φ S P conn { s with propagate := i } sb) (hws : s.watchesOf n = ws)
     (hi : i < s.trailL.length) (hn : s.trailL[i]? = some (NOT n)) (hW : WDone s i ws ws.size) :
-    DI Φ S (if conn then i + 1 else P) conn { s with propagate := i + 1 } := by
+    DI Φ S (if conn then i + 1 else P) conn { s with propagate := i + 1 } sb := by
   have hidx : ∀ w ∈ (s.watchesOf n).data.toList, ∃ k, ∃ hk : k < ws.size, ws[k] = w := by
     intro w hw
     rw [hws] at hw
@@ -589,18 +588,18 @@ theorem DI.advance {S : Solver → Prop} {P : Nat} {conn : Bool} {s : Solver} {i
 
 /-- The outcome of the propagation loop from trail position `i`. -/
 structure DPOut (Φ : (Nat → Bool) → Prop) (S : Solver → Prop) (P : Nat) (conn : Bool) (bound i : Nat) (s : Solver)
-    (r : Bool × Solver × Nat) : Prop where
+    (r : Bool × Solver × Nat) (strict : Bool := true) : Prop where
   prop : r.2.1.propagate = s.propagate
   vars : r.2.1.vars = s.vars
   le : i ≤ r.2.2
   trail : ∃ L, r.2.1.trailL = s.trailL ++ L
-  ok : r.1 = true → (∃ P', DI Φ S P' conn { r.2.1 with propagate := r.2.2 } ∧ (conn = false → P' = P)) ∧
+  ok : r.1 = true → (∃ P', DI Φ S P' conn { r.2.1 with propagate := r.2.2 } strict ∧ (conn = false → P' = P)) ∧
     (r.2.2 = r.2.1.trailL.length ∨ bound ≤ r.2.2)
   bad : r.1 = false → ¬ ∃ β, Φ β
 
-theorem densePropagateLoop_spec {S : Solver → Prop} {conn : Bool} (bound : Nat) :
-    ∀ m i P (s : Solver), bound - i = m → DI Φ S P conn { s with propagate := i } → i ≤ s.trailL.length →
-      DPOut Φ S P conn bound i s (densePropagateLoopG bound s i) := by
+theorem densePropagateLoop_spec {S : Solver → Prop} {conn : Bool} {sb : Bool} (bound : Nat) :
+    ∀ m i P (s : Solver), bound - i = m → DI Φ S P conn { s with propagate := i } sb → i ≤ s.trailL.length →
+      DPOut Φ S P conn bound i s (densePropagateLoopG bound s i) sb := by
   intro m
   induction m with
   | zero =>
@@ -616,7 +615,7 @@ theorem densePropagateLoop_spec {S : Solver → Prop} {conn : Bool} (bound : Nat
       have hn := trail_get!_some s hc.1
       have hi' : i < s.trailL.length := by rw [trailL_length]; exact hc.1
       have W : WOut Φ S P conn i (s.watchesOf (NOT (s.asg.trail.get! i))) s
-          (s.densePropagateLiteral (s.asg.trail.get! i)) :=
+          (s.densePropagateLiteral (s.asg.trail.get! i)) sb :=
         denseWatchLoop_spec _ 0 s rfl D rfl hi' (by rw [NOT_NOT]; exact hn) (fun k _ hk => absurd hk (by omega))
       generalize s.densePropagateLiteral (s.asg.trail.get! i) = r at W ⊢
       obtain ⟨res, s1⟩ := r
@@ -655,8 +654,8 @@ section DP
 variable {Φ : (Nat → Bool) → Prop}
 
 /-- The statistics are not part of the invariant. -/
-theorem DI.stats {S : Solver → Prop} {P : Nat} {conn : Bool} {t : Solver} (h : DI Φ S P conn t) (st : Counters) :
-    DI Φ S P conn { t with stats := st } := by
+theorem DI.stats {S : Solver → Prop} {P : Nat} {conn : Bool} {t : Solver} {sb : Bool} (h : DI Φ S P conn t sb)
+    (st : Counters) : DI Φ S P conn { t with stats := st } sb := by
   have hf : SFr ({ dsh t with stats := st } : Solver) (dsh t) := by sf_rfl
   refine ⟨hf.searchInv h.shd, h.lay, h.level, h.incons, h.dense, h.p0, h.pconn, h.occ, h.hiw, h.live, h.db, h.act,
     h.ract, h.conn, h.good, h.red, h.cov.trans (TRel.of_tau (fun _ hτ => ⟨hτ.neg, fun d hd => hτ.irr d hd,
@@ -664,13 +663,13 @@ theorem DI.stats {S : Solver → Prop} {P : Nat} {conn : Bool} {t : Solver} (h :
 
 /-- The outcome of `kissat_dense_propagate`: the invariant with every unit propagated, or an
   unsatisfiable formula. -/
-theorem densePropagate_spec {S : Solver → Prop} {P : Nat} {conn : Bool} {s : Solver} (D : DI Φ S P conn s) :
-    (s.densePropagateG.1 = true → (∃ P', DI Φ S P' conn s.densePropagateG.2 ∧ (conn = false → P' = P)) ∧
+theorem densePropagate_spec {S : Solver → Prop} {P : Nat} {conn : Bool} {s : Solver} {sb : Bool} (D : DI Φ S P conn s sb) :
+    (s.densePropagateG.1 = true → (∃ P', DI Φ S P' conn s.densePropagateG.2 sb ∧ (conn = false → P' = P)) ∧
       s.densePropagateG.2.propagate = s.densePropagateG.2.trailL.length ∧
       ∃ L, s.densePropagateG.2.trailL = s.trailL ++ L) ∧
     (s.densePropagateG.1 = false → (¬ ∃ β, Φ β) ∧ s.densePropagateG.2.inconsistent = true) := by
   have hpl : s.propagate ≤ s.trailL.length := D.shd.inv.levelOK.propLe
-  have R := densePropagateLoop_spec (Φ := Φ) (S := S) (conn := conn) s.vars.toNat _ s.propagate P s rfl D hpl
+  have R := densePropagateLoop_spec (Φ := Φ) (S := S) (conn := conn) (sb := sb) s.vars.toNat _ s.propagate P s rfl D hpl
   unfold densePropagateG
   dsimp only
   generalize densePropagateLoopG s.vars.toNat s s.propagate = r at R ⊢

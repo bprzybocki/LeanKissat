@@ -280,6 +280,11 @@ structure Solver where
     allocates it in `init_map_and_kitten` (eliminate.c) and frees it in `reset_map_and_kitten`;
     here a fresh kitten replaces it (`kitten_embedded`). -/
   kitten : {k : Kitten // Kitten.KInv k} := ⟨Kitten.kittenEmbedded {}, Kitten.KInv.kittenEmbedded {}⟩
+  /-- `sweep_incomplete` (sweep.c): the variables flagged `sweep` still have to be swept before a
+    sweep completes. -/
+  sweepIncomplete : Bool := false
+  /-- `sweep_schedule` (sweep.c): the variables still scheduled at the end of the last sweep. -/
+  sweepSchedule : Array UInt32 := #[]
 
   options : Options := {}
   stats : Counters := Counters.empty

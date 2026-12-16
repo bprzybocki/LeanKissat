@@ -1,6 +1,7 @@
 import LeanKissat.Exec.FrameSubst
 import LeanKissat.Exec.FrameVivify
 import LeanKissat.Exec.FrameFactor
+import LeanKissat.Exec.FrameSweep
 
 /-!
 # The scheduling fields along `probe` (`SKey` frames)
@@ -413,10 +414,10 @@ theorem congruenceEntry_sk (s : Solver) : SKey s.congruenceEntry.2 = SKey s := b
   repeat' split
   all_goals rfl
 
-theorem sweepEntry_sk (s : Solver) : SKey s.sweepEntry.2 = SKey s := by
-  unfold sweepEntry; dsimp only
-  repeat' split
-  all_goals rfl
+theorem swStep_sk (s : Solver) (h : s.notPorted = false → SweepPre s) : SKey (swStep s h) = SKey s := by
+  unfold swStep; split
+  · rfl
+  · exact sweep_sk _ _
 
 theorem facStep_sk (s : Solver) (h : s.notPorted = false → FactorPre s) : SKey (facStep s h) = SKey s := by
   unfold facStep; split
@@ -437,7 +438,7 @@ theorem probeRound_sk (H : ProbeHooksG J0 J Kb Kt KSt) (s : Solver) (h : J0 s) :
   unfold probeRoundG
   simp only [unlessNP_sk (fun t => congrArg Prod.fst (bpft_tk t)), unlessNP_sk congruenceEntry_sk,
     unlessNP_sk (substitute_sk false), bbStep_sk, unlessNP_sk vivify_sk,
-    unlessNP_sk sweepEntry_sk, trStep_sk, facStep_sk]
+    swStep_sk, trStep_sk, facStep_sk]
 
 theorem probeRounds_sk (H : ProbeHooksG J0 J Kb Kt KSt) (mr : Nat) (s : Solver) (h : J0 s) (round : Nat) :
     SKey (probeRoundsG H s h round mr) = SKey s := by

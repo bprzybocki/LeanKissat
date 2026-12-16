@@ -560,7 +560,8 @@ structure ProbeHooksG (J0 J : Solver → Prop) (Kb : Solver → Array Lit → Na
   cong : ∀ t, J t → J (unlessNP (fun t => t.congruenceEntry.2) t)
   subst : ∀ t, J t → J (unlessNP (substituteG false) t)
   viv : ∀ t, J t → J (unlessNP vivifyG t)
-  sweep : ∀ t, J t → J (unlessNP (fun t => t.sweepEntry.2) t)
+  swPre : ∀ t, J t → t.notPorted = false → SweepPre t
+  sweep : ∀ t (ht : J t), J (swStep t (swPre t ht))
   facPre : ∀ t, J t → t.notPorted = false → FactorPre t
   factor : ∀ t (ht : J t), J (facStep t (facPre t ht))
   htr : TRHooksG Kt KSt
@@ -587,7 +588,7 @@ def probeRoundG (H : ProbeHooksG J0 J Kb Kt KSt) (s : Solver) (h : J0 s) : Solve
   have h4 := H.bbKeep s3 _ h3
   let s5 := unlessNP vivifyG s4
   have h5 := H.viv s4 h4
-  let s6 := unlessNP (fun t => t.sweepEntry.2) s5
+  let s6 := swStep s5 (H.swPre s5 h5)
   have h6 := H.sweep s5 h5
   let s7 := unlessNP (substituteG false) s6
   have h7 := H.subst s6 h6

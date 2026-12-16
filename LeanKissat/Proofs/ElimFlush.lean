@@ -28,7 +28,8 @@ theorem bv_watches (t : Solver) (W : Array WVec) (hb : W.map binOnly = t.watches
 
 /-- New watch lists with the same binary watches keep the invariant of dense mode, given the facts
   on their occurrences. -/
-theorem DI.setWatches {S : Solver → Prop} {P : Nat} {conn : Bool} {t : Solver} (h : DI Φ S P conn t) (W : Array WVec)
+theorem DI.setWatches {S : Solver → Prop} {P : Nat} {conn : Bool} {t : Solver} {sb : Bool} (h : DI Φ S P conn t sb)
+    (W : Array WVec)
     (hb : W.map binOnly = t.watches.map binOnly)
     (hocc : ∀ (l : Lit), l.toNat < 2 * t.vars.toNat →
       ∀ w ∈ (({ t with watches := W } : Solver).watchesOf l).data.toList, watchIsBinary w = false →

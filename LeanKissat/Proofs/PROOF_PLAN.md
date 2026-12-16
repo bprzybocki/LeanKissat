@@ -758,14 +758,15 @@ Code changes for provability (behavior-preserving, difftested `--plain`, `--basi
     `first_reducible` (`PreKey`, `preprocessRounds_prk`). The round loop terminates by C's bound
     `preprocessrounds - round` (at least one round: the options are clamped). The hooks
     (`PreHooks`, `preHooksOf`, `preHooksC`) reuse those of search-time probing (`substHooksC`,
-    `bbHooksC`, `subPreC`, `bbPre_of`). Congruence closure and sweeping are stubs that set
-    `notPorted` when they would run (factorization and fast variable elimination were stubs too
-    and are now ported, see `factor` and `fastel` below); the techniques after a
+    `bbHooksC`, `subPreC`, `bbPre_of`). Congruence closure is a stub that sets `notPorted` when it
+    would run (factorization, fast variable elimination and sweeping were stubs too and are now
+    ported, see `factor`, `fastel` and `sweep` below); the techniques after a
     stop are skipped (`unlessNP`), and the round loop then ends by C's own exit test, since nothing
     changes. The entries of `kissat_congruence` and `kissat_sweep` return their `bool` (false on
     every early return), which selects `kissat_substitute (solver, true)` and
-    `substitute_at_the_end`; the stubs never return true, but the call with `complete = true` is
-    ported and certified (the hooks are generic in `complete`). As for `probe` and `eliminate`, the
+    `substitute_at_the_end`; the congruence stub never returns true, sweeping returns true when it
+    found units or equivalences, and the call with `complete = true` is certified (the hooks are
+    generic in `complete`). As for `probe` and `eliminate`, the
     result is 0 (unknown) after a stop. Difftested against C Kissat with default options and
     `--congruence=0 --sweep=0 --factor=0 --definitions=0` (answers and all statistics), also on
     equivalence-chain instances.
@@ -893,8 +894,73 @@ Code changes for provability (behavior-preserving, difftested `--plain`, `--basi
     `stable`, `--definitions=0 --factor=0`, `--plain --preprocess=1`), on the families of the other
     gates (answers and all statistics; 4,800 runs: a variable is fast eliminated in 3,068 of them,
     a clause subsumed in 1,502 and strengthened in 1,572).
+  * `sweep` (`sweep.c`; `Search/SweepBase.lean`, `Search/Sweep.lean`, `Proofs/KittenSweep.lean`,
+    `KittenLim`, `KittenSweepSem`, `SweepPart`, `SweepStale`, `SweepInv`, `SweepDense`, `SweepBin`,
+    `SweepEnv`, `SweepCore`, `SweepFrames`, `SweepSched`, `SweepCI`, `SweepBB`, `SweepEqc`,
+    `SweepSubst`, `SweepEqv`, `SweepRound`, `SweepResume`, `SweepLoop`, `SweepSpec`). Verified:
+    `sweepPre_of` (the erased certificates of `kissat_sweep`: the scheduling chain and the hooks
+    `swHooks` of the main loop with their invariant `SwLJ`), `sweep_res` (`PRes`: a refuted state
+    or the invariant of probing for the same formula), `sweep_lcw` and `swStep_res` (the sweeping
+    step of probing and of initial probing). Termination: see `TERMINATION.md`; the main loop
+    recurses on `sweepMeasure`, whose decrease is a field of the hooks (`SweepHooks.dec`).
+    Kitten (`KittenSweep`, `KittenLim`, `KittenSweepSem`, new theorems only): one kitten serves the
+    whole sweep. `SKn` is its API invariant (kept by `kitten_clear`, `kitten_clause`,
+    `kitten_solve`, `kitten_flip_literal` and the core traversal), `kittenSolve_zero` (the answer 0
+    only at the ticks limit, on termination or out of resources), `kittenSolve_assumed` (after 10
+    the assumptions are true, which makes the refinement of the candidates progress), `LFr` (the
+    API keeps the ticks limit and the termination flag). `KSS Φ P k`: the original clauses of kitten
+    hold in every model of `Φ` through the exports (`KOK`), the exported variables satisfy `P`, and
+    the core stack is empty unless the status is 21. Then an answer 20 under the assumptions `a`,
+    `b` implies `¬a ∨ ¬b` (`sweepSolve2_unsat`), and the clauses of the clausal core that `save_core`
+    traverses are implied (`saveCore_coreL`). Kitten's counters (`kitten_ticks`,
+    `kitten_propagations`, `kitten_solved`) are copied into the kitten at `init_sweeper` and
+    written back at `release_sweeper` (`releaseKitten`).
+    The invariant of dense mode is non-strict during sweeping: `DI` gained a flag `strict`; with
+    `strict = true` (bounded and fast elimination) every large watch is a watch of a clause that
+    contains its literal, as before; with `strict = false` a large watch may be stale (`Stale`: its
+    literal is in the clause, false, or no longer a representative, `NR`), since C keeps the watch
+    of a substituted literal and of the false literals removed from a clause. The watches of the
+    live irredundant clauses are unique for representatives (`Uniq`). A round (`SwRI`/`SwRS`)
+    keeps `DI` at the propagation position of its start, the units on the trail, the
+    never-activated variables (`NSame`) and the exportable clauses (`EnvOK`); between rounds
+    (`SwB`) everything is propagated. The environment exports the unassigned literals of watched
+    clauses, which are implied (`envLoop_rs`, `EnvI`, `envQOK_kss`); the candidates keep `CI`
+    (`sweepCandidates_ci`): the units of the cores are implied (`add_core`, `CoreOK`,
+    `saveAddClearCore_ci`), the backbone and partition loops keep `CI` (`sweepBackboneLoop_ci`,
+    `sweepPartitionLoop_ci`). An equivalence (`sweepEquivalence_rs`) adds both binary clauses
+    `lit ∨ ¬other`, `¬lit ∨ other` and substitutes the larger literal and its negation in the
+    connected clauses (`substituteConnectedClauses_spec`): with the binary clauses present, every
+    rewritten clause is implied and the new database implies the old one, so the formula stays the
+    same. `sweepDense_b` gives `SwB` after the dense propagation; `sweepFinish_spec` and
+    `resumeS_inv` give the search invariant after `release_sweeper`, `kissat_resume_sparse_mode`
+    (the large clauses are rewatched with sorted literals, `sortLiterals_root0`) and the final
+    `kissat_probing_propagate`.
+    DEVIATION (`kittenTicksLimitHit`): a kitten out of resources (C truncates its watch references
+    or breaks its queue order) counts as hitting the ticks limit, since kitten answers 0 to every
+    call then and the partition loop would try the same candidates without end; `release_sweeper`
+    then sets the solver's `outOfResources`, and sweeping finishes and stops with `unknown`
+    (`sweepEnd`, `notPorted`), as for fast elimination and factorization.
+    Difftested against C Kissat (`gate_sweep`) with the default options with `--congruence=0`,
+    alone and with variants of the sweeping options (`sweepcomplete`, `sweepeffort`,
+    `sweepclauses`, `sweepdepth`, `sweepmaxdepth`, `sweepfliprounds`, `sweeprand`, `sweepvars`,
+    `preprocessweep`) and of probing (`probeinit`, `probeint`, `stable`,
+    `--definitions=0 --factor=0`), on parity, XOR-chain, random k-SAT and miter instances (answers
+    and all statistics; 7,000 runs: sweeping found equivalences in 3,610 of them and units in
+    2,335; two random k-SAT runs with `--sweepcomplete=1` exceed the 60 s limit of the gate, where C
+    takes 8 to 12 s, and match C with a longer limit).
 
 ### Findings (not bugs, implicit invariants made explicit)
+* In `substitute_connected_clauses` (sweep.c), the branch that keeps more than two literals
+  declares `unsigned *q = lits;`, which shadows the watch pointer `q`, so its final `q--` does not
+  remove the watch: the substituted clause stays in the watch list of the substituted literal
+  (and is also watched by the representative unless it was already). The port keeps this
+  (`substWatch` returns `.keep`). It is harmless: the literal is no longer a representative and
+  its variable is not swept again in this sweep, and resuming sparse mode flushes all large
+  watches. The proofs allow such stale large watches in dense mode (`DI` with `strict = false`,
+  `Stale`, `Uniq`).
+* `kitten` models C's overflow of its watch references as the sticky flag `outOfResources`,
+  after which it answers 0 to every call; the loops of `sweep_variable` stop only at the ticks
+  limit or on termination, so the port counts it as hitting the limit (see `sweep` above).
 * `kissat_fresh_literal` asserts `imported <= EXTERNAL_MAX_VAR` and refuses a fresh variable only
   when `imported == EXTERNAL_MAX_VAR`. If the input uses the external variable `2^30 − 1`, the
   import stack has `2^30` entries, the assertion fails, and release Kissat imports the extension

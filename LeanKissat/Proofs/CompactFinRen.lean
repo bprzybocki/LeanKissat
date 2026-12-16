@@ -151,8 +151,8 @@ def finA (X : Solver) (vars : UInt32) : Asg :=
   { X.asg with aLevel := X.asg.aLevel.shrink vars.toNat, aTrail := X.asg.aTrail.shrink vars.toNat, aReason := X.asg.aReason.shrink vars.toNat, aBits := truncBytes X.asg.aBits vars.toNat, values := truncBytes X.asg.values (2 * vars.toNat), phaseSaved := truncBytes X.asg.phaseSaved vars.toNat }
 
 theorem finTail_eq (S : Solver) (vars : UInt32) (mf : Lit) :
-    finTail S vars mf = ({ ((((((if (mf != INVALID_LIT) = true then S.compactTrail.compactLiteralsLoop.compactUnits mf
-      else S.compactTrail.compactLiteralsLoop).compactQueueP).compactScores vars).compactFrames).compactExport
+    finTail S vars mf = ({ (((((((if (mf != INVALID_LIT) = true then S.compactTrail.compactLiteralsLoop.compactUnits mf
+      else S.compactTrail.compactLiteralsLoop).compactQueueP).compactSweepSchedule).compactScores vars).compactFrames).compactExport
       vars).compactBestAndTargetValues vars) with vars := vars } : Solver).decreaseSize := rfl
 
 theorem finTail_fields (S : Solver) (vars : UInt32) (mf : Lit) :
@@ -171,8 +171,8 @@ theorem finTail_fields (S : Solver) (vars : UInt32) (mf : Lit) :
     rw [← hU]; split
     · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
     · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
-  obtain ⟨q1, q2, q3, q4, _, q6, q7⟩ := compactScores_fields U.compactQueueP vars
-  generalize U.compactQueueP.compactScores vars = V at q1 q2 q3 q4 q6 q7 ⊢
+  obtain ⟨q1, q2, q3, q4, _, q6, q7⟩ := compactScores_fields U.compactQueueP.compactSweepSchedule vars
+  generalize U.compactQueueP.compactSweepSchedule.compactScores vars = V at q1 q2 q3 q4 q6 q7 ⊢
   obtain ⟨a1, a2, a3, a4, _, a6⟩ := compactFrames_fields V
   obtain ⟨b1, b2, b3, b4, _, b6⟩ := compactExport_fields V.compactFrames vars
   obtain ⟨c1, c2, c3, c4, _, c6⟩ := compactBT_fields (V.compactFrames.compactExport vars) vars
@@ -185,12 +185,12 @@ theorem finTail_fields (S : Solver) (vars : UInt32) (mf : Lit) :
   have w6 : stripRen W = stripRen V := c6.trans (b6.trans a6)
   have w5 : W.marks = V.marks := c5.trans ((marks_cE _ _).trans (marks_cF _))
   obtain ⟨d1, d2, d3, d4, d5, d6, d7⟩ := decreaseSize_fields ({ W with vars := vars } : Solver)
-  have u1 : U.compactQueueP.asg = U.asg := by rw [compactQueueP_with]
-  have u2 : U.compactQueueP.flags = U.flags := by rw [compactQueueP_with]
-  have u3 : U.compactQueueP.arena = U.arena := by rw [compactQueueP_with]
-  have u4 : U.compactQueueP.watches = U.watches := by rw [compactQueueP_with]
-  have u5 : U.compactQueueP.marks = U.marks := by rw [compactQueueP_with]
-  have u6 : stripRen U.compactQueueP = stripRen U := by rw [compactQueueP_with]; rfl
+  have u1 : U.compactQueueP.compactSweepSchedule.asg = U.asg := by rw [compactQueueP_sched_with]
+  have u2 : U.compactQueueP.compactSweepSchedule.flags = U.flags := by rw [compactQueueP_sched_with]
+  have u3 : U.compactQueueP.compactSweepSchedule.arena = U.arena := by rw [compactQueueP_sched_with]
+  have u4 : U.compactQueueP.compactSweepSchedule.watches = U.watches := by rw [compactQueueP_sched_with]
+  have u5 : U.compactQueueP.compactSweepSchedule.marks = U.marks := by rw [compactQueueP_sched_with]
+  have u6 : stripRen U.compactQueueP.compactSweepSchedule = stripRen U := by rw [compactQueueP_sched_with]; rfl
   refine ⟨?_, ?_, ?_, ?_, d5, ?_, ?_⟩
   · rw [d1]; unfold finA; rw [show ({ W with vars := vars } : Solver).asg = W.asg from rfl, w1, q1, u1, eU.1]
   · rw [d4, show ({ W with vars := vars } : Solver).flags = W.flags from rfl, w2, q4, u2, eU.2.1]
@@ -216,12 +216,12 @@ theorem finTail_frames (S : Solver) (vars : UInt32) (mf : Lit) {L : Nat} (h1 : 1
     rw [← hU]; by_cases hc : (mf != INVALID_LIT) = true
     · rw [ite_eq_left hc, ite_eq_left hc]; exact ⟨rfl, rfl, rfl, rfl⟩
     · rw [ite_eq_right hc, ite_eq_right hc]; exact ⟨rfl, rfl, rfl, rfl⟩
-  have eV : (U.compactQueueP.compactScores vars).frameDecision = U.frameDecision ∧
-      (U.compactQueueP.compactScores vars).exportMap = U.exportMap ∧
-      (U.compactQueueP.compactScores vars).importBits = U.importBits ∧
-      (U.compactQueueP.compactScores vars).importLit = U.importLit := by
-    rw [compactQueueP_with]; unfold compactScores; dsimp only [Id.run]; split <;> exact ⟨rfl, rfl, rfl, rfl⟩
-  generalize U.compactQueueP.compactScores vars = V at eV ⊢
+  have eV : (U.compactQueueP.compactSweepSchedule.compactScores vars).frameDecision = U.frameDecision ∧
+      (U.compactQueueP.compactSweepSchedule.compactScores vars).exportMap = U.exportMap ∧
+      (U.compactQueueP.compactSweepSchedule.compactScores vars).importBits = U.importBits ∧
+      (U.compactQueueP.compactSweepSchedule.compactScores vars).importLit = U.importLit := by
+    rw [compactQueueP_sched_with]; unfold compactScores; dsimp only [Id.run]; split <;> exact ⟨rfl, rfl, rfl, rfl⟩
+  generalize U.compactQueueP.compactSweepSchedule.compactScores vars = V at eV ⊢
   show V.compactFrames.frameDecision.get! L = _
   rw [compactFrames_get, eV.1, eU.1, ite_eq_left ⟨h1, h2⟩]
   unfold mapLiteral; rw [eV.2.1, eV.2.2.1, eV.2.2.2, eU.2.1, eU.2.2.1, eU.2.2.2]

@@ -95,7 +95,7 @@ theorem bcnt_bw {b : Lit} (hb : b.toNat < 2 ^ 31) (y : Lit) :
   · subst e; simp
   · simp [e]
 
-theorem DI.bcnt_symm {S : Solver → Prop} {P : Nat} {conn : Bool} {t : Solver} (h : DI Φ S P conn t) (a b : Lit) :
+theorem DI.bcnt_symm {S : Solver → Prop} {P : Nat} {conn : Bool} {t : Solver} {sb : Bool} (h : DI Φ S P conn t sb) (a b : Lit) :
     bcnt (t.watchesOf a).data.toList b = bcnt (t.watchesOf b).data.toList a := by
   have := h.shd.inv.ws.binCnt a b
   rw [dsh_entries, dsh_entries, count_bin_map, count_bin_map] at this

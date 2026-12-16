@@ -778,19 +778,22 @@ theorem finTail_qs (S : Solver) (vars : UInt32) (mf : Lit) :
     rw [← hU]; split
     · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
     · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
-  have eS : (U.compactQueueP.compactScores vars).queue = U.compactQueueP.queue ∧
-      (U.compactQueueP.compactScores vars).stable = U.stable ∧
-      (U.compactQueueP.compactScores vars).importLit = U.importLit := by
-    rw [compactQueueP_with U]
+  have eS : (U.compactQueueP.compactSweepSchedule.compactScores vars).queue = U.compactQueueP.queue ∧
+      (U.compactQueueP.compactSweepSchedule.compactScores vars).stable = U.stable ∧
+      (U.compactQueueP.compactSweepSchedule.compactScores vars).importLit = U.importLit := by
+    rw [compactQueueP_sched_with U]
     generalize U.compactQueueP.queue = Q
+    generalize U.compactSweepSchedule.sweepSchedule = SS
     unfold compactScores; dsimp only [Id.run]; split <;> exact ⟨rfl, rfl, rfl⟩
+  have eS4 := compactScores_sched U.compactQueueP vars
   refine ⟨U, eU.1, eU.2.1, eU.2.2.1, eU.2.2.2.1, eU.2.2.2.2.1, ?_, ?_, ?_, ?_⟩
-  all_goals generalize U.compactQueueP.compactScores vars = V at eS ⊢
+  all_goals generalize U.compactQueueP.compactSweepSchedule.compactScores vars = V at eS eS4 ⊢
   · show U.importLit = V.importLit
     rw [eS.2.2]
   · show V.queue.resizeLinks vars.toNat = _
     rw [eS.1]
-  · rfl
+  · show V.scores.resize vars.toNat = _
+    rw [eS4]
   · show V.stable = S.stable
     rw [eS.2.1, eU.2.2.2.2.2]
 

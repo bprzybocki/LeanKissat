@@ -33,8 +33,8 @@ theorem DI.setClause {S : Solver → Prop} {P : Nat} {conn : Bool} {t : Solver} 
     h.ract, h.conn, h.good, h.red, h.cov.trans (TRel.of_tau (fun _ hτ => ⟨hτ.neg, fun d hd => hτ.irr d hd,
       fun y hy => hτ.roots y hy⟩) rfl rfl rfl), h.li, h.fr, h.taut, h.btaut, h.rclr⟩
 
-theorem DI.setOOR {S : Solver → Prop} {P : Nat} {conn : Bool} {t : Solver} (h : DI Φ S P conn t) :
-    DI Φ S P conn { t with outOfResources := true } := by
+theorem DI.setOOR {S : Solver → Prop} {P : Nat} {conn : Bool} {t : Solver} {sb : Bool} (h : DI Φ S P conn t sb) :
+    DI Φ S P conn { t with outOfResources := true } sb := by
   have hf : SFr ({ dsh t with outOfResources := true } : Solver) (dsh t) := by sf_rfl
   exact ⟨hf.searchInv h.shd, h.lay, h.level, h.incons, h.dense, h.p0, h.pconn, h.occ, h.hiw, h.live, h.db, h.act,
     h.ract, h.conn, h.good, h.red, h.cov.trans (TRel.of_tau (fun _ hτ => ⟨hτ.neg, fun d hd => hτ.irr d hd,

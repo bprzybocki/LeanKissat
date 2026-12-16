@@ -28,6 +28,7 @@ noncomputable def finTail (s : Solver) (vars : UInt32) (mfixed : Lit) : Solver :
   let s := s.compactLiteralsLoop
   let s := if mfixed != INVALID_LIT then s.compactUnits mfixed else s
   let s := s.compactQueueP
+  let s := s.compactSweepSchedule
   let s := s.compactScores vars
   let s := s.compactFrames
   let s := s.compactExport vars

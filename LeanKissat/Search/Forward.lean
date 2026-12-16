@@ -1,4 +1,5 @@
 import LeanKissat.Search.ElimDense
+import LeanKissat.Search.Probe
 
 /-!
 Forward subsumption and strengthening during variable elimination (`forward.c`).

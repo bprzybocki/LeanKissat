@@ -1,4 +1,8 @@
-import LeanKissat.Proofs.ProbeSpec
+import LeanKissat.Proofs.ProbeTransitive
+import LeanKissat.Proofs.VivifyRound
+import LeanKissat.Proofs.SubstRoundSpec
+import LeanKissat.Proofs.ProbeBBLev
+import LeanKissat.Proofs.FactorSpec
 import LeanKissat.Proofs.ElimResumeInv
 import LeanKissat.Proofs.ElimG
 

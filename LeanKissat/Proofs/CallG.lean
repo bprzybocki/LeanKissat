@@ -347,8 +347,11 @@ def vivifyBudgetRoundG (s : Solver) (v : Vivifier) (limit total : UInt64) (sum b
 def vivifyRoundsIrrG (r : Solver × Vivifier × UInt64) (total : UInt64) (sum irrBudget : Float) : Solver :=
   if irrBudget != 0 && !r.1.inconsistent && !r.1.terminationFlagged then
     let r := r.1.vivifyBudgetRoundG r.2.1 r.2.2 total sum irrBudget true { clearVivifier r.2.1 with tier := 0 }
+    let bumpvivifyirrdelay := r.1.options.bumpvivifyirrdelay
+    let bumpvivifyirrdelay :=
+      if bumpvivifyirrdelay == 1 && average r.2.1.vivified r.2.1.tried < 0.01 then 0 else bumpvivifyirrdelay
     let d := r.1.delays.vivifyirr
-    let d := if average r.2.1.vivified r.2.1.tried < 0.01 then bumpDelay d else reduceDelay d
+    let d := if bumpvivifyirrdelay != 0 then bumpDelay d else reduceDelay d
     { r.1 with delays := { r.1.delays with vivifyirr := d } }
   else r.1
 

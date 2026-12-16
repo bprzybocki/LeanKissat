@@ -288,6 +288,7 @@ static void test_sort_literals (kissat *solver) {
       values[2 * i] = v;
       values[2 * i + 1] = -v;
       as[i].level = rndn (10);
+      as[i].trail = rndn (64);
       vars[i] = i;
     }
     for (unsigned i = V - 1; i > 0; i--) {

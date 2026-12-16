@@ -4,7 +4,7 @@
 > entirely by an AI model. No human has reviewed them.
 
 LeanKissat is a port of the [Kissat](https://github.com/arminbiere/kissat) SAT solver
-(version 4.0.4) to Lean 4. It comes with a machine-checked proof that it is sound for every
+(version 4.0.5) to Lean 4. It comes with a machine-checked proof that it is sound for every
 option setting:
 
 * if it reports **UNSATISFIABLE**, the formula has no satisfying assignment;
@@ -38,7 +38,7 @@ or `bv_decide`.
   techniques) are not ported. Under configurations that use them, including the default, the
   solver stops with `s UNKNOWN` when it reaches an unported procedure.
 * **Faithfulness:** `--plain`, alone and with each of the options above, was compared against
-  C Kissat 4.0.4 on thousands of random instances, and so were probing, elimination,
+  C Kissat 4.0.5 on thousands of random instances, and so were probing, elimination,
   factorization, general definitions, fast variable elimination and the default configuration
   with `--congruence=0 --sweep=0` (also with `--definitions=0`, `--factor=0` and `--fastel=1`).
   Results and all statistics counters printed by both (conflicts, decisions, propagations,
@@ -182,7 +182,7 @@ Not verified (part of the trusted base):
 ## Testing against C Kissat (optional)
 
 The library and proofs are self-contained. Only the differential tests need a C Kissat
-4.0.4, which you must build yourself:
+4.0.5, which you must build yourself:
 
 ```sh
 # compare the Lean binary against C Kissat on random instances

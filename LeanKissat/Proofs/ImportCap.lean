@@ -99,7 +99,7 @@ theorem newClause_sz (s : Solver) (hw : s.watching = true) (orig red : Bool) (gl
 theorem newOriginalClause_sz (s : Solver) (hw : s.watching = true) : SzMono s.newOriginalClause.2 s := by
   unfold newOriginalClause
   dsimp only
-  generalize sortLiterals s.asg.values (fun idx => s.asg.aLevel.get! idx.toNat) s.clause 0 s.clause.size = L
+  generalize sortLiterals s.asg.values (fun idx => s.asg.aLevel.get! idx.toNat) (fun idx => s.asg.aTrail.get! idx.toNat) s.clause 0 s.clause.size = L
   generalize hs1 : ({ s with clause := L } : Solver) = s1
   have hw1 : s1.watching = true := by rw [← hs1]; exact hw
   have h1 : SzMono s1 s := by rw [← hs1]; sz_rfl

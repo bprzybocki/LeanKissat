@@ -104,7 +104,7 @@ def watchLargeClauses (s : Solver) : Solver := Id.run do
   for ref in arena.clauseRefsFrom 0 do
     if arena.garbage ref then continue
     let size := (arena.size ref).toNat
-    let words := sortLiterals s.asg.values (fun idx => s.asg.aLevel.get! idx.toNat)
+    let words := sortLiterals s.asg.values (fun idx => s.asg.aLevel.get! idx.toNat) (fun idx => s.asg.aTrail.get! idx.toNat)
       arena.words (Arena.litPos ref 0) size
     arena := { words := words }
     arena := arena.setSearched ref 2

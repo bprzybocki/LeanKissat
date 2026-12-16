@@ -1056,8 +1056,14 @@ def vivifyRoundsIrr {Kv : Solver → Prop} {Kl : Array Ref → Solver → Prop} 
   if hb : irrBudget != 0 && !r.1.inconsistent && !r.1.terminationFlagged then
     let r := r.1.vivifyBudgetRound hk r.2.1 r.2.2 total sum irrBudget true { clearVivifier r.2.1 with tier := 0 }
       (fun _ => ⟨h, by simp_all⟩)
+    -- C: `unsigned bumpvivifyirrdelay = GET_OPTION (bumpvivifyirrdelay)`. Mode 1 bumps the delay
+    -- unless fewer than 1% of the tried clauses were vivified. That is the opposite of 4.0.4, which
+    -- bumped below 1%; the inversion is C's behaviour (vivify.c), kept as is.
+    let bumpvivifyirrdelay := r.1.options.bumpvivifyirrdelay
+    let bumpvivifyirrdelay :=
+      if bumpvivifyirrdelay == 1 && average r.2.1.vivified r.2.1.tried < 0.01 then 0 else bumpvivifyirrdelay
     let d := r.1.delays.vivifyirr
-    let d := if average r.2.1.vivified r.2.1.tried < 0.01 then bumpDelay d else reduceDelay d
+    let d := if bumpvivifyirrdelay != 0 then bumpDelay d else reduceDelay d
     { r.1 with delays := { r.1.delays with vivifyirr := d } }
   else r.1
 

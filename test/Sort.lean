@@ -201,6 +201,7 @@ def testSortLiterals : M Unit := do
     let V := 2 + (← rndn 30).toNat
     let mut values := ByteArray.mk (Array.replicate 80 0)
     let mut levels : Array UInt32 := Array.replicate 40 0
+    let mut trails : Array UInt32 := Array.replicate 40 0
     let mut vars : Array UInt32 := Array.replicate 40 0
     for i in [0:V] do
       let r ← rndn 3
@@ -208,6 +209,7 @@ def testSortLiterals : M Unit := do
       values := values.set! (2 * i) v
       values := values.set! (2 * i + 1) (0 - v)
       levels := levels.set! i (← rndn 10)
+      trails := trails.set! i (← rndn 64)
       vars := vars.set! i i.toUInt32
     for i' in [0:V - 1] do
       let i := V - 1 - i'
@@ -222,7 +224,8 @@ def testSortLiterals : M Unit := do
     let junk : UInt32 := 0xDEADBEEF
     let buf := U32Vec.ofArray (Array.replicate off junk ++ lits ++ Array.replicate 3 junk)
     let levelsV := levels
-    let buf := sortLiterals values (fun idx => levelsV[idx.toNat]!) buf off size
+    let trailsV := trails
+    let buf := sortLiterals values (fun idx => levelsV[idx.toNat]!) (fun idx => trailsV[idx.toNat]!) buf off size
     let all := buf.toArray
     if all.extract 0 off != Array.replicate off junk ||
        all.extract (off + size) all.size != Array.replicate 3 junk then

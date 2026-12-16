@@ -23,6 +23,8 @@ structure Options where
   bumpreasonslimit : Nat := 10
   /-- decision rate limit -/
   bumpreasonsrate : Nat := 10
+  /-- bump it (0=never,1=heuristically,2=always -/
+  bumpvivifyirrdelay : Nat := 2
   /-- allow chronological backtracking -/
   chrono : Nat := 1
   /-- maximum jumped over levels -/
@@ -333,6 +335,7 @@ def optionTable : Array (String × Nat × Nat × Nat × String) := #[
   ("bumpreasons", 1, 0, 1, "bump reason side literals too"),
   ("bumpreasonslimit", 10, 1, 2147483647, "relative reason literals limit"),
   ("bumpreasonsrate", 10, 1, 2147483647, "decision rate limit"),
+  ("bumpvivifyirrdelay", 2, 0, 2, "bump it (0=never,1=heuristically,2=always"),
   ("chrono", 1, 0, 1, "allow chronological backtracking"),
   ("chronolevels", 100, 0, 2147483647, "maximum jumped over levels"),
   ("compact", 1, 0, 1, "enable compacting garbage collection"),
@@ -495,6 +498,7 @@ def Options.get? (o : Options) : String → Option Nat
   | "bumpreasons" => some o.bumpreasons
   | "bumpreasonslimit" => some o.bumpreasonslimit
   | "bumpreasonsrate" => some o.bumpreasonsrate
+  | "bumpvivifyirrdelay" => some o.bumpvivifyirrdelay
   | "chrono" => some o.chrono
   | "chronolevels" => some o.chronolevels
   | "compact" => some o.compact
@@ -658,6 +662,7 @@ def Options.set? (o : Options) (name : String) (v : Nat) : Option Options :=
   | "bumpreasons" => some { o with bumpreasons := v }
   | "bumpreasonslimit" => some { o with bumpreasonslimit := v }
   | "bumpreasonsrate" => some { o with bumpreasonsrate := v }
+  | "bumpvivifyirrdelay" => some { o with bumpvivifyirrdelay := v }
   | "chrono" => some { o with chrono := v }
   | "chronolevels" => some { o with chronolevels := v }
   | "compact" => some { o with compact := v }
@@ -823,6 +828,7 @@ def Options.clamp (o : Options) : Options where
   bumpreasons := clampOpt o.bumpreasons 0 1
   bumpreasonslimit := clampOpt o.bumpreasonslimit 1 2147483647
   bumpreasonsrate := clampOpt o.bumpreasonsrate 1 2147483647
+  bumpvivifyirrdelay := clampOpt o.bumpvivifyirrdelay 0 2
   chrono := clampOpt o.chrono 0 1
   chronolevels := clampOpt o.chronolevels 0 2147483647
   compact := clampOpt o.compact 0 1

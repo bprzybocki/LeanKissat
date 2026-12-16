@@ -1,10 +1,11 @@
 import LeanKissat.Proofs.CompactRen
+import LeanKissat.Proofs.SortElev
 
 /-!
 # Rewatching renamed clauses
 
 Sorting the literals of a clause (`sortLiterals`) commutes with a renaming that preserves
-values and levels; hence `rewatchClauses` preserves `Ren`.
+values, levels and trail positions; hence `rewatchClauses` preserves `Ren`.
 -/
 
 namespace LeanKissat
@@ -142,15 +143,15 @@ theorem moveSmallest_couple (va vb : ByteArray) (la lb : UInt32 → UInt32) (sat
       ite_eq_right (fun h => by omega)]
     exact ⟨rfl, rfl⟩
 
-theorem sortLiterals_couple (va vb : ByteArray) (la lb : UInt32 → UInt32) (A B : U32Vec) (off size : Nat)
+theorem sortTwo_couple (va vb : ByteArray) (la lb : UInt32 → UInt32) (A B : U32Vec) (off size : Nat)
     (f : Lit → Lit) (KK : Lit → Prop)
     (hv : ∀ x, KK x → vb.get! (f x).toNat = va.get! x.toNat)
     (hl : ∀ x, KK x → lb (IDX (f x)) = la (IDX x))
     (hAB : SegRel f KK A B off size) (h2 : 2 ≤ size) (hsz : off + size ≤ A.size) (hszB : B.size = A.size) :
-    SegRel f KK (sortLiterals va la A off size) (sortLiterals vb lb B off size) off size ∧
-    (∀ j, (j < off ∨ off + size ≤ j) → (sortLiterals va la A off size).get! j = A.get! j ∧
-      (sortLiterals vb lb B off size).get! j = B.get! j) := by
-  unfold sortLiterals
+    SegRel f KK (sortTwo va la A off size) (sortTwo vb lb B off size) off size ∧
+    (∀ j, (j < off ∨ off + size ≤ j) → (sortTwo va la A off size).get! j = A.get! j ∧
+      (sortTwo vb lb B off size).get! j = B.get! j) := by
+  unfold sortTwo
   obtain ⟨m1, m2, m3⟩ := moveSmallest_couple va vb la lb false A B off 0 size f KK hv hl hAB (by omega) hszB
   have ma := moveSmallest_spec va la false A off 0 size (by omega) hsz
   have mb := moveSmallest_spec vb lb false B off 0 size (by omega) (by rw [hszB]; exact hsz)
@@ -167,6 +168,88 @@ theorem sortLiterals_couple (va vb : ByteArray) (la lb : UInt32 → UInt32) (A B
     refine ⟨n2, fun j hj => ⟨(n3 j hj).1.trans (m3 j hj).1, (n3 j hj).2.trans (m3 j hj).2⟩⟩
   · rw [ite_eq_right h3, ite_eq_right h3]; exact ⟨m2, m3⟩
 
+
+theorem maxTrailLoop_couple (ta tb : UInt32 → UInt32) (A B : U32Vec) (off size : Nat) (f : Lit → Lit)
+    (KK : Lit → Prop) (ht : ∀ x, KK x → tb (IDX (f x)) = ta (IDX x)) (hAB : SegRel f KK A B off size) :
+    ∀ (m : UInt32) (pos i : Nat), maxTrailLoop tb B off size m pos i = maxTrailLoop ta A off size m pos i := by
+  intro m pos i
+  induction m, pos, i using maxTrailLoop.induct ta A off size with
+  | case1 m pos i hi t hlt ih =>
+    obtain ⟨e1, e2⟩ := hAB i hi
+    rw [maxTrailLoop.eq_1 tb B off size m pos i, maxTrailLoop.eq_1 ta A off size m pos i, ite_eq_left hi,
+      ite_eq_left hi]
+    dsimp only
+    rw [e1, ht _ e2, ite_eq_left hlt, ite_eq_left hlt]; exact ih
+  | case2 m pos i hi t hlt ih =>
+    obtain ⟨e1, e2⟩ := hAB i hi
+    rw [maxTrailLoop.eq_1 tb B off size m pos i, maxTrailLoop.eq_1 ta A off size m pos i, ite_eq_left hi,
+      ite_eq_left hi]
+    dsimp only
+    rw [e1, ht _ e2, ite_eq_right hlt, ite_eq_right hlt]; exact ih
+  | case3 m pos i hi =>
+    rw [maxTrailLoop.eq_1 tb B off size m pos i, maxTrailLoop.eq_1 ta A off size m pos i, ite_eq_right hi,
+      ite_eq_right hi]
+
+theorem elevate_couple (va vb : ByteArray) (la lb ta tb : UInt32 → UInt32) (A B : U32Vec) (off size : Nat)
+    (f : Lit → Lit) (KK : Lit → Prop)
+    (hv : ∀ x, KK x → vb.get! (f x).toNat = va.get! x.toNat)
+    (hl : ∀ x, KK x → lb (IDX (f x)) = la (IDX x))
+    (ht : ∀ x, KK x → tb (IDX (f x)) = ta (IDX x))
+    (hAB : SegRel f KK A B off size) (hszB : B.size = A.size) :
+    SegRel f KK (elevate va la ta A off size) (elevate vb lb tb B off size) off size := by
+  unfold elevate
+  by_cases h3 : size > 2
+  · rw [ite_eq_left h3, ite_eq_left h3]
+    obtain ⟨a0, k0⟩ := hAB 0 (by omega)
+    obtain ⟨a1, k1⟩ := hAB 1 (by omega)
+    rw [Nat.add_zero] at a0 k0
+    rw [a0, a1, hv _ k0, hv _ k1]
+    by_cases hc : (vPos (va.get! (A.get! off).toNat) && vNeg (va.get! (A.get! (off + 1)).toNat)) = true
+    · rw [ite_eq_left hc, ite_eq_left hc]
+      dsimp only
+      rw [hl _ k0, hl _ k1]
+      by_cases hlv : la (IDX (A.get! off)) > la (IDX (A.get! (off + 1)))
+      · rw [ite_eq_left hlv, ite_eq_left hlv, ht _ k1,
+          maxTrailLoop_couple ta tb A B off size f KK ht hAB]
+        obtain ⟨p1, p2, _⟩ := maxTrailLoop_spec ta A off size (ta (IDX (A.get! (off + 1)))) 1 2
+          (Nat.le_refl _) (by omega) (by omega) rfl
+          (fun j hj1 hj2 _ => by rw [show j = 1 by omega]; exact UInt32.le_refl _)
+        generalize maxTrailLoop ta A off size (ta (IDX (A.get! (off + 1)))) 1 2 = pos at p1 p2 ⊢
+        by_cases hp : pos > 1
+        · rw [ite_eq_left hp, ite_eq_left hp]
+          obtain ⟨ap, kp⟩ := hAB pos p2
+          rw [ap, ← a1]
+          intro j hj
+          rw [swap2_get, swap2_get, hszB]
+          by_cases e1 : off + j = off + 1 ∧ off + j < A.size
+          · rw [ite_eq_left e1, ite_eq_left e1]; exact ⟨rfl, kp⟩
+          · rw [ite_eq_right e1, ite_eq_right e1]
+            by_cases e2 : off + j = off + pos ∧ off + j < A.size
+            · rw [ite_eq_left e2, ite_eq_left e2, a1]; exact ⟨rfl, k1⟩
+            · rw [ite_eq_right e2, ite_eq_right e2]; exact hAB j hj
+        · rw [ite_eq_right hp, ite_eq_right hp]; exact hAB
+      · rw [ite_eq_right hlv, ite_eq_right hlv]; exact hAB
+    · rw [ite_eq_right hc, ite_eq_right hc]; exact hAB
+  · rw [ite_eq_right h3, ite_eq_right h3]; exact hAB
+
+theorem sortLiterals_couple (va vb : ByteArray) (la lb ta tb : UInt32 → UInt32) (A B : U32Vec) (off size : Nat)
+    (f : Lit → Lit) (KK : Lit → Prop)
+    (hv : ∀ x, KK x → vb.get! (f x).toNat = va.get! x.toNat)
+    (hl : ∀ x, KK x → lb (IDX (f x)) = la (IDX x))
+    (ht : ∀ x, KK x → tb (IDX (f x)) = ta (IDX x))
+    (hAB : SegRel f KK A B off size) (h2 : 2 ≤ size) (hsz : off + size ≤ A.size) (hszB : B.size = A.size) :
+    SegRel f KK (sortLiterals va la ta A off size) (sortLiterals vb lb tb B off size) off size ∧
+    (∀ j, (j < off ∨ off + size ≤ j) → (sortLiterals va la ta A off size).get! j = A.get! j ∧
+      (sortLiterals vb lb tb B off size).get! j = B.get! j) := by
+  obtain ⟨S1, S2⟩ := sortTwo_couple va vb la lb A B off size f KK hv hl hAB h2 hsz hszB
+  have sa := (sortTwo_spec va la A off size h2 hsz).1
+  have sb := (sortTwo_spec vb lb B off size h2 (by rw [hszB]; exact hsz)).1
+  rw [sortLiterals_eq va la ta A off size h2 hsz, sortLiterals_eq vb lb tb B off size h2 (by rw [hszB]; exact hsz)]
+  obtain ⟨_, ea, _⟩ := elevate_spec va la ta (sortTwo va la A off size) off size (by rw [sa]; exact hsz)
+  obtain ⟨_, eb, _⟩ := elevate_spec vb lb tb (sortTwo vb lb B off size) off size (by rw [sb, hszB]; exact hsz)
+  refine ⟨elevate_couple va vb la lb ta tb _ _ off size f KK hv hl ht S1 (by rw [sa, sb, hszB]), fun j hj => ?_⟩
+  rw [ea j (by omega), eb j (by omega)]
+  exact S2 j hj
 
 /-- The watch-list part of `Ren`. -/
 structure WRen (R : RenMap) (a b : Solver) : Prop where
@@ -289,13 +372,18 @@ theorem RWC.step {R : RenMap} {a b sa sb : Solver} (h : RWC R a b sa sb) (hR : R
   have hasb := stripRW_asg h.stB
   -- the sorted literals are related
   obtain ⟨S1, S2⟩ := sortLiterals_couple sa.asg.values sb.asg.values (fun idx => sa.asg.aLevel.get! idx.toNat)
-    (fun idx => sb.asg.aLevel.get! idx.toNat) sa.arena.words sb.arena.words (litPos r 0) (sa.arena.size r).toNat
+    (fun idx => sb.asg.aLevel.get! idx.toNat) (fun idx => sa.asg.aTrail.get! idx.toNat)
+    (fun idx => sb.asg.aTrail.get! idx.toNat) sa.arena.words sb.arena.words (litPos r 0) (sa.arena.size r).toNat
     R.rL R.KA
     (fun x hx => by
       rw [hasa, hasb, hR.val, ite_eq_left (R.rL_lt hx.kl), R.sL_rL hx.kl])
     (fun x hx => by
       show sb.asg.aLevel.get! (IDX (R.rL x)).toNat = sa.asg.aLevel.get! (IDX x).toNat
       rw [hasa, hasb, R.idx_rL hx.kl, hR.lvl _ (R.kρ _ hx.kl).2.1, (R.kρ _ hx.kl).2.2])
+    (fun x hx => by
+      show sb.asg.aTrail.get! (IDX (R.rL x)).toNat = sa.asg.aTrail.get! (IDX x).toNat
+      rw [hasa, hasb, R.idx_rL hx.kl, hR.atrail _ (R.kρ _ hx.kl).2.1 (by rw [(R.kρ _ hx.kl).2.2]; exact hx.2),
+        (R.kρ _ hx.kl).2.2])
     (fun j hj => by
       obtain ⟨_, hrl⟩ := h.rel r hr
       exact hrl j (by rw [← ds]; exact hj))

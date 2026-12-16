@@ -292,7 +292,7 @@ def moveRedundantClausesToTheEnd (s : Solver) (ref : Ref) : Solver :=
 /-- Rewatch the clause at `ref` (body of `rewatch_clauses`). -/
 def rewatchClause (s : Solver) (ref : Ref) : Solver :=
   let size := (s.arena.size ref).toNat
-  let words := sortLiterals s.asg.values (fun idx => s.asg.aLevel.get! idx.toNat)
+  let words := sortLiterals s.asg.values (fun idx => s.asg.aLevel.get! idx.toNat) (fun idx => s.asg.aTrail.get! idx.toNat)
     s.arena.words (Arena.litPos ref 0) size
   let s := { s with arena := ({ words := words } : Arena).setSearched ref 2 }
   let l0 := s.arena.lit ref 0

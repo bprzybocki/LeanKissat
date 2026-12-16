@@ -1,5 +1,6 @@
 import LeanKissat.Proofs.RedSweep
 import LeanKissat.Proofs.RedSort
+import LeanKissat.Proofs.SortElev
 
 /-!
 # `reduce`: rewatching the swept clauses (`rewatch_clauses`)
@@ -11,7 +12,7 @@ open Arena
 
 /-- The words after sorting the literals of the clause at `ref`. -/
 def rwWords (s : Solver) (ref : Ref) : U32Vec :=
-  sortLiterals s.asg.values (fun idx => s.asg.aLevel.get! idx.toNat) s.arena.words (litPos ref 0)
+  sortLiterals s.asg.values (fun idx => s.asg.aLevel.get! idx.toNat) (fun idx => s.asg.aTrail.get! idx.toNat) s.arena.words (litPos ref 0)
     (s.arena.size ref).toNat
 
 /-- The arena after rewatching the clause at `ref`. -/
@@ -35,7 +36,8 @@ theorem rwArena_spec (s : Solver) (ref : Ref) (h2 : 2 ≤ (s.arena.size ref).toN
     ((s.rwArena ref).litsL ref).Perm (s.arena.litsL ref) ∧
     ((∃ x ∈ s.arena.litsL ref, vNeg (s.asg.values.get! x.toNat) = false) →
       vNeg (s.asg.values.get! ((s.rwArena ref).lit ref 0).toNat) = false) := by
-  obtain ⟨a1, a2, a3, a4⟩ := sortLiterals_spec s.asg.values (fun idx => s.asg.aLevel.get! idx.toNat) s.arena.words
+  obtain ⟨a1, a2, a3, a4⟩ := sortLiterals_spec s.asg.values (fun idx => s.asg.aLevel.get! idx.toNat)
+    (fun idx => s.asg.aTrail.get! idx.toNat) s.arena.words
     (litPos ref 0) (s.arena.size ref).toNat h2 hin
   change (s.rwWords ref).size = _ at a1
   change ∀ j, _ → (s.rwWords ref).get! j = _ at a2
@@ -85,7 +87,8 @@ theorem rwArena_second (s : Solver) (ref : Ref) (h3 : 2 < (s.arena.size ref).toN
       vNeg (s.asg.values.get! y.toNat) = false) :
     vNeg (s.asg.values.get! ((s.rwArena ref).lit ref 1).toNat) = false := by
   obtain ⟨x, hx, y, hy, hxy, hvx, hvy⟩ := h
-  have a1 := (sortLiterals_spec s.asg.values (fun idx => s.asg.aLevel.get! idx.toNat) s.arena.words
+  have a1 := (sortLiterals_spec s.asg.values (fun idx => s.asg.aLevel.get! idx.toNat)
+    (fun idx => s.asg.aTrail.get! idx.toNat) s.arena.words
     (litPos ref 0) (s.arena.size ref).toNat (by omega) hin).1
   change (s.rwWords ref).size = _ at a1
   have hb : 4 * ref.toNat + 1 < s.arena.words.size := by unfold litPos base at hin; omega
@@ -100,14 +103,15 @@ theorem rwArena_second (s : Solver) (ref : Ref) (h3 : 2 < (s.arena.size ref).toN
   rw [hseg0] at hx hy
   obtain ⟨k1, hk1, rfl⟩ := List.mem_map.mp hx
   obtain ⟨k2, hk2, rfl⟩ := List.mem_map.mp hy
-  exact sortLiterals_second _ _ _ _ _ h3 hin ⟨k1, k2, List.mem_range.mp hk1, List.mem_range.mp hk2,
+  exact sortLiterals_second _ _ _ _ _ _ h3 hin ⟨k1, k2, List.mem_range.mp hk1, List.mem_range.mp hk2,
     fun e => hxy (by rw [e]), hvx, hvy⟩
 
-/-- Rewatching a clause whose false literals all have level `0`: the second literal is not false or
+/-- Rewatching a clause whose assigned literals all have level `0`: the second literal is not false or
   one of the first two literals before. -/
 theorem rwArena_root1 (s : Solver) (ref : Ref) (h3 : 2 < (s.arena.size ref).toNat)
     (hin : litPos ref 0 + (s.arena.size ref).toNat ≤ s.arena.words.size)
-    (hlev : ∀ x ∈ s.arena.litsL ref, vNeg (s.asg.values.get! x.toNat) = true → s.asg.aLevel.get! (IDX x).toNat = 0) :
+    (hlev : ∀ x ∈ s.arena.litsL ref, vNeg (s.asg.values.get! x.toNat) = true → s.asg.aLevel.get! (IDX x).toNat = 0)
+    (hlevT : ∀ x ∈ s.arena.litsL ref, vPos (s.asg.values.get! x.toNat) = true → s.asg.aLevel.get! (IDX x).toNat = 0) :
     vNeg (s.asg.values.get! ((s.rwArena ref).lit ref 1).toNat) = false ∨
     (s.rwArena ref).lit ref 1 = s.arena.lit ref 0 ∨ (s.rwArena ref).lit ref 1 = s.arena.lit ref 1 := by
   have hb : 4 * ref.toNat + 1 < s.arena.words.size := by unfold litPos base at hin; omega
@@ -121,7 +125,8 @@ theorem rwArena_root1 (s : Solver) (ref : Ref) (h3 : 2 < (s.arena.size ref).toNa
   rw [hl1, e0, e1]
   have hseg0 : s.arena.litsL ref = seg s.arena.words (litPos ref 0) (s.arena.size ref).toNat := by
     unfold litsL seg; rfl
-  exact sortLiterals_root1 _ _ _ _ _ h3 hin (fun b hb hn => hlev b (by rw [hseg0]; exact hb) hn)
+  exact sortLiterals_root1 _ _ _ _ _ _ h3 hin (fun b hb hn => hlev b (by rw [hseg0]; exact hb) hn)
+    (fun b hb hn => hlevT b (by rw [hseg0]; exact hb) hn)
 
 /-- The solver without arena and watch lists. -/
 def stripRW (s : Solver) : Solver := { s with arena := default, watches := #[] }

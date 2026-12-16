@@ -163,14 +163,20 @@ theorem moveSmallest_spec (values : ByteArray) (level : UInt32 → UInt32) (sat 
         have hneg : vNeg u = true := by rw [l3, p3]; simpa using hn
         rw [l4 hs hneg k hk1 hk2] at hk3; exact absurd hk3 (by simp)
 
-theorem sortLiterals_spec (values : ByteArray) (level : UInt32 → UInt32) (lits : U32Vec) (off size : Nat)
+/-- The two `move_smallest_literal_to_front` calls of `kissat_sort_literals` (sort.c), before its
+  extended elevation step (`Proofs/SortElev.lean`). -/
+def sortTwo (values : ByteArray) (level : UInt32 → UInt32) (lits : U32Vec) (off size : Nat) : U32Vec :=
+  let (u, lits) := moveSmallestLiteralToFront values level false lits off 0 size
+  if size > 2 then (moveSmallestLiteralToFront values level (!vNeg u) lits off 1 size).2 else lits
+
+theorem sortTwo_spec (values : ByteArray) (level : UInt32 → UInt32) (lits : U32Vec) (off size : Nat)
     (h2 : 2 ≤ size) (hsz : off + size ≤ lits.size) :
-    (sortLiterals values level lits off size).size = lits.size ∧
-    (∀ j, (j < off ∨ off + size ≤ j) → (sortLiterals values level lits off size).get! j = lits.get! j) ∧
-    (seg (sortLiterals values level lits off size) off size).Perm (seg lits off size) ∧
+    (sortTwo values level lits off size).size = lits.size ∧
+    (∀ j, (j < off ∨ off + size ≤ j) → (sortTwo values level lits off size).get! j = lits.get! j) ∧
+    (seg (sortTwo values level lits off size) off size).Perm (seg lits off size) ∧
     ((∃ k, k < size ∧ vNeg (values.get! (lits.get! (off + k)).toNat) = false) →
-      vNeg (values.get! ((sortLiterals values level lits off size).get! off).toNat) = false) := by
-  unfold sortLiterals
+      vNeg (values.get! ((sortTwo values level lits off size).get! off).toNat) = false) := by
+  unfold sortTwo
   obtain ⟨a1, a2, a3, a4, a5⟩ := moveSmallest_spec values level false lits off 0 size (by omega) hsz
   generalize moveSmallestLiteralToFront values level false lits off 0 size = R at a1 a2 a3 a4 a5 ⊢
   obtain ⟨u, l1⟩ := R
@@ -322,13 +328,13 @@ theorem two_le_countP {α : Type} {p : α → Bool} :
 
 /-- After `kissat_sort_literals` on at least three literals with two non-false ones, the second
   literal is not false either. -/
-theorem sortLiterals_second (values : ByteArray) (level : UInt32 → UInt32) (lits : U32Vec) (off size : Nat)
+theorem sortTwo_second (values : ByteArray) (level : UInt32 → UInt32) (lits : U32Vec) (off size : Nat)
     (h3 : 2 < size) (hsz : off + size ≤ lits.size)
     (h : ∃ k1 k2, k1 < size ∧ k2 < size ∧ k1 ≠ k2 ∧ vNeg (values.get! (lits.get! (off + k1)).toNat) = false ∧
       vNeg (values.get! (lits.get! (off + k2)).toNat) = false) :
-    vNeg (values.get! ((sortLiterals values level lits off size).get! (off + 1)).toNat) = false := by
+    vNeg (values.get! ((sortTwo values level lits off size).get! (off + 1)).toNat) = false := by
   obtain ⟨k1, k2, hk1, hk2, hne, hv1, hv2⟩ := h
-  unfold sortLiterals
+  unfold sortTwo
   obtain ⟨a1, _, _, a4, a5⟩ := moveSmallest_spec values level false lits off 0 size (by omega) hsz
   obtain ⟨e1, _⟩ := moveSmallest_extra values level false lits off 0 size (by omega) hsz
   generalize moveSmallestLiteralToFront values level false lits off 0 size = R at a1 a4 a5 e1 ⊢
@@ -517,19 +523,19 @@ theorem moveSmallest_root (values : ByteArray) (level : UInt32 → UInt32) (sat 
 
 /-- `kissat_sort_literals` when every false literal has level `0`: the second literal is not false
   or one of the first two literals before sorting. -/
-theorem sortLiterals_root1 (values : ByteArray) (level : UInt32 → UInt32) (lits : U32Vec) (off size : Nat)
+theorem sortTwo_root1 (values : ByteArray) (level : UInt32 → UInt32) (lits : U32Vec) (off size : Nat)
     (h3 : 2 < size) (hsz : off + size ≤ lits.size)
     (hlev : ∀ b ∈ seg lits off size, vNeg (values.get! b.toNat) = true → level (IDX b) = 0) :
-    vNeg (values.get! ((sortLiterals values level lits off size).get! (off + 1)).toNat) = false ∨
-    (sortLiterals values level lits off size).get! (off + 1) = lits.get! off ∨
-    (sortLiterals values level lits off size).get! (off + 1) = lits.get! (off + 1) := by
+    vNeg (values.get! ((sortTwo values level lits off size).get! (off + 1)).toNat) = false ∨
+    (sortTwo values level lits off size).get! (off + 1) = lits.get! off ∨
+    (sortTwo values level lits off size).get! (off + 1) = lits.get! (off + 1) := by
   have hpos : ∀ (v : U32Vec), (∀ b ∈ seg v off size, vNeg (values.get! b.toNat) = true → level (IDX b) = 0) →
       ∀ j, j < size → vNeg (values.get! (v.get! (off + j)).toNat) = true → level (IDX (v.get! (off + j))) = 0 := by
     intro v hv j hj hn
     apply hv _ _ hn
     have : j < (seg v off size).length := by rw [seg_length]; exact hj
     rw [← seg_getElem v off size j this]; exact List.getElem_mem this
-  unfold sortLiterals
+  unfold sortTwo
   obtain ⟨_, _, _, a4, _⟩ := moveSmallest_spec values level false lits off 0 size (by omega) hsz
   obtain ⟨_, m2⟩ := moveSmallest_root values level false lits off 0 size (by omega) hsz (hpos lits hlev)
   have a1 := (moveSmallest_spec values level false lits off 0 size (by omega) hsz).1

@@ -158,7 +158,7 @@ def printError (msg : String) : IO Unit := do
 /-! ## Banner and build information (`build.c`) -/
 
 def SOLVER_NAME : String := "Kissat SAT Solver"
-def VERSION : String := "4.0.4"
+def VERSION : String := "4.0.5"
 
 /-- `kissat_copyright`. -/
 def copyrightLines : List String :=

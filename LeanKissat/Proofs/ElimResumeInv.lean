@@ -187,6 +187,14 @@ theorem resume_rk {S : Solver → Prop} {P : Nat} {t : Solver} (D : DI Φ S P fa
     have h3 : t.lvl x = 0 := by rw [← hc.lvlVar x]; have : t.lvl (NOT x) ≤ 0 := h1; omega
     unfold lvl at h3
     exact UInt32.toNat_inj.mp (by rw [h3]; rfl)
+  have hlvT0 : ∀ x, t.IsTrue x → t.asg.aLevel.get! (IDX x).toNat = 0 := by
+    intro x hx
+    have h1 := hLv.trueLe _ hx
+    have h0 : (dsh t).level = 0 := D.level
+    rw [h0] at h1
+    have h3 : t.lvl x = 0 := by have : t.lvl x ≤ 0 := h1; omega
+    unfold lvl at h3
+    exact UInt32.toNat_inj.mp (by rw [h3]; rfl)
   refine ⟨rfl, hact, hfx, A1, hchR, fun r hr => ?_, fun r hr hn => ?_, fun l => ?_, hI.words, hI.wsz,
     fun r hr => (WLI.reason hI' r (hmA r ((hliveT r).mp hr).1)).trans (G.reason ((hliveT r).mp hr).1),
     sz_cast hRsz⟩
@@ -215,7 +223,8 @@ theorem resume_rk {S : Solver → Prop} {P : Nat} {t : Solver} (D : DI Φ S P fa
     · have e0 : A.lit r 0 = t.arena.lit r 0 := lit_eq_of_litsL_eq gl (by rw [gs]; omega)
       have e1 : A.lit r 1 = t.arena.lit r 1 := lit_eq_of_litsL_eq gl (by rw [gs]; omega)
       rcases d5 (by show 2 < (A.size r).toNat; rw [gs]; omega)
-          (fun x _ hn => hlv0 x ((vNeg_value hc x).mp hn)) with h5 | h5 | h5
+          (fun x _ hn => hlv0 x ((vNeg_value hc x).mp hn)) (fun x _ hp => hlvT0 x ((vPos_value hc x).mp hp))
+          with h5 | h5 | h5
       · exact Or.inl (not_false_of_vNeg h5)
       · exact Or.inr (Or.inl (h5.trans e0))
       · exact Or.inr (Or.inr (h5.trans e1))

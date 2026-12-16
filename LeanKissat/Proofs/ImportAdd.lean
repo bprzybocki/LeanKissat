@@ -51,14 +51,17 @@ theorem moveSmallest_unassigned (values : ByteArray) (level : UInt32 → UInt32)
   unfold moveSmallestLiteralToFront
   simp [h]
 
-theorem sortLiterals_unassigned (values : ByteArray) (level : UInt32 → UInt32) (lits : U32Vec) (off size : Nat)
-    (h0 : values.get! (lits.get! off).toNat = 0) (h1 : values.get! (lits.get! (off + 1)).toNat = 0) :
-    sortLiterals values level lits off size = lits := by
+theorem sortLiterals_unassigned (values : ByteArray) (level trail : UInt32 → UInt32) (lits : U32Vec)
+    (off size : Nat) (h0 : values.get! (lits.get! off).toNat = 0)
+    (h1 : values.get! (lits.get! (off + 1)).toNat = 0) :
+    sortLiterals values level trail lits off size = lits := by
   unfold sortLiterals
   rw [moveSmallest_unassigned _ _ _ _ _ _ _ (by simpa using h0)]
   dsimp only
   split
   · rw [moveSmallest_unassigned _ _ _ _ _ _ _ h1]
+    dsimp only
+    rw [ite_eq_right (by decide)]
   · rfl
 theorem cnfLit_congr {s t : Solver} (h : t.importLit = s.importLit) : t.cnfLit = s.cnfLit := by
   funext l; unfold cnfLit; rw [h]
@@ -328,7 +331,7 @@ theorem newOriginalClause_eq (s : Solver) (h0 : s.asg.values.get! (s.clause.get!
     s.newOriginalClause = s.newClause true false 0 s.clause := by
   unfold newOriginalClause
   dsimp only
-  rw [sortLiterals_unassigned _ _ _ _ _ h0 (by simpa using h1)]
+  rw [sortLiterals_unassigned _ _ _ _ _ _ h0 (by simpa using h1)]
 
 theorem newBinary_quiet (s : Solver) (o : Bool) (a b : Lit) :
     Quiet (s.newBinaryClauseAux o true a b) (s.watchBinary a b) := by

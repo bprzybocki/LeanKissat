@@ -526,7 +526,7 @@ theorem addClauseBody_hk (s : Solver) : HK s.addClauseBodyP = HK s := by
     · exact h2.trans h1
   · unfold newOriginalClause
     dsimp only
-    generalize sortLiterals t.asg.values (fun idx => t.asg.aLevel.get! idx.toNat) t.clause 0 t.clause.size = L
+    generalize sortLiterals t.asg.values (fun idx => t.asg.aLevel.get! idx.toNat) (fun idx => t.asg.aTrail.get! idx.toNat) t.clause 0 t.clause.size = L
     have h3 := newClause_hk { t with clause := L } true false 0 L
     generalize Solver.newClause _ _ _ _ _ = R at h3 ⊢
     obtain ⟨res, u⟩ := R

@@ -1,5 +1,6 @@
 import LeanKissat.Proofs.ElimRound
 import LeanKissat.Proofs.SortAllFalse
+import LeanKissat.Proofs.SortElev
 
 /-!
 # Resuming sparse mode after elimination (`kissat_resume_sparse_mode`)
@@ -38,12 +39,13 @@ theorem resumeWatching_eq (s : Solver) (hl : s.arena.Layout) :
 /-! ### Arena facts -/
 
 theorem rwArena_allFalse (s : Solver) (ref : Ref) (h2 : 2 ≤ (s.arena.size ref).toNat) (k : UInt32)
-    (hf : ∀ x ∈ s.arena.litsL ref, vNeg (s.asg.values.get! x.toNat) = true ∧ s.asg.aLevel.get! (IDX x).toNat = k) :
+    (hf : ∀ x ∈ s.arena.litsL ref, vNeg (s.asg.values.get! x.toNat) = true ∧ s.asg.aLevel.get! (IDX x).toNat = k)
+    (hin : litPos ref 0 + (s.arena.size ref).toNat ≤ s.arena.words.size) :
     (s.rwArena ref).litsL ref = s.arena.litsL ref := by
   have hw : s.rwWords ref = s.arena.words := by
     unfold rwWords
-    exact sortLiterals_allFalse _ _ _ _ _ k h2 (fun j hj => (hf _ (lit_mem_litsL' s.arena ref j hj)).1)
-      (fun j hj => (hf _ (lit_mem_litsL' s.arena ref j hj)).2)
+    exact sortLiterals_allFalse _ _ _ _ _ _ k h2 (fun j hj => (hf _ (lit_mem_litsL' s.arena ref j hj)).1)
+      (fun j hj => (hf _ (lit_mem_litsL' s.arena ref j hj)).2) hin
   unfold rwArena
   rw [hw]
   unfold Arena.litsL
@@ -184,14 +186,14 @@ theorem wli_setGarbage {tb s : Solver} {Dn M : List Ref} {ref : Ref}
       (hfix n hn' hne tb.arena).mono (Nat.le_refl _) (by omega)
     obtain ⟨-, a1, -, a3⟩ := clause_eq_of_eqOn eS'
     obtain ⟨-, -, b2, b3⟩ := clause_eq_of_eqOn eT'
-    refine ⟨by rw [← a1]; exact d1, by rw [← a3, ← b3]; exact d2, fun h => ?_, fun h3 h => ?_, fun h3 hl => ?_⟩
+    refine ⟨by rw [← a1]; exact d1, by rw [← a3, ← b3]; exact d2, fun h => ?_, fun h3 h => ?_, fun h3 hl hlT => ?_⟩
     · rw [(hkeep n hn hgt).1]
       exact d3 (by rw [b3]; exact h)
     · rw [(hkeep n hn hgt).2]
       exact d4 (by rw [b2]; exact h3) (by rw [b3]; exact h)
     · rw [(hkeep n hn hgt).2, ← lit_eq_of_litsL_eq b3 (k := 0) (by rw [b2]; omega),
         ← lit_eq_of_litsL_eq b3 (k := 1) (by rw [b2]; omega)]
-      exact d5 (by rw [b2]; exact h3) (by rw [b3]; exact hl)
+      exact d5 (by rw [b2]; exact h3) (by rw [b3]; exact hl) (by rw [b3]; exact hlT)
   · dsimp only at hg ⊢
     obtain ⟨hne, hn'⟩ := hD n hn
     have hgt : tb.arena.garbage n = true := by rw [← hgar n hn]; exact hg
@@ -395,7 +397,7 @@ theorem er_step {t0 s : Solver} {Dn M : List Ref} {ref : Ref}
         exact hAF n hn hgn k hk
       · simp at hn; subst hn
         have hl0 : s.arena.litsL n = t0.arena.litsL n := e3.symm.trans (hsA n href).2
-        rw [rwArena_allFalse s n h2s k (by rw [hl0, hasg]; exact hk), hl0]
+        rw [rwArena_allFalse s n h2s k (by rw [hl0, hasg]; exact hk) hin, hl0]
 
 theorem er_fold {t0 : Solver} {N : List Ref} (hN : LayoutTo t0.arena 0 t0.arena.sizeWards N) (hlay : t0.arena.Layout)
     (hval : ∀ n ∈ N, t0.arena.garbage n = false → ∀ x ∈ t0.arena.litsL n,

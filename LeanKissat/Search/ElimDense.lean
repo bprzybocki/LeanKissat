@@ -276,7 +276,7 @@ def resumeWatchStep (s : Solver) (ref : Ref) : Solver :=
   let size := (s.arena.size ref).toNat
   let a := s.arena
   let s := { s with arena := {} }
-  let words := sortLiterals s.asg.values (fun idx => s.asg.aLevel.get! idx.toNat)
+  let words := sortLiterals s.asg.values (fun idx => s.asg.aLevel.get! idx.toNat) (fun idx => s.asg.aTrail.get! idx.toNat)
     a.words (Arena.litPos ref 0) size
   let arena : Arena := { words := words }
   let arena := arena.setSearched ref 2

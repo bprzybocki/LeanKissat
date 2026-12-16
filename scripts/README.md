@@ -3,7 +3,7 @@
 All scripts are Python 3 standard library only and are meant to be run as
 `python3 -I scripts/<name>.py ...` (they add their own directory to
 `sys.path`, so `-I` is fine). The reference solver defaults to
-`$KISSAT` if set, else `kissat` on `PATH` (a build of C Kissat 4.0.4).
+`$KISSAT` if set, else `kissat` on `PATH` (a build of C Kissat 4.0.5).
 
 ## cnfgen.py: random CNF generator
 

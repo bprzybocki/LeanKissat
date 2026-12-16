@@ -64,11 +64,11 @@ theorem moveSmallest_allFalse (values : ByteArray) (level : UInt32 → UInt32) (
   rw [moveSmallestLoop_allFalse values level sat lits off size k hf hl _ _ _ _ _ (hf start hs) hk]
   simp
 
-theorem sortLiterals_allFalse (values : ByteArray) (level : UInt32 → UInt32) (lits : U32Vec) (off size : Nat) (k : UInt32)
+theorem sortTwo_allFalse (values : ByteArray) (level : UInt32 → UInt32) (lits : U32Vec) (off size : Nat) (k : UInt32)
     (h2 : 2 ≤ size) (hf : ∀ j, j < size → vNeg (values.get! (lits.get! (off + j)).toNat) = true)
     (hl : ∀ j, j < size → level (IDX (lits.get! (off + j))) = k) :
-    sortLiterals values level lits off size = lits := by
-  unfold sortLiterals
+    sortTwo values level lits off size = lits := by
+  unfold sortTwo
   have e1 := moveSmallest_allFalse values level false lits off 0 size k (by omega) hf hl
   generalize moveSmallestLiteralToFront values level false lits off 0 size = R at e1 ⊢
   obtain ⟨u, l1⟩ := R

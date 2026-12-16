@@ -37,7 +37,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cnfgen  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-# reference C kissat 4.0.4 binary: $KISSAT, else `kissat` on PATH
+# reference C kissat 4.0.5 binary: $KISSAT, else `kissat` on PATH
 DEFAULT_REFERENCE = os.environ.get("KISSAT", "kissat")
 DEFAULT_FAILURES = os.path.normpath(os.path.join(HERE, "..", "test", "failures"))
 DEFAULT_COUNTERS = ["conflicts", "decisions", "propagations", "restarts",

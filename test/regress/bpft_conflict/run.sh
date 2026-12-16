@@ -1,10 +1,16 @@
 #!/bin/bash
-# Regression: the assertion backtrack.c:172 (no conflict in
-# kissat_backtrack_propagate_and_flush_trail) is false in Kissat 4.0.4.
-# Both CNFs are unsatisfiable. With the options below, release C Kissat 4.0.4
-# prints `s SATISFIABLE` when `--walkeffort=0` is given and crashes in the
-# walker otherwise. The port stops on the bpft conflict, so it must print
-# `s UNKNOWN`, without panics, within the time limit.
+# Regression: in Kissat 4.0.4, the assertion in
+# kissat_backtrack_propagate_and_flush_trail (backtrack.c) that propagation
+# after backtracking to the root level finds no conflict was false on these
+# CNFs. Rewatching clauses during reduce at a decision level above 0 could
+# watch a true literal together with a false literal that was not the latest
+# one on the trail (with chronological backtracking the trail is not sorted by
+# level), so a propagation was missed. With the options below, release C
+# Kissat 4.0.4 printed `s SATISFIABLE` when `--walkeffort=0` was given and
+# crashed in the walker otherwise. Kissat 4.0.5 watches the false literal
+# latest on the trail (kissat_sort_literals, sort.c). Both CNFs are
+# unsatisfiable: the port must print `s UNSATISFIABLE`, without panics, within
+# the time limit.
 # Usage: run.sh [LKISSAT]
 set -u
 D=$(cd "$(dirname "$0")" && pwd)
@@ -16,7 +22,7 @@ check () {
   local out rc st
   out=$(perl -e 'alarm shift; exec @ARGV' "$LIMIT" "$LK" "$@" "$D/$cnf" 2>&1); rc=$?
   st=$(grep '^s ' <<<"$out")
-  if [ $rc -ne 0 ] || [ "$st" != "s UNKNOWN" ] || grep -qi 'panic\|index out of bounds' <<<"$out"; then
+  if [ $rc -ne 20 ] || [ "$st" != "s UNSATISFIABLE" ] || grep -qi 'panic\|index out of bounds' <<<"$out"; then
     echo "FAIL $name: rc=$rc ${st:-no status line}"; fail=1
   else
     echo "ok   $name: $st"

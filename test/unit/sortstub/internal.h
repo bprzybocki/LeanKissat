@@ -14,6 +14,7 @@ typedef signed char value;
 typedef struct assigned assigned;
 struct assigned {
   unsigned level;
+  unsigned trail;
 };
 #define IDX(L) ((L) >> 1)
 #define START(...) do { } while (0)

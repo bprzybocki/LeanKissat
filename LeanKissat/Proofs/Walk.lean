@@ -32,6 +32,7 @@ structure WLI (t : Solver) (s : Solver) (Dn M : List Ref) : Prop where
       vNeg (t.asg.values.get! x.toNat) = false ∧ vNeg (t.asg.values.get! y.toNat) = false) →
       vNeg (t.asg.values.get! (s.arena.lit n 1).toNat) = false) ∧
     (2 < (t.arena.size n).toNat → (∀ x ∈ t.arena.litsL n, vNeg (t.asg.values.get! x.toNat) = true →
+      t.asg.aLevel.get! (IDX x).toNat = 0) → (∀ x ∈ t.arena.litsL n, vPos (t.asg.values.get! x.toNat) = true →
       t.asg.aLevel.get! (IDX x).toNat = 0) →
       vNeg (t.asg.values.get! (s.arena.lit n 1).toNat) = false ∨ s.arena.lit n 1 = t.arena.lit n 0 ∨
       s.arena.lit n 1 = t.arena.lit n 1)
@@ -167,9 +168,9 @@ theorem wl_step {t : Solver} {s : Solver} {Dn M : List Ref} {ref : Ref}
     · obtain ⟨d1, _, _, d4, d5, d6⟩ := hlitD n hn
       obtain ⟨o3, o4, o5, o6, o7⟩ := hI.done n hn hgn
       exact ⟨d4.trans o3, by rw [d1]; exact o4, fun h => by rw [d5 hgn]; exact o5 h,
-        fun h3 h => by rw [d6 hgn]; exact o6 h3 h, fun h3 h => by rw [d6 hgn]; exact o7 h3 h⟩
+        fun h3 h => by rw [d6 hgn]; exact o6 h3 h, fun h3 h hT => by rw [d6 hgn]; exact o7 h3 h hT⟩
     · simp at hn; subst hn
-      refine ⟨r5, by rw [← e3]; exact r6, fun h => ?_, fun h3 h => ?_, fun h3 hl => ?_⟩
+      refine ⟨r5, by rw [← e3]; exact r6, fun h => ?_, fun h3 h => ?_, fun h3 hl hlT => ?_⟩
       · have := r7 (by rw [e3]; obtain ⟨x, hx, hxv⟩ := h; exact ⟨x, hx, by rw [hsasg]; exact hxv⟩)
         rw [hsasg] at this; exact this
       · have := rwArena_second s n (by rw [e2]; exact h3) hin (by
@@ -178,7 +179,9 @@ theorem wl_step {t : Solver} {s : Solver} {Dn M : List Ref} {ref : Ref}
         rw [hsasg] at this; exact this
       · have := rwArena_root1 s n (by rw [e2]; exact h3) hin (by
           intro x hx hn
-          rw [hasg] at hn ⊢; exact hl x (by rw [← e3]; exact hx) hn)
+          rw [hasg] at hn ⊢; exact hl x (by rw [← e3]; exact hx) hn) (by
+          intro x hx hn
+          rw [hasg] at hn ⊢; exact hlT x (by rw [← e3]; exact hx) hn)
         rw [hsasg, lit_eq_of_litsL_eq e3 (k := 0) (by rw [e2]; omega),
           lit_eq_of_litsL_eq e3 (k := 1) (by rw [e2]; omega)] at this
         exact this
@@ -247,7 +250,7 @@ def wlBody (s : Solver) (ref : Ref) (st : Array WVec × Arena) : Id (ForInStep (
   let (wss, arena) := st
   if arena.garbage ref then pure (ForInStep.yield (wss, arena)) else
   let size := (arena.size ref).toNat
-  let words := sortLiterals s.asg.values (fun idx => s.asg.aLevel.get! idx.toNat) arena.words
+  let words := sortLiterals s.asg.values (fun idx => s.asg.aLevel.get! idx.toNat) (fun idx => s.asg.aTrail.get! idx.toNat) arena.words
     (Arena.litPos ref 0) size
   let arena : Arena := ({ words := words } : Arena).setSearched ref 2
   let l0 := arena.lit ref 0

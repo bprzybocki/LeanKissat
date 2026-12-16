@@ -20,7 +20,7 @@ def init (opts : Options) : Solver :=
 /-- Port of `kissat_new_original_clause` (clause.c): sort literals, then add. -/
 def newOriginalClause (s : Solver) : Ref × Solver :=
   let size := s.clause.size
-  let lits := sortLiterals s.asg.values (fun idx => s.asg.aLevel.get! idx.toNat) s.clause 0 size
+  let lits := sortLiterals s.asg.values (fun idx => s.asg.aLevel.get! idx.toNat) (fun idx => s.asg.aTrail.get! idx.toNat) s.clause 0 size
   let s := { s with clause := lits }
   s.newClause true false 0 s.clause
 

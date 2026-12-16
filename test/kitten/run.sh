@@ -3,12 +3,12 @@
 # (gen.py) are run by a C driver linked against Kissat (driver.c) and by the
 # Lean driver (test/KittenDriver.lean); the outputs must be identical.
 #
-# usage: KISSAT_DIR=<Kissat 4.0.4 checkout with build/libkissat.a> \
+# usage: KISSAT_DIR=<Kissat 4.0.5 checkout with build/libkissat.a> \
 #          run.sh [<seed> [<sequences> [<pick checks>]]]
 set -e
 HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$HERE/../.." && pwd)
-KDIR=${KISSAT_DIR:?set KISSAT_DIR to a Kissat 4.0.4 checkout with a release build}
+KDIR=${KISSAT_DIR:?set KISSAT_DIR to a Kissat 4.0.5 checkout with a release build}
 SEED=${1:-1}
 COUNT=${2:-1000}
 PICKS=${3:-10000}

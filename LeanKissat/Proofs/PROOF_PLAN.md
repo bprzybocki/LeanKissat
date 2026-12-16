@@ -748,9 +748,9 @@ Code changes for provability (behavior-preserving, difftested `--plain`, `--basi
     `first_reducible` (`PreKey`, `preprocessRounds_prk`). The round loop terminates by C's bound
     `preprocessrounds - round` (at least one round: the options are clamped). The hooks
     (`PreHooks`, `preHooksOf`, `preHooksC`) reuse those of search-time probing (`substHooksC`,
-    `bbHooksC`, `subPreC`, `bbPre_of`). Congruence closure, sweeping and fast variable
-    elimination are stubs that set `notPorted` when they would run (factorization was a stub too
-    and is now ported, see `factor` below); the techniques after a
+    `bbHooksC`, `subPreC`, `bbPre_of`). Congruence closure and sweeping are stubs that set
+    `notPorted` when they would run (factorization and fast variable elimination were stubs too
+    and are now ported, see `factor` and `fastel` below); the techniques after a
     stop are skipped (`unlessNP`), and the round loop then ends by C's own exit test, since nothing
     changes. The entries of `kissat_congruence` and `kissat_sweep` return their `bool` (false on
     every early return), which selects `kissat_substitute (solver, true)` and
@@ -828,6 +828,61 @@ Code changes for provability (behavior-preserving, difftested `--plain`, `--basi
     factorization options (`preprocessfactor`, `factordelay`, `factoreffort`, `factorstructural`,
     `factorsize`, `factorhops`, `factorcandrounds`, `factoriniticks`) on families with at-most-one
     constraints (answers and all statistics; factorization fires in about 40% of the runs).
+  * `fastel` (`fastel.c`; `Search/Fastel.lean`, `Exec/FrameFastel.lean`, `Proofs/FastelView.lean`,
+    `FastelProp`, `FastelFlush`, `FastelInv`, `FastelUnits`, `FastelFfs`, `FastelOcc`, `FastelStep`,
+    `FastelNew`, `FastelDfr`, `FastelLL`, `FastelTail`, `FastelTailDI`, `FastelTailCov`,
+    `FastelElim`, `FastelCount`, `FastelCountLL`, `FastelLimited`, `FastelAttempt`, `FastelLoop`,
+    `FastelSpec`). Verified: `fastelPre_of` (the erased certificates of the rounds from the hooks
+    `fastelHooks`), `fastelIf_res` (`PRes`: a refuted state or the search invariants for a formula
+    with fewer models; the eliminated variables are repaired through the extension stack),
+    `fastelIf_lcw` (resuming sparse mode keeps only the binary watches and watches the large
+    clauses after them) and `fastelIf_fk` (the scheduling fields and `first_reducible`).
+    Termination: the rounds recurse on `fastelrounds − round`, every other loop on its remaining
+    positions.
+    The view (`fv`): `kissat_delete_binary` leaves the watch of a deleted binary clause in the list
+    of its other literal, so after an elimination the lists hold binary watches of eliminated
+    variables until `flush_occurrences` or `flush_eliminated_binary_clauses` drops them. `fv` drops
+    these watches. On the view the invariant of dense mode `DI` holds; dense propagation and the
+    flush of the units commute with the view (`densePropagateLiteral_fv`, `denseHooks_KV`,
+    `flush_fv`, up to the schedule), and so do new clauses over variables that are not eliminated
+    (`fv_newClause`). The invariant of the loops `FA Φ E T0 t` (`FH` at the heads, where `T0` is
+    the trail): `DI` on the view with every irredundant large clause connected, fewer models of the
+    binary view than the start `E` unless out of resources, clear marks, and no literal of `T0` in
+    a live irredundant large clause (so `flush_occurrences` finds every connected clause with a
+    true literal garbage and never takes that branch, `flushOccSatLoop_nop`). `fastelStart_spec`
+    establishes `FH` after `kissat_enter_dense_mode` and `kissat_connect_irredundant_large_clauses`;
+    `flushOcc_spec` (the compaction in place, with `OccI` stated on the state with the original
+    lists) and `gatherCandidates_spec` keep it; `tryToFastEliminate_spec` gives a refuted state or
+    `FA`, and `flush_FA` gives `FH` again after `kissat_flush_units_while_connected`.
+    Counting the resolvents (`resolvents_limited`, `can_fast_resolve*`; `cfrBL_spec`, `cfrLL_spec`,
+    `resolventsLimited_spec`) can learn units, delete satisfied clauses and strengthen an
+    antecedent (add a resolvent that subsumes it and delete it, `cfrSub_spec`). Every step keeps
+    `FA` and the frame `CRF` (the watches of the literals of the pivot, the `eliminated` flags, the
+    active flag of the pivot and the clause references), so the loops over the lists taken at the
+    start are C's loops: C reloads its pointers into the lists after every resolvent, but their
+    contents do not change, since no resolvent contains the pivot. `do_fast_eliminate` resolves all
+    pairs (`dfrBB_spec`, `dfrBL_spec`, `dfrLL_spec`; `SOut`: the resolvents added cover the pair,
+    `Cov2`; `doFastEliminate_spec`). With all pairs covered, deleting the clauses of the pivot and
+    pushing them on the extension stack (`fast_delete_and_weaken_clauses`, which simulates
+    `weaken_clauses` of bounded elimination, `fdw_sim`) keeps the coverage of the input (`fe_cov`)
+    and `DI` on the view (`fdwTail_DI`, `fdwTail_FA`). `fastelEnd_spec`: resetting the `eliminate`
+    flags, flushing the binary clauses of eliminated variables and resuming sparse mode give a
+    refuted state or a search state with fewer models.
+    The gathering of the candidates keeps C's `const unsigned not_lit = LIT (pivot)`: the score
+    counts the occurrences of `LIT (pivot)` twice and the list of `NOT (LIT (pivot))` is not
+    flushed there. Only the choice of the candidates depends on it: `try_to_fast_eliminate`
+    flushes both lists, and the invariants do not need flushed lists.
+    DEVIATION: when the arena is exhausted while a resolvent or a strengthened clause is allocated,
+    C aborts (`kissat_fatal`); the port sets `outOfResources`, finishes fast elimination and then
+    stops with `unknown` (`notPorted`), since the clauses of an eliminated variable may have been
+    deleted without all their resolvents. The coverage of `FA` is only claimed while
+    `outOfResources` is unset.
+    Difftested against C Kissat with `--congruence=0 --sweep=0 --fastel=1`, alone and with
+    variants of the fast elimination options (`fastelrounds`, `fasteloccs`, `fastelim`,
+    `fastelclslim`, `fastelsub`) and of preprocessing (`preprocessrounds`, `preprocessprobe`,
+    `stable`, `--definitions=0 --factor=0`, `--plain --preprocess=1`), on the families of the other
+    gates (answers and all statistics; 4,800 runs: a variable is fast eliminated in 3,068 of them,
+    a clause subsumed in 1,502 and strengthened in 1,572).
 
 ### Findings (not bugs, implicit invariants made explicit)
 * `kissat_fresh_literal` asserts `imported <= EXTERNAL_MAX_VAR` and refuses a fresh variable only

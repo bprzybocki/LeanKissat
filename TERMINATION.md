@@ -204,3 +204,9 @@ decisions and propagations keep `warming` and `stable`) down to the walk and the
   on the number of such literals (`unfactored`). The scores are `double`s and are not used by
   the measure; the certificate `QPre` (marks cover the literals, `counted` empty,
   `initial < INVALID_LIT`) is kept by every round.
+* `fastelRounds` (`kissat_fast_variable_elimination`, `fastel.c`): recurses on
+  `fastelrounds − round` (C's `round++ >= fastelrounds` exit); the candidate loop recurses on the
+  remaining candidates, the gathering loop on the remaining variables, and the clause and watch
+  loops on their remaining positions. `flush_occurrences` compacts the list in place below its
+  size at the start, as C; the loops of `resolvents_limited` and `do_fast_eliminate` read the two
+  lists of the pivot once, since their contents do not change while they run (`CRF`, `XRF`).

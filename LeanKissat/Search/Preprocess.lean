@@ -1,12 +1,13 @@
 import LeanKissat.Search.Probe
+import LeanKissat.Search.Fastel
 
 /-!
 Initial preprocessing (`preprocess.c`): the initial propagation (`propinitially.c`), the initial
 sparse collection (`collect.c`) and the preprocessing rounds of initial probing (`probe.c`) and
-fast variable elimination (`fastel.c`). Initial probing runs congruence closure, the binary clause
-backbone (`backbone.c`), sweeping, substitution (`substitute.c`, in `Substitute.lean`) and
-factorization (`factor.c`, in `Factor.lean`). Congruence closure, sweeping and fast variable
-elimination are not ported: when one of them would run, the solver stops with `unknown`
+fast variable elimination (`fastel.c`, in `Fastel.lean`). Initial probing runs congruence closure,
+the binary clause backbone (`backbone.c`), sweeping, substitution (`substitute.c`, in
+`Substitute.lean`) and factorization (`factor.c`, in `Factor.lean`). Congruence closure and
+sweeping are not ported: when one of them would run, the solver stops with `unknown`
 (`notPorted`) and the techniques after it are skipped (`unlessNP`).
 
 Counters of kind `METRIC` and `STATISTIC` are not kept (as everywhere in the port); only the
@@ -54,15 +55,6 @@ def initialSparseCollect (s : Solver) (hk : CollectHooks)
   -- REPORT: output only
   if s.stats.units != 0 then s.sparseCollect (s.options.compact != 0) 0 hk h else s
 
-/-! ### `fastel.c` -/
-
-/-- Port of the entry of `kissat_fast_variable_elimination` (fastel.c), which is not ported: the
-  solver stops with `unknown` when it would run. -/
-def fastVariableElimination (s : Solver) : Solver :=
-  if s.inconsistent then s
-  else if s.options.fastel == 0 then s
-  else { s with notPorted := true }
-
 /-! ### The steps of the preprocessing rounds -/
 
 /-- `if (GET_OPTION (preprocesscongruence)) kissat_congruence (solver)` (probe.c), with its result
@@ -79,9 +71,12 @@ def sweepIf (s : Solver) : Bool × Solver :=
 def factorIf (s : Solver) (h : s.notPorted = false → FactorPre s) : Solver :=
   if s.options.preprocessfactor != 0 then facStep s h else s
 
-/-- `if (GET_OPTION (fastel)) kissat_fast_variable_elimination (solver)` (preprocess.c). -/
-def fastelIf (s : Solver) : Solver :=
-  if s.options.fastel != 0 then unlessNP fastVariableElimination s else s
+/-- `if (GET_OPTION (fastel)) kissat_fast_variable_elimination (solver)` (preprocess.c), unless
+  stopped. -/
+def fastelIf (s : Solver) (h : s.notPorted = false → FastelPre s) : Solver :=
+  if s.options.fastel != 0 then
+    if hn : s.notPorted then s else s.fastVariableElimination (h (by simpa using hn))
+  else s
 
 /-- The end of `kissat_probe_initially` (probe.c). -/
 def probeInitiallyFinish (s : Solver) : Solver := { s with probing := false }
@@ -118,7 +113,8 @@ structure PreHooks (J0 J : Solver → Prop) (Kb : Solver → Array Lit → Nat �
   facPre : ∀ t, J t → t.notPorted = false → FactorPre t
   factor : ∀ t (ht : J t), J (factorIf t (facPre t ht))
   finish : ∀ t, J t → J t.probeInitiallyFinish
-  fastel : ∀ t, J t → J (fastelIf t)
+  fastelPre : ∀ t, J t → t.notPorted = false → FastelPre t
+  fastel : ∀ t (ht : J t), J (fastelIf t (fastelPre t ht))
 
 variable {J0 J : Solver → Prop} {Kb : Solver → Array Lit → Nat → Array Lit → Prop} {Ks Kr Ke : Solver → Prop}
 
@@ -183,7 +179,7 @@ theorem probeInitiallyIf_J (H : PreHooks J0 J Kb Ks Kr Ke) (s : Solver) (h : J s
 
 /-- One preprocessing round of `kissat_preprocess` (preprocess.c). -/
 def preprocessRound (H : PreHooks J0 J Kb Ks Kr Ke) (s : Solver) (h : J s) : Solver :=
-  fastelIf (probeInitiallyIf H s h)
+  fastelIf (probeInitiallyIf H s h) (H.fastelPre _ (probeInitiallyIf_J H s h))
 
 theorem preprocessRound_J (H : PreHooks J0 J Kb Ks Kr Ke) (s : Solver) (h : J s) :
     J (preprocessRound H s h) :=

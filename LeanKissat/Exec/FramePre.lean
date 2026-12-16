@@ -489,16 +489,6 @@ theorem sweepEntry_lk (s : Solver) : LKey s.sweepEntry.2 = LKey s := by
   repeat' split
   all_goals rfl
 
-theorem fastVariableElimination_sk (s : Solver) : SKey s.fastVariableElimination = SKey s := by
-  unfold fastVariableElimination
-  repeat' split
-  all_goals rfl
-
-theorem fastVariableElimination_lk (s : Solver) : LKey s.fastVariableElimination = LKey s := by
-  unfold fastVariableElimination
-  repeat' split
-  all_goals rfl
-
 /-- The scheduling fields and `first_reducible`. -/
 def PreKey (s : Solver) := (SKey s, s.firstReducible)
 
@@ -545,11 +535,9 @@ theorem factorIf_prk (t : Solver) (hc : t.notPorted = false → FactorPre t) :
     · unfold PreKey; rw [factor_sk, factor_fr]
   · rfl
 
-theorem fastelIf_prk (t : Solver) : PreKey (fastelIf t) = PreKey t := by
-  unfold fastelIf
-  split
-  · exact unlessNP_prk (fun u => PreKey.mk' (fastVariableElimination_sk u) (fastVariableElimination_lk u)) t
-  · rfl
+theorem fastelIf_prk (t : Solver) (hc : t.notPorted = false → FastelPre t) :
+    PreKey (fastelIf t hc) = PreKey t := by
+  unfold PreKey; rw [fastelIf_sk, fastelIf_fr]
 
 theorem substIf_prk (H : PreHooks J0 J Kb Ks Kr Ke) (b complete : Bool) (t : Solver) (ht : J t) :
     PreKey (substIf H b complete t ht) = PreKey t := by
@@ -576,7 +564,7 @@ theorem preprocessRounds_prk (H : PreHooks J0 J KbI Ks Kr Ke) (t : Solver) (ht :
         (fun u hu q => (bbIf_prk H u hu).trans q) (fun u q => (sweepIf_prk u).trans q)
         (fun u hc q => (factorIf_prk u hc).trans q)
         (fun u q => (show PreKey u.probeInitiallyFinish = PreKey u from rfl).trans q))
-      (fun u q => (fastelIf_prk u).trans q)) t ht r m hrm rfl
+      (fun u hc q => (fastelIf_prk u hc).trans q)) t ht r m hrm rfl
 
 /-! ## `kissat_preprocess` -/
 

@@ -1,6 +1,7 @@
 import LeanKissat.Proofs.ProbeHooksC
 import LeanKissat.Proofs.SubstHooksC
 import LeanKissat.Proofs.CompactReduce
+import LeanKissat.Proofs.FastelSpec
 
 /-!
 # Initial preprocessing (`kissat_preprocess`)
@@ -134,17 +135,6 @@ theorem sweepEntry_lcwOK (t : Solver) (h : LcwOK t) : LcwOK t.sweepEntry.2 := by
   repeat' split
   all_goals exact h
 
-theorem fastVariableElimination_cases (t : Solver) :
-    SFr t.fastVariableElimination t ∨ t.fastVariableElimination.notPorted = true := by
-  unfold fastVariableElimination
-  repeat' split
-  all_goals first | exact Or.inl (SFr.refl _) | exact Or.inr rfl
-
-theorem fastVariableElimination_lcwOK (t : Solver) (h : LcwOK t) : LcwOK t.fastVariableElimination := by
-  unfold fastVariableElimination
-  repeat' split
-  all_goals exact h
-
 theorem PQ.congIf {s0 t : Solver} (h : PQ Φ s0 t) : PQ Φ s0 (congIf t).2 := by
   unfold Solver.congIf
   split
@@ -175,11 +165,9 @@ theorem PQ.factorIf {s0 t : Solver} (h : PQ Φ s0 t) (hc : t.notPorted = false �
   · exact h.facStep hc
   · exact h.x
 
-theorem PQ.fastelIf {s0 t : Solver} (h : PQ Φ s0 t) : PQ Φ s0 (fastelIf t) := by
-  unfold Solver.fastelIf
-  split
-  · exact h.unlessNP fastVariableElimination_cases fastVariableElimination_lcwOK
-  · exact h
+theorem PQ.fastelIf {s0 t : Solver} (h : PQ Φ s0 t) (hc : t.notPorted = false → FastelPre t) :
+    PQ Φ s0 (fastelIf t hc) :=
+  ⟨fastelIf_res h.1 hc, fastelIf_lcw t hc h.2⟩
 
 /-- Substitution (`complete` or not). -/
 theorem PQ.substitute {s0 t : Solver} (complete : Bool) (h : PQ Φ s0 t) :
@@ -318,12 +306,12 @@ theorem probeInitially_inv (H : PreHooks J0 J Kb Ks Kr Ke) (P : Solver → Prop)
 
 /-- A property kept by every step of a preprocessing round. -/
 theorem preprocessRound_inv (H : PreHooks J0 J Kb Ks Kr Ke) (P : Solver → Prop)
-    (hp : ∀ t ht, P t → P (probeInitially H t ht)) (hf : ∀ t, P t → P (fastelIf t)) (t : Solver) (ht : J t)
+    (hp : ∀ t ht, P t → P (probeInitially H t ht)) (hf : ∀ t hc, P t → P (fastelIf t hc)) (t : Solver) (ht : J t)
     (h : P t) : P (preprocessRound H t ht) := by
   unfold preprocessRound probeInitiallyIf
   split
-  · exact hf _ (hp t ht h)
-  · exact hf _ h
+  · exact hf _ _ (hp t ht h)
+  · exact hf _ _ h
 
 /-- A property kept by every preprocessing round. -/
 theorem preprocessRounds_inv (H : PreHooks J0 J Kb Ks Kr Ke) (P : Solver → Prop)
@@ -368,7 +356,7 @@ theorem PQX.preprocessRounds (H : PreHooks J0 J KbI Ks Kr Ke) {s0 : Solver} (t :
         (fun b c _ ht q => q.lift fun _ _ q => q.substIf H b c ht) (fun _ ht q => q.lift fun _ _ q => q.bbIf H ht)
         (fun _ q => q.lift fun _ _ q => q.sweepIf)
         (fun _ hc q => q.bind fun _ _ q => q.factorIf hc) (fun _ q => q.lift fun _ _ q => q.finish))
-      (fun _ q => q.lift fun _ _ q => q.fastelIf)) t ht r m hrm h
+      (fun _ hc q => q.lift fun _ _ q => q.fastelIf hc)) t ht r m hrm h
 
 /-- A stopped state stays stopped. -/
 theorem preprocessRounds_np (H : PreHooks J0 J Kb Ks Kr Ke) (t : Solver) (ht : J t) (r m : Nat) (hrm : r ≤ m)
@@ -392,8 +380,8 @@ theorem preprocessRounds_np (H : PreHooks J0 J Kb Ks Kr Ke) (t : Solver) (ht : J
   · intro u hc q; unfold factorIf; split
     · unfold facStep; rw [dite_eq_left q]; exact q
     · exact q
-  · intro u q; unfold fastelIf; split
-    · exact hu _ _ q
+  · intro u hc q; unfold fastelIf; split
+    · simp only [q, dite_true]
     · exact q
 
 /-! ### The initial propagation -/
@@ -791,7 +779,8 @@ theorem preHooksOf (hk : CollectHooks) : PreHooks PreState PJC KbI KsC KrC KeC w
   facPre t ht hn := ht.ji.facPre hn
   factor t ht := by obtain ⟨Φ, s0, q⟩ := ht; exact (q.factorIf _).ex
   finish t h := h.of fun _ _ q => q.finish
-  fastel t h := h.of fun _ _ q => q.fastelIf
+  fastelPre t ht hn := fastelPre_of ht.ji hn
+  fastel t ht := ht.of fun _ _ q => q.fastelIf _
 
 end Solver
 end LeanKissat

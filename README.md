@@ -30,18 +30,19 @@ or `bv_decide`.
   if-then-else gates and of general definitions (`definitions`, found as unsatisfiable cores by
   Kissat's SAT sub-solver `kitten`), as in `--plain --simplify=1 --probe=0`. Factorization
   (`factor`: bounded variable addition, which introduces extension variables) is ported. The
-  initial preprocessing (`preprocess`: initial propagation, the initial garbage collection and
-  rounds of initial probing with the backbone computation, substitution and factorization) is
-  ported, so the default configuration runs to completion with `--congruence=0 --sweep=0`.
-  Kissat's other techniques (congruence closure, sweeping, fast variable elimination and the
-  remaining inprocessing techniques) are not ported. Under configurations that use them,
-  including the default, the solver stops with `s UNKNOWN` when it reaches an unported procedure.
+  initial preprocessing (`preprocess`: initial propagation, the initial garbage collection,
+  rounds of initial probing with the backbone computation, substitution and factorization, and
+  fast variable elimination, `fastel`, off by default) is ported, so the default configuration
+  runs to completion with `--congruence=0 --sweep=0`, also with `--fastel=1`.
+  Kissat's other techniques (congruence closure, sweeping and the remaining inprocessing
+  techniques) are not ported. Under configurations that use them, including the default, the
+  solver stops with `s UNKNOWN` when it reaches an unported procedure.
 * **Faithfulness:** `--plain`, alone and with each of the options above, was compared against
   C Kissat 4.0.4 on thousands of random instances, and so were probing, elimination,
-  factorization, general definitions and the default configuration with
-  `--congruence=0 --sweep=0` (also with `--definitions=0` and `--factor=0`). Results and
-  all statistics counters printed by both (conflicts, decisions, propagations, restarts,
-  reductions, ...) matched exactly. A few small, documented deviations exist where the proof
+  factorization, general definitions, fast variable elimination and the default configuration
+  with `--congruence=0 --sweep=0` (also with `--definitions=0`, `--factor=0` and `--fastel=1`).
+  Results and all statistics counters printed by both (conflicts, decisions, propagations,
+  restarts, reductions, ...) matched exactly. A few small, documented deviations exist where the proof
   required a runtime check (see `LeanKissat/Proofs/PROOF_PLAN.md`). Option values are clamped to
   Kissat's ranges, as Kissat's own option setter does.
 * **Performance:** it is much slower than C Kissat, roughly 5–7× under `--plain` on the

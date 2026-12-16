@@ -26,27 +26,40 @@ for all options, assuming `CNF.ValidVars F`.
 3. **Covered** (SAT direction): every clause of `F` is a tautology, or has a
    root-true literal, or is a superset (modulo root-false literals) of a clause of
    `IrrDB s`.
-4. **Watch invariant** (SAT direction only). For every non-garbage clause `C` with
-   watches `w0 = lits[0]`, `w1 = lits[1]`: if *both* are false and both negations
-   are at propagated trail positions `q0, q1 < propagate`, then `C` contains a true
-   literal `t` with `level t ≤ max (pushLevel q0) (pushLevel q1)`. Binary clauses: the
-   same with "both false and propagated" impossible, and if the second literal is
-   false at the root and propagated (push level `k`), the clause has a true literal
-   of level at most `k` (`flush_large_watches` in `dense.c` deletes binary clauses
-   with an assigned literal, asserting they are satisfied). Exceptions: the current conflict
-   clause and unvisited watches of the literal being propagated when a conflict is
-   found (repaired by the subsequent backtrack, since every trail position
-   `≥ frame[newLevel+1].trail` is re-propagated).
-   Note: the stronger per-watch version (`¬w` propagated ⇒ witness with
-   `level ≤ pushLevel`) is *not* preserved by Kissat: `rewatch_clauses` during
-   `reduce` at decision level > 0 may watch a true literal of high level together
-   with a false literal pushed earlier at a lower level. This only loses unit
-   propagations (completeness), never a conflict, and the weaker invariant above is
-   preserved and suffices for SAT soundness.
+4. **Watch invariant** (SAT direction only), per watch (`InvSAt`, `Proofs/Defs.lean`). For
+   every non-garbage clause `C` with watches `w0 = lits[0]`, `w1 = lits[1]`: if a watch `w` is
+   false and propagated with push level `k` (`¬w` at a trail position `q < propagate` with
+   `k = pushLevel q`, or `w` root-false and already flushed from the trail with `k = 0`), then
+   `C` contains a true literal `t` with `level t ≤ k`. Binary clauses constrain only the second
+   watch: both orders of a binary clause are in the database, so the first watch is the second
+   watch of the other order (`flush_large_watches` in `dense.c` deletes binary clauses with an
+   assigned literal, asserting they are satisfied). Exceptions: the unvisited watches of the
+   literal being propagated (the pointer parameter of `InvSAt`; when a conflict is found they are
+   repaired by the subsequent backtrack, since every trail position `≥ frame[newLevel+1].trail` is
+   re-propagated), and the current conflict clause during analysis (`InDBx`, `ExcC` in
+   `Proofs/ConflictLevel.lean`): the clause that on-the-fly strengthening turns into the next
+   conflict may have its second watch false below the conflict level without a true literal,
+   until `one_literal_on_conflict_level` moves its watches. The lucky phases take the invariant of
+   all clauses below the start of every level (`WiAll`).
+   With chronological backtracking the trail is not sorted by level. When `rewatch_clauses`
+   (`reduce`) watches a clause with a true and a false literal, `kissat_sort_literals` (sort.c)
+   watches the false literal latest on the trail, which keeps the invariant
+   (`sortLiterals_elev`, `Proofs/SortElev.lean`; `collect_second`, `Proofs/RedCollect.lean`).
+   After full propagation the invariant makes the assignment closed under unit propagation
+   (`upc_of_invS`, `Proofs/BpftNoConf.lean`); propagating after a backtrack only assigns literals
+   true before it (`run_subT`, `Proofs/PropSub.lean`), so the propagation of
+   `kissat_backtrack_propagate_and_flush_trail` finds no conflict, as C asserts
+   (`bpft_noConflict`).
+   History: up to Kissat 4.0.4, `rewatch_clauses` at a decision level > 0 could watch a true
+   literal of high level together with a false literal pushed earlier at a lower level. The
+   per-watch version was then not preserved, the port proved only the weaker pair version (both
+   watches false and propagated), and a conflict of the propagation after backtracking to the root
+   level (reachable in 4.0.4) stopped the port with `unknown`. Kissat 4.0.5 extends the elevation
+   of `kissat_sort_literals` to this case, which restores the per-watch version.
 
 ## Consequences
 * SAT: when `unassigned = 0`, `propagate = trail.size` and no conflict, invariant 4
-  implies every `DB` clause is satisfied (both watches false ⇒ witness true);
+  implies every `DB` clause is satisfied (a false watch ⇒ witness true);
   with 3 every input clause is satisfied.
 * UNSAT: `inconsistent` is only set on a conflict at level 0 (or an empty clause);
   all literals of the conflict clause are root-false, hence implied false; with 2,
@@ -80,9 +93,9 @@ for all options, assuming `CNF.ValidVars F`.
   and recurses on `vars − i`. The warm-up carries `K` through `WarmHooks K W` (loop invariant `W`)
   and rephasing through `RephaseHooks I K W` (from the procedures' invariant `I`). In `Exec/Hooks.lean`
   `K` is `SInv` of the state with the propagation pointer at the end of the trail (`BeyK`), since
-  the warm-up also runs after a conflict in `kissat_backtrack_propagate_and_flush_trail` (the
-  `notPorted` path), where a decision is taken with the pointer behind the trail end; propagating
-  a literal and assigning do not read the pointer (`propagateLiteral_setProp`, `assign_setProp`).
+  the warm-up propagates beyond conflicts, after which a decision is taken with the pointer behind
+  the trail end; propagating a literal and assigning do not read the pointer
+  (`propagateLiteral_setProp`, `assign_setProp`).
   Dense propagation (`densePropagateLoop`) also stops only at `i < trail.size`: it takes
   `DenseHooks K` (cap `trail.size ≤ vars`, closure under one dense literal) and recurses on
   `vars − i`. Every flush of elimination gets `K` from a hook structure of its function
@@ -109,11 +122,10 @@ for all options, assuming `CNF.ValidVars F`.
   with an ignored clause `propPreI_of_sinv`, `Proofs/PropCertI.lean`). Instances:
   `Exec/Hooks.lean` (`rephaseHooksC`, `probeHooksC`, `StepInv` now has `notPorted = false`),
   `Proofs/BpftCert.lean`, `Proofs/ElimHooks.lean`, `Proofs/ProbeHooksC.lean` (backbone,
-  transitive), `Proofs/SubstHooksC.lean`, `Proofs/VivHooksC.lean`. After a root-level conflict
-  `kissat_backtrack_propagate_and_flush_trail` leaves an inconsistent state, so the walk
-  certificate holds vacuously there (`Proofs/WalkInc.lean`); otherwise the walk runs on an empty
-  trail at the root (`walkingPre_root`). The warm-up loop (`warmupLoop`) recurses on the
-  number of unassigned variables: `WarmHooks.lt` (each decision assigns its variable, propagation
+  transitive), `Proofs/SubstHooksC.lean`, `Proofs/VivHooksC.lean`. After
+  `kissat_backtrack_propagate_and_flush_trail` (no conflict, `bpft_prop_none`) the walk runs on an
+  empty trail at the root (`walkingPre_root`, `bpft_rootInv`). The warm-up loop (`warmupLoop`)
+  recurses on the number of unassigned variables: `WarmHooks.lt` (each decision assigns its variable, propagation
   only assigns; `decide_unasg`, `pbc_unasg` in `Exec/Hooks.lean`); `warmupLoop_induct` is its
   induction principle. The Tarjan search of substitution (`drWork`) recurses on
   `(unmarked literals, work stack size)` with the erased certificate `DRAct` (the active literals
@@ -285,8 +297,7 @@ Code changes for provability (behavior-preserving, difftested `--plain`, `--basi
   `mark_reason_clauses` sees no level-0 trail literal (C asserts it): it runs with
   `unflushed = 0`, and `unflushed` counts the root-level trail literals (`flushed_lvl_pos`,
   `ColPre.uf`, `SwPre.upos`; the reduce entry receives `level = 0 → unflushed = 0`).
-  Checked conditions (`notPorted`, unknown; never fail in reachable states): propagation after backtracking
-  has no conflict (C assert).
+  The propagation after backtracking has no conflict, as C asserts (`bpft_noConflict`, invariant 4).
   Reason updates of the sweep (2026-12-12): `sweepBinary`/`sweepLarge` update the
   reason of `forced` whenever the reason bit is set, as C does, without checking that the clause is
   that reason. Proof: the new `XInv` field `RClr` (no live clause has its reason bit set) holds
@@ -347,8 +358,7 @@ Code changes for provability (behavior-preserving, difftested `--plain`, `--basi
     `SearchInv` for the state with new phases, arena and watches. Deleted binary clauses are
     root-satisfied by the binary root condition of the watch invariant; satisfied irredundant
     large clauses are marked garbage; the re-propagation in `resume_sparse_mode` runs on an empty
-    trail. `walk_np`: the walk never clears `notPorted` (needed for the flagged path after
-    `kissat_backtrack_propagate_and_flush_trail`).
+    trail.
     New invariants: `ReasonSizes` states `unflushed` = number of root-level trail literals
     (`Asg.UFCount`; C asserts it in `kissat_flush_trail`); the search loop carries
     `inconsistent = false` (`StepOut`, `ProcOK`, `ReduceOK`, `IrrMonoI` in `Lucky`); `ProcOK`
@@ -669,8 +679,8 @@ Code changes for provability (behavior-preserving, difftested `--plain`, `--basi
     entries (C aborts in `enlarge_vectors`) stops `occurrencesLiteral` with `notPorted`; the
     elimination loop terminates on `elimMeasure` (no fuel), the rounds stop on C's
     `round == eliminaterounds` (`UInt32` round counter); a full arena
-    (C aborts) leaves the resolvent out and sets `outOfResources`; a conflict of the propagation at
-    the start of `eliminate` (C asserts there is none) stops with `notPorted`. The gates are kept in
+    (C aborts) leaves the resolvent out and sets `outOfResources`; the propagation at the start of
+    `eliminate` finds no conflict, as C asserts (`bpft_prop_none`). The gates are kept in
     a local structure instead of `solver->gates`, and the AND-gate loop is split into named steps
     (behavior-preserving). Options are clamped to their ranges (`OptsOK`), so
     `eliminateocclim < UINT_MAX` and occurrence counts saturated at `UINT_MAX` never pass the limit.

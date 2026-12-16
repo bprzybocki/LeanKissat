@@ -238,52 +238,21 @@ theorem reduceHooks : ReduceHooks where
   collect := collectReducibles_queue
   mark := markLess_queue
 
-/-- `kissat_backtrack_propagate_and_flush_trail` keeps the invariants (or flags `notPorted`). -/
-theorem bpft_inv {Φ : (Nat → Bool) → Prop} {s : Solver} (hS : SearchInv Φ s) :
-    s.backtrackPropagateAndFlushTrailG.notPorted = true ∨ SearchInv Φ s.backtrackPropagateAndFlushTrailG := by
-  unfold backtrackPropagateAndFlushTrailG
-  split
-  · rename_i hlv
-    have hl0 : s.level ≠ 0 := by simpa using hlv
-    unfold backtrackInConsistentState
-    have h1 := updateTargetAndBestPhases_sf s
-    have hS1 := h1.searchInv hS
-    have hl1 : s.updateTargetAndBestPhases.level ≠ 0 := by rw [h1.same.level]; exact hl0
-    obtain ⟨b1, -, -⟩ := backtrack0_spec hS1 hl1
-    dsimp only
-    generalize s.updateTargetAndBestPhases.backtrackWithoutUpdatingPhases 0 = b at b1 ⊢
-    have key : (if b.probing then b.probingPropagateG none true else b.searchPropagateG).2 = none →
-        SearchInv Φ (if b.probing then b.probingPropagateG none true else b.searchPropagateG).1 := by
-      split
-      · exact fun h => ((probingProp_spec b1).2.1 h).1
-      · exact fun h => ((searchProp_spec b1).2.1 h).1
-    generalize (if b.probing then b.probingPropagateG none true else b.searchPropagateG) = R at key ⊢
-    obtain ⟨t, res⟩ := R
-    cases res with
-    | none => rw [ite_eq_right (by simp)]; exact Or.inr (key rfl)
-    | some c => rw [ite_eq_left (by simp)]; exact Or.inl rfl
-  · exact Or.inr hS
-
-theorem flushAndMark_inv {Φ : (Nat → Bool) → Prop} {s : Solver} (hS : SearchInv Φ s) (start : Ref) :
-    (s.flushAndMarkReasonClausesG start).2.notPorted = true ∨ SearchInvW Φ (s.flushAndMarkReasonClausesG start).2 := by
-  unfold flushAndMarkReasonClausesG
-  split
-  · exact (bpft_inv hS).imp id SearchInv.w
-  · rename_i hu
-    exact Or.inr ((markReasonClauses_spec s start true hS.inv (by simpa using hu)).1.searchInvW hS.w)
-
 /-- In the search loop, the queue after flushing is a chain from `first` (it links the active
   variables, `DecF.ql`). -/
-theorem reducePreLoop (s : Solver) (h : LoopInv s) : ReducePre s := by
-  obtain ⟨⟨Φ, hS⟩, _, _⟩ := h
-  have hS1 := (reduce_prefix_sff s).sf.searchInv hS
+theorem reducePreStep (s : Solver) (h : StepInv s) : ReducePre s := by
+  obtain ⟨⟨⟨Φ, hS⟩, _, _⟩, hp, _, _⟩ := h
+  have hf : SFr (INC! s reductions).computeAndSetTierLimits s := (reduce_prefix_sff s).sf
+  have hS1 := hf.searchInv hS
+  have hp1 : ((INC! s reductions).computeAndSetTierLimits).propagate =
+      ((INC! s reductions).computeAndSetTierLimits).trailL.length := by
+    rw [hf.same.propagate, hp]; exact (congrArg (fun a : Asg => a.trail.view.length) hf.same.asg).symm
   unfold ReducePre ReduceStartPre
-  refine ⟨bpftPre_of hS1, fun hb _ hn => ?_⟩
-  rw [flushAndMarkReasonClauses_eqG] at hn ⊢
-  rcases flushAndMark_inv hS1 0 with e | hT
-  · rw [e] at hn; exact absurd hn (by decide)
-  · obtain ⟨L, hL, -⟩ := hT.act.dec.ql
-    exact hL.fwd.chain
+  refine ⟨bpftPre_of hS1, fun hb _ => ?_⟩
+  rw [flushAndMarkReasonClauses_eqG]
+  obtain ⟨-, -, hT, -⟩ := flushAndMark_spec hS1 hp1 0
+  obtain ⟨L, hL, -⟩ := hT.act.dec.ql
+  exact hL.fwd.chain
 
 /-- The moves of the focused-mode reordering get the queue invariant (`DecF.ql`) and the active
   variables sorted by weight (`sortActive_act`). -/
@@ -291,8 +260,6 @@ theorem reorderPreLoop (s : Solver) (h : LoopInv s) : ReorderAt s := by
   obtain ⟨⟨Φ, hS⟩, _, _⟩ := h
   intro _
   exact ⟨⟨hS.act.dec.ql, hS.act.core.bound⟩, sortActive_act (INC! s reordered) _⟩
-
-theorem reducePreStep (s : Solver) (h : StepInv s) : ReducePre s := reducePreLoop s h.1
 
 theorem decPreStep (s : Solver) (h : StepInv s) (hu : s.asg.unassigned ≠ 0) : DecPre s := decPreLoop s h.1 hu
 
@@ -537,7 +504,7 @@ theorem warmHooks : WarmHooks BeyK WarmW where
   lt := fun s hd ⟨_, h1, _, h3⟩ hu => Nat.lt_of_le_of_lt (pbc_unasg beyondHooks _ _) (decide_unasg h1 h3 hu hd)
 
 /-- The state after `kissat_backtrack_propagate_and_flush_trail` keeps `SInv`, with the watch
-  invariant at pointer `0` (also after a conflict). -/
+  invariant at pointer `0`. -/
 theorem bpft_warm {Φ : (Nat → Bool) → Prop} {s : Solver} (hS : SearchInv Φ s) :
     WarmW s.backtrackPropagateAndFlushTrailG := by
   unfold backtrackPropagateAndFlushTrailG
@@ -567,11 +534,7 @@ theorem bpft_warm {Φ : (Nat → Bool) → Prop} {s : Solver} (hS : SearchInv Φ
       · obtain ⟨-, e2, -, -⟩ := probingPropagate_sf b
         exact key.sfr e2
       · exact key
-    generalize (if b.probing then b.probingPropagateG none true else b.searchPropagateG) = R at key' ⊢
-    obtain ⟨t, res⟩ := R
-    split
-    · exact key'.sfr (by sf_rfl)
-    · exact key'
+    exact key'
   · exact ⟨Φ, hS.inv, fun c hc => (hS.invS c hc).anti (Nat.zero_le _), hS.act⟩
 
 /-- The hooks of `kissat_rephase`. -/
@@ -582,24 +545,20 @@ theorem rephaseBpre (s : Solver) (h : StepInv s) : BpftPre s := by
   obtain ⟨⟨⟨Φ, hS⟩, -, -⟩, -⟩ := h
   exact bpftPre_of hS
 
-/-- The state of the walking phase of rephasing: inconsistent, or at the root level with an empty
-  trail. -/
+/-- The state of the walking phase of rephasing: at the root level with an empty trail. -/
 theorem rephase_root (s : Solver) (h : StepInv s) :
-    (INC! s.backtrackPropagateAndFlushTrailG rephased).inconsistent = true ∨
     ∃ Φ, SearchInv Φ (INC! s.backtrackPropagateAndFlushTrailG rephased) ∧
       (INC! s.backtrackPropagateAndFlushTrailG rephased).inconsistent = false ∧
       (INC! s.backtrackPropagateAndFlushTrailG rephased).level = 0 ∧
       (INC! s.backtrackPropagateAndFlushTrailG rephased).trailL = [] ∧
       (INC! s.backtrackPropagateAndFlushTrailG rephased).propagate = 0 := by
-  obtain ⟨⟨⟨Φ, hS⟩, hc, -⟩, hp, hu, hnp⟩ := h
-  have hb := bpft_rootInv hS hp hu hc hnp
-  generalize s.backtrackPropagateAndFlushTrailG = t at hb
+  obtain ⟨⟨⟨Φ, hS⟩, hc, -⟩, hp, hu, -⟩ := h
+  obtain ⟨b1, b2, b3, b4, b5⟩ := bpft_rootInv hS hp hu hc
+  generalize s.backtrackPropagateAndFlushTrailG = t at b1 b2 b3 b4 b5
   have hinc : SFr (INC! t rephased) t := by sf_rfl
-  rcases hb with hb | ⟨b1, b2, b3, b4, b5⟩
-  · exact Or.inl (by rw [Flg.inconsistent hinc.flg]; exact hb)
-  · refine Or.inr ⟨Φ, hinc.searchInv b1, by rw [Flg.inconsistent hinc.flg]; exact b2, by rw [hinc.same.level]; exact b3,
-      ?_, by rw [hinc.same.propagate]; exact b5⟩
-    unfold trailL; rw [hinc.same.asg]; exact b4
+  refine ⟨Φ, hinc.searchInv b1, by rw [Flg.inconsistent hinc.flg]; exact b2, by rw [hinc.same.level]; exact b3,
+    ?_, by rw [hinc.same.propagate]; exact b5⟩
+  unfold trailL; rw [hinc.same.asg]; exact b4
 
 /-- The certificates of `kissat_rephase`. -/
 theorem rephaseHooksC : RephaseHooks StepInv BeyK WarmW where

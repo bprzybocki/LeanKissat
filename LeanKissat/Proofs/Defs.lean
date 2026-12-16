@@ -92,56 +92,70 @@ def InIrrDB (s : Solver) (c : List Lit) : Prop :=
 /-! ### Watch invariant -/
 
 /-- Watch invariant for a clause (first two literals are the watches), relative to
-  propagation pointer `P`: if both watches are false and propagated, the clause has a true literal
-  of level at most the larger push level. A watch false at the root and propagated (push level
-  `k`) gives a true literal of level at most `k` (`ROW`; for binary clauses only the second watch,
-  the first is the second watch of the symmetric clause). `flush_large_watches` in `dense.c`
-  relies on the binary case; the lucky phases and vivification rely on the root closure it gives
-  after full propagation. -/
+  propagation pointer `P`: a watch that is false and propagated with push level `k` gives a true
+  literal of the clause of level at most `k`. For binary clauses only the second watch: the first
+  one is the second watch of the symmetric clause. With chronological backtracking the trail is not
+  sorted by level; `kissat_sort_literals` (sort.c) keeps the invariant when rewatching a clause with
+  a true and a false watch by watching the false literal latest on the trail. After full
+  propagation the invariant makes the assignment closed under unit propagation (`upc_of_invS`),
+  which is why propagating after backtracking to the root level finds no conflict
+  (`kissat_backtrack_propagate_and_flush_trail`, `bpft_noConflict`). `flush_large_watches` in
+  `dense.c` relies on the binary case. -/
 def InvSAt (s : Solver) (P : Nat) (c : List Lit) : Prop :=
-  (∀ w0 w1 rest, c = w0 :: w1 :: rest →
-    ∀ k0 k1, s.PropFalseAt P w0 k0 → s.PropFalseAt P w1 k1 →
-    ∃ t ∈ c, s.IsTrue t ∧ s.lvl t ≤ max k0 k1) ∧
-  (∀ w0 w1 rest, c = w0 :: w1 :: rest → ∀ k, s.PropFalseAt P w1 k → s.lvl w1 = 0 →
+  (∀ w0 w1 rest, c = w0 :: w1 :: rest → ∀ k, s.PropFalseAt P w1 k →
     ∃ t ∈ c, s.IsTrue t ∧ s.lvl t ≤ k) ∧
-  (∀ w0 w1 x rest, c = w0 :: w1 :: x :: rest → ∀ k, s.PropFalseAt P w0 k → s.lvl w0 = 0 →
+  (∀ w0 w1 x rest, c = w0 :: w1 :: x :: rest → ∀ k, s.PropFalseAt P w0 k →
     ∃ t ∈ c, s.IsTrue t ∧ s.lvl t ≤ k)
+
+/-- Both watches false and propagated: a true literal of level at most the larger push level. -/
+theorem InvSAt.pair {s : Solver} {P : Nat} {c : List Lit} (h : s.InvSAt P c) :
+    ∀ w0 w1 rest, c = w0 :: w1 :: rest → ∀ k0 k1, s.PropFalseAt P w0 k0 → s.PropFalseAt P w1 k1 →
+    ∃ t ∈ c, s.IsTrue t ∧ s.lvl t ≤ max k0 k1 := by
+  intro w0 w1 rest hc k0 k1 _ h1
+  obtain ⟨t, ht, htt, hl⟩ := h.1 w0 w1 rest hc k1 h1
+  exact ⟨t, ht, htt, Nat.le_trans hl (Nat.le_max_right _ _)⟩
+
+/-- The second watch false and propagated. -/
+theorem InvSAt.second {s : Solver} {P : Nat} {c : List Lit} (h : s.InvSAt P c) {w0 w1 : Lit}
+    {rest : List Lit} (hc : c = w0 :: w1 :: rest) {k : Nat} (hk : s.PropFalseAt P w1 k) :
+    ∃ t ∈ c, s.IsTrue t ∧ s.lvl t ≤ k :=
+  h.1 w0 w1 rest hc k hk
+
+/-- A watch of a clause of at least three literals false and propagated. -/
+theorem InvSAt.watch {s : Solver} {P : Nat} {c : List Lit} (h : s.InvSAt P c) {w0 w1 x : Lit}
+    {rest : List Lit} (hc : c = w0 :: w1 :: x :: rest) {w : Lit} (hw : w = w0 ∨ w = w1) {k : Nat}
+    (hk : s.PropFalseAt P w k) : ∃ t ∈ c, s.IsTrue t ∧ s.lvl t ≤ k := by
+  rcases hw with rfl | rfl
+  · exact h.2 _ _ x rest hc k hk
+  · exact h.1 _ _ (x :: rest) hc k hk
 
 /-- The binary case of the root part (the old form). -/
 theorem InvSAt.binRoot {s : Solver} {P : Nat} {c : List Lit} (h : s.InvSAt P c) {a b : Lit}
-    (hc : c = [a, b]) {k : Nat} (hb : s.PropFalseAt P b k) (hl : s.lvl b = 0) :
+    (hc : c = [a, b]) {k : Nat} (hb : s.PropFalseAt P b k) (_hl : s.lvl b = 0) :
     ∃ t ∈ c, s.IsTrue t ∧ s.lvl t ≤ k :=
-  h.2.1 a b [] hc k hb hl
+  h.1 a b [] hc k hb
 
 /-- A watch false at the root and propagated, for a clause of at least three literals. -/
 theorem InvSAt.rootWatch {s : Solver} {P : Nat} {c : List Lit} (h : s.InvSAt P c) {w0 w1 x : Lit}
     {rest : List Lit} (hc : c = w0 :: w1 :: x :: rest) {w : Lit} (hw : w = w0 ∨ w = w1) {k : Nat}
-    (hk : s.PropFalseAt P w k) (hl : s.lvl w = 0) : ∃ t ∈ c, s.IsTrue t ∧ s.lvl t ≤ k := by
-  rcases hw with rfl | rfl
-  · exact h.2.2 _ _ x rest hc k hk hl
-  · exact h.2.1 _ _ (x :: rest) hc k hk hl
+    (hk : s.PropFalseAt P w k) (_hl : s.lvl w = 0) : ∃ t ∈ c, s.IsTrue t ∧ s.lvl t ≤ k :=
+  h.watch hc hw hk
 
 /-- Transport of the watch invariant between two states: propagated false literals of `t` are
   propagated false in `s` (with a push level satisfying `R` and the same level), and true literals
   of `s` of level at most such a push level stay true with the same level. -/
 theorem InvSAt.transport {s t : Solver} {P Q : Nat} {c : List Lit} (R : Nat → Prop)
-    (hR : ∀ a b, R a → R b → R (max a b))
+    (_hR : ∀ a b, R a → R b → R (max a b))
     (hPF : ∀ w k, t.PropFalseAt Q w k → s.PropFalseAt P w k ∧ R k ∧ t.lvl w = s.lvl w)
     (hT : ∀ x k, R k → s.IsTrue x → s.lvl x ≤ k → t.IsTrue x ∧ t.lvl x = s.lvl x)
     (h : s.InvSAt P c) : t.InvSAt Q c := by
-  refine ⟨fun w0 w1 rest hc k0 k1 h0 h1 => ?_, fun w0 w1 rest hc k hb hl => ?_,
-    fun w0 w1 x rest hc k hb hl => ?_⟩
-  · obtain ⟨g0, r0, _⟩ := hPF _ _ h0
-    obtain ⟨g1, r1, _⟩ := hPF _ _ h1
-    obtain ⟨x, hx, hxt, hxl⟩ := h.1 w0 w1 rest hc k0 k1 g0 g1
-    obtain ⟨e1, e2⟩ := hT x _ (hR _ _ r0 r1) hxt hxl
-    exact ⟨x, hx, e1, by rw [e2]; exact hxl⟩
-  · obtain ⟨g, r, el⟩ := hPF _ _ hb
-    obtain ⟨x, hx, hxt, hxl⟩ := h.2.1 w0 w1 rest hc k g (by rw [← el]; exact hl)
-    obtain ⟨e1, e2⟩ := hT x _ r hxt hxl
-    exact ⟨x, hx, e1, by rw [e2]; exact hxl⟩
-  · obtain ⟨g, r, el⟩ := hPF _ _ hb
-    obtain ⟨y, hy, hyt, hyl⟩ := h.2.2 w0 w1 x rest hc k g (by rw [← el]; exact hl)
+  refine ⟨fun w0 w1 rest hc k hb => ?_, fun w0 w1 x rest hc k hb => ?_⟩
+  · obtain ⟨g, r, _⟩ := hPF _ _ hb
+    obtain ⟨y, hy, hyt, hyl⟩ := h.1 w0 w1 rest hc k g
+    obtain ⟨e1, e2⟩ := hT y _ r hyt hyl
+    exact ⟨y, hy, e1, by rw [e2]; exact hyl⟩
+  · obtain ⟨g, r, _⟩ := hPF _ _ hb
+    obtain ⟨y, hy, hyt, hyl⟩ := h.2 w0 w1 x rest hc k g
     obtain ⟨e1, e2⟩ := hT y _ r hyt hyl
     exact ⟨y, hy, e1, by rw [e2]; exact hyl⟩
 
@@ -149,11 +163,9 @@ theorem InvSAt.transport {s t : Solver} {P Q : Nat} {c : List Lit} (R : Nat → 
 theorem invSAt_of_strong {s : Solver} {P : Nat} {c : List Lit}
     (h : ∀ w0 w1 rest, c = w0 :: w1 :: rest → ∀ k, (s.PropFalseAt P w0 k ∨ s.PropFalseAt P w1 k) →
       ∃ t ∈ c, s.IsTrue t ∧ s.lvl t ≤ k) :
-    s.InvSAt P c := by
-  refine ⟨fun w0 w1 rest hc k0 k1 h0 _ => ?_, fun w0 w1 rest hc k hb _ => h w0 w1 rest hc k (Or.inr hb),
-    fun w0 w1 x rest hc k hb _ => h w0 w1 (x :: rest) hc k (Or.inl hb)⟩
-  obtain ⟨t, ht, htt, hl⟩ := h w0 w1 rest hc k0 (Or.inl h0)
-  exact ⟨t, ht, htt, Nat.le_trans hl (Nat.le_max_left _ _)⟩
+    s.InvSAt P c :=
+  ⟨fun w0 w1 rest hc k hb => h w0 w1 rest hc k (Or.inr hb),
+    fun w0 w1 x rest hc k hb => h w0 w1 (x :: rest) hc k (Or.inl hb)⟩
 
 /-- The watch invariant of a clause whose two watches are not false. -/
 theorem invSAt_of_watches {s : Solver} {P : Nat} {c : List Lit}
@@ -163,6 +175,17 @@ theorem invSAt_of_watches {s : Solver} {P : Nat} {c : List Lit}
   rcases hk with hk | hk
   · exact absurd hk.1 this.1
   · exact absurd hk.1 this.2
+
+/-- The watch invariant from its root parts, when every propagated false literal has level `0`
+  (for example at the root level). -/
+theorem invSAt_of_root {s : Solver} {P : Nat} {c : List Lit}
+    (hlv : ∀ w k, s.PropFalseAt P w k → s.lvl w = 0)
+    (h2 : ∀ w0 w1 rest, c = w0 :: w1 :: rest → ∀ k, s.PropFalseAt P w1 k → s.lvl w1 = 0 →
+      ∃ t ∈ c, s.IsTrue t ∧ s.lvl t ≤ k)
+    (h3 : ∀ w0 w1 x rest, c = w0 :: w1 :: x :: rest → ∀ k, s.PropFalseAt P w0 k → s.lvl w0 = 0 →
+      ∃ t ∈ c, s.IsTrue t ∧ s.lvl t ≤ k) : s.InvSAt P c :=
+  ⟨fun w0 w1 rest hc k hb => h2 w0 w1 rest hc k hb (hlv _ _ hb),
+    fun w0 w1 x rest hc k hb => h3 w0 w1 x rest hc k hb (hlv _ _ hb)⟩
 
 abbrev InvS (s : Solver) (c : List Lit) : Prop := s.InvSAt s.propagate c
 

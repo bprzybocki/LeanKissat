@@ -1,4 +1,5 @@
 import LeanKissat.Proofs.PropJust
+import LeanKissat.Proofs.PropSub
 import LeanKissat.Proofs.Sizes
 import LeanKissat.Proofs.ActInv
 
@@ -672,6 +673,9 @@ structure PropOut (Φ : (Nat → Bool) → Prop) (s0 : Solver) (i : Nat) (s1 : S
   /-- the assigned literals have at least the level of the propagated literal (`LvlNew`) -/
   lvlNew : ∀ x, s0.trailL[i]? = some x → ∀ p l, s0.trailL.length ≤ p → s1.trailL[p]? = some l →
     s0.lvl x ≤ s1.lvl l
+  /-- the assigned literals are true in a state in which every clause is closed under unit
+    propagation and the true literals of `s0` are true (`run_subT`) -/
+  sub : ∀ S : Solver, S.Core → (∀ d, s0.InDB d → UPc S d) → SubT S s0 → SubT S s1
 
 theorem sameView_of {t v : Solver} (ha : t.asg = v.asg) (har : t.arena = v.arena)
     (hf : t.frameTrail = v.frameTrail) (hp : t.propagate = v.propagate) (hv : t.vars = v.vars) :
@@ -721,8 +725,11 @@ theorem propagateLiteral_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {i : N
   have hsz1 := PS.run_sz s.probing jump lv (NOT lit) (s.entries (NOT lit)) (PS.init s cold)
   have hLv := run_lvlNew hctx s.probing jump hlv' (s.entries (NOT lit)) (PS.init s cold) []
     (RunInv.init hctx.toS cold false) (LvlNew.init s _ cold) rfl
+  have hSb := fun (S : Solver) (hSc : S.Core) (hU : ∀ d, s.InDB d → UPc S d) (h0 : SubT S s) =>
+    run_subT hctx hSc hU s.probing jump hlv' (s.entries (NOT lit)) (PS.init s cold) []
+      (RunInv.init hctx.toS cold false) (fun l hl => h0 l hl) rfl
   generalize PS.run s.probing jump lv (NOT lit) (PS.init s cold) (s.entries (NOT lit)) = st
-    at hcorr hR hW hJ hfr hbits hvs1 hact1 hactR hsz1 hLv
+    at hcorr hR hW hJ hfr hbits hvs1 hact1 hactR hsz1 hLv hSb
   have hfr' : Frame st.s s := by
     refine hfr.trans ?_
     rw [← hcold]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
@@ -801,7 +808,10 @@ theorem propagateLiteral_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {i : N
       have := hact1 n hn ha; exact this, by rw [ea]; exact hvs1, fun hG hA hD hU => by
       obtain ⟨a1, a2, a3, a4⟩ := hactR hG hA hD hU
       exact ⟨by rw [ea, efl]; exact a1, by rw [ea, efl]; exact a2, by rw [ea, efl, eq1, esc, est]; exact a3,
-        (UnitsOK.congr (s := { st.s with asg := st.a }) eun efr.importLit efr.importBits efr.exportMap efr.vars ea (fun _ => by rw [efl]) a4.2)⟩, ?sz, ?lvn⟩
+        (UnitsOK.congr (s := { st.s with asg := st.a }) eun efr.importLit efr.importBits efr.exportMap efr.vars ea (fun _ => by rw [efl]) a4.2)⟩, ?sz, ?lvn, ?sub⟩
+  case sub =>
+    intro S hSc hU h0 l hl
+    rw [eT] at hl; exact hSb S hSc hU h0 l hl
   case lvn =>
     intro x hx p l hp hl
     rw [hctx.atI] at hx

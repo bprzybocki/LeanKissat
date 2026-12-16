@@ -124,18 +124,11 @@ theorem withLR_invSAt {P : Nat} {c : List Lit} (h : s.InvSAt P c) : (withLR s T 
     rcases h2 with ⟨p, hp, hpP, hk⟩ | ⟨h3, h4, h5⟩
     · exact Or.inl ⟨p, by rw [← withLR_trailL hT]; exact hp, hpP, hk⟩
     · exact Or.inr ⟨by rw [← withLR_trailL hT]; exact h3, by rw [← withLR_lvl hc hL (Or.inr h1)]; exact h4, h5⟩
-  obtain ⟨h1, h2, h3⟩ := h
-  refine ⟨fun w0 w1 rest hcw k0 k1 hf0 hf1 => ?_, fun a b rest hab k hf hb => ?_,
-    fun a b x rest hab k hf hb => ?_⟩
-  · obtain ⟨t, htc, htt, htl⟩ := h1 w0 w1 rest hcw k0 k1 (back _ _ hf0) (back _ _ hf1)
+  obtain ⟨h1, h2⟩ := h
+  refine ⟨fun a b rest hab k hf => ?_, fun a b x rest hab k hf => ?_⟩
+  · obtain ⟨t, htc, htt, htl⟩ := h1 a b rest hab k (back _ _ hf)
     exact ⟨t, htc, by rw [withLR_isTrue]; exact htt, by rw [withLR_lvl hc hL (Or.inl htt)]; exact htl⟩
-  · have hbf := back _ _ hf
-    rw [withLR_lvl hc hL (Or.inr hbf.1)] at hb
-    obtain ⟨t, htc, htt, htl⟩ := h2 a b rest hab k hbf hb
-    exact ⟨t, htc, by rw [withLR_isTrue]; exact htt, by rw [withLR_lvl hc hL (Or.inl htt)]; exact htl⟩
-  · have hbf := back _ _ hf
-    rw [withLR_lvl hc hL (Or.inr hbf.1)] at hb
-    obtain ⟨t, htc, htt, htl⟩ := h3 a b x rest hab k hbf hb
+  · obtain ⟨t, htc, htt, htl⟩ := h2 a b x rest hab k (back _ _ hf)
     exact ⟨t, htc, by rw [withLR_isTrue]; exact htt, by rw [withLR_lvl hc hL (Or.inl htt)]; exact htl⟩
 
 theorem withLR_sinv {Φ : (Nat → Bool) → Prop} (hs : SInv Φ s) (hLs : L.size = s.asg.aLevel.size)

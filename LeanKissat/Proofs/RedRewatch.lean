@@ -128,6 +128,73 @@ theorem rwArena_root1 (s : Solver) (ref : Ref) (h3 : 2 < (s.arena.size ref).toNa
   exact sortLiterals_root1 _ _ _ _ _ _ h3 hin (fun b hb hn => hlev b (by rw [hseg0]; exact hb) hn)
     (fun b hb hn => hlevT b (by rw [hseg0]; exact hb) hn)
 
+/-- The order `kissat_sort_literals` (sort.c) leaves on a clause of at least three literals: with a
+  first literal that is not false and a false second one, all other literals are false, and with a
+  true first literal its level is at most the level of the second one or the second one has the
+  largest trail position. -/
+def SortL (A : Asg) (L : List Lit) : Prop :=
+  ∀ x0 x1 rest, L = x0 :: x1 :: rest → rest ≠ [] →
+    vNeg (A.values.get! x0.toNat) = false → vNeg (A.values.get! x1.toNat) = true →
+    (∀ y ∈ rest, vNeg (A.values.get! y.toNat) = true) ∧
+    (vPos (A.values.get! x0.toNat) = true →
+      A.aLevel.get! (IDX x0).toNat ≤ A.aLevel.get! (IDX x1).toNat ∨
+      ∀ y ∈ rest, A.aTrail.get! (IDX y).toNat ≤ A.aTrail.get! (IDX x1).toNat)
+
+theorem SortL.congr {A B : Asg} {L : List Lit} (hv : B.values = A.values) (hl : B.aLevel = A.aLevel)
+    (ht : B.aTrail = A.aTrail) (h : SortL A L) : SortL B L := by
+  unfold SortL; rw [hv, hl, ht]; exact h
+
+/-- The positions of the literals of an arena clause. -/
+theorem litsL_split {a : Arena} {r : Ref} {x0 x1 : Lit} {rest : List Lit}
+    (h : a.litsL r = x0 :: x1 :: rest) : (a.size r).toNat = rest.length + 2 ∧ a.lit r 0 = x0 ∧
+    a.lit r 1 = x1 ∧ ∀ y ∈ rest, ∃ k, 2 ≤ k ∧ k < (a.size r).toNat ∧ a.lit r k = y := by
+  have hl := length_litsL a r
+  rw [h] at hl; simp at hl
+  obtain ⟨e0, e1⟩ := litsL_cons2 h
+  refine ⟨by omega, e0, e1, fun y hy => ?_⟩
+  obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem hy
+  have hi2 : i + 2 < (a.litsL r).length := by rw [h]; simp; omega
+  refine ⟨i + 2, by omega, by rw [← length_litsL]; exact hi2, ?_⟩
+  rw [← getElem_litsL _ _ _ hi2]; simp [h]
+
+/-- Rewatching a clause leaves the order of `kissat_sort_literals`. -/
+theorem rwArena_sortL (s : Solver) (ref : Ref) (h2 : 2 ≤ (s.arena.size ref).toNat)
+    (hin : litPos ref 0 + (s.arena.size ref).toNat ≤ s.arena.words.size) :
+    SortL s.asg ((s.rwArena ref).litsL ref) := by
+  intro x0 x1 rest hL hr h0 h1
+  obtain ⟨_, _, _, hs2, _⟩ := rwArena_spec s ref h2 hin
+  obtain ⟨n, e0, e1, hrest⟩ := litsL_split hL
+  rw [hs2] at n hrest
+  have h3 : 2 < (s.arena.size ref).toNat := by
+    rw [n]; cases rest with
+    | nil => exact absurd rfl hr
+    | cons _ _ => simp
+  have hlit : ∀ k, (s.rwArena ref).lit ref k = (s.rwWords ref).get! (litPos ref 0 + k) := by
+    intro k; unfold Arena.lit
+    show ((s.rwWords ref).set! (4 * ref.toNat + 1) 2).get! _ = _
+    rw [U32Vec.get!_set!, ite_eq_right (fun h => by unfold litPos base at h; omega)]
+    congr 1
+  have e0' : x0 = (s.rwWords ref).get! (litPos ref 0) := by rw [← e0, hlit, Nat.add_zero]
+  have e1' : x1 = (s.rwWords ref).get! (litPos ref 0 + 1) := by rw [← e1, hlit]
+  have hrest' : ∀ y ∈ rest, ∃ k, 2 ≤ k ∧ k < (s.arena.size ref).toNat ∧
+      y = (s.rwWords ref).get! (litPos ref 0 + k) := by
+    intro y hy; obtain ⟨k, k1, k2, e⟩ := hrest y hy; exact ⟨k, k1, k2, by rw [← e, hlit]⟩
+  subst e0' e1'
+  by_cases hp : vPos (s.asg.values.get! ((s.rwWords ref).get! (litPos ref 0)).toNat) = true
+  · obtain ⟨a1, a2⟩ := sortLiterals_elev s.asg.values (fun idx => s.asg.aLevel.get! idx.toNat)
+      (fun idx => s.asg.aTrail.get! idx.toNat) s.arena.words (litPos ref 0) (s.arena.size ref).toNat h3 hin
+      hp h1
+    refine ⟨fun y hy => ?_, fun _ => ?_⟩
+    · obtain ⟨k, k1, k2, rfl⟩ := hrest' y hy; exact a1 k (by omega) k2
+    · rcases a2 with a | a
+      · exact Or.inl a
+      · exact Or.inr fun y hy => by obtain ⟨k, k1, k2, rfl⟩ := hrest' y hy; exact a k (by omega) k2
+  · have a1 := sortLiterals_assert s.asg.values (fun idx => s.asg.aLevel.get! idx.toNat)
+      (fun idx => s.asg.aTrail.get! idx.toNat) s.arena.words (litPos ref 0) (s.arena.size ref).toNat h3 hin
+      h0 h1
+    exact ⟨fun y hy => by obtain ⟨k, k1, k2, rfl⟩ := hrest' y hy; exact a1 k (by omega) k2,
+      fun e => absurd e hp⟩
+
 /-- The solver without arena and watch lists. -/
 def stripRW (s : Solver) : Solver := { s with arena := default, watches := #[] }
 
@@ -139,7 +206,8 @@ structure RWI (t : Solver) (start : Ref) (s : Solver) (Dn M : List Ref) : Prop w
   done : ∀ n ∈ Dn, s.arena.word0 n = t.arena.word0 n ∧ s.arena.size n = t.arena.size n ∧
     s.arena.searched n = 2 ∧ (s.arena.litsL n).Perm (t.arena.litsL n) ∧
     ((∃ x ∈ t.arena.litsL n, vNeg (t.asg.values.get! x.toNat) = false) →
-      vNeg (t.asg.values.get! (s.arena.lit n 0).toNat) = false)
+      vNeg (t.asg.values.get! (s.arena.lit n 0).toNat) = false) ∧
+    SortL t.asg (s.arena.litsL n)
   ent : ∀ l, ∃ E, s.entries l = t.entries l ++ E ∧
     (∀ e ∈ E, ∃ n ∈ Dn, (e = .large (s.arena.lit n 1) n ∧ l = s.arena.lit n 0) ∨
       (e = .large (s.arena.lit n 0) n ∧ l = s.arena.lit n 1)) ∧
@@ -271,10 +339,12 @@ theorem rw_step {t : Solver} {start : Ref} {s : Solver} {Dn M : List Ref} {ref :
     rw [sA]
     rcases List.mem_append.mp hn with hn | hn
     · obtain ⟨d1, d2, d3, d4, d5, d6⟩ := hlitD n hn
-      obtain ⟨o1, o2, o3, o4, o5⟩ := hI.done n hn
-      exact ⟨d2.trans o1, d3.trans o2, d4.trans o3, by rw [d1]; exact o4, fun h => by rw [d5]; exact o5 h⟩
+      obtain ⟨o1, o2, o3, o4, o5, o6⟩ := hI.done n hn
+      exact ⟨d2.trans o1, d3.trans o2, d4.trans o3, by rw [d1]; exact o4, fun h => by rw [d5]; exact o5 h,
+        by rw [d1]; exact o6⟩
     · simp at hn; subst hn
-      refine ⟨r3.trans e0, r4.trans e2, r5, by rw [← e3]; exact r6, fun h => ?_⟩
+      refine ⟨r3.trans e0, r4.trans e2, r5, by rw [← e3]; exact r6, fun h => ?_,
+        by rw [← hasg]; exact rwArena_sortL s _ h2r hin⟩
       have := r7 (by rw [e3]; obtain ⟨x, hx, hxv⟩ := h; exact ⟨x, hx, by rw [hsasg]; exact hxv⟩)
       rw [hsasg] at this; exact this
   · intro l

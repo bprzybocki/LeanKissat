@@ -674,9 +674,8 @@ theorem PropFalseAt.mono {s : Solver} {Q P : Nat} {w : Lit} {k : Nat} (h : s.Pro
 
 /-- The watch invariant is antitone in the pointer. -/
 theorem InvSAt.anti {s : Solver} {P Q : Nat} {c : List Lit} (h : s.InvSAt P c) (hq : Q ≤ P) : s.InvSAt Q c :=
-  ⟨fun w0 w1 rest hc k0 k1 h0 h1 => h.1 w0 w1 rest hc k0 k1 (h0.mono hq) (h1.mono hq),
-    fun w0 w1 rest hc k hk hl => h.2.1 w0 w1 rest hc k (hk.mono hq) hl,
-    fun w0 w1 x rest hc k hk hl => h.2.2 w0 w1 x rest hc k (hk.mono hq) hl⟩
+  ⟨fun w0 w1 rest hc k hk => h.1 w0 w1 rest hc k (hk.mono hq),
+    fun w0 w1 x rest hc k hk => h.2 w0 w1 x rest hc k (hk.mono hq)⟩
 
 /-- `propagate_literals_beyond_conflicts` keeps the invariants of the state with the propagation
   pointer moved to the end of the trail, and the watch invariant at pointer `0` (for the root-level

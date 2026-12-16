@@ -179,8 +179,7 @@ theorem rbp_level0 {Φ : (Nat → Bool) → Prop} {t : Solver} (h : SInv Φ t) (
   intro l ht hm
   have h1 := h.levelOK.trueLe l ht; rw [hl] at h1; simp at h1; have := hm.1; omega
 
-/-- `kissat_backtrack_propagate_and_flush_trail`: on success the state is at the root level and
-  propagated; a conflict (asserted impossible in C) flags `notPorted`. -/
+/-- `kissat_backtrack_propagate_and_flush_trail` keeps the learning key. -/
 theorem bpft_lkey (s : Solver) : LKey s.backtrackPropagateAndFlushTrailG = LKey s := by
   unfold backtrackPropagateAndFlushTrailG
   split
@@ -193,30 +192,29 @@ theorem bpft_lkey (s : Solver) : LKey s.backtrackPropagateAndFlushTrailG = LKey 
       split
       · exact probingPropagate_li b
       · exact searchPropagate_li b
-    generalize (if b.probing then b.probingPropagateG none true else b.searchPropagateG) = R at h3
-    obtain ⟨t, res⟩ := R
-    have h4 : LKey (if res.isSome then { t with notPorted := true } else t) = LKey t := by split <;> rfl
-    exact h4.trans (h3.trans (h2.trans h1))
+    exact h3.trans (h2.trans h1)
   · rfl
 
+/-- `kissat_backtrack_propagate_and_flush_trail`: the state is at the root level and propagated
+  (the propagation finds no conflict, `bpft_prop_none`). -/
 theorem bpft_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (hS : SearchInv Φ s)
     (hp : s.propagate = s.trailL.length) :
     (s.backtrackPropagateAndFlushTrailG.inconsistent = true → ¬ ∃ β, Φ β) ∧
-    (s.backtrackPropagateAndFlushTrailG.notPorted = true ∨
-      (SearchInv Φ s.backtrackPropagateAndFlushTrailG ∧ IMono s s.backtrackPropagateAndFlushTrailG ∧
-       s.backtrackPropagateAndFlushTrailG.propagate = s.backtrackPropagateAndFlushTrailG.trailL.length ∧
-       s.backtrackPropagateAndFlushTrailG.level = 0)) := by
+    SearchInv Φ s.backtrackPropagateAndFlushTrailG ∧ IMono s s.backtrackPropagateAndFlushTrailG ∧
+      s.backtrackPropagateAndFlushTrailG.propagate = s.backtrackPropagateAndFlushTrailG.trailL.length ∧
+      s.backtrackPropagateAndFlushTrailG.level = 0 := by
   unfold backtrackPropagateAndFlushTrailG
   split
   · rename_i hlv
     have hl0 : s.level ≠ 0 := by simpa using hlv
-    unfold backtrackInConsistentState
+    have hn := bpft_prop_none hS hp hl0
+    unfold backtrackInConsistentState at hn ⊢
     have h1 := updateTargetAndBestPhases_sf s
     have hS1 := h1.searchInv hS
     have hl1 : s.updateTargetAndBestPhases.level ≠ 0 := by rw [h1.same.level]; exact hl0
     obtain ⟨b1, b2, b3⟩ := backtrack0_spec hS1 hl1
     dsimp only
-    generalize hb : s.updateTargetAndBestPhases.backtrackWithoutUpdatingPhases 0 = b at b1 b2 b3 ⊢
+    generalize hb : s.updateTargetAndBestPhases.backtrackWithoutUpdatingPhases 0 = b at b1 b2 b3 hn ⊢
     have hm0 : IMono s b := h1.imono.trans ⟨b2, IMap.of_flg (by rw [← hb]; exact flg_of_anaSide (backtrack_anaSide _ 0))⟩
     -- propagation (search or probing) without changing the level
     have key : IMono b (if b.probing then b.probingPropagateG none true else b.searchPropagateG).1 ∧
@@ -224,56 +222,41 @@ theorem bpft_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (hS : SearchInv Φ
           SearchInv Φ (if b.probing then b.probingPropagateG none true else b.searchPropagateG).1 ∧
           (if b.probing then b.probingPropagateG none true else b.searchPropagateG).1.propagate =
             (if b.probing then b.probingPropagateG none true else b.searchPropagateG).1.trailL.length ∧
-          (if b.probing then b.probingPropagateG none true else b.searchPropagateG).1.level = 0) ∧
-        (∀ c, (if b.probing then b.probingPropagateG none true else b.searchPropagateG).2 = some c →
-          ((if b.probing then b.probingPropagateG none true else b.searchPropagateG).1.inconsistent = true →
-            ¬ ∃ β, Φ β)) := by
+          (if b.probing then b.probingPropagateG none true else b.searchPropagateG).1.level = 0) := by
       have hsp := searchPropagate_spec b1.inv b1.invS
       split
-      · obtain ⟨m, hn, hc⟩ := probingProp_spec b1
+      · obtain ⟨m, hn', -⟩ := probingProp_spec b1
         obtain ⟨_, e2, _, _⟩ := probingPropagate_sf b
-        refine ⟨m, fun h => ⟨(hn h).1, (hn h).2, by rw [e2.same.level, hsp.level, b3]⟩,
-          fun c h => (hc c h).2.1⟩
-      · obtain ⟨m, hn, hc⟩ := searchProp_spec b1
-        exact ⟨m, fun h => ⟨(hn h).1, (hn h).2, by rw [hsp.level, b3]⟩, fun c h => (hc c h).2.1⟩
-    generalize (if b.probing then b.probingPropagateG none true else b.searchPropagateG) = R at key ⊢
+        exact ⟨m, fun h => ⟨(hn' h).1, (hn' h).2, by rw [e2.same.level, hsp.level, b3]⟩⟩
+      · obtain ⟨m, hn', -⟩ := searchProp_spec b1
+        exact ⟨m, fun h => ⟨(hn' h).1, (hn' h).2, by rw [hsp.level, b3]⟩⟩
+    generalize (if b.probing then b.probingPropagateG none true else b.searchPropagateG) = R at key hn ⊢
     obtain ⟨t, res⟩ := R
-    obtain ⟨k1, k2, k3⟩ := key
-    dsimp only at k1 k2 k3 ⊢
-    cases res with
-    | none =>
-      rw [ite_eq_right (by simp)]
-      obtain ⟨n1, n2, n3⟩ := k2 rfl
-      exact ⟨n1.incons, Or.inr ⟨n1, hm0.trans k1, n2, n3⟩⟩
-    | some c =>
-      rw [ite_eq_left (by simp)]
-      exact ⟨k3 c rfl, Or.inl rfl⟩
+    obtain ⟨k1, k2⟩ := key
+    dsimp only at k1 k2 hn ⊢
+    obtain ⟨n1, n2, n3⟩ := k2 hn
+    exact ⟨n1.incons, n1, hm0.trans k1, n2, n3⟩
   · rename_i hlv
     have hl0 : s.level = 0 := by simpa using hlv
-    exact ⟨hS.incons, Or.inr ⟨hS, IMono.refl s, hp, hl0⟩⟩
+    exact ⟨hS.incons, hS, IMono.refl s, hp, hl0⟩
 
 theorem flushAndMark_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (hS : SearchInv Φ s)
     (hp : s.propagate = s.trailL.length) (start : Ref) :
     (s.flushAndMarkReasonClausesG start).1 = true ∧
     ((s.flushAndMarkReasonClausesG start).2.inconsistent = true → ¬ ∃ β, Φ β) ∧
-    ((s.flushAndMarkReasonClausesG start).2.notPorted = true ∨
-      (SearchInvW Φ (s.flushAndMarkReasonClausesG start).2 ∧ IMono s (s.flushAndMarkReasonClausesG start).2 ∧
-       (s.flushAndMarkReasonClausesG start).2.propagate = (s.flushAndMarkReasonClausesG start).2.trailL.length ∧
-       RBP (s.flushAndMarkReasonClausesG start).2 start ∧ RBW (s.flushAndMarkReasonClausesG start).2 start)) := by
+    SearchInvW Φ (s.flushAndMarkReasonClausesG start).2 ∧ IMono s (s.flushAndMarkReasonClausesG start).2 ∧
+      (s.flushAndMarkReasonClausesG start).2.propagate = (s.flushAndMarkReasonClausesG start).2.trailL.length ∧
+      RBP (s.flushAndMarkReasonClausesG start).2 start ∧ RBW (s.flushAndMarkReasonClausesG start).2 start := by
   unfold flushAndMarkReasonClausesG
   split
-  · refine ⟨rfl, ?_⟩
-    obtain ⟨g1, g2⟩ := bpft_spec hS hp
-    refine ⟨g1, ?_⟩
-    rcases g2 with g | ⟨n1, n2, n3, n4⟩
-    · exact Or.inl g
-    · exact Or.inr ⟨n1.w, n2, n3, rbp_level0 n1.inv n4 start,
-        fun r hr e => by rw [n1.x.rclr r hr] at e; exact absurd e (by simp)⟩
+  · obtain ⟨g1, n1, n2, n3, n4⟩ := bpft_spec hS hp
+    exact ⟨rfl, g1, n1.w, n2, n3, rbp_level0 n1.inv n4 start,
+      fun r hr e => by rw [n1.x.rclr r hr] at e; exact absurd e (by simp)⟩
   · rename_i hu
     obtain ⟨m1, m2, m3⟩ := markReasonClauses_spec s start true hS.inv (by simpa using hu)
     have hasg := m1.asg
-    refine ⟨rfl, (m1.searchInvW hS.w).incons, Or.inr ⟨m1.searchInvW hS.w, m1.imono, ?_, fun l ht hm => ?_,
-      fun r hr hre => ?_⟩⟩
+    refine ⟨rfl, (m1.searchInvW hS.w).incons, m1.searchInvW hS.w, m1.imono, ?_, fun l ht hm => ?_,
+      fun r hr hre => ?_⟩
     · have := congrArg Solver.propagate m1.strip
       have e : (s.markReasonClauses start true).propagate = s.propagate := this
       rw [e, hp]; simp [trailL, hasg]
@@ -450,19 +433,14 @@ theorem IMono.setFr (s : Solver) (v : Ref) : IMono s { s with firstReducible := 
 
 theorem fm_unflushed {Φ : (Nat → Bool) → Prop} {s : Solver} (hS : SearchInv Φ s) (hp : s.propagate = s.trailL.length)
     (huf : s.level = 0 → s.asg.unflushed = 0) (start : Ref) :
-    (s.flushAndMarkReasonClausesG start).2.notPorted = true ∨ (s.flushAndMarkReasonClausesG start).2.asg.unflushed = 0 := by
+    (s.flushAndMarkReasonClausesG start).2.asg.unflushed = 0 := by
   unfold flushAndMarkReasonClausesG
   split
-  · rcases bpft_unflushed s huf with h | h
-    · exact Or.inl h
-    obtain ⟨_, g2⟩ := bpft_spec hS hp
-    rcases g2 with g | ⟨_, _, _, n4⟩
-    · exact Or.inl g
-    · exact Or.inr (h n4)
+  · exact bpft_unflushed hS hp huf (bpft_spec hS hp).2.2.2.2
   · rename_i hu
     have hu0 : s.asg.unflushed = 0 := by simpa using hu
     obtain ⟨m1, _⟩ := markReasonClauses_spec s start true hS.inv hu0
-    right; rw [m1.asg]; exact hu0
+    rw [m1.asg]; exact hu0
 
 theorem reduceFrom_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (hS : SearchInv Φ s)
     (hp : s.propagate = s.trailL.length) (huf : s.level = 0 → s.asg.unflushed = 0) (start : Ref)
@@ -478,11 +456,7 @@ theorem reduceFrom_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (hS : Search
   dsimp only at a1 a2 a3 a4 afr ⊢
   subst a1
   rw [ite_eq_right (by simp)]
-  by_cases hnp : x.notPorted = true
-  · rw [ite_eq_left hnp]; exact ⟨a2, Or.inl (Or.inr (Or.inr hnp))⟩
-  rw [ite_eq_right hnp]
-  rcases a3 with h | ⟨hx, hmx, hpx, hrb, hrw⟩
-  · exact absurd h hnp
+  obtain ⟨hx, hmx, hpx, hrb, hrw⟩ := a3
   have hlx := hx.inv.layout
   -- `first_reducible` is a clause reference
   have hstm : start ∈ x.arena.chain 0 x.arena.sizeWards := by
@@ -492,7 +466,7 @@ theorem reduceFrom_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (hS : Search
   obtain ⟨P, Q, hP, hPQ, hQ⟩ := layout_split_mem _ 0 _ (layoutFrom_iff.mp hlx.chain) hstm
   have hpre : ColPre Φ x start P Q :=
     ⟨hx.inv, hx.invS, hpx, hP, hPQ, hQ, fun l ht hl hb hd hst => hrb l ht ⟨hl, hb, hd, hst⟩,
-      high_entries hx.inv, a4.resolve_left hnp,
+      high_entries hx.inv, a4,
       fun r hr hg hre => by
         obtain ⟨l, k1, ⟨k2, k3, -, -⟩, k4⟩ :=
           hrw r ⟨by show r ∈ x.arena.chain 0 x.arena.sizeWards; rw [hPQ]; simp [hr], hg⟩ hre

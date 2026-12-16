@@ -1075,10 +1075,8 @@ theorem eliminateCore_sk (s : Solver) : SKey s.eliminateCoreG = SKey s := by
   have h1 := bpft_sk s
   generalize s.backtrackPropagateAndFlushTrailG = t at h1 ⊢
   dsimp only
-  split
-  · exact h1
-  · rw [resetMapAndKitten_sk, resumeSparseModeElim_sk, eliminateVariables_sk, sk_watching, flushLargeWatches_sk,
-      initMapAndKitten_sk]; exact h1
+  rw [resetMapAndKitten_sk, resumeSparseModeElim_sk, eliminateVariables_sk, sk_watching, flushLargeWatches_sk,
+    initMapAndKitten_sk]; exact h1
 
 end Solver
 end LeanKissat

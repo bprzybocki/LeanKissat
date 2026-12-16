@@ -285,26 +285,16 @@ theorem VB.addBin {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (h : VB Φ s0 t
       h.cap.mono hzu e8⟩
     · rcases hInDB c hc with h1 | rfl | rfl
       · rw [invSAt_congr e1 e5]; exact h.r0 c h1
-      · refine ⟨fun w0 w1 rest he k0 k1 h0 h1 => ?_, fun x y rest he k hy hyl => ?_,
-          fun _ _ _ _ he => by simp at he⟩
-        · simp at he; obtain ⟨rfl, rfl, -⟩ := he
-          rcases h0.2 with ⟨p, _, hp, _⟩ | ⟨_, hl, _⟩
-          · omega
-          · exact absurd ⟨(congrFun eF a ▸ h0.1 : t.IsFalse a), by rw [← eL]; exact hl⟩ hna
-        · simp at he; obtain ⟨rfl, rfl, -⟩ := he
-          rcases hy.2 with ⟨p, _, hp, _⟩ | ⟨_, hl, _⟩
-          · omega
-          · exact absurd ⟨(congrFun eF b ▸ hy.1 : t.IsFalse b), by rw [← eL]; exact hl⟩ hnb
-      · refine ⟨fun w0 w1 rest he k0 k1 h0 h1 => ?_, fun x y rest he k hy hyl => ?_,
-          fun _ _ _ _ he => by simp at he⟩
-        · simp at he; obtain ⟨rfl, rfl, -⟩ := he
-          rcases h0.2 with ⟨p, _, hp, _⟩ | ⟨_, hl, _⟩
-          · omega
-          · exact absurd ⟨(congrFun eF b ▸ h0.1 : t.IsFalse b), by rw [← eL]; exact hl⟩ hnb
-        · simp at he; obtain ⟨rfl, rfl, -⟩ := he
-          rcases hy.2 with ⟨p, _, hp, _⟩ | ⟨_, hl, _⟩
-          · omega
-          · exact absurd ⟨(congrFun eF a ▸ hy.1 : t.IsFalse a), by rw [← eL]; exact hl⟩ hna
+      · refine ⟨fun x y rest he k hy => ?_, fun _ _ _ _ he => by simp at he⟩
+        simp at he; obtain ⟨rfl, rfl, -⟩ := he
+        rcases hy.2 with ⟨p, _, hp, _⟩ | ⟨_, hl, _⟩
+        · omega
+        · exact absurd ⟨(congrFun eF b ▸ hy.1 : t.IsFalse b), by rw [← eL]; exact hl⟩ hnb
+      · refine ⟨fun x y rest he k hy => ?_, fun _ _ _ _ he => by simp at he⟩
+        simp at he; obtain ⟨rfl, rfl, -⟩ := he
+        rcases hy.2 with ⟨p, _, hp, _⟩ | ⟨_, hl, _⟩
+        · omega
+        · exact absurd ⟨(congrFun eF a ▸ hy.1 : t.IsFalse a), by rw [← eL]; exact hl⟩ hna
     · rw [eTr] at hq'; rw [eL, eP]; exact h.ord q l hq'
     · rw [e4] at hj2; rw [e9, eT, eL]; exact h.fd j hj1 hj2
     · rw [eT] at hl; rw [eL] at hl0 ⊢; rw [eB] at hb'; rw [eR] at hr; rw [e9]; exact h.dr l hl hl0 hb' hr

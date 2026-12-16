@@ -387,11 +387,11 @@ theorem nonFalse2_of_invS {u : Solver} {Φ : (Nat → Bool) → Prop} (hs : SInv
     have hc := hs.core
     by_cases f0 : u.IsFalse w0
     · obtain ⟨k0, h0⟩ := propFalse_of_complete hc.valCons hc.trueOnTrail hc.lvlVar hprop f0
-      obtain ⟨t, ht, htt, _⟩ := hinv.2.2 w0 w1 x rest rfl k0 h0 (hlf _ f0)
+      obtain ⟨t, ht, htt, _⟩ := hinv.2 w0 w1 x rest rfl k0 h0
       exact Or.inl ⟨t, ht, htt⟩
     · by_cases f1 : u.IsFalse w1
       · obtain ⟨k1, h1⟩ := propFalse_of_complete hc.valCons hc.trueOnTrail hc.lvlVar hprop f1
-        obtain ⟨t, ht, htt, _⟩ := hinv.2.1 w0 w1 (x :: rest) rfl k1 h1 (hlf _ f1)
+        obtain ⟨t, ht, htt, _⟩ := hinv.1 w0 w1 (x :: rest) rfl k1 h1
         exact Or.inl ⟨t, ht, htt⟩
       · refine Or.inr ⟨w0, by simp, w1, by simp, ?_, f0, f1⟩
         intro e; subst e; simp at hnd

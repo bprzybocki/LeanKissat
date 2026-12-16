@@ -106,7 +106,6 @@ noncomputable def reduceFromP (s : Solver) (compact : Bool) (start : Ref) : Solv
   let r := s.flushAndMarkReasonClausesG start
   let s := r.2
   if !r.1 then s else
-  if s.notPorted then s else
   let r := s.collectReducibles start
   match r.1 with
   | some reds =>
@@ -131,18 +130,15 @@ theorem reduceCollected_eqP (reds? : Option (Array Reducible)) (s : Solver) (com
     · rfl
 
 theorem reduceFrom_eqP (s : Solver) (compact : Bool) (start : Ref) (hk : ReduceHooks) (hb : BpftPre s)
-    (h : compact = true → (s.flushAndMarkReasonClauses start hb).2.notPorted = false →
-      Queue.ChainPre (s.flushAndMarkReasonClauses start hb).2.queue.next
-        (s.flushAndMarkReasonClauses start hb).2.queue.first) :
+    (h : compact = true → Queue.ChainPre (s.flushAndMarkReasonClauses start hb).2.queue.next
+      (s.flushAndMarkReasonClauses start hb).2.queue.first) :
     s.reduceFrom compact start hk hb h = s.reduceFromP compact start := by
   unfold reduceFrom reduceFromP reduceCollect
   dsimp only
   simp only [flushAndMarkReasonClauses_eqG]
   split
   · rfl
-  · by_cases hn : (s.flushAndMarkReasonClausesG start).2.notPorted = true
-    · rw [dite_eq_left_of_eq_true (eq_true hn), ite_eq_left hn]
-    · rw [dite_eq_right_of_eq_false (eq_false hn), ite_eq_right hn, reduceCollected_eqP]
+  · rw [reduceCollected_eqP]
 
 /-- `kissat_reduce` with `reduceFromP`. -/
 noncomputable def reduceP (s : Solver) : UInt32 × Solver :=

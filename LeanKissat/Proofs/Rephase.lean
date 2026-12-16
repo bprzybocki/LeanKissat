@@ -117,36 +117,6 @@ theorem rpTail_spec (u : Solver) (b : Bool) : SFr (rpTail u b) u ∧ FlagUp (rpT
     · exact ⟨by sf_rfl, by fu_rfl⟩
     · exact ⟨by sf_rfl, by fu_rfl⟩
 
-theorem bpft_incons {Φ : (Nat → Bool) → Prop} {s : Solver} (hS : SearchInv Φ s) :
-    s.backtrackPropagateAndFlushTrailG.notPorted = true ∨
-    s.backtrackPropagateAndFlushTrailG.inconsistent = s.inconsistent := by
-  unfold backtrackPropagateAndFlushTrailG
-  split
-  · rename_i hlv
-    have hl0 : s.level ≠ 0 := by simpa using hlv
-    unfold backtrackInConsistentState
-    have h1 := updateTargetAndBestPhases_sf s
-    have hS1 := h1.searchInv hS
-    have hl1 : s.updateTargetAndBestPhases.level ≠ 0 := by rw [h1.same.level]; exact hl0
-    obtain ⟨b1, _, _⟩ := backtrack0_spec hS1 hl1
-    have bi : (s.updateTargetAndBestPhases.backtrackWithoutUpdatingPhases 0).inconsistent = s.inconsistent := by
-      rw [backtrack_incons, Flg.inconsistent h1.flg]
-    dsimp only
-    generalize s.updateTargetAndBestPhases.backtrackWithoutUpdatingPhases 0 = b at b1 bi ⊢
-    split
-    · by_cases hc : (b.probingPropagateG none true).2.isSome = true
-      · exact Or.inl (by rw [ite_eq_left hc])
-      · rw [ite_eq_right hc]
-        have hn : (b.probingPropagateG none true).2 = none := by simpa using hc
-        obtain ⟨e1, e2, _, _⟩ := probingPropagate_sf b
-        exact Or.inr (by rw [Flg.inconsistent e2.flg, searchProp_incons b1 (by rw [← e1]; exact hn), bi])
-    · by_cases hc : b.searchPropagateG.2.isSome = true
-      · exact Or.inl (by rw [ite_eq_left hc])
-      · rw [ite_eq_right hc]
-        have hn : b.searchPropagateG.2 = none := by simpa using hc
-        exact Or.inr (by rw [searchProp_incons b1 hn, bi])
-  · exact Or.inr rfl
-
 /-- The specification of the walking phase used by rephasing. -/
 def WalkOK (Φ : (Nat → Bool) → Prop) {K W : Solver → Prop} (hk : WarmHooks K W) : Prop :=
   ∀ t (hs : t.stable = true) (hW : W t), SearchInv Φ t → t.inconsistent = false → t.level = 0 → t.trailL = [] →
@@ -156,9 +126,7 @@ def WalkOK (Φ : (Nat → Bool) → Prop) {K W : Solver → Prop} (hk : WarmHook
 
 /-- Rephasing keeps the search invariants, given the walking phase does. -/
 theorem rephase_ok {Φ : (Nat → Bool) → Prop} {I K W : Solver → Prop} (hk : RephaseHooksG I K W)
-    (hW : WalkOK Φ hk.warm)
-    (hWN : ∀ (t : Solver) (hs : t.stable = true) (hW : W t), t.notPorted = true →
-      (t.walkG hk.warm hs hW).notPorted = true) :
+    (hW : WalkOK Φ hk.warm) :
     ∀ (s : Solver) (hs : s.stable = true) (hI : I s), ProcAt Φ s (s.rephaseG hk hs hI) rephasing := by
   intro s hs hI h hc0 hp hu0 _
   have key : ∀ (v : Solver), (Flagged v ∨ (SearchInv Φ v ∧ IMono s v ∧ v.inconsistent = false)) → ∀ b,
@@ -178,27 +146,22 @@ theorem rephase_ok {Φ : (Nat → Bool) → Prop} {I K W : Solver → Prop} (hk 
     rcases hv with hf | ⟨h1, h2, h3⟩
     · exact Or.inl hf
     · exact Or.inr ⟨searchInv_phase v p h1, h2.trans (IMono.of (irrMono_phase v p) rfl), h3⟩
-  have main : ∀ (u : Solver) (hsu : u.stable = true) (hWu : W u), (u.notPorted = true ∨ (SearchInv Φ u ∧
-      IMono s u ∧ u.level = 0 ∧ u.trailL = [] ∧ u.propagate = 0 ∧ u.inconsistent = false)) →
+  have main : ∀ (u : Solver) (hsu : u.stable = true) (hWu : W u), (SearchInv Φ u ∧
+      IMono s u ∧ u.level = 0 ∧ u.trailL = [] ∧ u.propagate = 0 ∧ u.inconsistent = false) →
       Flagged (u.resetPhasesG hk.warm hsu hWu) ∨ (SearchInv Φ (u.resetPhasesG hk.warm hsu hWu) ∧
         IMono s (u.resetPhasesG hk.warm hsu hWu) ∧ (u.resetPhasesG hk.warm hsu hWu).inconsistent = false) := by
-    intro u hsu hWu hu
+    intro u hsu hWu ⟨h1, h2, h3, h4, h5, h6⟩
     rw [resetPhases_eq]
-    have hu' : Flagged u ∨ (SearchInv Φ u ∧ IMono s u ∧ u.inconsistent = false) := by
-      rcases hu with hf | ⟨h1, h2, _, _, _, h6⟩
-      · exact Or.inl (Or.inr (Or.inr hf))
-      · exact Or.inr ⟨h1, h2, h6⟩
+    have hu' : Flagged u ∨ (SearchInv Φ u ∧ IMono s u ∧ u.inconsistent = false) := Or.inr ⟨h1, h2, h6⟩
     split
     · apply key
       obtain ⟨p, hp'⟩ := rephaseBest_eq u
       rw [hp']; exact phase u p hu'
     · split
       · apply key
-        rcases hu with hf | ⟨h1, h2, h3, h4, h5, h6⟩
-        · exact Or.inl (Or.inr (Or.inr (hWN u hsu hWu hf)))
-        · rcases hW u hsu hWu h1 h6 h3 h4 h5 with hf | ⟨k1, k2, k3⟩
-          · exact Or.inl hf
-          · exact Or.inr ⟨k1, h2.trans k2, k3⟩
+        rcases hW u hsu hWu h1 h6 h3 h4 h5 with hf | ⟨k1, k2, k3⟩
+        · exact Or.inl hf
+        · exact Or.inr ⟨k1, h2.trans k2, k3⟩
       · split
         · apply key
           obtain ⟨p, hp'⟩ := rephaseConstant_eq u u.initialPhaseValue.neg
@@ -207,27 +170,18 @@ theorem rephase_ok {Φ : (Nat → Bool) → Prop} {I K W : Solver → Prop} (hk 
           obtain ⟨p, hp'⟩ := rephaseConstant_eq u u.initialPhaseValue
           rw [hp']; exact phase u p hu'
   unfold rephaseG
-  by_cases hn : s.backtrackPropagateAndFlushTrailG.notPorted = true
-  · rw [if_pos hn]; exact Or.inl (Or.inr (Or.inr hn))
-  rw [if_neg hn]
   apply main
-  obtain ⟨g1, g2⟩ := bpft_spec h hp
-  have g3 := bpft_unflushed s hu0
-  have g4 := bpft_incons h
-  generalize s.backtrackPropagateAndFlushTrailG = t at g1 g2 g3 g4
-  have hinc : SFr (INC! t rephased) t ∧ FlagUp (INC! t rephased) t := ⟨by sf_rfl, by fu_rfl⟩
+  obtain ⟨-, n1, n2, n3, n4⟩ := bpft_spec h hp
+  have g := bpft_unflushed h hp hu0
+  have g' := bpft_incons h hp
+  generalize s.backtrackPropagateAndFlushTrailG = t at n1 n2 n3 n4 g g'
+  have hinc : SFr (INC! t rephased) t := by sf_rfl
   generalize (INC! t rephased) = u at hinc
-  rcases g2 with g | ⟨n1, n2, n3, n4⟩
-  · exact Or.inl (hinc.2.2.2 g)
-  · rcases g3 with g | g
-    · exact Or.inl (hinc.2.2.2 g)
-    rcases g4 with g' | g'
-    · exact Or.inl (hinc.2.2.2 g')
-    have hnil : t.trailL = [] := trail_nil_of_unflushed n1.inv n4 (g n4)
-    have hut : u.trailL = t.trailL := by unfold trailL; rw [hinc.1.same.asg]
-    refine Or.inr ⟨hinc.1.searchInv n1, n2.trans hinc.1.imono, by rw [hinc.1.same.level, n4],
-      by rw [hut, hnil], ?_, by rw [Flg.inconsistent hinc.1.flg, g', hc0]⟩
-    rw [hinc.1.same.propagate, n3, hnil]; rfl
+  have hnil : t.trailL = [] := trail_nil_of_unflushed n1.inv n4 (g n4)
+  have hut : u.trailL = t.trailL := by unfold trailL; rw [hinc.same.asg]
+  refine ⟨hinc.searchInv n1, n2.trans hinc.imono, by rw [hinc.same.level, n4],
+    by rw [hut, hnil], ?_, by rw [Flg.inconsistent hinc.flg, g', hc0]⟩
+  rw [hinc.same.propagate, n3, hnil]; rfl
 
 end Solver
 end LeanKissat

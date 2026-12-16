@@ -490,10 +490,13 @@ theorem subsume_next {Φ : (Nat → Bool) → Prop} {s t : Solver} {c : CRef} {L
     | large r =>
       refine ⟨(hlive r).mpr ⟨hO.conflict.1, hcd r rfl⟩, fun x hx => ?_⟩
       rw [hcl r hO.conflict.1.1] at hx; rw [eF]; exact hO.conflict.2 x hx
-  have hinvP : ∀ e, t2.InDB e → t2.InvSAt (t2.framesL[L - 1]!) e := by
+  have hinvP : ∀ e, t2.InDBx c e → t2.InvSAt (t2.framesL[L - 1]!) e := by
     intro e he
     rw [show t2.framesL = t.framesL by unfold framesL; rw [hF.frameTrail], invSAt_congr hF.asg hF.frameTrail]
-    exact hO.invP e (hInDB e he)
+    refine hO.invP e ?_
+    rcases he with ⟨r, hr, hne, rfl⟩ | ⟨a, b, hab, hne, rfl⟩
+    · exact Or.inl ⟨r, ((hlive r).mp hr).1, hne, hcl r ((hlive r).mp hr).1.1⟩
+    · exact Or.inr ⟨a, b, (hbin a b).mp hab, by rw [← hc01.1, ← hc01.2]; exact hne, rfl⟩
   have hrf : ∀ x, t.IsFalse x → t.lvl x = 0 → t2.RootTrue (NOT x) := by
     intro x hf h0
     refine ⟨?_, ?_⟩

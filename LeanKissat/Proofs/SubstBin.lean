@@ -732,18 +732,12 @@ theorem invSAt_bin0 {T : Solver} (hL : T.LevelOK) (h0 : T.level = 0) {a b : Lit}
     (hab : T.IsFalse b → T.IsTrue a) (P : Nat) : T.InvSAt P [a, b] := by
   have hlv : ∀ x, T.IsTrue x → T.lvl x = 0 := fun x hx => by
     have := hL.trueLe x hx; rw [h0] at this; simpa using this
-  refine ⟨fun w0 w1 rest hc' k0 k1 _ h1' => ?_, fun a' b' rest hc' k hb _ => ?_,
-    fun _ _ _ _ hc' => by simp at hc'⟩
-  · simp only [List.cons.injEq] at hc'
-    obtain ⟨e0, e1, -⟩ := hc'
-    subst e0 e1
-    have := hab h1'.1
-    exact ⟨a, by simp, this, by rw [hlv _ this]; exact Nat.zero_le _⟩
-  · simp only [List.cons.injEq] at hc'
-    obtain ⟨e0, e1, -⟩ := hc'
-    subst e0 e1
-    have := hab hb.1
-    exact ⟨a, by simp, this, by rw [hlv _ this]; exact Nat.zero_le _⟩
+  refine ⟨fun a' b' rest hc' k hb => ?_, fun _ _ _ _ hc' => by simp at hc'⟩
+  simp only [List.cons.injEq] at hc'
+  obtain ⟨e0, e1, -⟩ := hc'
+  subst e0 e1
+  have := hab hb.1
+  exact ⟨a, by simp, this, by rw [hlv _ this]; exact Nat.zero_le _⟩
 
 /-- In a propagated state at the root, a binary clause with a false literal has its other literal
   true. -/

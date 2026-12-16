@@ -371,19 +371,14 @@ theorem di_entry {E : Solver} (hS : SearchInv Φ E) (hl : E.level = 0) (hp : E.p
       have hab' := (hTB a b).mp hab
       have hroot := hN.binRoot a b hab'
       have hc' := hN.core
-      refine ⟨fun w0 w1 rest he k0 k1 f0 f1 => ?_, fun a' b' rest he k f hl0 => ?_,
-        fun _ _ _ _ he => by simp at he⟩
-      · simp only [List.cons.injEq] at he
-        obtain ⟨e1, e2, -⟩ := he
-        rw [← e1] at f0; rw [← e2] at f1
-        exact absurd f0.1 (fun hf => (hc'.valCons a).2 ⟨hroot f1.1, hf⟩)
-      · simp only [List.cons.injEq] at he
-        obtain ⟨e1, e2, -⟩ := he
-        rw [← e2] at f
-        have ha := hroot f.1
-        refine ⟨a, by simp, ha, ?_⟩
-        show u.lvl a ≤ k
-        rw [hlv0 a ha]; exact Nat.zero_le _
+      refine ⟨fun a' b' rest he k f => ?_, fun _ _ _ _ he => by simp at he⟩
+      simp only [List.cons.injEq] at he
+      obtain ⟨e1, e2, -⟩ := he
+      rw [← e2] at f
+      have ha := hroot f.1
+      refine ⟨a, by simp, ha, ?_⟩
+      show u.lvl a ≤ k
+      rw [hlv0 a ha]; exact Nat.zero_le _
     · intro l hl'
       rw [hTE]; exact hN.high l hl'
   -- the large clauses

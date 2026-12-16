@@ -200,17 +200,13 @@ theorem bst_final {t : Solver} (hB : BSt Φ t) (hN : NoFF t) :
         rcases f0.2 with ⟨p, -, hp, -⟩ | ⟨hn, -, -⟩
         · omega
         · exact absurd (hN r hr w hw0 f0.1) hn
-      refine ⟨fun w0 w1 rest he k0 k1 f0 _ => absurd f0 (hno w0 (by rw [he]; simp) k0),
-        fun w0 w1 rest he k f1 _ => absurd f1 (hno w1 (by rw [he]; simp) k),
-        fun w0 w1 x rest he k f0 _ => absurd f0 (hno w0 (by rw [he]; simp) k)⟩
-    · refine ⟨fun w0 w1 rest he k0 k1 f0 f1 => ?_, fun a' b' rest he k f _ => ?_,
-        fun _ _ _ _ he => by simp at he⟩
-      · simp at he; obtain ⟨rfl, rfl, -⟩ := he
-        exact absurd f0.1 (hTF _ (hB.binComp hab f1.1))
-      · simp at he; obtain ⟨e1, e2, -⟩ := he
-        subst e1; subst e2
-        have ha := hB.binComp hab f.1
-        exact ⟨a, by simp, ha, by rw [hlv0 a ha]; exact Nat.zero_le _⟩
+      refine ⟨fun w0 w1 rest he k f1 => absurd f1 (hno w1 (by rw [he]; simp) k),
+        fun w0 w1 x rest he k f0 => absurd f0 (hno w0 (by rw [he]; simp) k)⟩
+    · refine ⟨fun a' b' rest he k f => ?_, fun _ _ _ _ he => by simp at he⟩
+      simp at he; obtain ⟨e1, e2, -⟩ := he
+      subst e1; subst e2
+      have ha := hB.binComp hab f.1
+      exact ⟨a, by simp, ha, by rw [hlv0 a ha]; exact Nat.zero_le _⟩
   · rcases hInDB c hc' with ⟨r, hr, rfl⟩ | ⟨a, b, hab, rfl⟩
     · exact hB.act r hr x ((hdone r hr).2.subset hx)
     · exact hY.act.db _ (Or.inr ⟨a, b, hab, rfl⟩) x hx hlt

@@ -350,9 +350,6 @@ def eliminateVariablesG (s : Solver) : Solver :=
 /-- Model of the port of `eliminate` (eliminate.c). -/
 def eliminateCoreG (s : Solver) : Solver :=
   let s := s.backtrackPropagateAndFlushTrailG
-  -- C asserts `!solver->inconsistent`: a conflict of this propagation (impossible in C) stops the
-  -- port (`notPorted`), as after the same call in `reduce`
-  if s.notPorted then s else
   let s := s.initMapAndKitten
   -- `kissat_enter_dense_mode (solver, 0)`
   let s := s.flushLargeWatches

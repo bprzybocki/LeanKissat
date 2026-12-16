@@ -29,7 +29,7 @@ namespace Solver
 theorem procedures_ok : ∀ Φ, ProcsOK Φ procedures :=
   fun Φ => procsOK rephaseHooksC rephaseHooks reduceHooks reducePreStep decPreStep reorderPreStep probeHooksC
     probeHooksG' probePreStepC elimHooks elimPreStep preHooksC
-    (reduce_ok Φ) (rephase_ok rephaseHooks (walk_ok Φ warmHooks) (walk_np warmHooks)) (probe_ok probeHooksG' kbI_lcw Φ)
+    (reduce_ok Φ) (rephase_ok rephaseHooks (walk_ok Φ warmHooks)) (probe_ok probeHooksG' kbI_lcw Φ)
     (fun s h => eliminate_okH Φ s (elimPreStep s h))
 
 theorem procedures_prog : ProcsProg procedures :=

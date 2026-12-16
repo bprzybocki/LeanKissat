@@ -266,9 +266,9 @@ theorem probingProp_lvlExact {Φ : (Nat → Bool) → Prop} {s : Solver} (h : Se
 
 /-- Backtracking an in-order trail keeps no literal, so the trail is propagated. -/
 theorem backtrackConflict_luckyI {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} (hA : AStepPre Φ s c)
-    {nl : UInt32} (hlt : nl < s.level) (hE : LvlExact s) : LuckyI (s.backtrackWithoutUpdatingPhases nl) := by
+    (hW : WiAll s) {nl : UInt32} (hlt : nl < s.level) (hE : LvlExact s) : LuckyI (s.backtrackWithoutUpdatingPhases nl) := by
   have hcp := hA.cpre
-  obtain ⟨P, hPle, hPinv⟩ := hcp.wi
+  obtain ⟨P, hPle, hPinv⟩ := hW
   have hL := hcp.inv.levelOK
   have hk : nl.toNat < s.framesL.length := by rw [hL.len]; exact UInt32.lt_iff_toNat_lt.mp hlt
   obtain ⟨_, _, b3, _, b5⟩ := backtrack_specA hcp.inv hcp.stale hlt (P := P) hPinv (hPle _ (List.getElem_mem _))
@@ -341,7 +341,7 @@ namespace LeanKissat
 namespace Solver
 
 /-- Backtracking below the level of a conflict. -/
-theorem backtrackConflict_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} (hA : AStepPre Φ s c)
+theorem backtrackConflict_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} (hA : AStepPre Φ s c) (hW : WiAll s)
     (hinc : s.inconsistent = true → ¬ ∃ β, Φ β) (himp : ImportOK s)
     (hmk : MarksClean s) (hll : LLOK s) (hact : ActInv s) (hx : XInv s) (hcap : CapS s)
     {nl : UInt32} (hlt : nl < s.level) :
@@ -351,7 +351,7 @@ theorem backtrackConflict_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {c : 
     (s.backtrackWithoutUpdatingPhases nl).options = s.options ∧
     (s.backtrackWithoutUpdatingPhases nl).stable = s.stable := by
   have hcp := hA.cpre
-  obtain ⟨P, hPle, hPinv⟩ := hcp.wi
+  obtain ⟨P, hPle, hPinv⟩ := hW
   obtain ⟨b1, b2, _, b4, b5⟩ := backtrack_specA hcp.inv hcp.stale hlt (P := P) hPinv
     (hPle _ (List.getElem_mem _))
   have ba := backtrack_anaSide s nl
@@ -615,7 +615,7 @@ def LStepDone (s : Solver) (eidx : Nat) (t : Solver) : Prop :=
   t.vars = s.vars ∧ (∀ v, v < s.vars.toNat → DoneV s v → DoneV t v) ∧
     (s.Imported eidx → DoneV t (IDX (s.importLit.get! eidx)).toNat)
 
-theorem luckyFlip_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} (hA : AStepPre Φ s c)
+theorem luckyFlip_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} (hA : AStepPre Φ s c) (hW : WiAll s)
     (hinc : s.inconsistent = true → ¬ ∃ β, Φ β) (himp : ImportOK s)
     (hmk : MarksClean s) (hll : LLOK s) (hact : ActInv s) (hx : XInv s) (hcap : CapS s)
     (hl : 1 < s.level) (first : Lit) (hfa : actF s.flags (IDX first).toNat = true)
@@ -630,10 +630,10 @@ theorem luckyFlip_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} (h
     simp; omega
   have hlt1 : (s.level - 1).toNat = s.level.toNat - 1 := by
     rw [UInt32.toNat_sub_of_le _ _ (UInt32.le_iff_toNat_le.mpr (by simp; omega))]; simp
-  have hI := backtrackConflict_luckyI hA hlt hE
-  obtain ⟨t1, t2, t3, t4, t5, t6, t7⟩ := backtrackConflict_spec hA hinc himp hmk hll hact hx hcap hlt
+  have hI := backtrackConflict_luckyI hA hW hlt hE
+  obtain ⟨t1, t2, t3, t4, t5, t6, t7⟩ := backtrackConflict_spec hA hW hinc himp hmk hll hact hx hcap hlt
   have hvf : s.ValidLit first := hA.cpre.inv.rsizes.valid hft
-  obtain ⟨P, hPle, hPinv⟩ := hA.cpre.wi
+  obtain ⟨P, hPle, hPinv⟩ := hW
   obtain ⟨_, _, _, _, b5⟩ := backtrack_specA hA.cpre.inv hA.cpre.stale hlt (P := P) hPinv
     (hPle _ (List.getElem_mem _))
   have hflg : (s.backtrackWithoutUpdatingPhases (s.level - 1)).flags = s.flags := b5.flags
@@ -669,8 +669,9 @@ theorem luckyFlip_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} (h
   have vK := probingProp_keep u1
   have vP := probingProp_persist u1
   obtain ⟨m, hn, hc⟩ := probingProp_spec u1
+  have hwi := probingProp_wiAll u1
   have hlev := probingPropagate_level u1
-  generalize u.probingPropagateG none true = R at m hn hc hlev mI vE vK vP
+  generalize u.probingPropagateG none true = R at m hn hc hwi hlev mI vE vK vP
   obtain ⟨v, d⟩ := R
   have m0 : IrrMonoI s u := (IrrMonoI.of_eq' t2 t5 t6 t7 tF tS).trans (IrrMonoI.of_eq' u2 u5 u6 u7 uF uS)
   cases d with
@@ -686,9 +687,9 @@ theorem luckyFlip_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} (h
   | some d =>
     obtain ⟨a, ai, aim, amk, all, aac, ax, acp⟩ := hc d rfl
     have hv0 : (0 : UInt32) < v.level := by rw [hlev, u4]; exact level_succ_pos t1.inv
-    obtain ⟨w1, w2, w3, _, w5, w6, w7⟩ := backtrackConflict_spec a ai aim amk all aac ax acp hv0
+    obtain ⟨w1, w2, w3, _, w5, w6, w7⟩ := backtrackConflict_spec a (hwi d rfl) ai aim amk all aac ax acp hv0
     exact ⟨LStepOut.zeroI w1 ((m0.trans mI).trans (IrrMonoI.of_eq' w2 w5 w6 w7 (backtrack_fr _ _) (backtrack_stop _ _)))
-      (backtrackConflict_luckyI a hv0 vE) w3, fun e => by simp at e⟩
+      (backtrackConflict_luckyI a (hwi d rfl) hv0 vE) w3, fun e => by simp at e⟩
 
 theorem luckyFailedRoot_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (h : SearchInv Φ s) (h0 : s.level = 0) :
     LStepOut Φ s s.luckyFailedRootP ∧ (s.luckyFailedRootP.1 = none → s.luckyFailedRootP.2.vars = s.vars ∧
@@ -722,7 +723,7 @@ theorem luckyFailedRoot_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (h : Se
 /-- A failed literal on decision level one: the analysis of the consistent unflagged state returns
   `0` without a flag (`analyze_level1_stop`), learns the negated decision of level one and activates
   no variable (`analyze_level1E`), so `luckyFailed` ignores its result as C does. -/
-theorem luckyFailed_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} (hA : AStepPre Φ s c)
+theorem luckyFailed_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} (hA : AStepPre Φ s c) (hW : WiAll s)
     (hinc : s.inconsistent = true → ¬ ∃ β, Φ β) (himp : ImportOK s)
     (hmk : MarksClean s) (hll : LLOK s) (hact : ActInv s) (hx : XInv s) (hcap : CapS s) (hl1 : s.level = 1)
     (hE : LvlExact s) (hi : s.inconsistent = false) (hu : Unflagged s) {first : Lit}
@@ -732,8 +733,8 @@ theorem luckyFailed_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} 
   obtain ⟨-, -, a3⟩ := searchAnalyze_spec hA hinc himp hmk hll hact hx hcap
   have a0 := analyze_spec hA hinc
   have aL := analyze_level1 hA hl1
-  have aE := analyze_level1E hA hl1 hE
-  have aS := analyze_level1_stop hA hl1 hE hi
+  have aE := analyze_level1E hA hW hl1 hE
+  have aS := analyze_level1_stop hA hW hl1 hE hi
   generalize s.analyzeP c = A at a0 a3 aL aE aS
   obtain ⟨r, w⟩ := A
   dsimp only at a0 a3 aL aE aS ⊢
@@ -759,7 +760,7 @@ theorem luckyFailed_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} 
   · rw [hd] at hRT
     have := doneV_lit (rT _ hRT.1); rw [IDX_NOT] at this; exact this
 
-theorem luckyConflict_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} (hA : AStepPre Φ s c)
+theorem luckyConflict_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} (hA : AStepPre Φ s c) (hW : WiAll s)
     (hinc : s.inconsistent = true → ¬ ∃ β, Φ β) (himp : ImportOK s)
     (hmk : MarksClean s) (hll : LLOK s) (hact : ActInv s) (hx : XInv s) (hcap : CapS s) (first : Lit)
     (hfa : actF s.flags (IDX first).toNat = true) (hE : LvlExact s) (hft : s.IsTrue first)
@@ -769,12 +770,12 @@ theorem luckyConflict_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef
       ((s.luckyConflictP first c).1 = none → LDone s (s.level.toNat - 1) first (s.luckyConflictP first c).2) := by
   unfold luckyConflictP
   split
-  · exact luckyFlip_spec hA hinc himp hmk hll hact hx hcap ‹_› first hfa hE hft hfl
+  · exact luckyFlip_spec hA hW hinc himp hmk hll hact hx hcap ‹_› first hfa hE hft hfl
   · rename_i hn
     have h1 : s.level = 1 := by
       apply UInt32.toNat_inj.mp
       have := (not_congr UInt32.lt_iff_toNat_lt).mp hn; simp at this; simp; omega
-    have r := luckyFailed_spec hA hinc himp hmk hll hact hx hcap h1 hE hi hu (hd h1)
+    have r := luckyFailed_spec hA hW hinc himp hmk hll hact hx hcap h1 hE hi hu (hd h1)
     have e : s.level.toNat - 1 = 0 := by rw [h1]; rfl
     rw [e]; exact r
 
@@ -830,7 +831,8 @@ theorem luckyStep_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (h : SearchIn
   have vP := probingProp_persist u1
   have vK := probingProp_keep u1
   have vX := probingProp_trailExt u1 hu0
-  generalize u.probingPropagateG none true = R at m hn hc mI hpe vE hlev vP vK vX
+  have hwi := probingProp_wiAll u1
+  generalize u.probingPropagateG none true = R at m hn hc hwi mI hpe vE hlev vP vK vX
   obtain ⟨v, d⟩ := R
   dsimp only at hlev vP vK vX hpe
   obtain ⟨vN, vV, vFr⟩ := vK
@@ -871,7 +873,7 @@ theorem luckyStep_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (h : SearchIn
       simp only [Nat.sub_self, List.cons_append, List.getElem?_cons_zero, Option.some.injEq] at hf2
       exact hf2.symm
     have M : IrrMonoI s v := (IrrMonoI.of_eq' u2 u5 u6 u7 uF uS).trans mI
-    obtain ⟨r1, r2⟩ := luckyConflict_spec a ai aim amk all aac ax acp _ hfa vE hpe.1
+    obtain ⟨r1, r2⟩ := luckyConflict_spec a (hwi d rfl) ai aim amk all aac ax acp _ hfa vE hpe.1
       (by rw [hpe.2, uL', hlev]) hpos hd1 (M.2.1 hi) (M.unflagged hu)
     refine ⟨r1.trans_left M, fun e => ?_⟩
     obtain ⟨w1, w2, w3⟩ := r2 e
@@ -1289,20 +1291,20 @@ theorem luckyRootPre_of {Φ : (Nat → Bool) → Prop} {s : Solver} (h : SearchI
   rw [hp] at a aac
   exact anaPre_of a aac
 
-theorem luckyFailedPre_of {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} (hA : AStepPre Φ s c)
+theorem luckyFailedPre_of {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} (hA : AStepPre Φ s c) (hW : WiAll s)
     (hinc : s.inconsistent = true → ¬ ∃ β, Φ β) (himp : ImportOK s)
     (hmk : MarksClean s) (hll : LLOK s) (hact : ActInv s) (hx : XInv s) (hcap : CapS s) (hl1 : s.level = 1)
     (hE : LvlExact s) (hi : s.inconsistent = false) (hu : Unflagged s) : LuckyFailedPre s c := by
   refine ⟨anaPre_of hA hact, fun h => ?_⟩
   rw [analyze_eqP]
   obtain ⟨-, -, a3⟩ := searchAnalyze_spec hA hinc himp hmk hll hact hx hcap
-  obtain ⟨h0, hS⟩ := analyze_level1_stop hA hl1 hE hi
+  obtain ⟨h0, hS⟩ := analyze_level1_stop hA hW hl1 hE hi
   rcases a3 h0 with hfl | ⟨w1, -, -⟩
   · exact absurd hfl (not_flagged_of (hu.of_stop hS))
   · exact luckyRootPre_of w1
 
 /-- The certificate of the propagation of `luckyFlip`, under the hypotheses of `luckyFlip_spec`. -/
-theorem luckyFlip_pre {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} (hA : AStepPre Φ s c)
+theorem luckyFlip_pre {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} (hA : AStepPre Φ s c) (hW : WiAll s)
     (hinc : s.inconsistent = true → ¬ ∃ β, Φ β) (himp : ImportOK s)
     (hmk : MarksClean s) (hll : LLOK s) (hact : ActInv s) (hx : XInv s) (hcap : CapS s)
     (hl : 1 < s.level) (first : Lit) (hfa : actF s.flags (IDX first).toNat = true)
@@ -1314,10 +1316,10 @@ theorem luckyFlip_pre {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} (hA
     simp; omega
   have hlt1 : (s.level - 1).toNat = s.level.toNat - 1 := by
     rw [UInt32.toNat_sub_of_le _ _ (UInt32.le_iff_toNat_le.mpr (by simp; omega))]; simp
-  have hI := backtrackConflict_luckyI hA hlt hE
-  obtain ⟨t1, -, t3, t4, -, -, -⟩ := backtrackConflict_spec hA hinc himp hmk hll hact hx hcap hlt
+  have hI := backtrackConflict_luckyI hA hW hlt hE
+  obtain ⟨t1, -, t3, t4, -, -, -⟩ := backtrackConflict_spec hA hW hinc himp hmk hll hact hx hcap hlt
   have hvf : s.ValidLit first := hA.cpre.inv.rsizes.valid hft
-  obtain ⟨P, hPle, hPinv⟩ := hA.cpre.wi
+  obtain ⟨P, hPle, hPinv⟩ := hW
   obtain ⟨_, _, _, _, b5⟩ := backtrack_specA hA.cpre.inv hA.cpre.stale hlt (P := P) hPinv
     (hPle _ (List.getElem_mem _))
   have hflg : (s.backtrackWithoutUpdatingPhases (s.level - 1)).flags = s.flags := b5.flags
@@ -1363,7 +1365,8 @@ theorem luckyStepPre_of {Φ : (Nat → Bool) → Prop} {s : Solver} (h : SearchI
   have hlev := probingPropagate_level u1
   obtain ⟨-, -, hc⟩ := probingProp_spec u1
   have hpe := probingProp_persist u1 _ uT
-  generalize u.probingPropagateG none true = R at hp hc vE hlev hpe mI
+  have hwi := probingProp_wiAll u1
+  generalize u.probingPropagateG none true = R at hp hc hwi vE hlev hpe mI
   subst hp
   dsimp only at hlev hpe vE mI
   obtain ⟨a, ai, aim, amk, all, aac, ax, acp⟩ := hc c rfl
@@ -1371,8 +1374,8 @@ theorem luckyStepPre_of {Φ : (Nat → Bool) → Prop} {s : Solver} (h : SearchI
     rw [hlev]; have := UInt32.lt_iff_toNat_lt.mp (level_succ_pos h.inv); rw [← u4] at this
     simpa using this
   have hfa := act_of_true a.cpre.inv aac hpe.1 (by rw [hpe.2, uL', ← hlev]; exact hpos)
-  refine ⟨fun hl => luckyFlip_pre a ai aim amk all aac ax acp hl _ hfa vE hpe.1 (by rw [hpe.2, uL', hlev]),
-    fun hn => luckyFailedPre_of a ai aim amk all aac ax acp ?_ vE (mI.2.1 (by rw [u5]; exact hi))
+  refine ⟨fun hl => luckyFlip_pre a (hwi c rfl) ai aim amk all aac ax acp hl _ hfa vE hpe.1 (by rw [hpe.2, uL', hlev]),
+    fun hn => luckyFailedPre_of a (hwi c rfl) ai aim amk all aac ax acp ?_ vE (mI.2.1 (by rw [u5]; exact hi))
       (mI.unflagged (hu.of_stop uS))⟩
   apply UInt32.toNat_inj.mp
   have := (not_congr UInt32.lt_iff_toNat_lt).mp hn; simp at this; simp; omega

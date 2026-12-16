@@ -195,12 +195,9 @@ theorem probeStart_res {Φ : (Nat → Bool) → Prop} {s : Solver} (hS : SearchI
     unfold unlessNP
     cases hn : s2.notPorted
     · simp only [Bool.false_eq_true, ite_false]
-      obtain ⟨b1, b2⟩ := bpft_spec hT2 hp2
-      rcases b2 with hn' | ⟨a, b, c, d⟩
-      · exact Or.inl hn'
-      · rcases bpft_unflushed s2 hu2 with hn' | hf
-        · exact Or.inl hn'
-        · exact Or.inr ⟨fun e => ⟨b1 e, d⟩, fun _ => ⟨a, hC2.trans (b.cont a.inv.core), d, c, hf d⟩⟩
+      obtain ⟨b1, a, b, c, d⟩ := bpft_spec hT2 hp2
+      have hf := bpft_unflushed hT2 hp2 hu2
+      exact Or.inr ⟨fun e => ⟨b1 e, d⟩, fun _ => ⟨a, hC2.trans (b.cont a.inv.core), d, c, hf d⟩⟩
     · simp only [ite_true]; exact Or.inl hn
   exact ⟨hR2, hE2⟩
 

@@ -536,9 +536,8 @@ theorem resumeW_inv {S : Solver → Prop} {t T : Solver} (D : DI Φ S 0 false t)
         have hx' : x ∈ T.clauseL r := hperm.symm.subset hx
         have hxt' : T.IsTrue x := (hIT x).mpr hxt
         have hxl : T.lvl x = 0 := by unfold lvl; rw [hTa]; exact hlv0 x hxt
-        exact ⟨fun _ _ _ _ _ _ _ _ => ⟨x, hx', hxt', by rw [hxl]; exact Nat.zero_le _⟩,
-          fun _ _ _ _ _ _ _ => ⟨x, hx', hxt', by rw [hxl]; exact Nat.zero_le _⟩,
-          fun _ _ _ _ _ _ _ _ => ⟨x, hx', hxt', by rw [hxl]; exact Nat.zero_le _⟩⟩
+        exact ⟨fun _ _ _ _ _ _ => ⟨x, hx', hxt', by rw [hxl]; exact Nat.zero_le _⟩,
+          fun _ _ _ _ _ _ _ => ⟨x, hx', hxt', by rw [hxl]; exact Nat.zero_le _⟩⟩
       have hFF : ∀ w k, T.PropFalseAt 0 w k → t.IsFalse w := by
         rintro w k ⟨hf, ⟨p, -, hp, -⟩ | ⟨-, -, -⟩⟩
         · omega
@@ -560,10 +559,7 @@ theorem resumeW_inv {S : Solver → Prop} {t T : Solver} (D : DI Φ S 0 false t)
         obtain ⟨x, hx, -, -, -, hnx, -⟩ := htwo
         exact hnf0 ⟨x, hx, hnx⟩
       have hno1 : ¬ t.IsFalse (T.arena.lit r 1) := hsec htwo
-      refine ⟨fun w0 w1 rest he k0 k1 f0 _ => ?_, fun w0 w1 rest he k f1 _ => ?_,
-        fun w0 w1 x rest he k f0 _ => ?_⟩
-      · obtain ⟨e0, -⟩ := litsL_cons2 he
-        exact absurd (by rw [e0]; exact hFF _ _ f0) hno0
+      refine ⟨fun w0 w1 rest he k f1 => ?_, fun w0 w1 x rest he k f0 => ?_⟩
       · obtain ⟨-, e1⟩ := litsL_cons2 he
         exact absurd (by rw [e1]; exact hFF _ _ f1) hno1
       · obtain ⟨e0, -⟩ := litsL_cons2 he

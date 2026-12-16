@@ -17,8 +17,7 @@ namespace Solver
 def backtrackPropagateAndFlushTrailG (s : Solver) : Solver :=
   if s.level != 0 then
     let s := s.backtrackInConsistentState 0
-    let r := if s.probing then s.probingPropagateG none true else s.searchPropagateG
-    if r.2.isSome then { r.1 with notPorted := true } else r.1
+    (if s.probing then s.probingPropagateG none true else s.searchPropagateG).1
   else s
 
 def flushAndMarkReasonClausesG (s : Solver) (start : Ref) : Bool × Solver :=
@@ -98,7 +97,6 @@ structure RephaseHooksG (I K W : Solver → Prop) : Prop where
 def rephaseG {I K W : Solver → Prop} (hk : RephaseHooksG I K W) (s : Solver) (hs : s.stable = true)
     (h : I s) : Solver :=
   let t := s.backtrackPropagateAndFlushTrailG
-  if t.notPorted then t else
   let t := INC! t rephased
   t.resetPhasesG hk.warm (by show s.backtrackPropagateAndFlushTrailG.stable = true; rw [hk.bpft]; exact hs)
     (hk.pre s h)

@@ -17,13 +17,13 @@ theorem invSAt_mono {s : Solver} {P P' : Nat} {c : List Lit} (h : s.InvSAt P c) 
   exact InvSAt.transport (fun _ => True) (fun _ _ _ _ => trivial) (fun w k hf => ⟨up w k hf, trivial, rfl⟩)
     (fun x _ _ hx _ => ⟨hx, rfl⟩) h
 
-/-- A literal of positive level `L` is not propagated false before the start of level `L`. -/
+/-- A literal of level at least `L > 0` is not propagated false before the start of level `L`. -/
 theorem not_propFalse_of_lvl {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInvA Φ s) {w : Lit} {L : Nat}
-    (hL : 0 < L) (hw : s.lvl w = L) (hLe : L ≤ s.level.toNat) {P : Nat}
+    (hL : 0 < L) (hw : L ≤ s.lvl w) (hLe : L ≤ s.level.toNat) {P : Nat}
     (hP : P ≤ s.framesL[L - 1]'(by rw [hs.levelOK.len]; omega)) (k : Nat) : ¬ s.PropFalseAt P w k := by
   rintro ⟨hf, ⟨p, hp, hpP, _⟩ | ⟨_, h0, _⟩⟩
   · have hpl := hs.levelOK.pushLe p _ hp
-    rw [hs.core.lvlVar, hw] at hpl
+    rw [hs.core.lvlVar] at hpl
     -- the push level of a position before the start of level `L` is below `L`
     have hsorted := hs.levelOK.sorted
     have hlen := hs.levelOK.len
@@ -81,12 +81,73 @@ theorem moveHighest_stable (s : Solver) (c : CRef) (n : Nat) (cl : UInt32) (i : 
   repeat' split
   all_goals rfl
 
+/-- A clause of the database other than the conflict `c`: a live large clause other than `c`, or a
+  binary clause other than the two orders of a binary conflict. Conflict analysis exempts the
+  conflict from the watch invariant: the clause that on-the-fly strengthening (`strengthen.c`)
+  turns into the next conflict may have a second watch below the conflict level, false without a
+  true literal, until `one_literal_on_conflict_level` moves its watches. -/
+def InDBx (s : Solver) (c : CRef) (d : List Lit) : Prop :=
+  (∃ r, s.LiveRef r ∧ c ≠ .large r ∧ d = s.clauseL r) ∨
+  (∃ a b, s.BinWatched a b ∧ ¬ (c = .binConflict ∧ ((a = s.conflictLit0 ∧ b = s.conflictLit1) ∨
+    (a = s.conflictLit1 ∧ b = s.conflictLit0))) ∧ d = [a, b])
+
+theorem InDBx.inDB {s : Solver} {c : CRef} {d : List Lit} (h : s.InDBx c d) : s.InDB d := by
+  rcases h with ⟨r, hr, _, rfl⟩ | ⟨a, b, hab, _, rfl⟩
+  · exact Or.inl ⟨r, hr, rfl⟩
+  · exact Or.inr ⟨a, b, hab, rfl⟩
+
+theorem inDBx_congr {s t : Solver} (hw : t.watches = s.watches) (ha : t.arena = s.arena)
+    (h0 : t.conflictLit0 = s.conflictLit0) (h1 : t.conflictLit1 = s.conflictLit1) (c : CRef) (d : List Lit) :
+    t.InDBx c d ↔ s.InDBx c d := by
+  unfold InDBx LiveRef refsL clauseL BinWatched entries watchesOf
+  rw [ha, hw, h0, h1]
+
+theorem inDBx_congr' {s t : Solver} (hl : ∀ r, t.LiveRef r ↔ s.LiveRef r)
+    (hcl : ∀ r, s.LiveRef r → t.clauseL r = s.clauseL r) (hb : ∀ a b, t.BinWatched a b ↔ s.BinWatched a b)
+    (h0 : t.conflictLit0 = s.conflictLit0) (h1 : t.conflictLit1 = s.conflictLit1) (c : CRef) (d : List Lit) :
+    t.InDBx c d ↔ s.InDBx c d := by
+  unfold InDBx; rw [h0, h1]
+  constructor
+  · rintro (⟨r, hr, hne, rfl⟩ | ⟨a, b, hab, hne, rfl⟩)
+    · have hr' := (hl r).mp hr
+      exact Or.inl ⟨r, hr', hne, hcl r hr'⟩
+    · exact Or.inr ⟨a, b, (hb a b).mp hab, hne, rfl⟩
+  · rintro (⟨r, hr, hne, rfl⟩ | ⟨a, b, hab, hne, rfl⟩)
+    · exact Or.inl ⟨r, (hl r).mpr hr, hne, (hcl r hr).symm⟩
+    · exact Or.inr ⟨a, b, (hb a b).mpr hab, hne, rfl⟩
+
+/-- A database clause is the conflict or another clause. -/
+theorem inDBx_or {s : Solver} {c : CRef} {d : List Lit} (h : s.InDB d) :
+    s.InDBx c d ∨ (∃ r, c = .large r ∧ d = s.clauseL r) ∨
+      (c = .binConflict ∧ (d = [s.conflictLit0, s.conflictLit1] ∨ d = [s.conflictLit1, s.conflictLit0])) := by
+  rcases h with ⟨r, hr, rfl⟩ | ⟨a, b, hab, rfl⟩
+  · by_cases e : c = .large r
+    · exact Or.inr (Or.inl ⟨r, e, rfl⟩)
+    · exact Or.inl (Or.inl ⟨r, hr, e, rfl⟩)
+  · by_cases e : c = .binConflict ∧ ((a = s.conflictLit0 ∧ b = s.conflictLit1) ∨
+        (a = s.conflictLit1 ∧ b = s.conflictLit0))
+    · obtain ⟨e1, ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩⟩ := e
+      · exact Or.inr (Or.inr ⟨e1, Or.inl rfl⟩)
+      · exact Or.inr (Or.inr ⟨e1, Or.inr rfl⟩)
+    · exact Or.inl (Or.inr ⟨a, b, hab, e, rfl⟩)
+
+/-- The watch invariant of all database clauses below `P`, which is at least the start of every
+  decision level. -/
+def WiAll (s : Solver) : Prop := ∃ P, (∀ f ∈ s.framesL, f ≤ P) ∧ ∀ d, s.InDB d → s.InvSAt P d
+
+theorem WiAll.of_same {s t : Solver} (h : WiAll s) (hS : Same t s) : WiAll t := by
+  obtain ⟨P, hPle, hP⟩ := h
+  refine ⟨P, ?_, fun d hd => ?_⟩
+  · rw [show t.framesL = s.framesL by unfold framesL; rw [hS.frameTrail]]; exact hPle
+  · rw [invSAt_congr hS.asg hS.frameTrail]; exact hP d ((hS.inDB d).mp hd)
+
 structure CPre (Φ : (Nat → Bool) → Prop) (s : Solver) (c : CRef) : Prop where
   inv : SInvA Φ s
   stale : StaleOK s
   stp : StaleC s c
   conflict : ConflictOK s s c
-  wi : ∃ P, (∀ f ∈ s.framesL, f ≤ P) ∧ ∀ d, s.InDB d → s.InvSAt P d
+  /-- the watch invariant of the clauses other than the conflict -/
+  wi : ∃ P, (∀ f ∈ s.framesL, f ≤ P) ∧ ∀ d, s.InDBx c d → s.InvSAt P d
   levelLt : s.level < INVALID_LEVEL
   watching : s.watching = true
 
@@ -218,7 +279,7 @@ structure CMid (Φ : (Nat → Bool) → Prop) (s : Solver) (c : CRef) (cl : UInt
   stp : StaleC t c
   level : t.level = cl
   conflict : ConflictOK t t c
-  invP : ∀ d, t.InDB d → t.InvSAt (t.framesL[cl.toNat - 1]!) d
+  invP : ∀ d, t.InDBx c d → t.InvSAt (t.framesL[cl.toNat - 1]!) d
   size : t.crefSize c = s.crefSize c
   lits : ∀ k, t.crefLit c k = s.crefLit c k
   bits : ∀ i b, t.abit i b = s.abit i b
@@ -255,7 +316,7 @@ theorem conflict_mid {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} (h :
     have hl0 : s.level ≠ 0 := by intro e; rw [e] at hlt; exact absurd hlt (by simp)
     obtain ⟨P, hPle, hPinv⟩ := h.wi
     obtain ⟨b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13⟩ :=
-      backtrackAfterConflict_specA hs h.stale hl0 hlt hPinv hPle
+      backtrackAfterConflict_specQ (Q := s.InDBx c) hs h.stale hl0 hlt (fun d _ hd => hPinv d hd) hPle
     have ax := backtrackAfterConflict_auxSide s cl
     generalize s.backtrackAfterConflict cl = t at b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 ax ⊢
     have eA := b6; have eW := b7
@@ -301,7 +362,9 @@ theorem conflict_mid {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} (h :
         rw [clauseL_eq_litsL, eA] at hx
         obtain ⟨k, hk, rfl⟩ := mem_litsL_iff.mp hx
         exact hfalse k hk
-    · rw [hP.1]; exact invSAt_mono (b3 d hd) (b1.levelOK.framesLe _ (List.getElem_mem _))
+    · rw [hP.1]
+      exact invSAt_mono (b3 d hd.inDB ((inDBx_congr b7 b6 hc01.1 hc01.2 c d).mp hd))
+        (b1.levelOK.framesLe _ (List.getElem_mem _))
   · rename_i hnlt
     have heq : cl = s.level := by
       rw [UInt32.le_iff_toNat_le] at hle; rw [UInt32.lt_iff_toNat_lt] at hnlt
@@ -318,18 +381,19 @@ def Single (s : Solver) (c : CRef) (cl : UInt32) : Prop :=
   ∀ k1 k2, k1 < s.crefSize c → k2 < s.crefSize c → s.level' (s.crefLit c k1) = cl →
     s.level' (s.crefLit c k2) = cl → k1 = k2
 
-/-- The clause `d` may break the root part of the watch invariant after `moveHighest01`: it is the
-  large conflict with a single literal on the conflict level, whose second watch may be a root
-  literal until that literal is assigned. -/
+/-- The clause `d` may break the watch invariant after `moveHighest01`: it is the conflict with a
+  single literal on the conflict level, whose second watch is false below the conflict level until
+  that literal is assigned. -/
 def ExcC (s t : Solver) (c : CRef) (cl : UInt32) (d : List Lit) : Prop :=
-  Single s c cl ∧ ∃ r, c = .large r ∧ d = t.arena.litsL r
+  Single s c cl ∧ ((∃ r, c = .large r ∧ d = t.arena.litsL r) ∨
+    (c = .binConflict ∧ (d = [t.conflictLit0, t.conflictLit1] ∨ d = [t.conflictLit1, t.conflictLit0])))
 
-/-- Two positions on a level `cl > 0` of a large clause, after a permutation whose second literal
-  has the highest level of the positions `≥ 1` and is on level `0`, are equal. -/
-theorem eq_of_second_zero {t t2 : Solver} {r : Ref} {cl : Nat} (hcl : 0 < cl)
+/-- Two positions on a level `cl` of a large clause, after a permutation whose second literal
+  has the highest level of the positions `≥ 1` and is below `cl`, are equal. -/
+theorem eq_of_second_low {t t2 : Solver} {r : Ref} {cl : Nat}
     (hperm : (t2.arena.litsL r).Perm (t.arena.litsL r)) (hnd : (t.arena.litsL r).Nodup)
     (hsec : ∀ k, 1 ≤ k → k < (t2.arena.size r).toNat → t2.lvl (t2.arena.lit r k) ≤ t2.lvl (t2.arena.lit r 1))
-    (h0 : t2.lvl (t2.arena.lit r 1) = 0)
+    (h0 : t2.lvl (t2.arena.lit r 1) < cl)
     {k1 k2 : Nat} (h1 : k1 < (t.arena.size r).toNat) (h2 : k2 < (t.arena.size r).toNat)
     (e1 : t2.lvl (t.arena.lit r k1) = cl) (e2 : t2.lvl (t.arena.lit r k2) = cl) : k1 = k2 := by
   have pos0 : ∀ k, k < (t.arena.size r).toNat → t2.lvl (t.arena.lit r k) = cl →
@@ -339,7 +403,7 @@ theorem eq_of_second_zero {t t2 : Solver} {r : Ref} {cl : Nat} (hcl : 0 < cl)
     obtain ⟨p, hp, hpe⟩ := mem_litsL_iff.mp hm
     rcases Nat.eq_zero_or_pos p with rfl | hp1
     · exact hpe.symm
-    · have := hsec p hp1 hp; rw [hpe, ek, h0] at this; omega
+    · have := hsec p hp1 hp; rw [hpe, ek] at this; omega
   have e := (pos0 k1 h1 e1).trans (pos0 k2 h2 e2).symm
   have g1 : (t.arena.litsL r)[k1]'(by rw [length_litsL]; exact h1) = t.arena.lit r k1 := getElem_litsL _ _ _ _
   have g2 : (t.arena.litsL r)[k2]'(by rw [length_litsL]; exact h2) = t.arena.lit r k2 := getElem_litsL _ _ _ _
@@ -390,9 +454,37 @@ theorem conflict_move {Φ : (Nat → Bool) → Prop} {s t : Solver} {c : CRef} {
   | binConflict =>
     have hn : ¬ s.crefSize .binConflict > 2 := by simp [crefSize]
     simp only [hn, ite_false]
-    exact ⟨M.inv, M.stale, M.stp, M.level, M.conflict, fun d hd _ => M.invP d hd, M.size, ⟨k0, hk0, by rw [M.lits, hfl]⟩,
+    refine ⟨M.inv, M.stale, M.stp, M.level, M.conflict, fun d hd hQ => ?_, M.size, ⟨k0, hk0, by rw [M.lits, hfl]⟩,
       by rw [M.lvl]; exact hflL, fun h => absurd h hn, fun r hr => (nomatch hr), fun k hk => ⟨k, hk, M.lits k⟩, M.bits, M.ana, M.lvl, M.mono, M.marks, M.ll, M.refs,
       M.act, M.x⟩
+    rcases inDBx_or (c := .binConflict) hd with hx | ⟨_, e, _⟩ | ⟨_, hd2⟩
+    · exact M.invP d hx
+    · exact nomatch e
+    · -- the conflict has two literals on the conflict level: both of them
+      have h2 : ∀ k, s.level' (s.crefLit .binConflict k) = cl → t.lvl (t.crefLit .binConflict k) = cl.toNat := by
+        intro k ek; rw [M.lits, M.lvl]; show (s.level' _).toNat = _; rw [ek]
+      have hlv : ∀ j, j < 2 → t.lvl (t.crefLit .binConflict j) = cl.toNat := by
+        intro j hj
+        refine Classical.byContradiction fun hno => hQ ⟨fun k1 k2 h1 h2' e1 e2 => ?_, Or.inr ⟨rfl, hd2⟩⟩
+        simp only [crefSize] at h1 h2'
+        have a1 := h2 k1 e1; have a2 := h2 k2 e2
+        rcases (by omega : k1 = 0 ∨ k1 = 1) with rfl | rfl <;>
+        rcases (by omega : k2 = 0 ∨ k2 = 1) with rfl | rfl <;>
+        rcases (by omega : j = 0 ∨ j = 1) with rfl | rfl <;>
+        first | rfl | exact absurd a1 hno | exact absurd a2 hno
+      have hfr := framesL_last M.inv (by rw [M.level]) (L := cl.toNat) hclpos
+      have l0 : t.lvl t.conflictLit0 = cl.toNat := hlv 0 (by decide)
+      have l1 : t.lvl t.conflictLit1 = cl.toNat := hlv 1 (by decide)
+      have key : ∀ x y, t.lvl y = cl.toNat → t.InvSAt (t.framesL[cl.toNat - 1]!) [x, y] := by
+        intro x y hy
+        refine ⟨fun w0 w1 rest he k h1 => ?_, fun _ _ _ _ he => by simp at he⟩
+        simp only [List.cons.injEq] at he; obtain ⟨-, rfl, -⟩ := he
+        rw [hfr.1] at h1
+        exact absurd h1 (not_propFalse_of_lvl M.inv hclpos (Nat.le_of_eq hy.symm)
+          (by rw [M.level]; exact Nat.le_refl _) (Nat.le_refl _) k)
+      rcases hd2 with rfl | rfl
+      · exact key _ _ l1
+      · exact key _ _ l0
   | large r =>
     have hlive : t.LiveRef r := M.conflict.1
     have hsz3 : 3 ≤ (t.arena.size r).toNat := (M.inv.ws.live r hlive).1
@@ -523,34 +615,31 @@ theorem conflict_move {Φ : (Nat → Bool) → Prop} {s t : Solver} {c : CRef} {
             · simp only [List.getElem_cons, List.getElem_drop]
               rw [dite_eq_right (by omega), dite_eq_right (by omega)]
               congr 1; omega
-          -- the conflict has two literals on the conflict level, so the second watch is not a root literal
-          have hpos1 : 0 < t2.lvl (t2.arena.lit x 1) := by
-            refine Nat.pos_of_ne_zero fun h0 => hQ ⟨fun k1 k2 h1 h2 e1 e2 => ?_, x, rfl, hdx⟩
+          -- the conflict has two literals on the conflict level, so the second watch is on it too
+          have hge1 : cl.toNat ≤ t2.lvl (t2.arena.lit x 1) := by
+            refine Nat.le_of_not_lt fun h0 => hQ ⟨fun k1 k2 h1 h2 e1 e2 => ?_, Or.inl ⟨x, rfl, hdx⟩⟩
             have hlk : ∀ k, s.level' (s.crefLit (.large x) k) = cl → t2.lvl (t.arena.lit x k) = cl.toNat := by
               intro k ek
               rw [eL]; show t.lvl (t.crefLit (.large x) k) = _
               rw [M.lits, M.lvl]; show (s.level' _).toNat = _; rw [ek]
-            exact eq_of_second_zero hclpos mr.perm (M.inv.ws.live x hlive).2.1
+            exact eq_of_second_low mr.perm (M.inv.ws.live x hlive).2.1
               (fun k h1 h2 => hsec k h1 (by rw [← mr.write.size x hlive.1]; exact h2)) h0
               (by rw [← hsize]; exact h1) (by rw [← hsize]; exact h2) (hlk k1 e1) (hlk k2 e2)
-          refine ⟨fun w0 w1 rest he k0' k1' hp0 _ => ?_, fun w0 w1 rest he k _ hl => ?_,
-            fun w0 w1 z rest he k _ hl => ?_⟩
-          · rw [hdx, hcl2] at he
-            simp at he; obtain ⟨rfl, _, _⟩ := he
-            rw [← eFr] at hp0
-            have hfr := framesL_last hinv2 (by rw [hlevel2]) (L := cl.toNat) (by omega)
-            rw [hfr.1] at hp0
-            exact absurd hp0 (not_propFalse_of_lvl hinv2 (by omega) hw0 (by rw [hlevel2]; exact Nat.le_refl _) (Nat.le_refl _) k0')
+          have hfr := framesL_last hinv2 (by rw [hlevel2]) (L := cl.toNat) (by omega)
+          refine ⟨fun w0 w1 rest he k h1 => ?_, fun w0 w1 z rest he k h0 => ?_⟩
           · rw [hdx, hcl2] at he
             simp at he; obtain ⟨_, rfl, _⟩ := he
-            omega
+            rw [← eFr, hfr.1] at h1
+            exact absurd h1 (not_propFalse_of_lvl hinv2 (by omega) hge1 (by rw [hlevel2]; exact Nat.le_refl _) (Nat.le_refl _) k)
           · rw [hdx, hcl2] at he
             simp at he; obtain ⟨rfl, _, _⟩ := he
-            omega
-        · have hd' : t.InDB d := (inDB_iff _ _).mpr (Or.inl ⟨x, hx', by rw [hdx, ← clauseL_eq_litsL, ← clauseL_eq_litsL,
-            mr.clauseL x hx'.1 hxr]⟩)
+            rw [← eFr, hfr.1] at h0
+            exact absurd h0 (not_propFalse_of_lvl hinv2 (by omega) (Nat.le_of_eq hw0.symm) (by rw [hlevel2]; exact Nat.le_refl _) (Nat.le_refl _) k)
+        · have e : d = t.arena.litsL x := by
+            rw [hdx, ← clauseL_eq_litsL, ← clauseL_eq_litsL, mr.clauseL x hx'.1 hxr]
+          have hd' : t.InDBx (.large r) d := Or.inl ⟨x, hx', fun h => hxr (by cases h; rfl), e⟩
           exact (invSAt_congr mr.asg mr.frameTrail _ d).mpr (M.invP d hd')
-      · have hd' : t.InDB d := (inDB_iff _ _).mpr (Or.inr ⟨a, b, (mr.bin a b).mp hab, hdab⟩)
+      · have hd' : t.InDBx (.large r) d := Or.inr ⟨a, b, (mr.bin a b).mp hab, (fun h => by cases h.1), hdab⟩
         exact (invSAt_congr mr.asg mr.frameTrail _ d).mpr (M.invP d hd')
     · show t2.crefSize (.large r) = s.crefSize (.large r)
       rw [← M.size]; show (t2.arena.size r).toNat = (t.arena.size r).toNat; rw [mr.write.size r hlive.1]
@@ -575,7 +664,9 @@ theorem assignBinary_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInv
     (s.assignBinary lit other).propagate = s.propagate ∧
     (∀ d, (s.assignBinary lit other).InDB d ↔ s.InDB d) ∧
     (∀ i b, AnaBit b → (s.assignBinary lit other).abit i b = true → s.abit i b = true) ∧
-    anaSide (s.assignBinary lit other) = anaSide s := by
+    anaSide (s.assignBinary lit other) = anaSide s ∧
+    (s.assignBinary lit other).IsTrue lit ∧ (s.assignBinary lit other).lvl lit = s.lvl other ∧
+    (∀ y, s.IsFalse y → (s.assignBinary lit other).lvl y = s.lvl y) := by
   have hbI : Implied Φ [lit, other] := hs.db _ ((inDB_iff _ _).mpr (Or.inr ⟨_, _, hb, rfl⟩))
   obtain ⟨rr, hab', hrr, hnewR⟩ := assignBinary_reason hs hof hbI
   rw [hab']
@@ -595,8 +686,25 @@ theorem assignBinary_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInv
             have := (hs.core.valCons (NOT y)).1; rw [NOT_NOT] at this; exact this.mpr hof
           exact hs.roots _ ht (by rw [hs.core.lvlVar]; exact h0')
       · exact absurd h0 hne)
+  have e : (s.assign s.probing (s.levelIdx (IDX other)) true lit rr).asg =
+      (s.withAssign s.probing (s.levelIdx (IDX other)) true lit rr).asg := a3.asg
   refine ⟨a1, a2, a4, fun d => inDB_congr (by rw [a3.watches]; rfl) (by rw [a3.arena]; rfl) d,
-    fun i b hc hbit => assign_abit_le _ _ _ _ _ _ i b hc hbit, assign_anaSide _ _ _ _ _ _⟩
+    fun i b hc hbit => assign_abit_le _ _ _ _ _ _ i b hc hbit, assign_anaSide _ _ _ _ _ _, ?_, ?_, fun y hy => ?_⟩
+  · have ht := (assign_core (probing := s.probing) (level := s.levelIdx (IDX other)) (binary := true)
+      (reason := rr) hs.core hx hun).2.1
+    unfold IsTrue at *; rw [e]; exact ht
+  · have := assign_lvl (s := s) (probing := s.probing) (level := s.levelIdx (IDX other)) (binary := true)
+      (reason := rr) hs.core.sizes hx lit
+    rw [ite_eq_left rfl] at this
+    rw [← hlvb, ← this]; unfold lvl; rw [e]
+  · have := assign_lvl (s := s) (probing := s.probing) (level := s.levelIdx (IDX other)) (binary := true)
+      (reason := rr) hs.core.sizes hx y
+    rw [ite_eq_right] at this
+    · rw [← this]; unfold lvl; rw [e]
+    · intro hi
+      rcases (IDX_eq_iff y lit).mp hi with rfl | rfl
+      · exact hun.2 hy
+      · exact hun.1 ((hs.core.valCons lit).1.mpr hy)
 
 theorem assignBinary_irrMono {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInv Φ s) {lit other : Lit}
     (hun : ¬ s.IsTrue lit ∧ ¬ s.IsFalse lit) (hx : s.ValidLit lit) : IrrMono s (s.assignBinary lit other) := by
@@ -839,27 +947,52 @@ theorem oneLiteralOnConflictLevel_spec {Φ : (Nat → Bool) → Prop} {s : Solve
       · rcases f2 1 (by simp [crefSize]) with h' | h'
         · simp [crefLit, e1] at h'; exact absurd h' hne
         · simpa [crefLit, e1] using h'
+    -- the conflict after assigning the forced literal: it is true at the level of the other one
+    have excBin : ∀ d, ExcC s t2 .binConflict cl d → ∀ (u : Solver) (o : Lit), SInv Φ u → u.IsTrue fl →
+        u.lvl fl = u.lvl o → ((fl = t2.conflictLit0 ∧ o = t2.conflictLit1) ∨
+          (fl = t2.conflictLit1 ∧ o = t2.conflictLit0)) → u.InvS d := by
+      intro d hE u o hu hT hlv ho
+      obtain ⟨_, ⟨_, e, _⟩ | ⟨_, hd⟩⟩ := hE
+      · exact nomatch e
+      have hfo : fl ≠ o := by
+        rcases ho with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+        · exact hne
+        · exact Ne.symm hne
+      have hnF : ¬ u.IsFalse fl := fun hf => (hu.core.valCons fl).2 ⟨hT, hf⟩
+      unfold InvS
+      have k1 : u.InvSAt u.propagate [fl, o] := invSAt_true_first hu.levelOK hu.core rfl hT (Nat.le_of_eq hlv)
+      have k2 : u.InvSAt u.propagate [o, fl] :=
+        ⟨fun w0 w1 rest he k h1 => by
+          simp only [List.cons.injEq] at he; obtain ⟨-, rfl, -⟩ := he; exact absurd h1.1 hnF,
+         fun _ _ _ _ he => by simp at he⟩
+      rcases ho with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> rcases hd with rfl | rfl
+      · exact k1
+      · exact k2
+      · exact k2
+      · exact k1
     right; left
     refine ⟨rfl, ?_⟩
     rcases hcases with ⟨hf0, ho⟩ | ⟨hf1, ho⟩
     · dsimp only; rw [ho]
-      obtain ⟨a1, a2, a3, a4, a5, a6⟩ := assignBinary_spec b1 (by rw [hf0]; exact hbin4)
-        (hfalse_other _ (Or.inr rfl) (by rw [hf0]; exact Ne.symm hne)) (by rw [hf0]; exact hv0) hun
+      have hof := hfalse_other _ (Or.inr rfl) (by rw [hf0]; exact Ne.symm hne)
+      obtain ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9⟩ := assignBinary_spec b1 (by rw [hf0]; exact hbin4)
+        hof (by rw [hf0]; exact hv0) hun
       exact fin _ a1 a2 a3 a4 a5 a6 (assignBinary_irrMono b1 hun (by rw [hf0]; exact hv0))
         (assignBinary_aux _ _ _).1 (assignBinary_aux _ _ _).2.1 (assignBinary_aux _ _ _).2.2
         (fun ha => ha.assignBinary b1.core (by rw [hf0]; exact hv0) hun
           (ha.nv ((inDB_iff _ _).mpr (Or.inr ⟨_, _, hbin4, rfl⟩)) (by rw [hf0]; simp) (by rw [hf0]; exact hv0)) _)
         (assignBinary_stable _ _ _) (assignBinary_level _ _ _)
-        (fun d _ hE => by obtain ⟨_, r, hr, _⟩ := hE; exact nomatch hr)
+        (fun d _ hE => excBin d hE _ _ a1 a7 (by rw [a8, a9 _ hof]) (Or.inl ⟨hf0, rfl⟩))
     · dsimp only; rw [ho]
-      obtain ⟨a1, a2, a3, a4, a5, a6⟩ := assignBinary_spec b1 (by rw [hf1]; exact hsym)
-        (hfalse_other _ (Or.inl rfl) (by rw [hf1]; exact hne)) (by rw [hf1]; exact hv1) hun
+      have hof := hfalse_other _ (Or.inl rfl) (by rw [hf1]; exact hne)
+      obtain ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9⟩ := assignBinary_spec b1 (by rw [hf1]; exact hsym)
+        hof (by rw [hf1]; exact hv1) hun
       exact fin _ a1 a2 a3 a4 a5 a6 (assignBinary_irrMono b1 hun (by rw [hf1]; exact hv1))
         (assignBinary_aux _ _ _).1 (assignBinary_aux _ _ _).2.1 (assignBinary_aux _ _ _).2.2
         (fun ha => ha.assignBinary b1.core (by rw [hf1]; exact hv1) hun
           (ha.nv ((inDB_iff _ _).mpr (Or.inr ⟨_, _, hsym, rfl⟩)) (by rw [hf1]; simp) (by rw [hf1]; exact hv1)) _)
         (assignBinary_stable _ _ _) (assignBinary_level _ _ _)
-        (fun d _ hE => by obtain ⟨_, r, hr, _⟩ := hE; exact nomatch hr)
+        (fun d _ hE => excBin d hE _ _ a1 a7 (by rw [a8, a9 _ hof]) (Or.inr ⟨hf1, rfl⟩))
   | large r =>
     right; left
     refine ⟨rfl, ?_⟩
@@ -900,7 +1033,9 @@ theorem oneLiteralOnConflictLevel_spec {Φ : (Nat → Bool) → Prop} {s : Solve
       (fun ha => ha.assign b1.core hvfl hun (ha.nv ((inDB_iff _ _).mpr (Or.inl ⟨r, hl4, rfl⟩)) hmem hvfl) _ _ _ _)
       (assignReference_stable _ _ _) (assignReference_level _ _ _) (fun d _ hE => ?_)
     -- the conflict: its forced literal is now true at the level of the second watch
-    obtain ⟨_, r', hr', hdr⟩ := hE
+    obtain ⟨_, ⟨r', hr', hdr⟩ | ⟨hb, _⟩⟩ := hE
+    rotate_left
+    · cases hb
     cases hr'
     obtain ⟨w0, w1, rest, hd⟩ : ∃ w0 w1 rest, s4.arena.litsL r = w0 :: w1 :: rest := by
       have hlen : 3 ≤ (s4.arena.litsL r).length := by rw [length_litsL]; exact hsz3

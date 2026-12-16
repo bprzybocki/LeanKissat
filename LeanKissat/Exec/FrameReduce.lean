@@ -271,8 +271,6 @@ theorem reduceFrom_sk (s : Solver) (c : Bool) (st : Ref) : SKey (s.reduceFromP c
   dsimp only at h1 ⊢
   split
   · exact h1
-  split
-  · exact h1
   have h2 := collectReducibles_sk u st
   generalize u.collectReducibles st = Q at h2 ⊢
   obtain ⟨o, v⟩ := Q

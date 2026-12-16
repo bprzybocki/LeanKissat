@@ -1162,7 +1162,7 @@ theorem walkMid_spec (irr : U32Vec) (s : Solver) (n : Nat)
     (connectLargeCounters_spec _ { s with watching := false, watches := #[] } _ _ _ _ _ _ _ n s.watches hl hlitS (connectBinaryCounters_wss _ _ _ _ _ _ _ n hirr)).1
     (connectLargeCounters_spec _ { s with watching := false, watches := #[] } _ _ _ _ _ _ _ n s.watches hl hlitS (connectBinaryCounters_wss _ _ _ _ _ _ _ n hirr)).2
 
-/-! ### The walk never clears `notPorted` (no invariants needed) -/
+/-! ### Propagation and clause deletion keep `notPorted` (no invariants needed) -/
 
 theorem markFixedLiteral_np (s : Solver) (lit : Lit) : (s.markFixedLiteral lit).notPorted = s.notPorted := by
   have := markFixedLiteral_anaSide s lit
@@ -1231,73 +1231,6 @@ theorem probingPropagate_np (s : Solver) : (s.probingPropagateG none true).1.not
   dsimp only
   rw [updateConflictsAndTrail_np]; exact h
 
-theorem propagateBeyondLoop_np {K : Solver → Prop} (hb : BeyondHooks K) : ∀ (s : Solver) (hs : K s) (i : Nat),
-    (propagateBeyondLoop hb s hs i).1.notPorted = s.notPorted := by
-  intro s hs i
-  fun_induction propagateBeyondLoop hb s hs i with
-  | case1 s hs i h lit ih => rw [ih, propagateLiteral_np s none true lit]
-  | case2 s hs i h => rfl
-
-theorem propagateBeyondConflicts_np {K : Solver → Prop} (hb : BeyondHooks K) (s : Solver) (hs : K s) :
-    (s.propagateBeyondConflicts hb hs).notPorted = s.notPorted := by
-  unfold propagateBeyondConflicts
-  dsimp only
-  exact propagateBeyondLoop_np hb _ _ _
-
-theorem backtrack_np (s : Solver) (L : UInt32) : (s.backtrackWithoutUpdatingPhases L).notPorted = s.notPorted := by
-  have := backtrack_anaSide s L
-  simp only [anaSide, Prod.mk.injEq] at this
-  exact this.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
-
-theorem largestScoreLoop_np (s : Solver) : s.largestScoreLoop.2.notPorted = s.notPorted := by
-  rw [largestScoreLoop_eq]
-
-theorem startRandomSequence_np (s : Solver) : s.startRandomSequence.notPorted = s.notPorted := by
-  unfold startRandomSequence
-  repeat' split
-  all_goals first
-    | rfl
-    | skip
-  dsimp only
-  split
-  · rfl
-  · rfl
-
-theorem nextDecisionVariable_np (s : Solver) (h : DecPre s) :
-    (s.nextDecisionVariable h).2.notPorted = s.notPorted :=
-  nextDecisionVariable_key (fun t => t.notPorted) (fun _ _ => rfl) startRandomSequence_np largestScoreLoop_np
-    (fun _ _ => rfl) s h
-
-theorem decide_np (s : Solver) (hd : DecPre s) (h : s.notPorted = true) : (s.decide hd).notPorted = true := by
-  rw [decide_eq]
-  have h1 : (s.decideStart.nextDecisionVariable (decPre_decideStart hd)).2.notPorted = true := by
-    rw [nextDecisionVariable_np]
-    unfold decideStart; split <;> exact h
-  generalize s.decideStart.nextDecisionVariable (decPre_decideStart hd) = R at h1
-  obtain ⟨idx, u⟩ := R
-  dsimp only at h1 ⊢
-  unfold decideOn
-  dsimp only
-  unfold assignDecision
-  rw [(assign_nf _ _ _ _ _ _).2.2]
-  exact h1
-
-theorem warmupLoop_np {K W : Solver → Prop} (hk : WarmHooks K W) (s : Solver) (hW : W s)
-    (hw : s.warming = true) (hs : s.stable = true) (h : s.notPorted = true) :
-    (warmupLoop hk s hW hw hs).notPorted = true :=
-  warmupLoop_induct hk (fun t => t.notPorted = true)
-    (fun s hd _ _ h => by rw [propagateBeyondConflicts_np]; exact decide_np s hd h) s hW hw hs h
-
-theorem warmup_np {K W : Solver → Prop} (hk : WarmHooks K W) (s : Solver) (hs : s.stable = true) (hW : W s)
-    (h : s.notPorted = true) : (s.warmup hk hs hW).notPorted = true := by
-  unfold warmup
-  dsimp only
-  rw [backtrack_np]
-  exact warmupLoop_np hk _ _ _ _ h
-
-theorem deleteBinary_np (s : Solver) (a b : Lit) : (s.deleteBinary a b).notPorted = s.notPorted := by
-  have := congrArg Solver.notPorted (strip_deleteBinary s a b); exact this
-
 /-- A property kept by `deleteBinary` holds after the inner loop of `flush_large_watches`. -/
 theorem flwLoop_gen (P : Solver → Prop) (hdel : ∀ s a b, P s → P (s.deleteBinary a b))
     (lit : Lit) (lv : Value) (ws : WVec) (p : Nat) (irr : U32Vec) (marks : ByteArray) (s : Solver) (marked : Array Lit)
@@ -1309,20 +1242,6 @@ theorem flwLoop_gen (P : Solver → Prop) (hdel : ∀ s a b, P s → P (s.delete
     | exact h
     | (rename_i ih; exact ih h)
     | (rename_i ih; exact ih (by split <;> first | exact h | exact hdel _ _ _ h))
-
-theorem flushLargeWatchesIrredundant_np (s : Solver) :
-    s.flushLargeWatchesIrredundant.2.notPorted = s.notPorted := by
-  unfold flushLargeWatchesIrredundant
-  dsimp only [Id.run]
-  refine id_bind_inv (Q := fun st : U32Vec × ByteArray × Array WVec × Solver => st.2.2.2.notPorted = s.notPorted)
-    (P := fun r : U32Vec × Solver => r.2.notPorted = s.notPorted) ?_ (fun st h => h)
-  apply forIn_range_inv (fun st : U32Vec × ByteArray × Array WVec × Solver => st.2.2.2.notPorted = s.notPorted) _ _ ?_ _ rfl
-  intro l st hst
-  refine id_bind_inv (Q := fun _ => True)
-    (P := fun r : ForInStep (U32Vec × ByteArray × Array WVec × Solver) => r.value.2.2.2.notPorted = s.notPorted)
-    trivial ?_
-  intro m _
-  exact flwLoop_gen (fun t => t.notPorted = s.notPorted) (fun t a b h => (deleteBinary_np t a b).trans h) _ _ _ _ _ _ _ _ hst
 
 theorem decClause_np (s : Solver) (r b : Bool) : (s.decClause r b).notPorted = s.notPorted := by
   unfold decClause; split
@@ -1338,83 +1257,11 @@ theorem markClauseAsGarbage_np (s : Solver) (c : Ref) : (s.markClauseAsGarbage c
   · have := congrArg Solver.notPorted (strip_markRemovedLiterals s (s.arena.lits c)); exact this
   · rfl
 
-theorem connectLargeCounters_np (values : ByteArray) (s : Solver) (refs : U32Vec) (wss : Array WVec)
-    (counts poss unsat : Array UInt32) (cref : Nat) (wsize : Float) :
-    (connectLargeCounters values s refs wss counts poss unsat cref wsize).1.notPorted = s.notPorted := by
-  unfold connectLargeCounters
-  dsimp only [Id.run]
-  refine id_bind_inv (Q := fun st : Solver × U32Vec × Array WVec × Array UInt32 × Array UInt32 × Array UInt32 ×
-    Nat × Float => st.1.notPorted = s.notPorted)
-    (P := fun r : Solver × WConn => r.1.notPorted = s.notPorted) ?_ (fun st h => h)
-  rw [← Array.forIn_toList]
-  apply forIn_list_inv (fun st : Solver × U32Vec × Array WVec × Array UInt32 × Array UInt32 × Array UInt32 ×
-    Nat × Float => st.1.notPorted = s.notPorted) _ ?_ _ _ rfl
-  intro c st hst
-  split
-  · exact hst
-  split
-  · exact hst
-  split
-  · exact hst
-  show (fun st' : Solver × U32Vec × Array WVec × Array UInt32 × Array UInt32 × Array UInt32 × Nat × Float =>
-    st'.1.notPorted = s.notPorted) (ForInStep.value (if _ = true then _ else _))
-  split
-  · show (st.1.markClauseAsGarbage c).notPorted = _
-    rw [markClauseAsGarbage_np]; exact hst
-  · show (fun st' : Solver × U32Vec × Array WVec × Array UInt32 × Array UInt32 × Array UInt32 × Nat × Float =>
-      st'.1.notPorted = s.notPorted) (ForInStep.value (if _ = true then _ else _))
-    split <;> exact hst
-
-theorem walkSearch_np (u : Solver) (irr : U32Vec) (clauses random : UInt64) (vars : Nat)
-    (values bestValues : ByteArray) (lc : WConn) :
-    (walkSearch u irr clauses random vars values bestValues lc).notPorted = u.notPorted := by
-  obtain ⟨p, ov, st, _, h2⟩ := walkSearch_spec u irr clauses random vars values bestValues lc
-  rw [h2]
-
-theorem walkMid_np (irr : U32Vec) (s : Solver) : (walkMid irr s).notPorted = s.notPorted := by
-  unfold walkMid
-  dsimp only
-  rw [walkSearch_np, connectLargeCounters_np]
-
-theorem flushLargeConnected_np (s : Solver) : s.flushLargeConnected.notPorted = s.notPorted := by
-  unfold flushLargeConnected
-  dsimp only [Id.run]
-  exact id_bind_inv (Q := fun _ => True) (P := fun r : Solver => r.notPorted = s.notPorted) trivial
-    (fun _ _ => rfl)
-
-theorem rwb_np (s : Solver) (irr : U32Vec) : (s.resumeWatchingIrredundantBinaries irr).notPorted = s.notPorted := by
-  unfold resumeWatchingIrredundantBinaries
-  dsimp only [Id.run]
-  exact id_bind_inv (Q := fun _ => True) (P := fun r : Solver => r.notPorted = s.notPorted) trivial
-    (fun _ _ => rfl)
-
 theorem watchLargeClauses_np (s : Solver) : s.watchLargeClauses.notPorted = s.notPorted := by
   unfold watchLargeClauses
   dsimp only [Id.run]
   exact id_bind_inv (Q := fun _ => True) (P := fun r : Solver => r.notPorted = s.notPorted) trivial
     (fun _ _ => rfl)
-
-theorem resumeSparseMode_np (s : Solver) (irr : U32Vec) : (s.resumeSparseModeG irr).notPorted = s.notPorted := by
-  unfold resumeSparseModeG
-  split
-  · rfl
-  · dsimp only
-    split
-    · rw [probingPropagate_np]
-      show ({ (({ s.flushLargeConnected with watching := true } : Solver).resumeWatchingIrredundantBinaries irr).watchLargeClauses with propagate := 0 } : Solver).notPorted = _
-      rw [show ∀ u : Solver, ({ u with propagate := 0 } : Solver).notPorted = u.notPorted from fun _ => rfl,
-        watchLargeClauses_np, rwb_np]
-      exact flushLargeConnected_np s
-    · rw [searchPropagate_np]
-      show ({ (({ s.flushLargeConnected with watching := true } : Solver).resumeWatchingIrredundantBinaries irr).watchLargeClauses with propagate := 0 } : Solver).notPorted = _
-      rw [show ∀ u : Solver, ({ u with propagate := 0 } : Solver).notPorted = u.notPorted from fun _ => rfl,
-        watchLargeClauses_np, rwb_np]
-      exact flushLargeConnected_np s
-
-theorem walkingPhase_np (s : Solver) : s.walkingPhaseG.notPorted = s.notPorted := by
-  unfold walkingPhaseG
-  dsimp only
-  rw [resumeSparseMode_np, walkMid_np, flushLargeWatchesIrredundant_np]
 
 /-! ### The walking phase keeps the active bits -/
 
@@ -1577,16 +1424,6 @@ theorem watchLargeClauses_fx (s : Solver) : fxS s.watchLargeClauses.flags = fxS 
     (fun _ _ => rfl)
 
 end FxWalk
-
-theorem walk_np {K W : Solver → Prop} (hk : WarmHooks K W) (s : Solver) (hs : s.stable = true) (hW : W s)
-    (h : s.notPorted = true) : (s.walkG hk hs hW).notPorted = true := by
-  unfold walkG
-  split
-  · exact h
-  · rw [walkingPhase_np]
-    split
-    · exact warmup_np hk s hs hW h
-    · exact h
 
 /-! ### Rebuilding the search invariant after the dense mode -/
 
@@ -1833,9 +1670,7 @@ theorem RebuildPre.invS (h : RebuildPre u A W P) (hS : SearchInv Φ u) (ht : u.t
       omega
     have hm0 : u.arena.lit r 0 ∈ u.arena.litsL r := lit_mem_litsL _ _ _ (by omega)
     have hm1 : u.arena.lit r 1 ∈ u.arena.litsL r := lit_mem_litsL _ _ _ (by omega)
-    refine ⟨fun w0 w1 rest hc k0 k1 f0 _ => ?_, fun w0 w1 rest hc k f1 _ => ?_,
-      fun w0 w1 z rest hc k f0 _ => ?_⟩
-    rotate_left
+    refine ⟨fun w0 w1 rest hc k f1 => ?_, fun w0 w1 z rest hc k f0 => ?_⟩
     · obtain ⟨_, e1⟩ := litsL_cons2 hc
       rcases hTW with ⟨t, htm, htt⟩ | ⟨g0, g1⟩
       · exact ⟨t, hperm.mem_iff.mpr htm, htt, show u.lvl t ≤ k by have := hT0 t htm htt; omega⟩
@@ -1844,21 +1679,9 @@ theorem RebuildPre.invS (h : RebuildPre u A W P) (hS : SearchInv Φ u) (ht : u.t
       rcases hTW with ⟨t, htm, htt⟩ | ⟨g0, g1⟩
       · exact ⟨t, hperm.mem_iff.mpr htm, htt, show u.lvl t ≤ k by have := hT0 t htm htt; omega⟩
       · exact absurd (by rw [e0]; exact hpF _ _ f0) (h0 ⟨_, hm0, g0⟩)
-    · exfalso
-      have hw0 : w0 = A.lit r 0 := by
-        obtain ⟨rest', e⟩ := clauseL_head (s := rebuilt u q A W) (r := r)
-          (by show 1 ≤ (A.size r).toNat; rw [hsz]; omega)
-        have e' : A.litsL r = A.lit r 0 :: rest' := e
-        rw [e'] at hc; simp at hc; exact hc.1.symm
-      obtain ⟨x, hx, hnf⟩ := nonFalse_of_invS hS.inv (by rw [hp, ht]; rfl)
-        (hS.invS _ (Or.inl ⟨r, hlu, rfl⟩)) (by unfold clauseL; simp; omega)
-      exact h0 ⟨x, hx, hnf⟩ (by rw [← hw0]; exact hpF _ _ f0)
-  · refine ⟨fun w0 w1 rest hc k0 k1 f0 _ => ?_, fun a' b' rest hc k f _ => ?_,
-      fun w0 w1 z rest hc => by simp at hc⟩
-    · simp at hc; obtain ⟨rfl, _⟩ := hc
-      exact absurd ha (value_ne_of_isFalse (hpF _ _ f0))
-    · simp at hc; obtain ⟨_, rfl, _⟩ := hc
-      exact absurd hb (value_ne_of_isFalse (hpF _ _ f))
+  · refine ⟨fun a' b' rest hc k f => ?_, fun w0 w1 z rest hc => by simp at hc⟩
+    simp at hc; obtain ⟨_, rfl, _⟩ := hc
+    exact absurd hb (value_ne_of_isFalse (hpF _ _ f))
 
 theorem root_of_binary {s : Solver} (hS : SearchInv Φ s) (h0 : s.level = 0) (ht : s.trailL = []) {a b : Lit} (hab : s.BinWatched a b) (hfb : s.IsFalse b) :
     ∃ x ∈ [a, b], s.IsTrue x ∧ s.lvl x = 0 := by

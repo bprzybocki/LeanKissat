@@ -35,11 +35,11 @@ theorem propFalse_root {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInvA �
 
 /-- ROW at a conflict on decision level one: with the trail in level order, the conflict has a
   literal above the root besides any given literal `fl`. -/
-theorem conflict_level1_other {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} (h : CPre Φ s c)
+theorem conflict_level1_other {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} (h : CPre Φ s c) (hW : WiAll s)
     (h1 : s.level = 1) (hE : LvlExact s) (fl : Lit) :
     ∃ k, k < s.crefSize c ∧ s.crefLit c k ≠ fl ∧ s.lvl (s.crefLit c k) ≠ 0 := by
   have hs := h.inv
-  obtain ⟨P, hPle, hP⟩ := h.wi
+  obtain ⟨P, hPle, hP⟩ := hW
   have hne : s.framesL ≠ [] := by
     intro e; have := hs.levelOK.len; rw [e, h1] at this; simp at this
   -- a false root literal `w` of a false database clause `d`, with ROW on `w`, is impossible
@@ -103,7 +103,7 @@ theorem moveHighest_keeps (s : Solver) (c : CRef) (n : Nat) (cl : UInt32) (i : N
 /-- On decision level one with the trail in level order, `one_literal_on_conflict_level` does not
   force a literal, and on a conflict level above the root it keeps the assignment, the flags and
   the decisions. -/
-theorem oneLiteral_level1 {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} (h : CPre Φ s c)
+theorem oneLiteral_level1 {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} (h : CPre Φ s c) (hW : WiAll s)
     (h1 : s.level = 1) (hE : LvlExact s) :
     (s.oneLiteralOnConflictLevel c).1 = false ∧ ((s.oneLiteralOnConflictLevel c).2.1 ≠ 0 →
       (s.oneLiteralOnConflictLevel c).2.2.asg = s.asg ∧ (s.oneLiteralOnConflictLevel c).2.2.flags = s.flags ∧
@@ -154,7 +154,7 @@ theorem oneLiteral_level1 {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef}
   exfalso
   have hon1 : on = 1 := by have := hjump.1; simp at hon; omega
   obtain ⟨hjl, hoth⟩ := hjump.2.1 hon1
-  obtain ⟨k, hk', hne, hlv⟩ := conflict_level1_other h h1 hE fl
+  obtain ⟨k, hk', hne, hlv⟩ := conflict_level1_other h hW h1 hE fl
   have := hoth k hk' hne
   apply hlv
   show (s.level' (s.crefLit c k)).toNat = 0
@@ -162,12 +162,12 @@ theorem oneLiteral_level1 {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef}
 
 /-- One analysis step on decision level one, with the trail in level order: a failed-literal
   analysis, which learns the negated decision of level one and activates no variable. -/
-theorem analyzeStep_level1E {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} (h : AStepPre Φ s c)
+theorem analyzeStep_level1E {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} (h : AStepPre Φ s c) (hW : WiAll s)
     (h1 : s.level = 1) (hE : LvlExact s) :
     (s.analyzeStepP c).1 = .inl 1 → (s.analyzeStepP c).2.RootTrue (NOT (s.frameDecisionAt 1)) ∧
       (ActInv s → NSame s.flags s.asg (s.analyzeStepP c).2.flags (s.analyzeStepP c).2.asg s.vars.toNat) := by
   have hco := oneLiteralOnConflictLevel_spec h.cpre
-  obtain ⟨hnf, hk⟩ := oneLiteral_level1 h.cpre h1 hE
+  obtain ⟨hnf, hk⟩ := oneLiteral_level1 h.cpre hW h1 hE
   unfold analyzeStepP
   generalize s.oneLiteralOnConflictLevel c = R at hco hnf hk ⊢
   obtain ⟨forced, cl, s1⟩ := R
@@ -216,7 +216,7 @@ theorem analyzeStep_level1E {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRe
 
 /-- The analysis of a conflict on decision level one, with the trail in level order, learns the
   negated decision of level one and activates no variable (`kissat_analyze` in `lucky.c`). -/
-theorem analyze_level1E {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} (h : AStepPre Φ s c)
+theorem analyze_level1E {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} (h : AStepPre Φ s c) (hW : WiAll s)
     (h1 : s.level = 1) (hE : LvlExact s) :
     (s.analyzeP c).1 = 0 → (s.analyzeP c).2.RootTrue (NOT (s.frameDecisionAt 1)) ∧
       (ActInv s → NSame s.flags s.asg (s.analyzeP c).2.flags (s.analyzeP c).2.asg s.vars.toNat) := by
@@ -240,7 +240,7 @@ theorem analyze_level1E {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} (
   have hE1 : LvlExact s1 := lvlExact_of hE (by rw [hq.same.asg]) hq.same.frameTrail
     (Or.inl (by unfold trailL; rw [hq.same.asg]))
   have hr := (analyzeStep_level1 hA1 hl1).1
-  have hst := analyzeStep_level1E hA1 hl1 hE1
+  have hst := analyzeStep_level1E hA1 (hW.of_same hq.same) hl1 hE1
   have hfd : s1.frameDecisionAt 1 = s.frameDecisionAt 1 := by unfold frameDecisionAt; rw [hq.same.frameDecision]
   have hN1 : NSame s.flags s.asg s1.flags s1.asg s.vars.toNat := fun v _ => by
     unfold nvF asgF; rw [hq.act, hq.same.asg]
@@ -490,7 +490,7 @@ theorem finishAnalysis_stop (s : Solver) : stopFlags s.finishAnalysisP = stopFla
 
 /-- On decision level one with the trail in level order, the conflict level is not the root
   level: the conflict has a literal above the root (`conflict_level1_other`). -/
-theorem oneLiteral_level1_cl {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} (h : CPre Φ s c)
+theorem oneLiteral_level1_cl {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} (h : CPre Φ s c) (hW : WiAll s)
     (h1 : s.level = 1) (hE : LvlExact s) : (s.oneLiteralOnConflictLevel c).2.1 ≠ 0 := by
   have hs := h.inv
   have hsz := crefSize_pos hs.ws h.conflict
@@ -500,7 +500,7 @@ theorem oneLiteral_level1_cl {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CR
     rw [UInt32.le_iff_toNat_le]; unfold level'; unfold lvl at this; exact this
   obtain ⟨-, hmax⟩ := conflictLevelLoop_spec s c (s.crefSize c) h.levelLt hall 0 INVALID_LEVEL
     INVALID_LEVEL 0 INVALID_LIT (Nat.zero_le _) (Or.inl ⟨rfl, rfl⟩) (by omega)
-  obtain ⟨k, hk, -, hlv⟩ := conflict_level1_other h h1 hE INVALID_LIT
+  obtain ⟨k, hk, -, hlv⟩ := conflict_level1_other h hW h1 hE INVALID_LIT
   have e : (s.oneLiteralOnConflictLevel c).2.1 =
       (s.conflictLevelLoop c (s.crefSize c) 0 INVALID_LEVEL INVALID_LEVEL 0 INVALID_LIT).2.1 := by
     unfold oneLiteralOnConflictLevel
@@ -594,12 +594,12 @@ theorem oneLiteralOnConflictLevel_lcw (s : Solver) (c : CRef) :
 
 /-- One analysis step on decision level one, with the trail in level order: a failed-literal round,
   which keeps the flags. -/
-theorem analyzeStep_level1_stop {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} (h : AStepPre Φ s c)
+theorem analyzeStep_level1_stop {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} (h : AStepPre Φ s c) (hW : WiAll s)
     (h1 : s.level = 1) (hE : LvlExact s) :
     (s.analyzeStepP c).1 = .inl 1 ∧ stopFlags (s.analyzeStepP c).2 = stopFlags s := by
   have hco := oneLiteralOnConflictLevel_spec h.cpre
-  have hnf := (oneLiteral_level1 h.cpre h1 hE).1
-  have hcl := oneLiteral_level1_cl h.cpre h1 hE
+  have hnf := (oneLiteral_level1 h.cpre hW h1 hE).1
+  have hcl := oneLiteral_level1_cl h.cpre hW h1 hE
   have hlc := oneLiteralOnConflictLevel_lcw s c
   unfold analyzeStepP
   generalize s.oneLiteralOnConflictLevel c = R at hco hnf hcl hlc ⊢
@@ -622,7 +622,7 @@ theorem analyzeStep_level1_stop {Φ : (Nat → Bool) → Prop} {s : Solver} {c :
 /-- The analysis of a conflict on decision level one of a consistent state, with the trail in
   level order, returns `0` and keeps the flags (`kissat_analyze` in `lucky.c`, whose result C
   ignores). -/
-theorem analyze_level1_stop {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} (h : AStepPre Φ s c)
+theorem analyze_level1_stop {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} (h : AStepPre Φ s c) (hW : WiAll s)
     (h1 : s.level = 1) (hE : LvlExact s) (hi : s.inconsistent = false) :
     (s.analyzeP c).1 = 0 ∧ stopFlags (s.analyzeP c).2 = stopFlags s := by
   unfold analyzeP
@@ -643,7 +643,7 @@ theorem analyze_level1_stop {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRe
   have hl1 : s1.level = 1 := by rw [hq.same.level]; exact h1
   have hE1 : LvlExact s1 := lvlExact_of hE (by rw [hq.same.asg]) hq.same.frameTrail
     (Or.inl (by unfold trailL; rw [hq.same.asg]))
-  obtain ⟨hr, hst⟩ := analyzeStep_level1_stop hA1 hl1 hE1
+  obtain ⟨hr, hst⟩ := analyzeStep_level1_stop hA1 (hW.of_same hq.same) hl1 hE1
   have hs1 : stopFlags s1 = stopFlags s := stop_of_anaSide hq.ana hlw
   have key : (s1.analyzeLoopP c).1 = 1 ∧ stopFlags (s1.analyzeLoopP c).2 = stopFlags s := by
     rw [analyzeLoopP]

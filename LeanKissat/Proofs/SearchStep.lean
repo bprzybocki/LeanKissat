@@ -657,13 +657,25 @@ theorem searchProp_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (h : SearchI
   · obtain ⟨g1, g2, g3, g4, g5, g6⟩ := sp.some c hc
     have hfr : t.framesL = s.framesL := by unfold framesL; rw [sp.frameTrail]
     refine ⟨⟨⟨sp.inv.toA, StaleOK.of_sinv sp.inv,
-      StaleC.of_strict sp.inv.core sp.inv.reasons c (fun k hk => ConflictOK.lit_false g1 hk), g1, ⟨_, fun f hf => ?_, g4⟩, sp.inv.levelLt, by rw [q2]; exact h.watching⟩,
+      StaleC.of_strict sp.inv.core sp.inv.reasons c (fun k hk => ConflictOK.lit_false g1 hk), g1, ⟨_, fun f hf => ?_, fun d hd => g4 d hd.inDB⟩, sp.inv.levelLt, by rw [q2]; exact h.watching⟩,
       clean_of_bits q4 h.clean, by rw [q1]; exact h.clauseEmpty, hmk, hll, by rw [hlvs]; exact h.levelsEmpty, by rw [hshv]; exact h.shrinkEmpty, by rw [hanv]; exact h.anaEmpty⟩,
       fun e => ?_, himp, hmk, hll, hact, hX, h.cap.mono hsz sp.vars⟩
     · rw [hfr] at hf; have := h.inv.levelOK.framesLe f hf; omega
     · rcases q6 e with e' | e'
       · exact h.incons e'
       · exact root_conflict_unsat sp.inv g1 e'
+
+/-- At a conflict of `search_propagate`, every clause, the conflict too, has the watch invariant. -/
+theorem searchProp_wiAll {Φ : (Nat → Bool) → Prop} {s : Solver} (h : SearchInv Φ s) (c : CRef)
+    (hc : s.searchPropagateG.2 = some c) : WiAll s.searchPropagateG.1 := by
+  have sp := searchPropagate_spec h.inv h.invS
+  generalize s.searchPropagateG = R at sp hc ⊢
+  obtain ⟨t, res⟩ := R
+  dsimp only at sp hc ⊢
+  obtain ⟨g1, g2, g3, g4, g5, g6⟩ := sp.some c hc
+  have hfr : t.framesL = s.framesL := by unfold framesL; rw [sp.frameTrail]
+  refine ⟨_, fun f hf => ?_, g4⟩
+  rw [hfr] at hf; have := h.inv.levelOK.framesLe f hf; omega
 
 theorem analyze_cons (s : Solver) (c : CRef) (h : (s.analyzeP c).1 = 0) : s.inconsistent = false := by
   unfold analyzeP at h
@@ -945,28 +957,6 @@ theorem probingPropagate_unflushed (s : Solver) (ig : Option Ref) (hn : (s.probi
   subst hn
   rw [updateConflictsAndTrail_level] at hl
   exact updateConflictsAndTrail_unflushed _ true false rfl hl
-
-/-- `kissat_backtrack_propagate_and_flush_trail` flushes the trail (unless it flags a conflict). -/
-theorem bpft_unflushed (s : Solver) (hu : s.level = 0 → s.asg.unflushed = 0) :
-    s.backtrackPropagateAndFlushTrailG.notPorted = true ∨
-    (s.backtrackPropagateAndFlushTrailG.level = 0 → s.backtrackPropagateAndFlushTrailG.asg.unflushed = 0) := by
-  unfold backtrackPropagateAndFlushTrailG
-  split
-  · dsimp only
-    split
-    · rename_i hp
-      by_cases hc : ((s.backtrackInConsistentState 0).probingPropagateG none true).2.isSome = true
-      · exact Or.inl (by rw [ite_eq_left hc])
-      · rw [ite_eq_right hc]
-        have hn : ((s.backtrackInConsistentState 0).probingPropagateG none true).2 = none := by
-          simpa using hc
-        exact Or.inr (probingPropagate_unflushed _ none hn)
-    · by_cases hc : (s.backtrackInConsistentState 0).searchPropagateG.2.isSome = true
-      · exact Or.inl (by rw [ite_eq_left hc])
-      · rw [ite_eq_right hc]
-        have hn : (s.backtrackInConsistentState 0).searchPropagateG.2 = none := by simpa using hc
-        exact Or.inr (searchPropagate_unflushed _ hn)
-  · exact Or.inr hu
 
 /-- The specification required from a scheduled procedure without a result value
   (`reorder`, `rephase`), called when its scheduling condition `g` holds. -/
@@ -1296,6 +1286,18 @@ theorem SFr.astepPre {Φ : (Nat → Bool) → Prop} {s t : Solver} {c : CRef} (h
     h.marks.congr hq.marks hS.vars, h.ll.congr hq.ll (by unfold refsL; rw [hS.arena]),
     by rw [hS.levels]; exact h.levelsEmpty, by rw [hS.shrinkable]; exact h.shrinkEmpty, by rw [hS.analyzed]; exact h.anaEmpty⟩
   · rw [show t.framesL = s.framesL by unfold framesL; rw [hS.frameTrail]]; exact hPle
+  · rw [invSAt_congr hS.asg hS.frameTrail]; exact hPinv d ((inDBx_congr hS.watches hS.arena hc01.1 hc01.2 c d).mp hd)
+
+/-- At a conflict of `probing_propagate`, every clause, the conflict too, has the watch invariant. -/
+theorem probingProp_wiAll {Φ : (Nat → Bool) → Prop} {s : Solver} (h : SearchInv Φ s) (c : CRef)
+    (hc : (s.probingPropagateG none true).2 = some c) : WiAll (s.probingPropagateG none true).1 := by
+  obtain ⟨e1, e2, -, -⟩ := probingPropagate_sf s
+  obtain ⟨P, hPle, hPinv⟩ := searchProp_wiAll h c (by rw [← e1]; exact hc)
+  have hS := e2.same
+  refine ⟨P, ?_, fun d hd => ?_⟩
+  · rw [show (s.probingPropagateG none true).1.framesL = s.searchPropagateG.1.framesL by
+      unfold framesL; rw [hS.frameTrail]]
+    exact hPle
   · rw [invSAt_congr hS.asg hS.frameTrail]; exact hPinv d ((hS.inDB d).mp hd)
 
 theorem probingProp_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (h : SearchInv Φ s) :

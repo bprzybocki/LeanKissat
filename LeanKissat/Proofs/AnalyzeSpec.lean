@@ -1027,7 +1027,9 @@ theorem otfs_finish {Φ : (Nat → Bool) → Prop} {s3 t : Solver} {c : CRef} {L
     fun i b hb => ?_, ?_, hmk.congr hcr.marks (Flg.vars hcr.incons), hcr.ll hll, hlv7, hsh7, finishAnalysisP_anaEmpty t7⟩, hcr⟩
   · rw [← hfr1, show t7.finishAnalysisP.framesL = t.framesL by unfold framesL; rw [f1.frameTrail, hS.frameTrail, A7.frameTrail],
       f1.invSAt, hS.invSAt, A7.invSAt]
-    exact N.invP d ((A7.inDB d).mp ((hS.inDB d).mp ((f1.inDB d).mp hd)))
+    have eA : ∀ {a b : Solver}, AF a b → ∀ d, a.InDBx c d ↔ b.InDBx c d := fun h d =>
+      inDBx_congr' h.liveRef (fun r hr => h.clauseL r hr.1) (fun x y => by rw [h.binWatched]) h.c0 h.c1 c d
+    exact N.invP d ((eA A7 d).mp ((inDBx_congr hS.watches hS.arena hmc.1 hmc.2 c d).mp ((eA f1 d).mp hd)))
   · by_cases e : b = ABits.analyzed
     · subst e; exact f2 i
     · rw [f3 i b e hb]
@@ -1223,7 +1225,7 @@ theorem Quiet.astepPre {Φ : (Nat → Bool) → Prop} {s t : Solver} {c : CRef} 
     h.marks.congr hq.marks hS.vars, h.ll.congr hq.ll (by unfold refsL; rw [hS.arena]),
     by rw [hS.levels]; exact h.levelsEmpty, by rw [hS.shrinkable]; exact h.shrinkEmpty, by rw [hS.analyzed]; exact h.anaEmpty⟩
   · rw [show t.framesL = s.framesL by unfold framesL; rw [hS.frameTrail]]; exact hPle
-  · rw [invSAt_congr hS.asg hS.frameTrail]; exact hPinv d ((hS.inDB d).mp hd)
+  · rw [invSAt_congr hS.asg hS.frameTrail]; exact hPinv d ((inDBx_congr hS.watches hS.arena hc01.1 hc01.2 c d).mp hd)
 
 /-- Conflict analysis (`kissat_analyze`). -/
 theorem analyze_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} (h : AStepPre Φ s c)

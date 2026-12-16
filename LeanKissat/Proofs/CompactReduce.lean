@@ -155,12 +155,8 @@ theorem reduceFrom_compact_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (hS 
   dsimp only at a1 a2 a3 a4 ⊢
   subst a1
   rw [ite_eq_right (by simp)]
-  by_cases hnp : x.notPorted = true
-  · rw [ite_eq_left hnp]; exact ⟨a2, Or.inl (Or.inr (Or.inr hnp))⟩
-  rw [ite_eq_right hnp]
-  rcases a3 with h | ⟨hx, hmx, hpx, hrb, hrw⟩
-  · exact absurd h hnp
-  have hufx : x.asg.unflushed = 0 := a4.resolve_left hnp
+  obtain ⟨hx, hmx, hpx, hrb, hrw⟩ := a3
+  have hufx : x.asg.unflushed = 0 := a4
   have hlx := hx.inv.layout
   obtain ⟨Q, hQ, hPQ⟩ : ∃ Q, LayoutTo x.arena 0 x.arena.sizeWards Q ∧
       x.arena.chain 0 x.arena.sizeWards = [] ++ Q := ⟨_, layoutFrom_iff.mp hlx.chain, rfl⟩

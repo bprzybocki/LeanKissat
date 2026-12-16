@@ -591,21 +591,13 @@ theorem elimBpre (s : Solver) (h : PE s) : BpftPre s := by
   obtain ⟨Φ, hS, -⟩ := h
   exact bpftPre_of hS
 
-theorem elimCore_preG (s : Solver) (h : PE s) (hn : ¬ s.backtrackPropagateAndFlushTrailG.notPorted = true) :
+theorem elimCore_preG (s : Solver) (h : PE s) :
     RE { s.backtrackPropagateAndFlushTrailG.initMapAndKitten.flushLargeWatches with watching := false } := by
   obtain ⟨Φ, hT1, hc1, hp1, hu1⟩ := h
-  obtain ⟨-, b2⟩ := bpft_spec hT1 hp1
-  have bu := bpft_unflushed s hu1
-  have bc := bpft_consistent hT1 hc1
-  generalize s.backtrackPropagateAndFlushTrailG = b at b2 bu bc hn ⊢
-  rcases b2 with h | ⟨bS, -, bp, bl⟩
-  · exact absurd h hn
-  rcases bu with h | bu
-  · exact absurd h hn
-  have hbc : b.inconsistent = false := by
-    rcases bc with h | h
-    · exact absurd h hn
-    · exact h
+  obtain ⟨-, bS, -, bp, bl⟩ := bpft_spec hT1 hp1
+  have bu := bpft_unflushed hT1 hp1 hu1
+  have hbc := (bpft_incons hT1 hp1).trans hc1
+  generalize s.backtrackPropagateAndFlushTrailG = b at bS bp bl bu hbc ⊢
   have hk : ∀ x : Solver, (x = b ∨ ∃ k, x = { b with kitten := k }) → x.level = b.level ∧ x.propagate = b.propagate ∧
       x.trailL = b.trailL ∧ x.asg = b.asg ∧ x.inconsistent = b.inconsistent := by
     rintro x (rfl | ⟨k, rfl⟩) <;> exact ⟨rfl, rfl, rfl, rfl, rfl⟩
@@ -633,13 +625,13 @@ theorem resumeElimPre_of_RE {t : Solver} (hd : RE t) : ResumeElimPre t.eliminate
 theorem elimHooks : ElimHooks KD CF LC AFw DF AFw WW VE LE RE PE PE where
   round := roundHooks
   bpre := elimBpre
-  core s h hn := by
-    rw [backtrackPropagateAndFlushTrail_eqG] at hn ⊢
-    exact elimCore_preG s h hn
-  resume s h hn := by
+  core s h := by
+    rw [backtrackPropagateAndFlushTrail_eqG]
+    exact elimCore_preG s h
+  resume s h := by
     rw [eliminateVariables_eqG]
     simp only [backtrackPropagateAndFlushTrail_eqG]
-    exact resumeElimPre_of_RE (elimCore_preG s h (by rwa [backtrackPropagateAndFlushTrail_eqG] at hn))
+    exact resumeElimPre_of_RE (elimCore_preG s h)
   elim s h := by
     obtain ⟨Φ, hS, hc, hp, hu0⟩ := h
     have hS1 : SFr (INC! s eliminations) s := by sf_rfl

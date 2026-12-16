@@ -60,10 +60,7 @@ theorem rephase_eqG {I K W : Solver → Prop} (hk : RephaseHooks I K W) (hkG : R
   unfold rephase rephaseG
   simp only [resetPhases_eqG]
   have e := backtrackPropagateAndFlushTrail_eqG s (hk.bpre s h)
-  by_cases hn : s.backtrackPropagateAndFlushTrailG.notPorted = true
-  · rw [if_pos (by rw [e]; exact hn), if_pos hn, e]
-  · rw [if_neg (by rw [e]; exact hn), if_neg hn]
-    exact resetPhasesG_congr _ (by rw [e]) _ _ _ _
+  exact resetPhasesG_congr _ (by rw [e]) _ _ _ _
 
 theorem resumeSparseModeElim_eqG (s : Solver) (h : ResumeElimPre s) :
     s.resumeSparseModeElim h = s.resumeSparseModeElimG := by

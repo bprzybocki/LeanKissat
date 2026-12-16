@@ -575,37 +575,19 @@ theorem bin_next {Φ : (Nat → Bool) → Prop} {s : Solver} {L P p : Nat} {uip 
     refine ⟨by rw [H.c0, H.c1]; exact (H.bin a b).mpr (Or.inr (Or.inl ⟨rfl, rfl⟩)), ?_, ?_⟩
     · rw [H.c0, eF]; exact habF.1
     · rw [H.c1, eF]; exact habF.2
-  have hinvP' : ∀ d, t.InDB d → t.InvSAt (t.framesL[L - 1]!) d := by
+  -- the watch invariant at the start of the conflict level, for the clauses other than the new
+  -- conflict
+  have hinvP' : ∀ d, t.InDBx .binConflict d → t.InvSAt (t.framesL[L - 1]!) d := by
     intro d hd
-    have hlvt : t.level.toNat = L := by rw [F.level, hlev]
-    have hc := core_congr F.asg F.vars hs.core
-    have hlo := levelOK_congr F.asg F.level F.frameTrail F.propagate hs.levelOK F.frameDecision F.frameUsed F.levels
-    obtain ⟨y, hy, hyL⟩ := hhasL
-    rw [hab] at hy
-    have key : ∀ x z, (x = a ∧ z = b) ∨ (x = b ∧ z = a) → t.InvSAt (t.framesL[L - 1]!) [x, z] := by
-      intro x z hxz
-      refine ⟨fun w0 w1 rest heq k0 k1 h0 h1 => ?_, fun w0 w1 rest hab'' k hk hl => ?_,
-        fun w0 w1 y rest he => by simp at he⟩
-      · exfalso
-        simp only [List.cons.injEq] at heq
-        obtain ⟨rfl, rfl, _⟩ := heq
-        simp at hy
-        rcases hxz with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> rcases hy with rfl | rfl
-        · exact not_propFalse_last hlo hc hlvt (by omega) (by rw [eL]; exact hyL) k0 h0
-        · exact not_propFalse_last hlo hc hlvt (by omega) (by rw [eL]; exact hyL) k1 h1
-        · exact not_propFalse_last hlo hc hlvt (by omega) (by rw [eL]; exact hyL) k1 h1
-        · exact not_propFalse_last hlo hc hlvt (by omega) (by rw [eL]; exact hyL) k0 h0
-      · exfalso
-        simp only [List.cons.injEq] at hab''
-        obtain ⟨_, rfl, _⟩ := hab''
-        rw [eL] at hl
-        rcases hxz with ⟨_, hz⟩ | ⟨_, hz⟩
-        · rw [hz] at hl; exact (habR b (by simp)).2.2 hl
-        · rw [hz] at hl; exact (habR a (by simp)).2.2 hl
-    rcases hInDB d hd with rfl | rfl | hd'
-    · exact key a b (Or.inl ⟨rfl, rfl⟩)
-    · exact key b a (Or.inr ⟨rfl, rfl⟩)
-    · rw [eFr, invSAt_congr F.asg F.frameTrail]; exact hinvP d hd'
+    have hd' : s.InDB d := by
+      rcases hd with ⟨r, hr, -, rfl⟩ | ⟨x, y, hxy, hne, rfl⟩
+      · have hne' : r ≠ R := fun e => hnotR (e ▸ hr)
+        exact (inDB_iff _ _).mpr (Or.inl ⟨r, (hlive' r hne').mp hr, hcl r (by rw [← hrefs]; exact hr.1)⟩)
+      · rcases (H.bin x y).mp hxy with h | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+        · exact (inDB_iff _ _).mpr (Or.inr ⟨x, y, h, rfl⟩)
+        · exact absurd ⟨rfl, Or.inl ⟨H.c0.symm, H.c1.symm⟩⟩ hne
+        · exact absurd ⟨rfl, Or.inr ⟨H.c1.symm, H.c0.symm⟩⟩ hne
+    rw [eFr, invSAt_congr F.asg F.frameTrail]; exact hinvP d hd'
   refine ⟨⟨hinvA, hstale, hstp, hconf, hinvP', F, hrefs, ?_, fun ha' => ?_, fun hx => ?_⟩, H.c0, H.c1,
     fun x hx hne => ⟨hlive' x hne, hcl x hx⟩⟩
   rotate_left 2

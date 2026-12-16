@@ -169,11 +169,11 @@ theorem seg_tail_mem {a b : U32Vec} {off n : Nat} (hp : (seg a off n).Perm (seg 
   obtain ⟨k', hk', e⟩ := List.mem_map.mp (hp.subset hm)
   exact ⟨k' + 1, by omega, by simp at hk'; omega, e.symm⟩
 
-/-- `sortTwo` with a true first literal and a false second literal: every literal from position 1 on
-  is false. -/
+/-- `sortTwo` with a first literal that is not false and a false second literal: every literal from
+  position 1 on is false. -/
 theorem sortTwo_assert (values : ByteArray) (level : UInt32 → UInt32) (lits : U32Vec) (off size : Nat)
     (h3 : 2 < size) (hsz : off + size ≤ lits.size)
-    (h0 : vPos (values.get! ((sortTwo values level lits off size).get! off).toNat) = true)
+    (h0 : vNeg (values.get! ((sortTwo values level lits off size).get! off).toNat) = false)
     (h1 : vNeg (values.get! ((sortTwo values level lits off size).get! (off + 1)).toNat) = true) :
     ∀ k, 1 ≤ k → k < size → vNeg (values.get! ((sortTwo values level lits off size).get! (off + k)).toNat) = true := by
   unfold sortTwo at h0 h1 ⊢
@@ -188,7 +188,7 @@ theorem sortTwo_assert (values : ByteArray) (level : UInt32 → UInt32) (lits : 
   have b0 := b2 off (by omega)
   generalize (moveSmallestLiteralToFront values level (!vNeg u) l1 off 1 size).2 = l2 at b1 b2 b4 f2 b0 h0 h1 ⊢
   rw [Nat.add_zero, ← b0] at e1
-  have hu : vNeg u = false := by rw [e1]; exact vPos_vNeg _ h0
+  have hu : vNeg u = false := by rw [e1]; exact h0
   rw [hu] at f2
   have hall : ∀ k, 1 ≤ k → k < size → vNeg (values.get! (l1.get! (off + k)).toNat) = true := by
     intro k hk1 hk2
@@ -260,6 +260,35 @@ theorem sortLiterals_allFalse (values : ByteArray) (level trail : UInt32 → UIn
   rw [vNeg_vPos_false _ this] at h'
   exact absurd h'.2.1 (by decide)
 
+/-- `kissat_sort_literals` with a first literal that is not false and a false second literal: every
+  literal from position 1 on is false. -/
+theorem sortLiterals_assert (values : ByteArray) (level trail : UInt32 → UInt32) (lits : U32Vec)
+    (off size : Nat) (h3 : 2 < size) (hsz : off + size ≤ lits.size)
+    (h0 : vNeg (values.get! ((sortLiterals values level trail lits off size).get! off).toNat) = false)
+    (h1 : vNeg (values.get! ((sortLiterals values level trail lits off size).get! (off + 1)).toNat) = true) :
+    ∀ k, 1 ≤ k → k < size →
+      vNeg (values.get! ((sortLiterals values level trail lits off size).get! (off + k)).toNat) = true := by
+  have a1 := (sortTwo_spec values level lits off size (by omega) hsz).1
+  rw [sortLiterals_eq values level trail lits off size (by omega) hsz] at h0 h1 ⊢
+  generalize ht : sortTwo values level lits off size = t at a1 h0 h1 ⊢
+  have hsz' : off + size ≤ t.size := by rw [a1]; exact hsz
+  obtain ⟨_, b2, b3⟩ := elevate_spec values level trail t off size hsz'
+  have b0 := b2 off (by omega)
+  rw [b0] at h0
+  by_cases h : size > 2 ∧ vPos (values.get! (t.get! off).toNat) = true ∧
+      vNeg (values.get! (t.get! (off + 1)).toNat) = true ∧
+      level (IDX (t.get! (off + 1))) < level (IDX (t.get! off))
+  · have hall := sortTwo_assert values level lits off size h3 hsz (by rw [ht]; exact h0)
+      (by rw [ht]; exact h.2.2.1)
+    rw [ht] at hall
+    intro k hk1 hk2
+    obtain ⟨k', hk1', hk2', e'⟩ := seg_tail_mem b3 b0 hk1 hk2
+    rw [e']; exact hall k' hk1' hk2'
+  · rw [elevate_id values level trail t off size h] at h1 ⊢
+    have hall := sortTwo_assert values level lits off size h3 hsz (by rw [ht]; exact h0) (by rw [ht]; exact h1)
+    rw [ht] at hall
+    exact hall
+
 /-- What the extended elevation step adds: with a true first literal and a false second literal,
   every literal from position 1 on is false (C asserts it in the loop), and the first literal has a
   level at most the level of the second one, or the second one has the largest trail position of
@@ -284,7 +313,8 @@ theorem sortLiterals_elev (values : ByteArray) (level trail : UInt32 → UInt32)
   by_cases h : size > 2 ∧ vPos (values.get! (t.get! off).toNat) = true ∧
       vNeg (values.get! (t.get! (off + 1)).toNat) = true ∧
       level (IDX (t.get! (off + 1))) < level (IDX (t.get! off))
-  · have hall := sortTwo_assert values level lits off size h3 hsz (by rw [ht]; exact h.2.1) (by rw [ht]; exact h.2.2.1)
+  · have hall := sortTwo_assert values level lits off size h3 hsz (by rw [ht]; exact vPos_vNeg _ h.2.1)
+      (by rw [ht]; exact h.2.2.1)
     rw [ht] at hall
     obtain ⟨pos, p1, p2, p3, e⟩ := elevate_fire values level trail t off size h
     have h1' : (elevate values level trail t off size).get! (off + 1) = t.get! (off + pos) := by
@@ -298,7 +328,8 @@ theorem sortLiterals_elev (values : ByteArray) (level trail : UInt32 → UInt32)
       rw [e', h1']
       exact p3 k' hk1' hk2'
   · rw [elevate_id values level trail t off size h] at h1 ⊢
-    have hall := sortTwo_assert values level lits off size h3 hsz (by rw [ht]; exact h0) (by rw [ht]; exact h1)
+    have hall := sortTwo_assert values level lits off size h3 hsz (by rw [ht]; exact vPos_vNeg _ h0)
+      (by rw [ht]; exact h1)
     rw [ht] at hall
     refine ⟨hall, Or.inl ?_⟩
     exact UInt32.not_lt.mp (fun hl => h ⟨h3, h0, h1, hl⟩)

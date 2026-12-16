@@ -372,12 +372,12 @@ structure ElimHooks (K : Solver → Nat → Prop) (C : Solver → Ref → Prop) 
     Prop where
   round : RoundHooks K C L A D F W V Lp R
   bpre : ∀ (s : Solver), Pc s → BpftPre s
-  core : ∀ (s : Solver) (h : Pc s), ¬ (s.backtrackPropagateAndFlushTrail (bpre s h)).notPorted = true →
+  core : ∀ (s : Solver) (h : Pc s),
     R { (s.backtrackPropagateAndFlushTrail (bpre s h)).initMapAndKitten.flushLargeWatches with watching := false }
-  resume : ∀ (s : Solver) (h : Pc s) (hn : ¬ (s.backtrackPropagateAndFlushTrail (bpre s h)).notPorted = true),
+  resume : ∀ (s : Solver) (h : Pc s),
     ResumeElimPre
       ({ (s.backtrackPropagateAndFlushTrail (bpre s h)).initMapAndKitten.flushLargeWatches with
-        watching := false }.eliminateVariables round (core s h hn))
+        watching := false }.eliminateVariables round (core s h))
   elim : ∀ (s : Solver), Pe s → Pc (INC! s eliminations)
 
 /-- Port of `eliminate` (eliminate.c). -/
@@ -385,15 +385,12 @@ def eliminateCore {K : Solver → Nat → Prop} {C : Solver → Ref → Prop} {L
     {A D F : Solver → Prop} {W : Solver → Lit → Prop} {V : Solver → UInt32 → Prop} {Lp R Pc Pe : Solver → Prop}
     (hk : ElimHooks K C L A D F W V Lp R Pc Pe) (s0 : Solver) (hs : Pc s0) : Solver :=
   let s := s0.backtrackPropagateAndFlushTrail (hk.bpre s0 hs)
-  -- C asserts `!solver->inconsistent`: a conflict of this propagation (impossible in C) stops the
-  -- port (`notPorted`), as after the same call in `reduce`
-  if hn : s.notPorted then s else
   let s := s.initMapAndKitten
   -- `kissat_enter_dense_mode (solver, 0)`
   let s := s.flushLargeWatches
   let s := { s with watching := false }
-  let s := s.eliminateVariables hk.round (hk.core s0 hs hn)
-  let s := s.resumeSparseModeElim (by exact hk.resume s0 hs hn)
+  let s := s.eliminateVariables hk.round (hk.core s0 hs)
+  let s := s.resumeSparseModeElim (by exact hk.resume s0 hs)
   s.resetMapAndKitten
 
 /-- Port of `kissat_eliminate` (eliminate.c). -/

@@ -677,7 +677,7 @@ structure ONext (Φ : (Nat → Bool) → Prop) (s t : Solver) (c : CRef) (L : Na
   stale : StaleOK t
   stp : StaleC t c
   conflict : ConflictOK t t c
-  invP : ∀ d, t.InDB d → t.InvSAt (t.framesL[L - 1]!) d
+  invP : ∀ d, t.InDBx c d → t.InvSAt (t.framesL[L - 1]!) d
   fr : OFr t s
   refs : t.refsL = s.refsL
   mono : IrrMono s t
@@ -862,86 +862,15 @@ theorem large_next {Φ : (Nat → Bool) → Prop} {s : Solver} {L P p : Nat} {ui
       exact ⟨q, hq, by rw [eTr]; exact hqx⟩
   have hconf : ConflictOK t t (.large R) := ⟨hliveR, fun x hx => by
     rw [eF]; exact (hante x (hDsub x hx).1 (hDsub x hx).2).1⟩
-  -- the watch invariant at the start of the conflict level
-  have hinvP' : ∀ d, t.InDB d → t.InvSAt (t.framesL[L - 1]!) d := by
-    intro d hd
-    have hlvt : t.level.toNat = L := by rw [f3, hlev]
-    rcases hInDB d hd with rfl | hd'
-    · have hc := core_congr f1 f12 hs.core
-      have hlo := levelOK_congr f1 f3 f4 f5 hs.levelOK
-      refine ⟨fun w0' w1' rest heq kk0 kk1 h0 h1 => ?_, fun w0' w1' rest hab k hp0 hl => ?_,
-        fun w0' w1' z rest hab k hp0 hl => ?_⟩
-      · exfalso
-        obtain ⟨e0, e1⟩ := litsL_cons2 heq
-        rw [H.lit0] at e0; rw [H.lit1] at e1
-        subst e0; subst e1
-        obtain ⟨y, hy, hyL⟩ := hhasL
-        rcases List.mem_cons.mp (hAsub y hy) with e | e
-        · subst e
-          exact not_propFalse_last hlo hc hlvt (by omega) (by rw [eL]; exact hyL) kk0 h0
-        · obtain ⟨j, hj, hjy⟩ := mem_litsL_iff.mp (H.permR.mem_iff.mpr (List.mem_cons_of_mem _ e))
-          have hj1 : 1 ≤ j := by
-            apply Nat.pos_of_ne_zero; intro hj0; subst hj0
-            rw [H.lit0] at hjy; subst hjy; exact (List.nodup_cons.mp k1).1 e
-          have hlev1 := H.levR j hj1 (by rw [← H.sizeR]; exact hj)
-          rw [hjy] at hlev1
-          have hf1 : s.IsFalse l1 := (hante _ (hDsub _ hl1memt).1 (hDsub _ hl1memt).2).1
-          have hle1 := hb.lvl_le hf1
-          have : s.lvl l1 = L := by
-            have h1' : s.lvl y ≤ s.lvl l1 := by unfold lvl level' at *; exact UInt32.le_iff_toNat_le.mp hlev1
-            omega
-          exact not_propFalse_last hlo hc hlvt (by omega) (by rw [eL]; exact this) kk1 h1
-      · -- the second watch is not a root literal: `antL` has a literal other than `w`
-        exfalso
-        obtain ⟨_, e1⟩ := litsL_cons2 hab
-        rw [H.lit1] at e1; subst e1
-        obtain ⟨y, hy, hyw⟩ : ∃ y ∈ antL s uip, y ≠ w := by
-          refine Classical.byContradiction fun hno => ?_
-          have hnd := antL_nodup hs (by rw [hR]; exact hlive)
-          have hsub : antL s uip ⊆ [w] := fun y hy => by
-            by_cases e : y = w
-            · simp [e]
-            · exact absurd ⟨y, hy, e⟩ hno
-          have := List.Nodup.length_le_of_subset hnd hsub
-          simp at this; omega
-        have hyF : y ∈ F := (List.mem_cons.mp (hAsub y hy)).resolve_left hyw
-        obtain ⟨j, hj, hjy⟩ := mem_litsL_iff.mp (H.permR.mem_iff.mpr (List.mem_cons_of_mem _ hyF))
-        have hj1 : 1 ≤ j := by
-          apply Nat.pos_of_ne_zero; intro hj0; subst hj0
-          rw [H.lit0] at hjy; exact hyw hjy.symm
-        have hlev1 := H.levR j hj1 (by rw [← H.sizeR]; exact hj)
-        rw [hjy] at hlev1
-        have hy0 : s.lvl y ≠ 0 := by
-          have h2 := (List.mem_filter.mp (by rw [← hantL]; exact hy)).2
-          simp only [Bool.and_eq_true, bne_iff_ne, ne_eq] at h2; exact h2.2
-        have h1' : s.lvl y ≤ s.lvl l1 := by unfold lvl level' at *; exact UInt32.le_iff_toNat_le.mp hlev1
-        rw [eL] at hl; omega
-      · -- the first watch `w` is not a propagated root literal: in `s` it watches the reason of `uip`
-        exfalso
-        obtain ⟨e0, _⟩ := litsL_cons2 hab
-        rw [H.lit0] at e0; subst e0
-        have hk := propFalse_last_lt hlo hlvt (by omega) hp0
-        have hRt : t.InvSAt (t.framesL[L - 1]!) (s.clauseL R) := by
-          rw [eFr, invSAt_congr f1 f4]; exact hinvP _ ((inDB_iff _ _).mpr (Or.inl ⟨R, hlive, rfl⟩))
-        obtain ⟨x0, x1, x2, rs, hv⟩ : ∃ x0 x1 x2 rs, s.clauseL R = x0 :: x1 :: x2 :: rs := by
-          have hlen : 3 ≤ (s.clauseL R).length := by rw [clauseL_eq_litsL, length_litsL, hn]; exact g1
-          rcases hv : s.clauseL R with _ | ⟨x0, _ | ⟨x1, _ | ⟨x2, rs⟩⟩⟩
-          · rw [hv] at hlen; simp at hlen
-          · rw [hv] at hlen; simp at hlen
-          · rw [hv] at hlen; simp at hlen
-          · exact ⟨x0, x1, x2, rs, rfl⟩
-        obtain ⟨e0', e1'⟩ := litsL_cons2 hv
-        have hw : w = x0 ∨ w = x1 := by
-          rw [← hwd]; split
-          · right; exact e1'
-          · left; exact e0'
-        obtain ⟨t0, ht0, ht0T, ht0l⟩ := hRt.rootWatch hv hw hp0 hl
-        by_cases e : t0 = uip
-        · subst e; rw [eL, hul] at ht0l; omega
-        · have hf := (hante t0 ht0 e).1
-          rw [eT] at ht0T
-          exact (hs.core.valCons t0).2 ⟨ht0T, hf⟩
-    · rw [eFr, invSAt_congr f1 f4]; exact hinvP d hd'
+  -- the watch invariant at the start of the conflict level, for the clauses other than the new
+  -- conflict
+  have hinvP' : ∀ d, t.InDBx (.large R) d → t.InvSAt (t.framesL[L - 1]!) d := by
+    rintro d (⟨r, hr, hne, rfl⟩ | ⟨a, b, hab, _, rfl⟩)
+    · have hr' := (hlive' r).mp hr
+      rw [eFr, invSAt_congr f1 f4, H.cl r hr'.1 (fun e => hne (by rw [e]))]
+      exact hinvP _ ((inDB_iff _ _).mpr (Or.inl ⟨r, hr', rfl⟩))
+    · rw [eFr, invSAt_congr f1 f4]
+      exact hinvP _ ((inDB_iff _ _).mpr (Or.inr ⟨a, b, (H.bin_iff a b).mp hab, rfl⟩))
   refine ⟨⟨hinvA, hstale, hstp, hconf, hinvP', OFr.of_lf H.lf, H.refs, ?_, fun ha => ?_, fun hx => ?_⟩, fun x hx => ?_,
     H.red R hRr,
     fun x hx hne => ⟨hlive' x, H.cl x hx hne⟩⟩

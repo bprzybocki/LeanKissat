@@ -314,9 +314,9 @@ theorem litsL_cons2 {a : Arena} {r : Ref} {w0 w1 : Lit} {rest : List Lit}
 
 /-- The root part of the watch invariant at a watch of an arena clause of at least three
   literals. -/
-theorem invSAt_large_root {s : Solver} {P : Nat} {a : Arena} {r : Ref} (h : s.InvSAt P (a.litsL r))
+theorem invSAt_large_watch {s : Solver} {P : Nat} {a : Arena} {r : Ref} (h : s.InvSAt P (a.litsL r))
     (h3 : 3 ≤ (a.size r).toNat) {w : Lit} (hw : a.lit r 0 = w ∨ a.lit r 1 = w) {k : Nat}
-    (hk : s.PropFalseAt P w k) (hl : s.lvl w = 0) : ∃ t ∈ a.litsL r, s.IsTrue t ∧ s.lvl t ≤ k := by
+    (hk : s.PropFalseAt P w k) : ∃ t ∈ a.litsL r, s.IsTrue t ∧ s.lvl t ≤ k := by
   obtain ⟨x0, x1, x2, xs, hx⟩ : ∃ x0 x1 x2 xs, a.litsL r = x0 :: x1 :: x2 :: xs := by
     match e : a.litsL r with
     | x0 :: x1 :: x2 :: xs => exact ⟨x0, x1, x2, xs, rfl⟩
@@ -325,7 +325,14 @@ theorem invSAt_large_root {s : Solver} {P : Nat} {a : Arena} {r : Ref} (h : s.In
     | [_, _] => have := length_litsL a r; rw [e] at this; simp at this; omega
   have e2 := litsL_cons2 hx
   rw [hx] at h ⊢
-  exact h.rootWatch rfl (by rcases hw with e | e; exact Or.inl (by rw [← e, e2.1]); exact Or.inr (by rw [← e, e2.2])) hk hl
+  exact h.watch rfl (by rcases hw with e | e; exact Or.inl (by rw [← e, e2.1]); exact Or.inr (by rw [← e, e2.2])) hk
+
+/-- The root part of the watch invariant at a watch of an arena clause of at least three
+  literals. -/
+theorem invSAt_large_root {s : Solver} {P : Nat} {a : Arena} {r : Ref} (h : s.InvSAt P (a.litsL r))
+    (h3 : 3 ≤ (a.size r).toNat) {w : Lit} (hw : a.lit r 0 = w ∨ a.lit r 1 = w) {k : Nat}
+    (hk : s.PropFalseAt P w k) (_hl : s.lvl w = 0) : ∃ t ∈ a.litsL r, s.IsTrue t ∧ s.lvl t ≤ k :=
+  invSAt_large_watch h h3 hw hk
 
 /-- The two watches after a replacement. -/
 theorem replaced_watches {a : Arena} (h : a.Layout) {x0 : Ref} (hx0 : x0 ∈ a.chain 0 a.sizeWards)
@@ -415,12 +422,7 @@ theorem step_replace {s0 : Solver} {bey : Bool} {i : Nat} {lit : Lit} {st : PS} 
     · have hl0 := (hlive r'').mp hl''
       by_cases e : r'' = r
       · subst e
-        refine ⟨fun w0 w1 rs heq k0 k1 _ h1 => ?_, fun w0 w1 rs heq k h1 _ => ?_,
-          fun w0 w1 x rs heq k h0 hl => ?_⟩
-        · have := (litsL_cons2 heq).2
-          rw [hw1] at this
-          rw [← this] at h1
-          exact absurd h1.1 hRnf
+        refine ⟨fun w0 w1 rs heq k h1 => ?_, fun w0 w1 x rs heq k h0 => ?_⟩
         · have := (litsL_cons2 heq).2
           rw [hw1] at this
           rw [← this] at h1
@@ -428,9 +430,9 @@ theorem step_replace {s0 : Solver} {bey : Bool} {i : Nat} {lit : Lit} {st : PS} 
         · have hold := H.run.inv _ ((inDB_iff _ _).mpr (Or.inl ⟨r'', (H.run.arena.liveRef r'').mpr hl0, rfl⟩))
           have e2 := litsL_cons2 heq
           rw [hw0] at e2
-          obtain ⟨t, ht, htt, htl⟩ := invSAt_large_root hold (by have := F.size3; show 3 ≤ (st.arena.size r'').toNat; omega)
+          obtain ⟨t, ht, htt, htl⟩ := invSAt_large_watch hold (by have := F.size3; show 3 ≤ (st.arena.size r'').toNat; omega)
             (w := other) (by rcases hw with ⟨_, e⟩ | ⟨_, e⟩; exact Or.inr e; exact Or.inl e)
-            (by rw [e2.1]; exact h0) (by rw [e2.1]; exact hl)
+            (by rw [e2.1]; exact h0)
           exact ⟨t, hperm.mem_iff.mpr ht, htt, htl⟩
       · rw [(W.others r'' (by rw [H.run.arena.chain]; exact hl0.1) e).1]
         exact H.run.inv _ ((inDB_iff _ _).mpr (Or.inl ⟨r'', (H.run.arena.liveRef r'').mpr hl0, rfl⟩))
@@ -730,21 +732,13 @@ theorem RunInv.invNext {s0 : Solver} {i : Nat} {lit : Lit} {st : PS} (hctx : Ctx
     (h : RunInv s0 i (NOT lit) st (s0.entries (NOT lit)) false) (hres : st.res = none) :
     ∀ c, (V s0 st).InDB c → (V s0 st).InvSAt (i + 1) c := by
   intro c hc
-  refine ⟨fun w0 w1 rs heq k0 k1 h0 h1 => ?_, fun w0 w1 rs heq k hb hl => ?_,
-    fun w0 w1 x rs heq k hb hl => ?_⟩
-  · rcases h.propFalse_succ hctx h0 with h0' | ⟨hw0, hk0⟩
-    · rcases h.propFalse_succ hctx h1 with h1' | ⟨hw1, hk1⟩
-      · exact (h.inv c hc).1 w0 w1 rs heq k0 k1 h0' h1'
-      · obtain ⟨t, ht, htt, hlt⟩ := h.watched_sat hctx hres hc heq (Or.inr hw1)
-        exact ⟨t, ht, htt, by omega⟩
-    · obtain ⟨t, ht, htt, hlt⟩ := h.watched_sat hctx hres hc heq (Or.inl hw0)
-      exact ⟨t, ht, htt, by omega⟩
+  refine ⟨fun w0 w1 rs heq k hb => ?_, fun w0 w1 x rs heq k hb => ?_⟩
   · rcases h.propFalse_succ hctx hb with hb' | ⟨hwb, hkb⟩
-    · exact (h.inv c hc).2.1 w0 w1 rs heq k hb' hl
+    · exact (h.inv c hc).1 w0 w1 rs heq k hb'
     · obtain ⟨t, ht, htt, hlt⟩ := h.watched_sat hctx hres hc heq (Or.inr hwb)
       exact ⟨t, ht, htt, by omega⟩
   · rcases h.propFalse_succ hctx hb with hb' | ⟨hwb, hkb⟩
-    · exact (h.inv c hc).2.2 w0 w1 x rs heq k hb' hl
+    · exact (h.inv c hc).2 w0 w1 x rs heq k hb'
     · obtain ⟨t, ht, htt, hlt⟩ := h.watched_sat hctx hres hc heq (Or.inl hwb)
       exact ⟨t, ht, htt, by omega⟩
 

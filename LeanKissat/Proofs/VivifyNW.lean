@@ -226,21 +226,16 @@ theorem NW.rewatch {Φ : (Nat → Bool) → Prop} {S t : Solver} (h : NW Φ S t)
   · rw [invSAt_congr (t := ({ t with watches := W, arena := A } : Solver)) (s := t) rfl rfl]
     rcases hInDB c hc' with ⟨r, hr, rfl⟩ | ⟨a, b, hab, rfl⟩
     · obtain ⟨_, hpm, d3, d4⟩ := hdone r hr
-      refine ⟨fun w0 w1 rest he k0 k1 f0 _ => ?_, fun w0 w1 rest he k f1 _ => ?_,
-        fun w0 w1 x rest he k f0 _ => ?_⟩
-      · have := (litsL_cons2 he).1; rw [this] at d3; exact absurd f0.1 d3
+      refine ⟨fun w0 w1 rest he k f1 => ?_, fun w0 w1 x rest he k f0 => ?_⟩
       · rcases d4 with ⟨x, hx, hxt⟩ | d4
         · exact ⟨x, hpm.mem_iff.mpr hx, hxt, by rw [hlv0 x hxt]; exact Nat.zero_le _⟩
         · have := (litsL_cons2 he).2; rw [this] at d4; exact absurd f1.1 d4
       · have := (litsL_cons2 he).1; rw [this] at d3; exact absurd f0.1 d3
-    · refine ⟨fun w0 w1 rest he k0 k1 f0 f1 => ?_, fun a' b' rest he k f _ => ?_,
-        fun _ _ _ _ he => by simp at he⟩
-      · simp at he; obtain ⟨rfl, rfl, -⟩ := he
-        exact absurd f0.1 (hTF _ (h.binRoot _ _ hab f1.1))
-      · simp at he; obtain ⟨e1, e2, -⟩ := he
-        subst e1; subst e2
-        have ha := h.binRoot _ _ hab f.1
-        exact ⟨a, by simp, ha, by rw [hlv0 a ha]; exact Nat.zero_le _⟩
+    · refine ⟨fun a' b' rest he k f => ?_, fun _ _ _ _ he => by simp at he⟩
+      simp at he; obtain ⟨e1, e2, -⟩ := he
+      subst e1; subst e2
+      have ha := h.binRoot _ _ hab f.1
+      exact ⟨a, by simp, ha, by rw [hlv0 a ha]; exact Nat.zero_le _⟩
   · have : ({ t with watches := W, arena := A } : Solver).trailL = [] := h.trail
     rw [this] at hq; simp at hq
   · have : ({ t with watches := W, arena := A } : Solver).level = 0 := h.level

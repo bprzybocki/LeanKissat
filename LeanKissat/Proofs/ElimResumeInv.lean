@@ -477,10 +477,7 @@ theorem resume_inv {S : Solver → Prop} {P : Nat} {t T : Solver} (D : DI Φ S P
             · exact h1 hf
             · exact n0 (by rw [← h1]; exact ⟨hf, hn⟩)
             · exact n1 (by rw [← h1]; exact ⟨hf, hn⟩)
-      refine ⟨fun w0 w1 rest he k0 k1 f0 _ => ?_, fun w0 w1 rest he k f1 _ => ?_,
-        fun w0 w1 x rest he k f0 _ => ?_⟩
-      · obtain ⟨e0, -⟩ := litsL_cons2 he
-        exact absurd (by rw [e0]; exact hFF _ _ f0) hno0
+      refine ⟨fun w0 w1 rest he k f1 => ?_, fun w0 w1 x rest he k f0 => ?_⟩
       · obtain ⟨-, e1⟩ := litsL_cons2 he
         exact absurd (by rw [e1]; exact hFF _ _ f1) hno1
       · obtain ⟨e0, -⟩ := litsL_cons2 he

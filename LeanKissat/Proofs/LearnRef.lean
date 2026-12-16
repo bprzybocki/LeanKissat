@@ -553,9 +553,7 @@ theorem invSAt_true_first {s : Solver} (hL : s.LevelOK) (hc : s.Core) {P : Nat} 
     s.InvSAt P c := by
   have hnx : ¬ s.IsFalse x := fun hf => (hc.valCons x).2 ⟨hx, hf⟩
   subst hcx
-  refine ⟨fun w0 w1 rs he k0 k1 h0 _ => ?_, fun w0 w1 rs he k h1 _ => ?_, fun w0 w1 z rs he k h0 _ => ?_⟩
-  · simp at he; obtain ⟨rfl, _, _⟩ := he
-    exact absurd h0.1 hnx
+  refine ⟨fun w0 w1 rs he k h1 => ?_, fun w0 w1 z rs he k h0 => ?_⟩
   · simp at he; obtain ⟨_, h1', _⟩ := he
     rw [← h1'] at h1
     exact ⟨x, by simp, hx, Nat.le_trans hle (h1.lvl_le hL hc)⟩
@@ -1111,9 +1109,7 @@ open Arena
 
 theorem invSAt_unassigned_second {s : Solver} {P : Nat} {a b : Lit} (hb : ¬ s.IsFalse b) :
     s.InvSAt P [a, b] := by
-  refine ⟨fun w0 w1 rest he k0 k1 _ h1 => ?_, fun w0 w1 rest he k h1 _ => ?_, fun w0 w1 z rest he => ?_⟩
-  · simp at he; obtain ⟨_, rfl, _⟩ := he
-    exact absurd h1.1 hb
+  refine ⟨fun w0 w1 rest he k h1 => ?_, fun w0 w1 z rest he => ?_⟩
   · simp at he; obtain ⟨_, rfl, _⟩ := he
     exact absurd h1.1 hb
   · simp at he

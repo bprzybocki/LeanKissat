@@ -1,6 +1,7 @@
 import LeanKissat.Proofs.CompactP
 import LeanKissat.Proofs.RedRewatch
 import LeanKissat.Proofs.RedMove
+import LeanKissat.Proofs.BpftNoConf
 
 /-!
 # `reduce`: the non-compacting garbage collection (`kissat_sparse_collect`)
@@ -233,7 +234,8 @@ structure CollOut (u : Solver) (start : Ref) (P Q N : List Ref) (f : Solver) : P
     f.arena.redundant n = u.arena.redundant o ∧ f.arena.garbage n = false ∧ f.arena.searched n = 2 ∧
     3 ≤ (f.arena.size n).toNat ∧
     ((∃ x ∈ filt u o, vNeg (u.asg.values.get! x.toNat) = false) →
-      vNeg (u.asg.values.get! (f.arena.lit n 0).toNat) = false)
+      vNeg (u.asg.values.get! (f.arena.lit n 0).toNat) = false) ∧
+    SortL u.asg (f.arena.litsL n)
   old : ∀ o ∈ Q, u.arena.garbage o = false → SatW u o ∨
     (∃ a b, filt u o = [a, b] ∧ f.BinWatched a b ∧ f.BinWatched b a) ∨
     (∃ n ∈ N, (f.arena.litsL n).Perm (filt u o) ∧ f.arena.redundant n = u.arena.redundant o)
@@ -576,8 +578,9 @@ theorem collOut_of {Φ : (Nat → Bool) → Prop} {u : Solver} {start : Ref} {P 
   · -- new clauses
     intro n hn
     obtain ⟨o, ho, g, hlit, hred, hgar, hsea, hsz⟩ := hO.newCl n hn
-    obtain ⟨d0, d1, d2, d3, d4⟩ := hR.done n (by simp [hn])
-    refine ⟨o, ho, by rw [← e1]; exact g, by rw [← hfilt, ← hlit]; exact d3, ?_, ?_, d2, by rw [d1]; exact hsz, ?_⟩
+    obtain ⟨d0, d1, d2, d3, d4, d5⟩ := hR.done n (by simp [hn])
+    refine ⟨o, ho, by rw [← e1]; exact g, by rw [← hfilt, ← hlit]; exact d3, ?_, ?_, d2, by rw [d1]; exact hsz, ?_,
+      d5.congr htv.symm (by rw [(asg_view hO.asg).2.1, e2]) (by rw [hO.asg, e2])⟩
     · unfold redundant; rw [flag_eq_of_word0 d0]; rw [← e1]; exact hred
     · unfold garbage; rw [flag_eq_of_word0 d0]; exact hgar
     · intro hx
@@ -665,7 +668,7 @@ theorem collOut_of {Φ : (Nat → Bool) → Prop} {u : Solver} {start : Ref} {P 
               rw [isFalse_iff_vFalse] at hf
               simp only [value]; simp [hf]
             simp [this]
-          obtain ⟨_, d1', _, _, d5⟩ := hR.done n (by simp [hn])
+          obtain ⟨_, d1', _, _, d5, -⟩ := hR.done n (by simp [hn])
           obtain ⟨_, _, _, h3', _, _, _, hsz3⟩ := hO.newCl n hn
           have hwv : w.asg.values = u.asg.values := by rw [e2]
           have hTv : w.asg.values.get! l.toNat = VAL_TRUE := hTw
@@ -778,12 +781,13 @@ theorem CollOut.liveN (hC : CollOut u start P Q N f) (h : ColPre Φ u start P Q)
       (∀ x ∈ f.clauseL n, f.ValidLit x) ∧ 3 ≤ (f.arena.size n).toNat ∧ f.arena.searched n = 2 ∧
       f.arena.redundant n = u.arena.redundant o ∧
       ((∃ x ∈ filt u o, vNeg (u.asg.values.get! x.toNat) = false) →
-        vNeg (u.asg.values.get! (f.lit0 n).toNat) = false) := by
-  obtain ⟨o, ho, g, hp, hred, hgar, hsea, hsz, hfront⟩ := hC.nv n hn
+        vNeg (u.asg.values.get! (f.lit0 n).toNat) = false) ∧ SortL u.asg (f.clauseL n) := by
+  obtain ⟨o, ho, g, hp, hred, hgar, hsea, hsz, hfront, hsort⟩ := hC.nv n hn
   have hlo : u.LiveRef o := ⟨by rw [h.refs]; simp [ho], g⟩
   obtain ⟨_, hnd, _, _, _, _, hv⟩ := h.sinv.ws.live o hlo
   have hnd' : (f.clauseL n).Nodup := (hp.nodup_iff).mpr (filt_nodup hnd)
-  refine ⟨o, ho, hlo, ⟨by rw [hC.refs]; simp [hn], hgar⟩, hp, hnd', fun x hx => ?_, hsz, hsea, hred, hfront⟩
+  refine ⟨o, ho, hlo, ⟨by rw [hC.refs]; simp [hn], hgar⟩, hp, hnd', fun x hx => ?_, hsz, hsea, hred, hfront,
+    hsort⟩
   have := hv x (filt_sub (hp.subset hx))
   unfold ValidLit at *; rw [hC.vars]; exact this
 
@@ -939,7 +943,7 @@ theorem nonFalse_of_invS {u : Solver} {Φ : (Nat → Bool) → Prop} (hs : SInv 
     have hc := hs.core
     obtain ⟨k0, h0⟩ := propFalse_of_complete hc.valCons hc.trueOnTrail hc.lvlVar hprop (hf w0 (by simp))
     obtain ⟨k1, h1⟩ := propFalse_of_complete hc.valCons hc.trueOnTrail hc.lvlVar hprop (hf w1 (by simp))
-    obtain ⟨t, ht, htt, _⟩ := hinv.1 w0 w1 rest rfl k0 k1 h0 h1
+    obtain ⟨t, ht, htt, _⟩ := hinv.pair w0 w1 rest rfl k0 k1 h0 h1
     exact (hc.valCons t).2 ⟨htt, hf t ht⟩
 
 /-- Dropping root-level false literals keeps implied clauses implied. -/
@@ -989,7 +993,7 @@ theorem CollOut.inDB (hC : CollOut u start P Q N f) (h : ColPre Φ u start P Q) 
     (∃ n ∈ N, ∃ o ∈ Q, u.LiveRef o ∧ c.Perm (filt u o) ∧ c = f.clauseL n ∧ 3 ≤ (f.arena.size n).toNat ∧
       f.arena.redundant n = u.arena.redundant o ∧ f.LiveRef n ∧
       ((∃ x ∈ filt u o, vNeg (u.asg.values.get! x.toNat) = false) →
-        vNeg (u.asg.values.get! (f.lit0 n).toNat) = false)) ∨
+        vNeg (u.asg.values.get! (f.lit0 n).toNat) = false) ∧ SortL u.asg c) ∨
     (∃ a b, c = [a, b] ∧ u.BinWatched a b) ∨
     (∃ a b, ∃ o ∈ Q, c = [a, b] ∧ u.LiveRef o ∧ (filt u o = [a, b] ∨ filt u o = [b, a])) := by
   rcases hc with ⟨r, hr, rfl⟩ | ⟨a, b, hab, rfl⟩
@@ -997,8 +1001,8 @@ theorem CollOut.inDB (hC : CollOut u start P Q N f) (h : ColPre Φ u start P Q) 
     rcases List.mem_append.mp hmem with hP | hN
     · obtain ⟨hlv, hcl, _⟩ := hC.liveP h hP
       exact Or.inl ⟨r, hP, hlv.mp hr, hcl⟩
-    · obtain ⟨o, ho, hlo, hlf, hp, _, _, h3, _, hred, hfr⟩ := hC.liveN h hN
-      exact Or.inr (Or.inl ⟨r, hN, o, ho, hlo, hp, rfl, h3, hred, hlf, hfr⟩)
+    · obtain ⟨o, ho, hlo, hlf, hp, _, _, h3, _, hred, hfr, hso⟩ := hC.liveN h hN
+      exact Or.inr (Or.inl ⟨r, hN, o, ho, hlo, hp, rfl, h3, hred, hlf, hfr, hso⟩)
   · rcases hC.binNew a b hab with ⟨h1, _, _⟩ | ⟨_, o, ho, g, h2⟩
     · exact Or.inr (Or.inr (Or.inl ⟨a, b, rfl, h1⟩))
     · exact Or.inr (Or.inr (Or.inr ⟨a, b, o, ho, rfl, ⟨by rw [h.refs]; simp [ho], g⟩, h2⟩))
@@ -1034,6 +1038,140 @@ theorem clauseL_head {s : Solver} {r : Ref} (h : 1 ≤ (s.arena.size r).toNat) :
   rw [hk, List.range_succ_eq_map]
   exact ⟨_, List.map_cons⟩
 
+theorem vNeg_true_of_false {u : Solver} {x : Lit} (h : u.IsFalse x) :
+    vNeg (u.asg.values.get! x.toNat) = true := by
+  unfold IsFalse at h; rw [h]; decide
+
+theorem isFalse_of_vNeg {u : Solver} (hs : u.Core) {x : Lit} (h : vNeg (u.asg.values.get! x.toNat) = true) :
+    u.IsFalse x := by
+  unfold IsFalse
+  rcases hs.domain x.toNat with e | e | e
+  · rw [e] at h; exact absurd h (by decide)
+  · rw [e] at h; exact absurd h (by decide)
+  · exact e
+
+theorem vPos_of_true {u : Solver} {x : Lit} (h : u.IsTrue x) : vPos (u.asg.values.get! x.toNat) = true := by
+  unfold IsTrue at h; rw [h]; decide
+
+/-- Push levels are monotone in the trail position. -/
+theorem pushLevel_le (s : Solver) {p q : Nat} (h : p ≤ q) : s.pushLevel p ≤ s.pushLevel q := by
+  unfold pushLevel
+  exact List.countP_mono_left fun x _ hx => by simp at hx ⊢; omega
+
+/-- With no unflushed root literals, a propagated false literal of level `0` has push level `0`. -/
+theorem propFalseAt_root {s : Solver} (hr : s.ReasonSizes) (hu : s.asg.unflushed = 0) (hlv : LvlVar s)
+    {P : Nat} {a : Lit} {k : Nat} (h : s.PropFalseAt P a k) (h0 : s.lvl a = 0) : k = 0 := by
+  obtain ⟨_, ⟨p, hp, _, _⟩ | ⟨_, _, hk⟩⟩ := h
+  · have := flushed_lvl_pos hr hu _ (List.mem_of_getElem? hp)
+    rw [hlv, h0] at this; exact absurd this (Nat.lt_irrefl 0)
+  · exact hk
+
+/-- Propagated false literals of positive level: an earlier trail position gives a push level at most
+  the other one. -/
+theorem propFalseAt_le {s : Solver} (hT : s.TPos) (hlv : LvlVar s) {P : Nat} {a b : Lit} {ka kb : Nat}
+    (ha : s.PropFalseAt P a ka) (hb : s.PropFalseAt P b kb) (ha0 : 0 < s.lvl a) (hb0 : 0 < s.lvl b)
+    (hle : s.asg.aTrail.get! (IDX a).toNat ≤ s.asg.aTrail.get! (IDX b).toNat) : ka ≤ kb := by
+  obtain ⟨_, ⟨pa, hpa, _, rfl⟩ | ⟨_, h0, _⟩⟩ := ha
+  · obtain ⟨_, ⟨pb, hpb, _, rfl⟩ | ⟨_, h0, _⟩⟩ := hb
+    · have ea := hT.pos pa _ hpa (by rw [hlv]; exact ha0)
+      have eb := hT.pos pb _ hpb (by rw [hlv]; exact hb0)
+      unfold trailIdx at ea eb
+      rw [IDX_NOT] at ea eb
+      apply pushLevel_le
+      rw [← ea, ← eb]; exact UInt32.le_iff_toNat_le.mp hle
+    · omega
+  · omega
+
+/-- A literal of a collected clause that is not root-false is collected. -/
+theorem mem_filt_of {u : Solver} {o : Ref} {y : Lit} (hy : y ∈ u.clauseL o) (hr : ¬ u.rootF y = true) :
+    y ∈ filt u o :=
+  List.mem_filter.mpr ⟨hy, by simpa using hr⟩
+
+/-- The watch invariant at the second watch of a collected clause of at least three literals, from
+  the order of `kissat_sort_literals` and the invariant of the clause it was collected from. -/
+theorem collect_second {Φ : (Nat → Bool) → Prop} {u : Solver} (hs : SInv Φ u)
+    (hprop : u.propagate = u.trailL.length) (huf : u.asg.unflushed = 0) {o : Ref} (hlo : u.LiveRef o)
+    (hinv : u.InvS (u.clauseL o)) {c : List Lit} (hp : c.Perm (filt u o)) (hsort : SortL u.asg c)
+    {w0 w1 : Lit} {rest : List Lit} (e : c = w0 :: w1 :: rest) (hr : rest ≠ []) (h0 : ¬ u.IsFalse w0)
+    {k : Nat} (hw1 : u.PropFalse w1 k) : ∃ t ∈ c, u.IsTrue t ∧ u.lvl t ≤ k := by
+  have hc := hs.core
+  obtain ⟨h3o, hnd, _⟩ := hs.ws.live o hlo
+  obtain ⟨hrF, hlev⟩ := hsort w0 w1 rest e hr (vNeg_false_of_not_false hc h0) (vNeg_true_of_false hw1.1)
+  have hcF : ∀ y ∈ c, y ≠ w0 → u.IsFalse y := by
+    intro y hyc hne
+    rw [e] at hyc
+    rcases List.mem_cons.mp hyc with rfl | hyc
+    · exact absurd rfl hne
+    rcases List.mem_cons.mp hyc with rfl | hyc
+    · exact hw1.1
+    · exact isFalse_of_vNeg hc (hrF y hyc)
+  -- all literals of the old clause but `w0` are false
+  have hF : ∀ y ∈ u.clauseL o, y ≠ w0 → u.IsFalse y := by
+    intro y hy hne
+    by_cases hry : u.rootF y = true
+    · exact ((rootF_iff y).mp hry).1
+    · exact hcF y (hp.symm.subset (mem_filt_of hy hry)) hne
+  have hlen : 3 ≤ (u.clauseL o).length := by unfold clauseL; simp; omega
+  obtain ⟨hT, ow, how, hne, ko, hko, hlo'⟩ := true_of_others hc hprop hinv hnd hlen hF
+  refine ⟨w0, by rw [e]; simp, hT, ?_⟩
+  have hw1c : w1 ∈ filt u o := hp.subset (by rw [e]; simp)
+  rcases hlev (vPos_of_true hT) with hl | hl
+  · -- the level of the first literal is at most the level of the second one
+    have : u.lvl w0 ≤ u.lvl w1 := by unfold lvl; exact UInt32.le_iff_toNat_le.mp hl
+    exact Nat.le_trans this (hw1.lvl_le hs.levelOK hc)
+  · -- the second literal is latest on the trail
+    by_cases hro : u.rootF ow = true
+    · have := propFalseAt_root hs.rsizes huf hc.lvlVar hko ((rootF_iff ow).mp hro).2
+      omega
+    · have hof : ow ∈ filt u o := mem_filt_of how hro
+      have hoc : ow ∈ c := hp.symm.subset hof
+      have htr : u.asg.aTrail.get! (IDX ow).toNat ≤ u.asg.aTrail.get! (IDX w1).toNat := by
+        rw [e] at hoc
+        rcases List.mem_cons.mp hoc with rfl | hoc
+        · exact absurd rfl hne
+        rcases List.mem_cons.mp hoc with rfl | hoc
+        · exact UInt32.le_refl _
+        · exact hl ow hoc
+      have := propFalseAt_le hs.levelOK.tpos hc.lvlVar hko hw1 (lvl_pos_of_filt hof hko.1)
+        (lvl_pos_of_filt hw1c hw1.1) htr
+      omega
+
+/-- The watch invariant at the second watch of a binary clause collected from a large clause. -/
+theorem collect_bin {Φ : (Nat → Bool) → Prop} {u : Solver} (hs : SInv Φ u)
+    (hprop : u.propagate = u.trailL.length) (huf : u.asg.unflushed = 0) {o : Ref} (hlo : u.LiveRef o)
+    (hinv : u.InvS (u.clauseL o)) {a b : Lit} (hf : filt u o = [a, b] ∨ filt u o = [b, a]) {k : Nat}
+    (hb : u.PropFalse b k) : ∃ t ∈ [a, b], u.IsTrue t ∧ u.lvl t ≤ k := by
+  have hc := hs.core
+  obtain ⟨h3o, hnd, _⟩ := hs.ws.live o hlo
+  have hbf : b ∈ filt u o := by rcases hf with hf | hf <;> rw [hf] <;> simp
+  have hab : a ≠ b := by
+    intro e; subst e
+    have := filt_nodup hnd
+    rcases hf with hf | hf <;> rw [hf] at this <;> simp at this
+  have hF : ∀ y ∈ u.clauseL o, y ≠ a → u.IsFalse y := by
+    intro y hy hne
+    by_cases hry : u.rootF y = true
+    · exact ((rootF_iff y).mp hry).1
+    · have hyf := mem_filt_of hy hry
+      have : y = b := by
+        rcases hf with hf | hf <;> rw [hf] at hyf <;> simp at hyf <;> rcases hyf with rfl | rfl <;>
+          first | rfl | exact absurd rfl hne
+      rw [this]; exact hb.1
+  have hlen : 3 ≤ (u.clauseL o).length := by unfold clauseL; simp; omega
+  obtain ⟨hT, ow, how, hne, ko, hko, hlo'⟩ := true_of_others hc hprop hinv hnd hlen hF
+  refine ⟨a, by simp, hT, ?_⟩
+  by_cases hro : u.rootF ow = true
+  · have := propFalseAt_root hs.rsizes huf hc.lvlVar hko ((rootF_iff ow).mp hro).2
+    omega
+  · have hof : ow ∈ filt u o := mem_filt_of how hro
+    have hob : ow = b := by
+      rcases hf with hf | hf <;> rw [hf] at hof <;> simp at hof <;> rcases hof with rfl | rfl <;>
+        first | rfl | exact absurd rfl hne
+    subst hob
+    have := propFalseAt_le hs.levelOK.tpos hc.lvlVar hko hb (lvl_pos_of_filt hof hko.1)
+      (lvl_pos_of_filt hof hb.1) (UInt32.le_refl _)
+    omega
+
 theorem CollOut.final (hC : CollOut u start P Q N f) (h : ColPre Φ u start P Q) :
     SInv Φ f ∧ (∀ c, f.InDB c → f.InvS c) ∧ IrrMono u f := by
   have hs := h.sinv
@@ -1057,8 +1195,8 @@ theorem CollOut.final (hC : CollOut u start P Q N f) (h : ColPre Φ u start P Q)
   have hinv : ∀ c, f.InDB c → f.InvS c := by
     intro c hc
     unfold InvS; rw [hC.invSAt, hprop]
-    rcases hC.inDB h hc with ⟨r, _, hl, rfl⟩ | ⟨n, _, o, _, hlo, hp, rfl, h3, _, _, hfront⟩ | ⟨a, b, rfl, hab⟩ |
-        ⟨a, b, o, _, rfl, hlo, hf⟩
+    rcases hC.inDB h hc with ⟨r, _, hl, rfl⟩ | ⟨n, _, o, _, hlo, hp, rfl, h3, _, _, hfront, hsort⟩ |
+        ⟨a, b, rfl, hab⟩ | ⟨a, b, o, _, rfl, hlo, hf⟩
     · exact h.invS _ (Or.inl ⟨r, hl, rfl⟩)
     · -- the first literal is not false
       have hlen : 2 ≤ (u.clauseL o).length := by
@@ -1068,49 +1206,28 @@ theorem CollOut.final (hC : CollOut u start P Q N f) (h : ColPre Φ u start P Q)
         have : ¬ (u.IsFalse x ∧ u.lvl x = 0) := fun e => hxf e.1
         rw [← rootF_iff] at this; simpa using this⟩
       have h0 := not_false_of_vNeg (hfront ⟨x, hxF, vNeg_false_of_not_false hs.core hxf⟩)
-      refine ⟨fun w0 w1 rest e k0 k1 hw0 _ => ?_, fun w0 w1 rest e k hw1 hl0 => ?_,
-        fun w0 w1 z rest e k hw0 _ => ?_⟩
-      · obtain ⟨rest', hr'⟩ := clauseL_head (s := f) (r := n) (by omega)
+      obtain ⟨rest', hr'⟩ := clauseL_head (s := f) (r := n) (by omega)
+      refine ⟨fun w0 w1 rest e k hw1 => ?_, fun w0 w1 z rest e k hw0 => ?_⟩
+      · -- the second watch: the order of `kissat_sort_literals`
         rw [hr'] at e
-        have : w0 = f.lit0 n := (List.cons.inj e).1.symm
-        rw [this] at hw0
-        exact absurd hw0.1 h0
-      · -- the kept literals are not root-false
-        exfalso
-        have hm : w1 ∈ filt u o := hp.subset (show w1 ∈ f.clauseL n by rw [e]; simp)
-        have hnr := (List.mem_filter.mp hm).2
-        have hr : u.rootF w1 = true := (rootF_iff w1).mpr ⟨hw1.1, hl0⟩
-        simp [hr] at hnr
-      · obtain ⟨rest', hr'⟩ := clauseL_head (s := f) (r := n) (by omega)
-        rw [hr'] at e
+        have e0 : w0 = f.lit0 n := (List.cons.inj e).1.symm
+        rw [← hr', e0] at e
+        have hrest : rest ≠ [] := by
+          intro hn; rw [hn] at e
+          have := congrArg List.length e
+          unfold clauseL at this; simp at this; omega
+        exact collect_second hs h.prop h.uf hlo (h.invS _ (Or.inl ⟨o, hlo, rfl⟩)) hp hsort e hrest h0 hw1
+      · rw [hr'] at e
         have : w0 = f.lit0 n := (List.cons.inj e).1.symm
         rw [this] at hw0
         exact absurd hw0.1 h0
     · exact h.invS _ (Or.inr ⟨a, b, hab, rfl⟩)
-    · -- a new binary clause: its two literals are not both false
-      refine ⟨fun w0 w1 rest e k0 k1 hw0 hw1 => ?_, fun a' b' rest' e k hb hl0 => ?_,
-        fun w0 w1 z rest e => by simp at e⟩
-      rotate_left
-      · exfalso
-        have eb : b = b' := (List.cons.inj (List.cons.inj e).2).1
-        subst eb
-        have hbF : b ∈ filt u o := by rcases hf with hf | hf <;> rw [hf] <;> simp
-        have hnr := (List.mem_filter.mp hbF).2
-        have hr : u.rootF b = true := (rootF_iff b).mpr ⟨hb.1, hl0⟩
-        simp [hr] at hnr
-      exfalso
-      have hlen : 2 ≤ (u.clauseL o).length := by
-        have := (h.sinv.ws.live o hlo).1; unfold clauseL; simp; omega
-      obtain ⟨x, hx, hxf⟩ := nonFalse_of_invS hs h.prop (h.invS _ (Or.inl ⟨o, hlo, rfl⟩)) hlen
-      have hxF : x ∈ filt u o := List.mem_filter.mpr ⟨hx, by
-        have : ¬ (u.IsFalse x ∧ u.lvl x = 0) := fun e => hxf e.1
-        rw [← rootF_iff] at this; simpa using this⟩
-      have ea : a = w0 := (List.cons.inj e).1
-      have eb : b = w1 := (List.cons.inj (List.cons.inj e).2).1
-      have hfa : u.IsFalse a := ea ▸ hw0.1
-      have hfb : u.IsFalse b := eb ▸ hw1.1
-      rcases hf with hf | hf <;> rw [hf] at hxF <;> simp at hxF <;> rcases hxF with hx' | hx' <;>
-        rw [hx'] at hxf <;> first | exact hxf hfa | exact hxf hfb
+    · -- a new binary clause
+      refine ⟨fun a' b' rest' e k hb => ?_, fun w0 w1 z rest e => by simp at e⟩
+      have ea : a = a' := (List.cons.inj e).1
+      have eb : b = b' := (List.cons.inj (List.cons.inj e).2).1
+      subst ea eb
+      exact collect_bin hs h.prop h.uf hlo (h.invS _ (Or.inl ⟨o, hlo, rfl⟩)) hf hb
   -- the irredundant clauses
   have hmono : IrrMono u f := by
     refine IrrMono.mk' (fun d hd => ?_) (fun l hl => (hRT l).mpr hl)

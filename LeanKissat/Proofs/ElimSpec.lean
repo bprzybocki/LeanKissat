@@ -81,38 +81,6 @@ theorem elimDense_spec {E : Solver} (hS : SearchInv Φ E) (hl : E.level = 0) (hp
   · exact Or.inl (Or.inr (Or.inl (by rw [r5, ho])))
 
 
-/-- After `backtrack_propagate_and_flush_trail` a consistent state stays consistent unless the port
-  stopped. -/
-theorem bpft_consistent {s : Solver} (hS : SearchInv Φ s) (hc : s.inconsistent = false) :
-    s.backtrackPropagateAndFlushTrailG.notPorted = true ∨ s.backtrackPropagateAndFlushTrailG.inconsistent = false := by
-  unfold backtrackPropagateAndFlushTrailG
-  split
-  · rename_i hlv
-    have hl0 : s.level ≠ 0 := by simpa using hlv
-    unfold backtrackInConsistentState
-    have h1 := updateTargetAndBestPhases_sf s
-    have hS1 := h1.searchInv hS
-    have hl1 : s.updateTargetAndBestPhases.level ≠ 0 := by rw [h1.same.level]; exact hl0
-    obtain ⟨b1, -, -⟩ := backtrack0_spec hS1 hl1
-    have hfb : Flg (s.updateTargetAndBestPhases.backtrackWithoutUpdatingPhases 0) = Flg s :=
-      (flg_of_anaSide (backtrack_anaSide _ 0)).trans h1.flg
-    dsimp only
-    generalize s.updateTargetAndBestPhases.backtrackWithoutUpdatingPhases 0 = b at b1 hfb ⊢
-    have hbc : b.inconsistent = false := by rw [Flg.inconsistent hfb]; exact hc
-    have key : (if b.probing then b.probingPropagateG none true else b.searchPropagateG).2 = none →
-        (if b.probing then b.probingPropagateG none true else b.searchPropagateG).1.inconsistent = false := by
-      have hsd := searchPropagate_side b1.inv b1.invS
-      split
-      · obtain ⟨e1, e2, -⟩ := probingPropagate_sf b
-        intro h; rw [Flg.inconsistent e2.flg]; rw [e1] at h; rw [hsd.2.2.2.2.1 h]; exact hbc
-      · intro h; rw [hsd.2.2.2.2.1 h]; exact hbc
-    generalize (if b.probing then b.probingPropagateG none true else b.searchPropagateG) = R at key ⊢
-    obtain ⟨t, res⟩ := R
-    cases res with
-    | none => right; simp only [Option.isSome_none, Bool.false_eq_true, ite_false]; exact key rfl
-    | some c => left; simp only [Option.isSome_some, ite_true]
-  · exact Or.inr hc
-
 /-! ### The end of `kissat_eliminate` -/
 
 /-- The state at the end of elimination. -/
@@ -213,23 +181,10 @@ theorem elimCore_end {Φ : (Nat → Bool) → Prop} {s : Solver} (hS : SearchInv
   have hu1 : s1.level = 0 → s1.asg.unflushed = 0 := by rw [hS1.same.level, hS1.same.asg]; exact hu0
   have hC1 : Cont Φ s Φ s1 := hS1.imono.cont hT1.inv.core
   unfold eliminateCoreG
-  obtain ⟨b1, b2⟩ := bpft_spec hT1 hp1
-  have bu := bpft_unflushed s1 hu1
-  have bc := bpft_consistent hT1 hc1
-  generalize s1.backtrackPropagateAndFlushTrailG = b at b1 b2 bu bc
-  by_cases hn : b.notPorted = true
-  · rw [ite_eq_left hn]
-    exact ⟨b1, fun _ => Or.inl (Or.inr (Or.inr hn))⟩
-  rw [ite_eq_right hn]
-  have hn' : b.notPorted = false := by simpa using hn
-  rcases b2 with h | ⟨bS, bM, bp, bl⟩
-  · exact absurd h hn
-  rcases bu with h | bu
-  · exact absurd h hn
-  have hbc : b.inconsistent = false := by
-    rcases bc with h | h
-    · exact absurd h hn
-    · exact h
+  obtain ⟨-, bS, bM, bp, bl⟩ := bpft_spec hT1 hp1
+  have bu := bpft_unflushed hT1 hp1 hu1
+  have hbc := (bpft_incons hT1 hp1).trans hc1
+  generalize s1.backtrackPropagateAndFlushTrailG = b at bS bM bp bl bu hbc
   have hk : ∀ x : Solver, (x = b ∨ ∃ k, x = { b with kitten := k }) → x.level = b.level ∧ x.propagate = b.propagate ∧
       x.trailL = b.trailL ∧ x.asg = b.asg ∧ x.inconsistent = b.inconsistent := by
     rintro x (rfl | ⟨k, rfl⟩) <;> exact ⟨rfl, rfl, rfl, rfl, rfl⟩

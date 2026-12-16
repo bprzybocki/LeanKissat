@@ -489,18 +489,12 @@ theorem DI.watchBin {S : Solver → Prop} {P : Nat} {conn : Bool} {t : Solver} (
     · intro x y hxy
       rcases (hdT x y).mp hxy with h1 | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
       · exact hIT _ (hY.invS [x, y] (Or.inr ⟨x, y, h1, rfl⟩))
-      · refine ⟨fun w0 w1 rest he k0 k1 f0 _ => ?_, fun x' y' rest he k f _ => ?_,
-          fun _ _ _ _ he => by simp at he⟩
-        · simp only [List.cons.injEq] at he; obtain ⟨e1, -, -⟩ := he; rw [← e1] at f0
-          exact absurd (by have := f0.1; unfold IsFalse at this ⊢; rw [← eTasg]; exact this) hfa
-        · simp only [List.cons.injEq] at he; obtain ⟨-, e2, -⟩ := he; rw [← e2] at f
-          exact absurd (by have := f.1; unfold IsFalse at this ⊢; rw [← eTasg]; exact this) hfb
-      · refine ⟨fun w0 w1 rest he k0 k1 f0 _ => ?_, fun x' y' rest he k f _ => ?_,
-          fun _ _ _ _ he => by simp at he⟩
-        · simp only [List.cons.injEq] at he; obtain ⟨e1, -, -⟩ := he; rw [← e1] at f0
-          exact absurd (by have := f0.1; unfold IsFalse at this ⊢; rw [← eTasg]; exact this) hfb
-        · simp only [List.cons.injEq] at he; obtain ⟨-, e2, -⟩ := he; rw [← e2] at f
-          exact absurd (by have := f.1; unfold IsFalse at this ⊢; rw [← eTasg]; exact this) hfa
+      · refine ⟨fun x' y' rest he k f => ?_, fun _ _ _ _ he => by simp at he⟩
+        simp only [List.cons.injEq] at he; obtain ⟨-, e2, -⟩ := he; rw [← e2] at f
+        exact absurd (by have := f.1; unfold IsFalse at this ⊢; rw [← eTasg]; exact this) hfb
+      · refine ⟨fun x' y' rest he k f => ?_, fun _ _ _ _ he => by simp at he⟩
+        simp only [List.cons.injEq] at he; obtain ⟨-, e2, -⟩ := he; rw [← e2] at f
+        exact absurd (by have := f.1; unfold IsFalse at this ⊢; rw [← eTasg]; exact this) hfa
     · intro l hl
       have e1 : l ≠ a := by intro e; rw [e] at hl; have := validLit_lt hva; rw [show (dsh T).vars = t.vars from eTv] at hl; omega
       have e2 : l ≠ b := by intro e; rw [e] at hl; have := validLit_lt hvb; rw [show (dsh T).vars = t.vars from eTv] at hl; omega

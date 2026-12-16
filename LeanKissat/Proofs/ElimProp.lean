@@ -237,22 +237,13 @@ theorem propFalseAt_succ {s : Solver} {P : Nat} {x n : Lit} (hn : s.trailL[P]? =
 theorem invSAt_bin_succ {s : Solver} {P : Nat} {n a b : Lit} (hc : s.Core) (hn : s.trailL[P]? = some (NOT n))
     (hl0 : ∀ y, s.IsTrue y → s.lvl y = 0)
     (ha : b = n → s.IsTrue a) (hb : a = n → s.IsTrue b) (h : s.InvSAt P [a, b]) : s.InvSAt (P + 1) [a, b] := by
-  refine ⟨fun w0 w1 rest he k0 k1 h0 h1 => ?_, fun a' b' rest he k hb' hl => ?_,
-    fun _ _ _ _ he => by simp at he⟩
-  · simp only [List.cons.injEq] at he
-    obtain ⟨e0, e1, e2⟩ := he
-    rw [← e0] at h0; rw [← e1] at h1
-    rcases propFalseAt_succ hn h0 with g0 | g0
-    · rcases propFalseAt_succ hn h1 with g1 | g1
-      · exact h.1 _ _ _ rfl k0 k1 g0 g1
-      · exact absurd ⟨ha g1, g0.1⟩ (hc.valCons a).2
-    · exact absurd ⟨hb g0, h1.1⟩ (hc.valCons b).2
-  · simp only [List.cons.injEq] at he
-    obtain ⟨-, e1, -⟩ := he
-    rw [← e1] at hb' hl
-    rcases propFalseAt_succ hn hb' with g | g
-    · exact h.2.1 _ _ _ rfl k g hl
-    · exact ⟨a, by simp, ha g, by rw [hl0 a (ha g)]; exact Nat.zero_le _⟩
+  refine ⟨fun a' b' rest he k hb' => ?_, fun _ _ _ _ he => by simp at he⟩
+  simp only [List.cons.injEq] at he
+  obtain ⟨-, e1, -⟩ := he
+  rw [← e1] at hb'
+  rcases propFalseAt_succ hn hb' with g | g
+  · exact h.1 _ _ _ rfl k g
+  · exact ⟨a, by simp, ha g, by rw [hl0 a (ha g)]; exact Nat.zero_le _⟩
 
 /-- The shadow after propagating a trail literal whose negation `n` only has true binary
   neighbours. -/

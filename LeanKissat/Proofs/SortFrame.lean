@@ -1,12 +1,13 @@
-import LeanKissat.Util.Sort
+import LeanKissat.Proofs.SortModel
 import LeanKissat.Proofs.Vec
 
 /-!
 # Sorting a slice keeps the rest
 
-`sortU32Range_seg`: sorting the slice `[lo, hi)` of a `U32Vec` (as done for the literals of a
+`sortRangeG_seg`: sorting the slice `[lo, hi)` of a `U32Vec` (as done for the literals of a
 clause inside the arena) only swaps elements inside the slice, so the slice is permuted and the
-other elements are unchanged.
+other elements are unchanged. It is stated for the guarded model `sortRangeG`, which equals the
+code `sortU32Range` (`sortU32Range_eqG`).
 -/
 
 namespace LeanKissat
@@ -23,19 +24,6 @@ theorem SFrame.trans {lo hi : Nat} {a b c : U32Vec} (h1 : SFrame lo hi a b) (h2 
 
 theorem SFrame.mono {lo hi lo' hi' : Nat} {a b : U32Vec} (h : SFrame lo hi a b) (h1 : lo' ≤ lo) (h2 : hi ≤ hi') :
     SFrame lo' hi' a b := ⟨h.1, fun k hk => h.2 k (by omega)⟩
-
-theorem get!_set' (a : U32Vec) (i : Nat) (v : UInt32) (h : i < a.size) (k : Nat) :
-    (a.set i v h).get! k = if i = k then v else a.get! k := by
-  rw [U32Vec.get!_eq, U32Vec.get!_eq]
-  split
-  · rename_i hk
-    rw [U32Vec.getElem_set]
-    split
-    · rfl
-    · rw [dite_eq_left (by simpa using hk)]
-  · rename_i hk
-    have : ¬ i = k := fun e => hk (by subst e; simpa using h)
-    rw [ite_eq_right this, dite_eq_right (by simpa using hk)]
 
 theorem u32Swap_frame (v : U32Vec) {lo hi i j : Nat} (hi1 : lo ≤ i) (hi2 : i < hi) (hj1 : lo ≤ j) (hj2 : j < hi) :
     SFrame lo hi v (u32Swap v i j) := by
@@ -136,36 +124,36 @@ theorem insertionSortBubble_frame (lo hi : Nat) (b : U32Vec) (i : Nat) (hi' : i 
     · exact (greaterSwap_frame less b (by omega) (by omega) (by omega) (by omega)).trans (ih _ (by omega))
     · exact SFrame.refl _ _ _
 
-theorem insertionSortSink_frame (lo hi : Nat) (b : U32Vec) (j : Nat) (hj : j < hi) :
-    SFrame lo hi b (insertionSortSink (β := U32Vec) less lo b j) := by
+theorem insertionSortSinkG_frame (lo hi : Nat) (b : U32Vec) (j : Nat) (hj : j < hi) :
+    SFrame lo hi b (insertionSortSinkG (β := U32Vec) less lo b j) := by
   induction j generalizing b with
   | zero => exact SFrame.refl _ _ _
   | succ j ih =>
-    simp only [insertionSortSink]
+    simp only [insertionSortSinkG]
     split
     · split
       · exact (swap_frame b (by omega) (by omega) (by omega) (by omega)).trans (ih _ (by omega))
       · exact SFrame.refl _ _ _
     · exact SFrame.refl _ _ _
 
-theorem insertionSortLoop_frame (lo hi : Nat) (b : U32Vec) (i : Nat) :
-    SFrame lo hi b (insertionSortLoop (β := U32Vec) less lo hi b i) := by
-  rw [insertionSortLoop]
+theorem insertionSortLoopG_frame (lo hi : Nat) (b : U32Vec) (i : Nat) :
+    SFrame lo hi b (insertionSortLoopG (β := U32Vec) less lo hi b i) := by
+  rw [insertionSortLoopG]
   split
   · rename_i h
-    exact (insertionSortSink_frame less lo hi b i h).trans (insertionSortLoop_frame lo hi _ _)
+    exact (insertionSortSinkG_frame less lo hi b i h).trans (insertionSortLoopG_frame lo hi _ _)
   · exact SFrame.refl _ _ _
 termination_by hi - i
 
-theorem sortRange_frame (b : U32Vec) (lo hi : Nat) :
-    SFrame lo hi b (sortRange (β := U32Vec) less hirr b lo hi) := by
-  unfold sortRange
+theorem sortRangeG_frame (b : U32Vec) (lo hi : Nat) :
+    SFrame lo hi b (sortRangeG (β := U32Vec) less hirr b lo hi) := by
+  unfold sortRangeG
   split
   · exact SFrame.refl _ _ _
   · rename_i h
-    unfold insertionSort
+    unfold insertionSortG
     exact ((quickSort_frame less hirr b lo (hi - 1)).mono (Nat.le_refl _) (by omega)).trans
-      ((insertionSortBubble_frame less lo hi _ (hi - 1) (by omega)).trans (insertionSortLoop_frame less lo hi _ _))
+      ((insertionSortBubble_frame less lo hi _ (hi - 1) (by omega)).trans (insertionSortLoopG_frame less lo hi _ _))
 
 theorem toList_eq_map (v : U32Vec) : v.toList = (List.range v.size).map v.get! := by
   apply List.ext_getElem
@@ -174,15 +162,16 @@ theorem toList_eq_map (v : U32Vec) : v.toList = (List.range v.size).map v.get! :
     have hk : k < v.size := by simpa using h2
     simp [U32Vec.toList, U32Vec.toArray, U32Vec.get!_eq, hk]
 
-/-- Sorting a slice permutes the slice and keeps the rest. -/
-theorem sortU32Range_seg (v : U32Vec) (lo hi : Nat) (hh : hi ≤ v.size) (hlh : lo ≤ hi) :
-    SFrame lo hi v (sortU32Range less hirr v lo hi) ∧
-    ((List.range' lo (hi - lo)).map (sortU32Range less hirr v lo hi).get!).Perm
+/-- Sorting a slice (the model) permutes the slice and keeps the rest. -/
+theorem sortRangeG_seg (v : U32Vec) (lo hi : Nat) (hh : hi ≤ v.size) (hlh : lo ≤ hi) :
+    SFrame lo hi v (sortRangeG (β := U32Vec) less hirr v lo hi) ∧
+    ((List.range' lo (hi - lo)).map (sortRangeG (β := U32Vec) less hirr v lo hi).get!).Perm
       ((List.range' lo (hi - lo)).map v.get!) := by
-  have hf : SFrame lo hi v (sortU32Range less hirr v lo hi) := sortRange_frame less hirr v lo hi
-  have hp := sortU32Range_perm less hirr v lo hi
+  have hf : SFrame lo hi v (sortRangeG (β := U32Vec) less hirr v lo hi) := sortRangeG_frame less hirr v lo hi
+  have hp : (sortRangeG (β := U32Vec) less hirr v lo hi).toList.Perm v.toList :=
+    sortRangeG_perm (β := U32Vec) less hirr v lo hi
   refine ⟨hf, ?_⟩
-  generalize hw : sortU32Range less hirr v lo hi = w at hf hp
+  generalize hw : sortRangeG (β := U32Vec) less hirr v lo hi = w at hf hp
   have hsz : w.size = v.size := by rw [← hw] at hf ⊢; exact hf.1
   rw [toList_eq_map, toList_eq_map, hsz] at hp
   have hsplit : List.range v.size = List.range' 0 lo ++ (List.range' lo (hi - lo) ++ List.range' hi (v.size - hi)) := by

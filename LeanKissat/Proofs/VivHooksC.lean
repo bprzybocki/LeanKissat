@@ -136,7 +136,7 @@ theorem outPre_of_oin {s0 : Solver} {cand : Ref} {sorted : Array Lit} {implied :
 theorem cand_prefix {s0 t : Solver} (hC : VC Φ s0 t) (hoor : t.outOfResources = false) {cand : Ref}
     (hlive : t.LiveRef cand) (hW : t.OW cand) (counts : Array UInt32) {sorted0 : Array Lit}
     (hrl : t.vivifyRootLits (t.arena.lits cand) = some sorted0) (h2 : sorted0.size ≠ 2) :
-    let sorted := Sorting.sortArray (moreOccurrences counts) (moreOccurrences_irrefl counts) sorted0
+    let sorted := Sorting.sortArrayG (moreOccurrences counts) (moreOccurrences_irrefl counts) sorted0
     let t2 := (INC! t vivify_checks).vivifyReasonBacktrack cand (t.arena.lits cand)
     let t3 := t2.vivifyMarkSorted sorted
     t3.Core ∧ MarksClean t2 ∧ t3.LiveRef cand ∧ (∀ l ∈ sorted.toList, l ∈ t3.clauseL cand) ∧
@@ -181,8 +181,8 @@ theorem cand_prefix {s0 t : Solver} (hC : VC Φ s0 t) (hoor : t.outOfResources =
     rw [Array.length_toList] at this; omega
   have P := pre_spec hC hoor hlive (fun l hl => hnrt l (by rw [hlits]; exact hl))
   generalize (INC! t vivify_checks).vivifyReasonBacktrack cand (t.arena.lits cand) = t2 at P ⊢
-  have hperm := Sorting.sortArray_perm (moreOccurrences counts) (moreOccurrences_irrefl counts) sorted0
-  generalize hsrt : Sorting.sortArray (moreOccurrences counts) (moreOccurrences_irrefl counts) sorted0 = sorted
+  have hperm := Sorting.sortArrayG_perm (moreOccurrences counts) (moreOccurrences_irrefl counts) sorted0
+  generalize hsrt : Sorting.sortArrayG (moreOccurrences counts) (moreOccurrences_irrefl counts) sorted0 = sorted
   rw [hsrt] at hperm
   have hmem : ∀ l, l ∈ sorted.toList ↔ l ∈ (t.arena.lits cand).toList ∧ vNeg (t.fixedValue l) = false := by
     intro l; rw [hperm.mem_iff, hf, List.mem_filter]; simp
@@ -254,7 +254,7 @@ theorem cand_prefix {s0 t : Solver} (hC : VC Φ s0 t) (hoor : t.outOfResources =
 theorem deduce_preV {s0 t : Solver} (hC : VC Φ s0 t) (hoor : t.outOfResources = false) {cand : Ref}
     (hlive : t.LiveRef cand) (hW : t.OW cand) (counts : Array UInt32) {sorted0 : Array Lit}
     (hrl : t.vivifyRootLits (t.arena.lits cand) = some sorted0) (h2 : sorted0.size ≠ 2) :
-    let sorted' := Sorting.sortArray (moreOccurrences counts) (moreOccurrences_irrefl counts) sorted0
+    let sorted' := Sorting.sortArrayG (moreOccurrences counts) (moreOccurrences_irrefl counts) sorted0
     let A := vivifyAssumeLoopG cand sorted' 0 0
       (((INC! t vivify_checks).vivifyReasonBacktrack cand (t.arena.lits cand)).vivifyMarkSorted sorted')
     let implied := if A.implied != INVALID_LIT then A.s.vivifyBetterImplied sorted' else INVALID_LIT
@@ -262,7 +262,7 @@ theorem deduce_preV {s0 t : Solver} (hC : VC Φ s0 t) (hoor : t.outOfResources =
   have K := cand_prefix hC hoor hlive hW counts hrl h2
   dsimp only at K ⊢
   generalize (INC! t vivify_checks).vivifyReasonBacktrack cand (t.arena.lits cand) = t2 at K ⊢
-  generalize Sorting.sortArray (moreOccurrences counts) (moreOccurrences_irrefl counts) sorted0 = sorted at K ⊢
+  generalize Sorting.sortArrayG (moreOccurrences counts) (moreOccurrences_irrefl counts) sorted0 = sorted at K ⊢
   generalize ht3 : t2.vivifyMarkSorted sorted = t3 at K ⊢
   obtain ⟨-, -, hlive3, hsub3, hcov3, -, hnroot3, -, hsz, hMK, hcl0, han0, hAI, hnr3, -, hNF⟩ := K
   have hAout := (assumeLoop_spec hlive3 hsub3 hMK hsz 0 0 t3 rfl (Nat.zero_le _) hAI hnr3 (Or.inr hNF)
@@ -274,22 +274,22 @@ theorem deduce_preV {s0 t : Solver} (hC : VC Φ s0 t) (hoor : t.outOfResources =
   certificates of the assumption loop and of the deduction. -/
 theorem mid_pre {s0 t : Solver} (hC : VC Φ s0 t) (hoor : t.outOfResources = false) {cand : Ref}
     (hlive : t.LiveRef cand) (hW : t.OW cand) (counts : Array UInt32) {sorted0 : Array Lit}
-    (hrl : t.vivifyRootLits (t.arena.lits cand) = some sorted0) (h2 : sorted0.size ≠ 2)
-    (hS : AssumePre cand (Sorting.sortArray (moreOccurrences counts) (moreOccurrences_irrefl counts) sorted0) 0 0
-      (((INC! t vivify_checks).vivifyReasonBacktrack cand (t.arena.lits cand)).vivifyMarkSorted
-        (Sorting.sortArray (moreOccurrences counts) (moreOccurrences_irrefl counts) sorted0))) :
-    let sorted' := Sorting.sortArray (moreOccurrences counts) (moreOccurrences_irrefl counts) sorted0
+    (hrl : t.vivifyRootLits (t.arena.lits cand) = some sorted0) (h2 : sorted0.size ≠ 2) {sorted' : Array Lit}
+    (hsrt : sorted' = Sorting.sortArrayG (moreOccurrences counts) (moreOccurrences_irrefl counts) sorted0)
+    (hS : AssumePre cand sorted' 0 0
+      (((INC! t vivify_checks).vivifyReasonBacktrack cand (t.arena.lits cand)).vivifyMarkSorted sorted')) :
     let A := vivifyAssumeLoop cand sorted' 0 0
       (((INC! t vivify_checks).vivifyReasonBacktrack cand (t.arena.lits cand)).vivifyMarkSorted sorted') hS
     let implied := if A.implied != INVALID_LIT then A.s.vivifyBetterImplied sorted' else INVALID_LIT
     ∀ hD : VDPre A.s cand A.conflict implied,
     OutPre ((A.s.vivifyDeduce cand A.conflict implied hD).1.vivifyUnmarkSorted sorted') cand sorted' implied A.conflict
       (A.s.vivifyDeduce cand A.conflict implied hD).2.1 := by
+  subst hsrt
   have K := cand_prefix hC hoor hlive hW counts hrl h2
   dsimp only at K ⊢
   rw [vivifyAssumeLoop_eqG]
   generalize (INC! t vivify_checks).vivifyReasonBacktrack cand (t.arena.lits cand) = t2 at K ⊢
-  generalize Sorting.sortArray (moreOccurrences counts) (moreOccurrences_irrefl counts) sorted0 = sorted at K ⊢
+  generalize Sorting.sortArrayG (moreOccurrences counts) (moreOccurrences_irrefl counts) sorted0 = sorted at K ⊢
   generalize ht3 : t2.vivifyMarkSorted sorted = t3 at K ⊢
   obtain ⟨hc3, hm2, hlive3, hsub3, hcov3, hsnd, hnroot3, hssz, hsz, hMK, hcl0, han0, hAI, hnr3, hoor3, hNF⟩ := K
   obtain ⟨hAout, hAX⟩ := assumeLoop_spec hlive3 hsub3 hMK hsz 0 0 t3 rfl (Nat.zero_le _) hAI hnr3 (Or.inr hNF)
@@ -380,9 +380,9 @@ theorem assumePre_of (hlive : s.LiveRef cand) (hsub : ∀ l ∈ sorted.toList, l
 theorem start_preV {t : Solver} (hC : VC Φ s0 t) (hoor : t.outOfResources = false) (hlive : t.LiveRef cand)
     (hW : t.OW cand) (counts : Array UInt32) {sorted0 : Array Lit} (hrl : t.vivifyRootLits (t.arena.lits cand) = some sorted0)
     (h2 : sorted0.size ≠ 2) :
-    AssumePre cand (Sorting.sortArray (moreOccurrences counts) (moreOccurrences_irrefl counts) sorted0) 0 0
+    AssumePre cand (Sorting.sortArrayG (moreOccurrences counts) (moreOccurrences_irrefl counts) sorted0) 0 0
       (((INC! t vivify_checks).vivifyReasonBacktrack cand (t.arena.lits cand)).vivifyMarkSorted
-        (Sorting.sortArray (moreOccurrences counts) (moreOccurrences_irrefl counts) sorted0)) := by
+        (Sorting.sortArrayG (moreOccurrences counts) (moreOccurrences_irrefl counts) sorted0)) := by
   have K := cand_prefix hC hoor hlive hW counts hrl h2
   dsimp only at K
   obtain ⟨-, -, hlive3, hsub3, -, -, -, -, hsz, -, -, -, hAI, hnr3, -, -⟩ := K
@@ -405,30 +405,47 @@ def KlC (sch : Array Ref) (s : Solver) : Prop :=
 /-- Between the rounds: the probing invariant. -/
 def KvC (s : Solver) : Prop := ∃ Φ s0, PGood Φ s0 s ∧ s.outOfResources = false
 
+/-- The literals of a candidate are below `2^31` (they are valid literals). -/
+theorem kcC_lits {s : Solver} {cand : Ref} {sorted : Array Lit} (hk : KcC cand s)
+    (hr : s.vivifyRootLits (s.arena.lits cand) = some sorted) : ∀ x ∈ sorted, x.toNat < 2 ^ 31 := by
+  obtain ⟨Φ', s0, hC, -, hl, -⟩ := hk
+  have hs := hC.vb.inv
+  obtain ⟨hf, -⟩ := rootLits_some hs.core hr
+  intro x hx
+  have hx' : x ∈ (s.arena.lits cand).toList := by
+    have := Array.mem_toList_iff.mpr hx
+    rw [hf, List.mem_filter] at this; exact this.1
+  rw [lits_toList, ← clauseL_eq_litsL] at hx'
+  exact (validLit_lt31 hs.ws ((hs.ws.live cand hl).2.2.2.2.2.2 x hx')).1
+
 /-- The certificates of a candidate, given those of its assumption loop. -/
 theorem clauseHooksC_of (hstart : ∀ (s : Solver) (counts : Array UInt32) (cand : Ref) (sorted : Array Lit),
     KcC cand s → s.vivifyRootLits (s.arena.lits cand) = some sorted → sorted.size ≠ 2 →
-    AssumePre cand (Sorting.sortArray (moreOccurrences counts) (moreOccurrences_irrefl counts) sorted) 0 0
+    AssumePre cand (Sorting.sortArrayG (moreOccurrences counts) (moreOccurrences_irrefl counts) sorted) 0 0
       (((INC! s vivify_checks).vivifyReasonBacktrack cand (s.arena.lits cand)).vivifyMarkSorted
-        (Sorting.sortArray (moreOccurrences counts) (moreOccurrences_irrefl counts) sorted))) : ClauseHooks KcC where
-  start := hstart
+        (Sorting.sortArrayG (moreOccurrences counts) (moreOccurrences_irrefl counts) sorted))) : ClauseHooks KcC where
+  lits := fun _ _ _ hc hr => kcC_lits hc hr
+  start := by
+    intro s counts hcnt cand sorted hl hc hr h2
+    rw [vivifySortStackByCounts_eqG]
+    exact hstart s counts cand sorted hc hr h2
   deduce := by
-    intro s counts cand sorted hc hr h2
+    intro s counts hcnt cand sorted hlt hc hr h2
     dsimp only
-    rw [vivifyAssumeLoop_eqG]
+    rw [vivifyAssumeLoop_eqG, vivifySortStackByCounts_eqG]
     obtain ⟨Φ, s0, hC, hoor, hl, hw⟩ := hc
     exact deduce_preV hC hoor hl hw counts hr h2
   mid := by
-    intro s counts cand sorted hc hr h2
+    intro s counts hcnt cand sorted hlt hc hr h2
     obtain ⟨Φ, s0, hC, hoor, hl, hw⟩ := hc
-    exact mid_pre hC hoor hl hw counts hr h2 _ _
+    exact mid_pre hC hoor hl hw counts hr h2 (vivifySortStackByCounts_eqG ..) _ _
 
 /-- The certificates of the candidate loop. -/
 theorem loopHooksC (hc : ClauseHooks KcC) : RoundLoopHooks KlC hc where
   clause := fun _ _ ⟨Φ, s0, hC, hoor, _, hsch, how⟩ hs =>
     ⟨Φ, s0, hC, hoor, hsch _ (back!_mem hs), how _ (back!_mem hs)⟩
   next := by
-    intro counts sch s h hs h1
+    intro counts hcnt sch s h hs h1
     rw [vivifyClause_eqG] at h1 ⊢
     obtain ⟨Φ, s0, hC, hoor, hnd, hsch, how⟩ := h
     have hlive : s.LiveRef sch.back! := hsch _ (back!_mem hs)
@@ -451,15 +468,17 @@ theorem loopHooksC (hc : ClauseHooks KcC) : RoundLoopHooks KlC hc where
 /-- The certificates of vivification, given those of the assumption loops. -/
 theorem vivHooksC_of (hstart : ∀ (s : Solver) (counts : Array UInt32) (cand : Ref) (sorted : Array Lit),
     KcC cand s → s.vivifyRootLits (s.arena.lits cand) = some sorted → sorted.size ≠ 2 →
-    AssumePre cand (Sorting.sortArray (moreOccurrences counts) (moreOccurrences_irrefl counts) sorted) 0 0
+    AssumePre cand (Sorting.sortArrayG (moreOccurrences counts) (moreOccurrences_irrefl counts) sorted) 0 0
       (((INC! s vivify_checks).vivifyReasonBacktrack cand (s.arena.lits cand)).vivifyMarkSorted
-        (Sorting.sortArray (moreOccurrences counts) (moreOccurrences_irrefl counts) sorted))) : VivHooks KvC KlC KcC where
+        (Sorting.sortArrayG (moreOccurrences counts) (moreOccurrences_irrefl counts) sorted))) : VivHooks KvC KlC KcC where
   clause := clauseHooksC_of hstart
   loop := loopHooksC _
   setup := by
-    intro s v ⟨Φ, s0, hP, hoor⟩ hc _
+    intro s v hv ⟨Φ, s0, hP, hoor⟩ hc _
+    refine ⟨setupPre_of hP hc hoor v hv, fun hS => ?_⟩
+    rw [roundSetup_eqG]
     obtain ⟨hC, hn, hnd, hsch, how⟩ := roundSetup_spec hP hc hoor v
-    exact ⟨Φ, s0, hC, hn, hnd, hsch, how⟩
+    exact ⟨roundSetupG_counts s v hv, Φ, s0, hC, hn, hnd, hsch, how⟩
   keep := by
     intro s v limit h hK hc
     rw [vivifyRound_eqG]

@@ -116,10 +116,10 @@ theorem RRes.final {Φ : (Nat → Bool) → Prop} {S s : Solver} (h : RRes Φ S 
 theorem vivifyRound_eq (s : Solver) (v : Vivifier) (limit : UInt64) :
     s.vivifyRoundG v limit =
       if v.tier != 0 && s.stats.clauses_redundant == 0 then (s, v) else
-      let r := vivifyRoundLoopG limit (roundSetup s v).2.counts (roundSetup s v).2.schedule 0 0 (roundSetup s v).1
+      let r := vivifyRoundLoopG limit (roundSetupG s v).2.counts (roundSetupG s v).2.schedule 0 0 (roundSetupG s v).1
       (if r.1.level != 0 then r.1.backtrackWithoutUpdatingPhases 0 else r.1,
-        { (roundSetup s v).2 with schedule := r.2.1, tried := r.2.2.1, vivified := r.2.2.2 }) := by
-  unfold vivifyRoundG roundSetup
+        { (roundSetupG s v).2 with schedule := r.2.1, tried := r.2.2.1, vivified := r.2.2.2 }) := by
+  unfold vivifyRoundG roundSetupG
   rfl
 
 /-- A vivification round keeps the probing invariants. -/

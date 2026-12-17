@@ -728,6 +728,44 @@ theorem schedule_spec {Φ : (Nat → Bool) → Prop} {S u : Solver} (h : NW Φ S
     | exact SchedO.toI ‹_›
     | exact SchedO.init h hoor
 
+theorem CountsLt.countLiteral {counts : Array UInt32} (h : CountsLt counts) (lit : Lit) :
+    CountsLt (countLiteral counts lit) := by
+  unfold Solver.countLiteral
+  intro i hi
+  have hi' : i < counts.size := by simpa using hi
+  have hc := h i hi'
+  rw [Array.getElem_modify]
+  split
+  · split
+    · rename_i hlt
+      simp only [UInt32.lt_iff_toNat_lt, UInt32.toNat_add, UInt32.toNat_one, UInt32.reduceToNat] at hlt ⊢
+      omega
+    · simpa using hc
+  · exact hc
+
+theorem CountsLt.countClause {counts : Array UInt32} (h : CountsLt counts) (a : Arena) (c : Ref) :
+    CountsLt (countClause counts a c) := by
+  unfold Solver.countClause
+  generalize List.range (a.size c).toNat = L
+  induction L generalizing counts with
+  | nil => exact h
+  | cons i L ih => exact ih (h.countLiteral _)
+
+set_option linter.deprecated.syntax false in
+/-- Scheduling keeps the counts below `2^31` (`count_literal` saturates). -/
+theorem schedule_counts (u : Solver) (v : Vivifier) (hv : CountsLt v.counts) :
+    CountsLt (u.scheduleVivificationCandidates v).2.counts := by
+  generalize hr : u.scheduleVivificationCandidates v = r
+  apply Id.of_wp_run_eq hr
+  mvcgen invariants
+  · ⇓⟨_, st⟩ => ⌜CountsLt st.2.1⌝
+  · ⇓⟨_, st⟩ => ⌜CountsLt st.2.1⌝
+  · ⇓⟨_, _⟩ => ⌜True⌝
+  all_goals first
+    | trivial
+    | assumption
+    | exact CountsLt.countClause ‹_› _ _
+
 theorem NW.rewatch_refs {Φ : (Nat → Bool) → Prop} {S t : Solver} (h : NW Φ S t) :
     t.watchLargeClauses.refsL = t.refsL := by
   have hlay := h.layout
@@ -777,13 +815,13 @@ theorem APerm.liveRef {t : Solver} {A : Arena} (hA : APerm t.arena A) (r : Ref) 
 /-- Sorting keeps the candidates distinct live clauses. -/
 theorem sort_sched {Φ : (Nat → Bool) → Prop} {S s : Solver} (h : NW Φ S s) (v : Vivifier)
     (hN : SchedN s v.schedule.toList) :
-    SchedN (s.sortVivificationCandidates v).1 (s.sortVivificationCandidates v).2.schedule.toList := by
+    SchedN (s.sortVivificationCandidatesG v).1 (s.sortVivificationCandidatesG v).2.schedule.toList := by
   obtain ⟨hnd, hlv⟩ := hN
-  unfold sortVivificationCandidates
+  unfold sortVivificationCandidatesG
   split
   · have hA := sortFold_aperm v.counts v.schedule.toList s.arena h.layout (fun c hc => (hlv c hc).1)
     rw [Array.foldl_toList] at hA
-    have hp := Sorting.sortArray_perm (worseCandidate (v.schedule.foldl (fun a c => sortClauseByCounts a v.counts c) s.arena) v.counts) (worseCandidate_irrefl _ _) v.schedule
+    have hp := Sorting.sortArray_perm (worseCandidate (v.schedule.foldl (fun a c => sortClauseByCountsG a v.counts c) s.arena) v.counts) (worseCandidate_asymm _ _) v.schedule
     exact ⟨hp.nodup_iff.mpr hnd, fun c hc => (APerm.liveRef hA c).mpr (hlv c (hp.subset hc))⟩
   · dsimp only
     generalize hc0 : v.schedule.map (initCountref s.arena v.counts) = c0
@@ -801,13 +839,45 @@ theorem sort_sched {Φ : (Nat → Bool) → Prop} {S s : Solver} (h : NW Φ S s)
     rw [Array.toList_map]
     exact ⟨hp.nodup_iff.mpr hnd, fun c hc => hlv c (hp.subset hc)⟩
 
-theorem sort_oor (s : Solver) (v : Vivifier) : (s.sortVivificationCandidates v).1.outOfResources = s.outOfResources := by
-  unfold sortVivificationCandidates
+/-- The literals of live candidates can be sorted by counts one after the other (on an arena with
+  their literals permuted). -/
+theorem sortFoldPre_of {Φ : (Nat → Bool) → Prop} {S s : Solver} (h : NW Φ S s) {counts : Array UInt32}
+    (hc : CountsLt counts) : ∀ (L : List Ref) (a : Arena), APerm s.arena a → (∀ c ∈ L, s.LiveRef c) →
+      SortFoldPre counts a L := by
+  intro L
+  induction L with
+  | nil => intro _ _ _; trivial
+  | cons c L ih =>
+    intro a hA hL
+    have hcl := hL c (List.mem_cons_self ..)
+    have hca : c ∈ a.chain 0 a.sizeWards := by rw [hA.chain]; exact hcl.1
+    have hl := hA.layout
+    have hbnd := hl.mem_bounds hca
+    have hfit := fits_ext' a c
+    have hsle := size_le_ext a c
+    have hws := hl.mult4
+    have hhi : litPos c 0 + (a.size c).toNat ≤ a.words.size := by unfold litPos base at *; omega
+    have hpre : SortClausePre a counts c := by
+      refine ⟨hc, hhi, fun k hk1 hk2 => ?_⟩
+      show (a.words.get! k).toNat < 2 ^ 31
+      have hm : a.words.get! k ∈ a.litsL c := by
+        rw [litsL_eq_range']
+        exact List.mem_map.mpr ⟨k, List.mem_range'_1.mpr ⟨hk1, by omega⟩, rfl⟩
+      have := validLit_lt ((h.live c hcl).2.2 _ ((hA.perm c hcl.1).subset hm))
+      have := h.varsBound
+      omega
+    show SortClausePre a counts c ∧ ∀ h : SortClausePre a counts c, SortFoldPre counts (sortClauseByCounts a counts c h) L
+    refine ⟨hpre, fun hp => ?_⟩
+    rw [sortClauseByCounts_eqG]
+    exact ih _ (hA.trans (sortClause_aperm hl counts hca)) (fun x hx => hL x (List.mem_cons_of_mem _ hx))
+
+theorem sort_oor (s : Solver) (v : Vivifier) : (s.sortVivificationCandidatesG v).1.outOfResources = s.outOfResources := by
+  unfold sortVivificationCandidatesG
   split <;> rfl
 
 theorem SchedI.sort {Φ : (Nat → Bool) → Prop} {S : Solver} {R0 : List Ref} {s : Solver} {v : Vivifier}
     (h : SchedI Φ S R0 s v.schedule) :
-    SchedI Φ S R0 (s.sortVivificationCandidates v).1 (s.sortVivificationCandidates v).2.schedule := by
+    SchedI Φ S R0 (s.sortVivificationCandidatesG v).1 (s.sortVivificationCandidatesG v).2.schedule := by
   obtain ⟨N, R, P, hs, hN⟩ := h
   obtain ⟨N', R', P', hs'⟩ := sort_spec N v (fun c hc => by rw [R]; exact hs c hc)
   exact ⟨N', R'.trans R, by rw [P']; exact P, fun c hc => by rw [← R]; exact hs' c hc, sort_sched N v hN⟩
@@ -818,16 +888,47 @@ theorem watchLargeClauses_level (s : Solver) : s.watchLargeClauses.level = s.lev
   exact id_bind_inv (Q := fun _ => True) (P := fun r : Solver => r.level = s.level) trivial
     (fun _ _ => rfl)
 
+/-- The certificate of the setup of a round from a probing state (`roundSetup`): the scheduled
+  candidates are live, and the counts below `2^31`. -/
+theorem setupPre_of {Φ : (Nat → Bool) → Prop} {S t : Solver} (hP : PGood Φ S t) (hc : t.inconsistent = false)
+    (hoor : t.outOfResources = false) (v : Vivifier) (hv : CountsLt v.counts) : SetupPre t v := by
+  obtain ⟨N0, _, P0⟩ := flush_nw hP hc
+  obtain ⟨N, -, -, -, -, hlv⟩ := schedule_spec N0 (by rw [P0]; exact hoor) v
+  exact sortFoldPre_of N (schedule_counts _ v hv) _ _ (APerm.refl N.layout) hlv
+
+/-- The setup of a round keeps the counts below `2^31`. -/
+theorem roundSetupG_counts (t : Solver) (v : Vivifier) (hv : CountsLt v.counts) :
+    CountsLt (roundSetupG t v).2.counts := by
+  have hS := schedule_counts t.flushLargeWatches v hv
+  unfold roundSetupG
+  generalize t.flushLargeWatches = u at hS ⊢
+  dsimp only
+  generalize u.scheduleVivificationCandidates v = r at hS ⊢
+  obtain ⟨s1, v1⟩ := r
+  have hS2 : CountsLt (if s1.options.vivifysort != 0 then
+        if v1.tier != 0 || s1.stats.clauses_irredundant / 10 ≤ s1.stats.clauses_redundant then
+          s1.sortVivificationCandidatesG v1 else (s1, v1) else (s1, v1)).2.counts := by
+    split
+    · split
+      · unfold sortVivificationCandidatesG; split <;> exact hS
+      · exact hS
+    · exact hS
+  generalize (if s1.options.vivifysort != 0 then
+        if v1.tier != 0 || s1.stats.clauses_irredundant / 10 ≤ s1.stats.clauses_redundant then
+          s1.sortVivificationCandidatesG v1 else (s1, v1) else (s1, v1)) = r2 at hS2 ⊢
+  obtain ⟨s2, v2⟩ := r2
+  exact hS2
+
 /-- The setup of a round from a probing state: the scheduled candidates are distinct live clauses
   with the one-watch property (at the root). -/
 theorem roundSetup_spec {Φ : (Nat → Bool) → Prop} {S t : Solver} (hP : PGood Φ S t) (hc : t.inconsistent = false)
     (hoor : t.outOfResources = false) (v : Vivifier) :
-    VC Φ S (roundSetup t v).1 ∧ (roundSetup t v).1.outOfResources = false ∧
-      (roundSetup t v).2.schedule.toList.Nodup ∧ (∀ c ∈ (roundSetup t v).2.schedule.toList, (roundSetup t v).1.LiveRef c) ∧
-      ∀ c ∈ (roundSetup t v).2.schedule.toList, (roundSetup t v).1.OW c := by
+    VC Φ S (roundSetupG t v).1 ∧ (roundSetupG t v).1.outOfResources = false ∧
+      (roundSetupG t v).2.schedule.toList.Nodup ∧ (∀ c ∈ (roundSetupG t v).2.schedule.toList, (roundSetupG t v).1.LiveRef c) ∧
+      ∀ c ∈ (roundSetupG t v).2.schedule.toList, (roundSetupG t v).1.OW c := by
   obtain ⟨N0, _, P0⟩ := flush_nw hP hc
   have hS := schedule_spec N0 (by rw [P0]; exact hoor) v
-  unfold roundSetup
+  unfold roundSetupG
   generalize t.flushLargeWatches = u at N0 P0 hS ⊢
   dsimp only
   generalize u.scheduleVivificationCandidates v = r at hS ⊢
@@ -835,10 +936,10 @@ theorem roundSetup_spec {Φ : (Nat → Bool) → Prop} {S t : Solver} (hP : PGoo
   have hS2 : SchedI Φ S u.refsL
       (if s1.options.vivifysort != 0 then
         if v1.tier != 0 || s1.stats.clauses_irredundant / 10 ≤ s1.stats.clauses_redundant then
-          s1.sortVivificationCandidates v1 else (s1, v1) else (s1, v1)).1
+          s1.sortVivificationCandidatesG v1 else (s1, v1) else (s1, v1)).1
       (if s1.options.vivifysort != 0 then
         if v1.tier != 0 || s1.stats.clauses_irredundant / 10 ≤ s1.stats.clauses_redundant then
-          s1.sortVivificationCandidates v1 else (s1, v1) else (s1, v1)).2.schedule := by
+          s1.sortVivificationCandidatesG v1 else (s1, v1) else (s1, v1)).2.schedule := by
     split
     · split
       · exact SchedI.sort hS
@@ -846,7 +947,7 @@ theorem roundSetup_spec {Φ : (Nat → Bool) → Prop} {S t : Solver} (hP : PGoo
     · exact hS
   generalize (if s1.options.vivifysort != 0 then
         if v1.tier != 0 || s1.stats.clauses_irredundant / 10 ≤ s1.stats.clauses_redundant then
-          s1.sortVivificationCandidates v1 else (s1, v1) else (s1, v1)) = r2 at hS2 ⊢
+          s1.sortVivificationCandidatesG v1 else (s1, v1) else (s1, v1)) = r2 at hS2 ⊢
   obtain ⟨s2, v2⟩ := r2
   obtain ⟨N, R, P, hs, hnd, hlv⟩ := hS2
   exact ⟨N.rewatch, by show s2.watchLargeClauses.outOfResources = false; rw [watchLargeClauses_oor]; exact P,

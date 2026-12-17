@@ -231,8 +231,15 @@ theorem vivifyClauseEnd_eqG (s : Solver) (cand : Ref) (sorted : Array Lit) (impl
   dsimp only
   rw [vivifyOutcome_eqG]
 
+theorem vivifySortStackByCounts_eqG (counts : Array UInt32) (hc : CountsLt counts) (lits : Array Lit)
+    (h : ∀ x ∈ lits, x.toNat < 2 ^ 31) :
+    vivifySortStackByCounts counts hc lits h =
+      Sorting.sortArrayG (moreOccurrences counts) (moreOccurrences_irrefl counts) lits :=
+  Sorting.sortArrayOn_eqG ..
+
 theorem vivifyClause_eqG {Kc : Ref → Solver → Prop} (hk : ClauseHooks Kc) (s : Solver) (counts : Array UInt32)
-    (cand : Ref) (h : Kc cand s) : s.vivifyClause hk counts cand h = s.vivifyClauseG counts cand := by
+    (hcnt : CountsLt counts) (cand : Ref) (h : Kc cand s) :
+    s.vivifyClause hk counts hcnt cand h = s.vivifyClauseG counts cand := by
   unfold vivifyClause vivifyClauseG
   dsimp only
   split
@@ -243,13 +250,18 @@ theorem vivifyClause_eqG {Kc : Ref → Solver → Prop} (hk : ClauseHooks Kc) (s
     by_cases h2 : (sorted.size == 2) = true
     · rw [dite_eq_left_of_eq_true (eq_true h2), ite_eq_left_of_eq_true _ _ (eq_true h2)]
     · rw [dite_eq_right_of_eq_false (eq_false h2), ite_eq_right_of_eq_false _ _ (eq_false h2)]
-      rw [← vivifyAssumeLoop_eqG _ _ _ _ _ (hk.start s counts cand sorted h hr (by simpa using h2)),
-        ← vivifyDeduce_eqG _ _ _ _ (hk.deduce s counts cand sorted h hr (by simpa using h2)), vivifyClauseEnd_eqG]
+      conv => rhs; rw [← vivifySortStackByCounts_eqG counts hcnt sorted (hk.lits s cand sorted h hr)]
+      rw [← vivifyAssumeLoop_eqG _ _ _ _ _
+          (hk.start s counts hcnt cand sorted (hk.lits s cand sorted h hr) h hr (by simpa using h2)),
+        ← vivifyDeduce_eqG _ _ _ _
+          (hk.deduce s counts hcnt cand sorted (hk.lits s cand sorted h hr) h hr (by simpa using h2)),
+        vivifyClauseEnd_eqG]
 
 theorem vivifyRoundLoop_eqG {Kl : Array Ref → Solver → Prop} {Kc : Ref → Solver → Prop} {hc : ClauseHooks Kc}
-    (hl : RoundLoopHooks Kl hc) (limit : UInt64) (counts : Array UInt32) (schedule : Array Ref)
-    (tried vivified : Nat) (s : Solver) (h : Kl schedule s) :
-    vivifyRoundLoop hl limit counts schedule tried vivified s h = vivifyRoundLoopG limit counts schedule tried vivified s := by
+    (hl : RoundLoopHooks Kl hc) (limit : UInt64) (counts : Array UInt32) (hcnt : CountsLt counts)
+    (schedule : Array Ref) (tried vivified : Nat) (s : Solver) (h : Kl schedule s) :
+    vivifyRoundLoop hl limit counts hcnt schedule tried vivified s h =
+      vivifyRoundLoopG limit counts schedule tried vivified s := by
   rw [vivifyRoundLoop, vivifyRoundLoopG]
   by_cases h0 : schedule.size = 0
   · rw [dite_eq_left_of_eq_true (eq_true h0), dite_eq_left_of_eq_true (eq_true h0)]
@@ -260,19 +272,60 @@ theorem vivifyRoundLoop_eqG {Kl : Array Ref → Solver → Prop} {Kc : Ref → S
       by_cases hf : s.terminationFlagged = true
       · rw [ite_eq_left_of_eq_true _ _ (eq_true hf), ite_eq_left_of_eq_true _ _ (eq_true hf)]
       · rw [ite_eq_right_of_eq_false _ _ (eq_false hf), ite_eq_right_of_eq_false _ _ (eq_false hf)]
-        have ih := fun t ht => vivifyRoundLoop_eqG hl limit counts schedule.pop (tried + 1) t ht
+        have ih := fun t ht => vivifyRoundLoop_eqG hl limit counts hcnt schedule.pop (tried + 1) t ht
         simp only [ih, dite_eq_ite]
         rw [vivifyClause_eqG]
 termination_by schedule.size
 decreasing_by all_goals (simp [Array.size_pop]; omega)
 
+theorem sortClauseByCounts_eqG (a : Arena) (counts : Array UInt32) (c : Ref) (h : SortClausePre a counts c) :
+    sortClauseByCounts a counts c h = sortClauseByCountsG a counts c := by
+  unfold sortClauseByCounts sortClauseByCountsG
+  simp only [Sorting.sortU32Range_eqG]
+
+theorem sortScheduledCandidateLiterals_eqG (counts : Array UInt32) (sch : Array Ref) :
+    ∀ n (a : Arena) (i : Nat) (h : SortFoldPre counts a (sch.toList.drop i)), sch.size - i = n →
+      sortScheduledCandidateLiterals counts sch a i h =
+        (sch.toList.drop i).foldl (fun a c => sortClauseByCountsG a counts c) a := by
+  intro n
+  induction n with
+  | zero =>
+    intro a i h hn
+    rw [sortScheduledCandidateLiterals, dite_eq_right_of_eq_false (eq_false (by omega)),
+      List.drop_of_length_le (by simp; omega)]
+    rfl
+  | succ n ih =>
+    intro a i h hn
+    have hi : i < sch.size := by omega
+    rw [sortScheduledCandidateLiterals, dite_eq_left_of_eq_true (eq_true hi)]
+    rw [ih _ _ _ (by omega), sortClauseByCounts_eqG]
+    conv => rhs; rw [List.drop_eq_getElem_cons (by simpa using hi)]
+    simp only [List.foldl_cons, Array.getElem_toList]
+
+theorem sortScheduledCandidateLiterals_eq0 (counts : Array UInt32) (sch : Array Ref) (a : Arena)
+    (h : SortFoldPre counts a (sch.toList.drop 0)) :
+    sortScheduledCandidateLiterals counts sch a 0 h = sch.foldl (fun a c => sortClauseByCountsG a counts c) a := by
+  rw [sortScheduledCandidateLiterals_eqG counts sch (sch.size - 0) a 0 h rfl, List.drop_zero, Array.foldl_toList]
+
+theorem sortVivificationCandidates_eqG (s : Solver) (v : Vivifier)
+    (h : SortFoldPre v.counts s.arena v.schedule.toList) :
+    s.sortVivificationCandidates v h = s.sortVivificationCandidatesG v := by
+  unfold sortVivificationCandidates sortVivificationCandidatesG
+  simp only [sortScheduledCandidateLiterals_eq0]
+
+theorem roundSetup_eqG (s : Solver) (v : Vivifier) (h : SetupPre s v) : s.roundSetup v h = s.roundSetupG v := by
+  unfold roundSetup roundSetupG
+  split
+  next s1 v1 hr =>
+    simp only [hr, sortVivificationCandidates_eqG]
+
 theorem vivifyRoundG_setup (s : Solver) (v : Vivifier) (limit : UInt64) :
     s.vivifyRoundG v limit =
       if v.tier != 0 && s.stats.clauses_redundant == 0 then (s, v) else
-      let r := vivifyRoundLoopG limit (roundSetup s v).2.counts (roundSetup s v).2.schedule 0 0 (roundSetup s v).1
+      let r := vivifyRoundLoopG limit (roundSetupG s v).2.counts (roundSetupG s v).2.schedule 0 0 (roundSetupG s v).1
       (if r.1.level != 0 then r.1.backtrackWithoutUpdatingPhases 0 else r.1,
-        { (roundSetup s v).2 with schedule := r.2.1, tried := r.2.2.1, vivified := r.2.2.2 }) := by
-  unfold vivifyRoundG roundSetup
+        { (roundSetupG s v).2 with schedule := r.2.1, tried := r.2.2.1, vivified := r.2.2.2 }) := by
+  unfold vivifyRoundG roundSetupG
   rfl
 
 theorem vivifyRound_eqG {Kl : Array Ref → Solver → Prop} {Kc : Ref → Solver → Prop} {hc : ClauseHooks Kc}
@@ -283,15 +336,14 @@ theorem vivifyRound_eqG {Kl : Array Ref → Solver → Prop} {Kc : Ref → Solve
   by_cases hb : (v.tier != 0 && s.stats.clauses_redundant == 0) = true
   · rw [dite_eq_left_of_eq_true (eq_true hb), ite_eq_left_of_eq_true _ _ (eq_true hb)]
   · rw [dite_eq_right_of_eq_false (eq_false hb), ite_eq_right_of_eq_false _ _ (eq_false hb)]
-    split
-    rename_i s1 v1 hs
+    dsimp only
     rw [vivifyRoundLoop_eqG]
-    conv => rhs; rw [hs]
+    simp only [roundSetup_eqG]
 
 theorem vivifyBudgetRound_eqG {Kv : Solver → Prop} {Kl : Array Ref → Solver → Prop} {Kc : Ref → Solver → Prop}
     (hk : VivHooks Kv Kl Kc) (s : Solver) (v : Vivifier) (limit total : UInt64) (sum b : Float) (run : Bool)
-    (v' : Vivifier) (h : run = true → Kv s ∧ s.inconsistent = false) :
-    s.vivifyBudgetRound hk v limit total sum b run v' h = s.vivifyBudgetRoundG v limit total sum b run v' := by
+    (v' : Vivifier) (hv : CountsLt v'.counts) (h : run = true → Kv s ∧ s.inconsistent = false) :
+    s.vivifyBudgetRound hk v limit total sum b run v' hv h = s.vivifyBudgetRoundG v limit total sum b run v' := by
   unfold vivifyBudgetRound vivifyBudgetRoundG
   simp only [vivifyRound_eqG, dite_eq_ite]
 

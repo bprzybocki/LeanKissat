@@ -124,8 +124,8 @@ theorem simplifyVivificationCandidate_sk (s : Solver) (c : Ref) :
   · exact scArena_sk _ _ _ _
 
 theorem sortVivificationCandidates_sk (s : Solver) (v : Vivifier) :
-    SKey (s.sortVivificationCandidates v).1 = SKey s := by
-  unfold sortVivificationCandidates; split <;> rfl
+    SKey (s.sortVivificationCandidatesG v).1 = SKey s := by
+  unfold sortVivificationCandidatesG; split <;> rfl
 
 open Std.Do in
 set_option linter.deprecated.syntax false in
@@ -463,8 +463,8 @@ theorem vivifyRoundLoop_sk (limit : UInt64) (counts : Array UInt32) :
     exact (SKey.arena_eq _ _).trans (vivifyClause_sk_of hv)
   all_goals rfl
 
-theorem roundSetup_sk (s : Solver) (v : Vivifier) : SKey (roundSetup s v).1 = SKey s := by
-  unfold roundSetup
+theorem roundSetup_sk (s : Solver) (v : Vivifier) : SKey (roundSetupG s v).1 = SKey s := by
+  unfold roundSetupG
   dsimp only
   have h1 := scheduleVivificationCandidates_sk s.flushLargeWatches v
   rw [flushLargeWatches_sk] at h1
@@ -473,7 +473,7 @@ theorem roundSetup_sk (s : Solver) (v : Vivifier) : SKey (roundSetup s v).1 = SK
   dsimp only at h1 ⊢
   have h2 : SKey (if u.options.vivifysort != 0 then
       if w.tier != 0 || u.stats.clauses_irredundant / 10 ≤ u.stats.clauses_redundant then
-        u.sortVivificationCandidates w
+        u.sortVivificationCandidatesG w
       else (u, w)
     else (u, w)).1 = SKey s := by
     split
@@ -483,7 +483,7 @@ theorem roundSetup_sk (s : Solver) (v : Vivifier) : SKey (roundSetup s v).1 = SK
     · exact h1
   generalize (if u.options.vivifysort != 0 then
       if w.tier != 0 || u.stats.clauses_irredundant / 10 ≤ u.stats.clauses_redundant then
-        u.sortVivificationCandidates w
+        u.sortVivificationCandidatesG w
       else (u, w)
     else (u, w)) = R at h2 ⊢
   obtain ⟨u2, w2⟩ := R

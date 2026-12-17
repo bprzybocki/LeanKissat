@@ -68,20 +68,31 @@ def lessOf (c : Nat) : UInt32 → UInt32 → Bool :=
   | 1 => less1
   | _ => less2
 
-theorem less0_irrefl : Irrefl less0 := fun _ => decide_eq_false (UInt32.lt_irrefl _)
-theorem less1_irrefl : Irrefl less1 := fun _ => decide_eq_false (UInt32.lt_irrefl _)
-theorem less2_irrefl : Irrefl less2 := fun _ => decide_eq_false (UInt32.lt_irrefl _)
+theorem less0_asymm : Asymm less0 := fun _ _ h => decide_eq_false (UInt32.lt_asymm (of_decide_eq_true h))
+theorem less1_asymm : Asymm less1 := fun _ _ h => decide_eq_false (UInt32.lt_asymm (of_decide_eq_true h))
+theorem less2_asymm : Asymm less2 := fun _ _ h => decide_eq_false (UInt32.lt_asymm (of_decide_eq_true h))
 
-theorem lessOf_irrefl (c : Nat) : Irrefl (lessOf c) := by
+theorem lessOf_asymm (c : Nat) : Asymm (lessOf c) := by
   unfold lessOf; split
-  · exact less0_irrefl
-  · exact less1_irrefl
-  · exact less2_irrefl
+  · exact less0_asymm
+  · exact less1_asymm
+  · exact less2_asymm
+
+theorem size_ofArray (a : Array UInt32) : (U32Vec.ofArray a).size = a.size := by
+  have key : ∀ (l : List UInt32) (v : U32Vec), (l.foldl U32Vec.push v).size = v.size + l.length := by
+    intro l
+    induction l with
+    | nil => intro v; simp
+    | cons x l ih => intro v; rw [List.foldl_cons, ih, U32Vec.size_push, List.length_cons]; omega
+  unfold U32Vec.ofArray
+  rw [← Array.foldl_toList, key]
+  simp [U32Vec.emptyWithCapacity]
 
 /-- Sort `[lo, hi)` with both instantiations; report a mismatch. -/
-def sortBoth (c : Nat) (a : Array UInt32) (lo hi : Nat) : IO (Array UInt32) := do
-  let r1 := (sortU32Range (lessOf c) (lessOf_irrefl c) (U32Vec.ofArray a) lo hi).toArray
-  let r2 := sortArrayRange (lessOf c) (lessOf_irrefl c) a lo hi
+def sortBoth (c : Nat) (a : Array UInt32) (lo hi : Nat) (h : hi ≤ a.size) : IO (Array UInt32) := do
+  let r1 := (sortU32Range (lessOf c) (lessOf_asymm c).irrefl ((lessOf_asymm c).on (fun _ => True))
+    (U32Vec.ofArray a) lo hi ⟨by rw [size_ofArray]; exact h, allOn_true _ _ _⟩).toArray
+  let r2 := sortArrayRange (lessOf c) (lessOf_asymm c) a lo hi h
   if r1 != r2 then IO.println "MISMATCH sort U32Vec vs Array"
   return r1
 
@@ -92,10 +103,11 @@ def testSort : M Unit := do
     for g in [0:NGENS] do
       for c in [0:3] do
         let a ← generate g n
-        let r ← sortBoth c a 0 n
+        -- `a.size = n`
+        let r ← sortBoth c a 0 a.size (Nat.le_refl _)
         -- also the `SORT_STACK` entry points
-        if (sortU32 (lessOf c) (lessOf_irrefl c) (U32Vec.ofArray a)).toArray != r ||
-           sortArray (lessOf c) (lessOf_irrefl c) a != r then
+        if (sortU32 (lessOf c) (lessOf_asymm c) (U32Vec.ofArray a)).toArray != r ||
+           sortArray (lessOf c) (lessOf_asymm c) a != r then
           IO.println "MISMATCH sort stack"
         printArray s!"sort g{g} c{c}" r
   IO.println "== sort range"
@@ -106,8 +118,11 @@ def testSort : M Unit := do
     let a ← generate g n
     let lo := (← rndn (n + 1).toUInt32).toNat
     let hi := lo + (← rndn (n - lo + 1).toUInt32).toNat
-    let r ← sortBoth c a lo hi
-    printArray s!"range g{g} c{c} lo{lo} hi{hi}" r
+    -- `hi ≤ n = a.size`
+    if h : hi ≤ a.size then
+      let r ← sortBoth c a lo hi h
+      printArray s!"range g{g} c{c} lo{lo} hi{hi}" r
+    else IO.println "MISMATCH range bound"
   IO.println "== sort pairs"
   for k in [0:200] do
     let n := (← rndn (if k < 100 then 70 else 2001)).toNat
@@ -116,15 +131,21 @@ def testSort : M Unit := do
     for i in [0:n] do
       let key ← rndn m
       p := p.push (key, i.toUInt32)
-    let q := sortArray (fun x y => x.1 < y.1) (fun x => by simp) p
+    let q := sortArray (fun x y => x.1 < y.1)
+      (fun _ _ h => decide_eq_false (UInt32.lt_asymm (of_decide_eq_true h))) p
     printArray "pairs" (q.map (·.2))
   IO.println "== insertion sort"
   for n in [1:101] do
     let g := (← rndn NGENS.toUInt32).toNat
     let a ← generate g n
-    let r := insertionSortArray less1 a
-    if (insertionSort (β := U32Vec) less1 (U32Vec.ofArray a) 0 n).toArray != r then
-      IO.println "MISMATCH insertion sort"
+    let r := insertionSortArray less1 less1_asymm a
+    let v := U32Vec.ofArray a
+    -- `v.size = n ≥ 1`
+    if h : 0 < v.size then
+      if (insertionSort (β := U32Vec) less1 v 0 v.size
+          ⟨less1_asymm.on (fun _ => True), h, Nat.le_refl _, allOn_true _ _ _⟩).toArray != r then
+        IO.println "MISMATCH insertion sort"
+    else IO.println "MISMATCH insertion sort size"
     printArray "insertion" r
 
 /-! ### radix -/
@@ -248,7 +269,7 @@ def bench : M Unit := do
   let n := 1000000
   let a ← generate 0 n
   let t ← IO.monoNanosNow
-  let r := sortU32 less0 less0_irrefl (U32Vec.ofArray a)
+  let r := sortU32 less0 less0_asymm (U32Vec.ofArray a)
   let r := r.toArray
   let h := r.foldl (fun h x => mix h x.toUInt64) MIX_INIT
   let t' ← IO.monoNanosNow
@@ -265,7 +286,7 @@ def bench : M Unit := do
   let a ← generate 0 n
   let v := U32Vec.ofArray a
   let t ← IO.monoNanosNow
-  let r := sortU32 less0 less0_irrefl v
+  let r := sortU32 less0 less0_asymm v
   let h := r.get! 0 + r.get! (n - 1)
   let t' ← IO.monoNanosNow
   IO.eprintln s!"Lean sortU32 10^6 UInt32 (sort only): {(t' - t).toFloat / 1e9} s ({h})"
@@ -278,7 +299,7 @@ def bench : M Unit := do
   IO.eprintln s!"Lean radixSortU32 10^6 UInt32 (sort only): {(t' - t).toFloat / 1e9} s ({h})"
   let a ← generate 0 n
   let t ← IO.monoNanosNow
-  let r := sortArray less0 less0_irrefl a
+  let r := sortArray less0 less0_asymm a
   let h := r[0]! + r[n - 1]!
   let t' ← IO.monoNanosNow
   IO.eprintln s!"Lean sortArray 10^6 UInt32 (sort only): {(t' - t).toFloat / 1e9} s ({h})"

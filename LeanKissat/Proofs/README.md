@@ -108,8 +108,9 @@ The theorems follow:
   `Proofs/ElimHooks.lean`.
 * **Models of the code.** Most proofs reason about non-dependent copies of the certified code
   (suffix `G` or `P`: `Proofs/PropG.lean`, `Proofs/CallG.lean`, `Proofs/ElimG.lean`,
-  `Proofs/SearchP.lean`, `Proofs/MinimizeP.lean`, `Proofs/CompactP.lean`). Lemmas named `…_eqG`
-  and `…_eqP` show that the certified code equals the model for every certificate.
+  `Proofs/SortModel.lean`, `Proofs/SearchP.lean`, `Proofs/MinimizeP.lean`,
+  `Proofs/CompactP.lean`). Lemmas named `…_eqG` and `…_eqP` show that the certified code equals
+  the model for every certificate.
 * **Procedure specifications.** `ProcsOK` (`Proofs/SearchStep.lean`) collects the specifications
   of the scheduled procedures. A probing or elimination step ends in `PRes`
   (`Proofs/ProbeInv.lean`): it stopped, or `PGood` holds (refuted, or at the root, propagated and
@@ -186,9 +187,16 @@ There is no `partial` and no fuel. Every loop recurses structurally or on an exp
 * **Bounds.** Where C would read outside an array (before the start of the trail, past the end of
   a watch list), the port has a boundary case whose unreachability is part of the loop's
   specification (for example `findUip_spec`). `Arena.chain`, which has an explicit bound, is used
-  only in specifications and measures. The upward scan of the quick sort's partition has no
-  bound, as in C: the pivot stops it, because every comparator is irreflexive (`Sorting.Irrefl`,
-  `Util/Sort.lean`).
+  only in specifications and measures. The scans of the sorts have no bound, as in C
+  (`Util/Sort.lean`): the pivot stops the upward scan of the quick sort's partition, because every
+  comparator is irreflexive (`Sorting.Irrefl`), and the element that the first loop of the
+  insertion sort leaves below each position stops its inner loop, because the comparator is
+  asymmetric on the sorted values (`Sorting.AsymmOn`) and the slice is in the buffer. The
+  comparator of vivification (`moreOccurrences`) is asymmetric only on literals below `2^31` with
+  counts below `2^31` (`moreOccurrences_asymm`): the code passes the bound of the literals of the
+  candidates (`ClauseHooks.lits`, `SortFoldPre`) and of the saturated counts (`CountsLt`). The
+  proofs reason about models of the insertion sort that also test the start of the range
+  (`Proofs/SortModel.lean`), equal to the code (`sortRange_eqG`).
 * **Floating point.** Lean's `Float` has a model for `+ - * / sqrt`, comparisons and
   conversions, but `log10` and `floor` are opaque. `Util/FloatFacts.lean` proves the facts about
   the model that the port uses (the value of a finite float, rounding, the operations as rounded
@@ -255,3 +263,9 @@ Facts about C Kissat that the proofs make explicit. None of them is a bug in Kis
   is harmless: the cursor stays on the list, and only moves towards its end.
 * `kissat_resume_sparse_mode` re-propagates the root trail after the walk without checking for a
   conflict. None is possible: the trail is empty at the walk.
+* The inner loop of `INSERTION_SORT` (sort.h) does not test the start of the range: the element
+  that the first loop leaves below each position stops it only if `LESS` is asymmetric on the
+  sorted values. `more_occurrences` (vivify.c) is asymmetric only if the counts and the literals
+  are below `2^31` (`moreOccurrences_asymm`); with equal counts, two literals that differ by
+  `2^31` are each less than the other. Both bounds hold: `count_literal` saturates at `INT_MAX`
+  (`CountsLt`), and literals are below `2^31`.

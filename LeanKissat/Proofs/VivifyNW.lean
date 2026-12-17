@@ -481,16 +481,16 @@ theorem litsL_eq_range' (a : Arena) (c : Ref) :
 
 /-- Sorting the literals of a clause in the arena permutes them. -/
 theorem sortClause_aperm {a : Arena} (hl : a.Layout) (counts : Array UInt32) {c : Ref}
-    (hc : c ∈ a.chain 0 a.sizeWards) : APerm a (sortClauseByCounts a counts c) := by
+    (hc : c ∈ a.chain 0 a.sizeWards) : APerm a (sortClauseByCountsG a counts c) := by
   have hbnd := hl.mem_bounds hc
   have hfit := fits_ext' a c
   have hsle := size_le_ext a c
   have hws := hl.mult4
   have hhi : litPos c 0 + (a.size c).toNat ≤ a.words.size := by unfold litPos base at *; omega
-  obtain ⟨hf, hp⟩ := Sorting.sortU32Range_seg (moreOccurrences counts) (moreOccurrences_irrefl counts) a.words (litPos c 0) (litPos c 0 + (a.size c).toNat)
-    hhi (by omega)
-  generalize hb : sortClauseByCounts a counts c = b
-  have hbw : b.words = Sorting.sortU32Range (moreOccurrences counts) (moreOccurrences_irrefl counts) a.words (litPos c 0)
+  obtain ⟨hf, hp⟩ := Sorting.sortRangeG_seg (moreOccurrences counts) (moreOccurrences_irrefl counts) a.words
+    (litPos c 0) (litPos c 0 + (a.size c).toNat) hhi (by omega)
+  generalize hb : sortClauseByCountsG a counts c = b
+  have hbw : b.words = Sorting.sortRangeG (moreOccurrences counts) (moreOccurrences_irrefl counts) a.words (litPos c 0)
       (litPos c 0 + (a.size c).toNat) := by rw [← hb]; rfl
   rw [← hbw] at hf hp
   have hsz : b.words.size = a.words.size := hf.1
@@ -592,7 +592,7 @@ theorem APerm.of_same {a b : Arena} (h : Arena.Same a b) (hl : a.Layout)
   ⟨h.layout hl, h.chain, h.key, h.size, h.searched, fun x hx => by rw [h.lits x hx], hr⟩
 
 theorem sortFold_aperm (counts : Array UInt32) : ∀ (L : List Ref) (a : Arena), a.Layout →
-    (∀ c ∈ L, c ∈ a.chain 0 a.sizeWards) → APerm a (L.foldl (fun a c => sortClauseByCounts a counts c) a) := by
+    (∀ c ∈ L, c ∈ a.chain 0 a.sizeWards) → APerm a (L.foldl (fun a c => sortClauseByCountsG a counts c) a) := by
   intro L
   induction L with
   | nil => intro a hl _; exact APerm.refl hl
@@ -604,14 +604,16 @@ theorem sortFold_aperm (counts : Array UInt32) : ∀ (L : List Ref) (a : Arena),
 /-- Sorting the candidates and their literals. -/
 theorem sort_spec {Φ : (Nat → Bool) → Prop} {S s : Solver} (h : NW Φ S s) (v : Vivifier)
     (hsch : ∀ c ∈ v.schedule.toList, c ∈ s.refsL) :
-    NW Φ S (s.sortVivificationCandidates v).1 ∧ (s.sortVivificationCandidates v).1.refsL = s.refsL ∧
-    (s.sortVivificationCandidates v).1.outOfResources = s.outOfResources ∧
-    ∀ c ∈ (s.sortVivificationCandidates v).2.schedule.toList, c ∈ s.refsL := by
-  unfold sortVivificationCandidates
+    NW Φ S (s.sortVivificationCandidatesG v).1 ∧ (s.sortVivificationCandidatesG v).1.refsL = s.refsL ∧
+    (s.sortVivificationCandidatesG v).1.outOfResources = s.outOfResources ∧
+    ∀ c ∈ (s.sortVivificationCandidatesG v).2.schedule.toList, c ∈ s.refsL := by
+  unfold sortVivificationCandidatesG
   split
   · have hA := sortFold_aperm v.counts v.schedule.toList s.arena h.layout hsch
     rw [Array.foldl_toList] at hA
-    exact ⟨h.arenaPerm hA, hA.chain, rfl, fun c hc => hsch c ((Sorting.sortArray_perm _ _ _).subset hc)⟩
+    have hp := Sorting.sortArray_perm (worseCandidate (v.schedule.foldl (fun a c => sortClauseByCountsG a v.counts c)
+      s.arena) v.counts) (worseCandidate_asymm _ _) v.schedule
+    exact ⟨h.arenaPerm hA, hA.chain, rfl, fun c hc => hsch c (hp.subset hc)⟩
   · refine ⟨h, rfl, rfl, fun c hc => ?_⟩
     simp only [Array.toList_map, List.mem_map] at hc
     obtain ⟨cr, hcr, rfl⟩ := hc

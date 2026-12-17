@@ -103,10 +103,97 @@ def countClause (counts : Array UInt32) (a : Arena) (c : Ref) : Array UInt32 :=
 theorem moreOccurrences_irrefl (counts : Array UInt32) : Sorting.Irrefl (moreOccurrences counts) := by
   intro a; simp [moreOccurrences]
 
+/-- The counts are below `2^31`: `count_literal` (vivify.c) saturates at `INT_MAX`. -/
+def CountsLt (counts : Array UInt32) : Prop := ∀ i (h : i < counts.size), counts[i].toNat < 2 ^ 31
+
+theorem CountsLt.get! {counts : Array UInt32} (h : CountsLt counts) (i : Nat) : (counts[i]!).toNat < 2 ^ 31 := by
+  by_cases hi : i < counts.size
+  · rw [getElem!_pos counts i hi]; exact h i hi
+  · rw [getElem!_neg counts i hi]; decide
+
+theorem countsLt_replicate (n : Nat) : CountsLt (Array.replicate n 0) := by
+  intro i h; simp
+
+/-- Bit 31 of `x` (C: `x >> 31` for an `unsigned x`). -/
+private theorem shiftRight31_ne (x : UInt32) : ((x >>> 31) != 0) = x.toNat.testBit 31 := by
+  have hx : x.toNat < 2 ^ 32 := x.toNat_lt_size
+  have e : (x >>> 31).toNat = x.toNat / 2 ^ 31 := by
+    rw [UInt32.toNat_shiftRight, Nat.shiftRight_eq_div_pow]; rfl
+  rw [Nat.testBit_eq_decide_div_mod_eq]
+  apply Bool.eq_iff_iff.mpr
+  simp only [bne_iff_ne, ne_eq, decide_eq_true_eq]
+  rw [← UInt32.toNat_inj, e, UInt32.toNat_zero]
+  omega
+
+private theorem testBit31_or (x y : UInt32) : (x ||| y).toNat.testBit 31 = (x.toNat.testBit 31 || y.toNat.testBit 31) := by
+  rw [UInt32.toNat_or, Nat.testBit_or]
+
+private theorem testBit31_and (x y : UInt32) : (x &&& y).toNat.testBit 31 = (x.toNat.testBit 31 && y.toNat.testBit 31) := by
+  rw [UInt32.toNat_and, Nat.testBit_and]
+
+private theorem testBit31_not (x : UInt32) : (~~~x).toNat.testBit 31 = !x.toNat.testBit 31 := by
+  have hx : x.toNat < 2 ^ 32 := x.toNat_lt_size
+  rw [UInt32.toNat_not, Nat.testBit_eq_decide_div_mod_eq, Nat.testBit_eq_decide_div_mod_eq]
+  apply Bool.eq_iff_iff.mpr
+  simp only [Bool.not_eq_true', decide_eq_true_eq, decide_eq_false_iff_not, UInt32.size]
+  omega
+
+/-- The difference of two numbers below `2^31` is negative (bit 31) iff the first is smaller. -/
+private theorem testBit31_sub {x y : UInt32} (hx : x.toNat < 2 ^ 31) (hy : y.toNat < 2 ^ 31) :
+    (x - y).toNat.testBit 31 = Decidable.decide (x.toNat < y.toNat) := by
+  rw [UInt32.toNat_sub, Nat.testBit_eq_decide_div_mod_eq]
+  apply Bool.eq_iff_iff.mpr
+  simp only [decide_eq_true_eq]
+  omega
+
+/-- `more_occurrences` is asymmetric on literals below `2^31` if the counts are below `2^31`: then
+  it compares the counts and, if they are equal, the literals (descending). -/
+theorem moreOccurrences_asymm {counts : Array UInt32} (hc : CountsLt counts) :
+    Sorting.AsymmOn (moreOccurrences counts) (fun x : UInt32 => x.toNat < 2 ^ 31) := by
+  intro a b ha hb
+  have hs := hc.get! a.toNat
+  have ht := hc.get! b.toNat
+  simp only [moreOccurrences, shiftRight31_ne, testBit31_or, testBit31_and, testBit31_not,
+    testBit31_sub ha hb, testBit31_sub hb ha, testBit31_sub hs ht, testBit31_sub ht hs]
+  by_cases h1 : (counts[b.toNat]!).toNat < (counts[a.toNat]!).toNat <;>
+    by_cases h2 : (counts[a.toNat]!).toNat < (counts[b.toNat]!).toNat <;>
+    by_cases h3 : b.toNat < a.toNat <;> by_cases h4 : a.toNat < b.toNat <;>
+    simp [h1, h2, h3, h4] <;> omega
+
+/-- `vivify_sort_stack_by_counts` (vivify.c) for the literals `lits` below `2^31` (`h`). -/
+@[inline] def vivifySortStackByCounts (counts : Array UInt32) (hc : CountsLt counts) (lits : Array Lit)
+    (h : ∀ x ∈ lits, x.toNat < 2 ^ 31) : Array Lit :=
+  Sorting.sortArrayOn (moreOccurrences counts) (moreOccurrences_irrefl counts) (moreOccurrences_asymm hc) lits h
+
+/-- The certificate of sorting the literals of `c` by counts (erased): the counts are below `2^31`,
+  and the literals of `c` are in the arena and below `2^31`. -/
+def SortClausePre (a : Arena) (counts : Array UInt32) (c : Ref) : Prop :=
+  CountsLt counts ∧ Arena.litPos c 0 + (a.size c).toNat ≤ a.words.size ∧
+    Sorting.AllOn (fun x : UInt32 => x.toNat < 2 ^ 31) a.words (Arena.litPos c 0) (Arena.litPos c 0 + (a.size c).toNat)
+
 /-- `vivify_sort_clause_by_counts` (vivify.c): the literals of `c` in the arena. -/
-def sortClauseByCounts (a : Arena) (counts : Array UInt32) (c : Ref) : Arena :=
+def sortClauseByCounts (a : Arena) (counts : Array UInt32) (c : Ref) (h : SortClausePre a counts c) : Arena :=
   let lo := Arena.litPos c 0
-  { words := Sorting.sortU32Range (moreOccurrences counts) (moreOccurrences_irrefl counts) a.words lo (lo + (a.size c).toNat) }
+  { words := Sorting.sortU32Range (moreOccurrences counts) (moreOccurrences_irrefl counts) (moreOccurrences_asymm h.1)
+      a.words lo (lo + (a.size c).toNat) h.2 }
+
+/-- The certificate of sorting the literals of the clauses `L` by counts one after the other from
+  the arena `a` (erased). -/
+def SortFoldPre (counts : Array UInt32) : Arena → List Ref → Prop
+  | _, [] => True
+  | a, c :: cs => SortClausePre a counts c ∧
+    ∀ h : SortClausePre a counts c, SortFoldPre counts (sortClauseByCounts a counts c h) cs
+
+/-- The loop of `sort_scheduled_candidate_literals` (vivify.c) from the candidate `i` of `sch`. -/
+def sortScheduledCandidateLiterals (counts : Array UInt32) (sch : Array Ref) (a : Arena) (i : Nat)
+    (h : SortFoldPre counts a (sch.toList.drop i)) : Arena :=
+  if hi : i < sch.size then
+    have h' : SortClausePre a counts sch[i] ∧ ∀ h : SortClausePre a counts sch[i],
+        SortFoldPre counts (sortClauseByCounts a counts sch[i] h) (sch.toList.drop (i + 1)) := by
+      rw [List.drop_eq_getElem_cons (by simpa using hi), Array.getElem_toList] at h; exact h
+    sortScheduledCandidateLiterals counts sch (sortClauseByCounts a counts sch[i] h'.1) (i + 1) (h'.2 h'.1)
+  else a
+termination_by sch.size - i
 
 /-- The loop of `worse_candidate` (vivify.c) over the literals of both clauses from position `i`;
   `x` and `y` are the last compared literals. -/
@@ -132,25 +219,44 @@ def worseCandidate (a : Arena) (counts : Array UInt32) (r s : Ref) : Bool :=
   else if a.vivify r && !a.vivify s then false
   else worseCandidateLoop a counts r s 0 INVALID_LIT INVALID_LIT
 
-theorem worseCandidateLoop_self (a : Arena) (counts : Array UInt32) (r : Ref) :
-    ∀ n i (x : Lit), (a.size r).toNat - i = n → worseCandidateLoop a counts r r i x x = false := by
+theorem worseCandidateLoop_asymm (a : Arena) (counts : Array UInt32) (r s : Ref) :
+    ∀ n i (x y : Lit), (a.size r).toNat - i = n → worseCandidateLoop a counts r s i x y = true →
+      worseCandidateLoop a counts s r i y x = false := by
   intro n
   induction n with
   | zero =>
-    intro i x h
-    rw [worseCandidateLoop]
-    simp [show ¬ i < (a.size r).toNat by omega]
+    intro i x y h hxy
+    have h1 : ¬ i < (a.size r).toNat := by omega
+    rw [worseCandidateLoop] at hxy; rw [worseCandidateLoop]
+    by_cases h2 : i < (a.size s).toNat
+    · simp [h1, h2] at hxy
+    · simp only [h1, h2, and_false, ↓reduceIte, gt_iff_lt] at hxy ⊢
+      by_cases h3 : x < y
+      · simp [h3, UInt32.lt_asymm h3]
+      · by_cases h4 : y < x
+        · simp [h3, h4] at hxy
+        · simp only [h3, h4, ↓reduceIte, decide_eq_true_eq] at hxy ⊢
+          simp [UInt32.lt_asymm hxy]
   | succ n ih =>
-    intro i x h
-    rw [worseCandidateLoop]
-    simp only [show i < (a.size r).toNat by omega, and_self, ↓reduceIte, gt_iff_lt, UInt32.lt_irrefl]
-    exact ih (i + 1) _ (by omega)
+    intro i x y h hxy
+    have h1 : i < (a.size r).toNat := by omega
+    rw [worseCandidateLoop] at hxy; rw [worseCandidateLoop]
+    by_cases h2 : i < (a.size s).toNat
+    · simp only [h1, h2, and_self, ↓reduceIte, gt_iff_lt] at hxy ⊢
+      by_cases h3 : counts[(a.lit r i).toNat]! < counts[(a.lit s i).toNat]!
+      · simp [h3, UInt32.lt_asymm h3]
+      · by_cases h4 : counts[(a.lit s i).toNat]! < counts[(a.lit r i).toNat]!
+        · simp [h3, h4] at hxy
+        · simp only [h3, h4, ↓reduceIte] at hxy ⊢
+          exact ih (i + 1) _ _ (by omega) hxy
+    · simp [h1, h2]
 
-theorem worseCandidate_irrefl (a : Arena) (counts : Array UInt32) :
-    Sorting.Irrefl (worseCandidate a counts) := by
-  intro r
+theorem worseCandidate_asymm (a : Arena) (counts : Array UInt32) :
+    Sorting.Asymm (worseCandidate a counts) := by
+  intro r s
   unfold worseCandidate
-  cases a.vivify r <;> simp [worseCandidateLoop_self a counts r _ 0 _ rfl]
+  cases a.vivify r <;> cases a.vivify s <;> simp <;>
+    exact worseCandidateLoop_asymm a counts r s _ 0 _ _ rfl
 
 /-- `struct countref` (vivify.c) with `COUNTREF_COUNTS = 1`. -/
 structure Countref where
@@ -248,11 +354,12 @@ def scheduleVivificationCandidates (s : Solver) (v : Vivifier) : Solver × Vivif
       s := { s with arena := s.arena.setVivify c true }
   return (s, { v with counts := counts, schedule := schedule, tried := 0, vivified := 0 })
 
-/-- `sort_vivification_candidates` (vivify.c). -/
-def sortVivificationCandidates (s : Solver) (v : Vivifier) : Solver × Vivifier :=
+/-- `sort_vivification_candidates` (vivify.c); the literals of the candidates can be sorted (`h`). -/
+def sortVivificationCandidates (s : Solver) (v : Vivifier) (h : SortFoldPre v.counts s.arena v.schedule.toList) :
+    Solver × Vivifier :=
   if v.tier != 0 then
-    let a := v.schedule.foldl (fun a c => sortClauseByCounts a v.counts c) s.arena
-    let sched := Sorting.sortArray (worseCandidate a v.counts) (worseCandidate_irrefl a v.counts) v.schedule
+    let a := sortScheduledCandidateLiterals v.counts v.schedule s.arena 0 (by simpa using h)
+    let sched := Sorting.sortArray (worseCandidate a v.counts) (worseCandidate_asymm a v.counts) v.schedule
     ({ s with arena := a }, { v with schedule := sched })
   else
     let crs := v.schedule.map (initCountref s.arena v.counts)
@@ -901,27 +1008,33 @@ def vivifyOutcome (s : Solver) (cand : Ref) (sorted : Array Lit) (implied : Lit)
   gives the certificate of the assumption loop, after it the certificate of the deduction, and after
   the deduction the certificates of the outcome analysis. -/
 structure ClauseHooks (Kc : Ref → Solver → Prop) : Prop where
-  start : ∀ (s : Solver) (counts : Array UInt32) (cand : Ref) (sorted : Array Lit), Kc cand s →
+  /-- the literals of a candidate are below `2^31` (they are literals of variables) -/
+  lits : ∀ (s : Solver) (cand : Ref) (sorted : Array Lit), Kc cand s →
+    s.vivifyRootLits (s.arena.lits cand) = some sorted → ∀ x ∈ sorted, x.toNat < 2 ^ 31
+  start : ∀ (s : Solver) (counts : Array UInt32) (hcnt : CountsLt counts) (cand : Ref) (sorted : Array Lit)
+    (hl : ∀ x ∈ sorted, x.toNat < 2 ^ 31), Kc cand s →
     s.vivifyRootLits (s.arena.lits cand) = some sorted → sorted.size ≠ 2 →
-    AssumePre cand (Sorting.sortArray (moreOccurrences counts) (moreOccurrences_irrefl counts) sorted) 0 0
+    AssumePre cand (vivifySortStackByCounts counts hcnt sorted hl) 0 0
       (((INC! s vivify_checks).vivifyReasonBacktrack cand (s.arena.lits cand)).vivifyMarkSorted
-        (Sorting.sortArray (moreOccurrences counts) (moreOccurrences_irrefl counts) sorted))
-  deduce : ∀ (s : Solver) (counts : Array UInt32) (cand : Ref) (sorted : Array Lit) (hc : Kc cand s)
+        (vivifySortStackByCounts counts hcnt sorted hl))
+  deduce : ∀ (s : Solver) (counts : Array UInt32) (hcnt : CountsLt counts) (cand : Ref) (sorted : Array Lit)
+    (hl : ∀ x ∈ sorted, x.toNat < 2 ^ 31) (hc : Kc cand s)
     (hr : s.vivifyRootLits (s.arena.lits cand) = some sorted) (h2 : sorted.size ≠ 2),
-    let sorted' := Sorting.sortArray (moreOccurrences counts) (moreOccurrences_irrefl counts) sorted
+    let sorted' := vivifySortStackByCounts counts hcnt sorted hl
     let A := vivifyAssumeLoop cand sorted' 0 0
       (((INC! s vivify_checks).vivifyReasonBacktrack cand (s.arena.lits cand)).vivifyMarkSorted sorted')
-      (start s counts cand sorted hc hr h2)
+      (start s counts hcnt cand sorted hl hc hr h2)
     let implied := if A.implied != INVALID_LIT then A.s.vivifyBetterImplied sorted' else INVALID_LIT
     VDPre A.s cand A.conflict implied
-  mid : ∀ (s : Solver) (counts : Array UInt32) (cand : Ref) (sorted : Array Lit) (hc : Kc cand s)
+  mid : ∀ (s : Solver) (counts : Array UInt32) (hcnt : CountsLt counts) (cand : Ref) (sorted : Array Lit)
+    (hl : ∀ x ∈ sorted, x.toNat < 2 ^ 31) (hc : Kc cand s)
     (hr : s.vivifyRootLits (s.arena.lits cand) = some sorted) (h2 : sorted.size ≠ 2),
-    let sorted' := Sorting.sortArray (moreOccurrences counts) (moreOccurrences_irrefl counts) sorted
+    let sorted' := vivifySortStackByCounts counts hcnt sorted hl
     let A := vivifyAssumeLoop cand sorted' 0 0
       (((INC! s vivify_checks).vivifyReasonBacktrack cand (s.arena.lits cand)).vivifyMarkSorted sorted')
-      (start s counts cand sorted hc hr h2)
+      (start s counts hcnt cand sorted hl hc hr h2)
     let implied := if A.implied != INVALID_LIT then A.s.vivifyBetterImplied sorted' else INVALID_LIT
-    let D := A.s.vivifyDeduce cand A.conflict implied (deduce s counts cand sorted hc hr h2)
+    let D := A.s.vivifyDeduce cand A.conflict implied (deduce s counts hcnt cand sorted hl hc hr h2)
     OutPre (D.1.vivifyUnmarkSorted sorted') cand sorted' implied A.conflict D.2.1
 
 /-- The end of `vivify_clause` (vivify.c) after the deduction. -/
@@ -941,7 +1054,7 @@ def vivifyClauseEnd (s : Solver) (cand : Ref) (sorted : Array Lit) (implied : Li
 
 /-- Port of `vivify_clause` (vivify.c). Returns whether the candidate was vivified. -/
 def vivifyClause {Kc : Ref → Solver → Prop} (hk : ClauseHooks Kc) (s : Solver) (counts : Array UInt32)
-    (cand : Ref) (h : Kc cand s) : Solver × Bool :=
+    (hcnt : CountsLt counts) (cand : Ref) (h : Kc cand s) : Solver × Bool :=
   let lits := s.arena.lits cand
   match hr : s.vivifyRootLits lits with
   | none => (s.markClauseAsGarbage cand, false)
@@ -954,15 +1067,16 @@ def vivifyClause {Kc : Ref → Solver → Prop} (hk : ClauseHooks Kc) (s : Solve
     -- vivify_checks: COUNTER
     let s := INC! s vivify_checks
     let s := s.vivifyReasonBacktrack cand lits
-    let sorted' := Sorting.sortArray (moreOccurrences counts) (moreOccurrences_irrefl counts) sorted
+    have hl := hk.lits s0 cand sorted h hr
+    let sorted' := vivifySortStackByCounts counts hcnt sorted hl
     let s := s.vivifyMarkSorted sorted'
-    let A := vivifyAssumeLoop cand sorted' 0 0 s (hk.start s0 counts cand sorted h hr h2)
+    let A := vivifyAssumeLoop cand sorted' 0 0 s (hk.start s0 counts hcnt cand sorted hl h hr h2)
     let s := A.s
     let implied := if A.implied != INVALID_LIT then s.vivifyBetterImplied sorted' else INVALID_LIT
     let levelAfter := s.level
-    let D := s.vivifyDeduce cand A.conflict implied (by exact hk.deduce s0 counts cand sorted h hr h2)
+    let D := s.vivifyDeduce cand A.conflict implied (by exact hk.deduce s0 counts hcnt cand sorted hl h hr h2)
     vivifyClauseEnd D.1 cand sorted' implied A.conflict levelAfter D.2.1 D.2.2
-      (by exact hk.mid s0 counts cand sorted h hr h2)
+      (by exact hk.mid s0 counts hcnt cand sorted hl h hr h2)
 
 /-! ### Rounds -/
 
@@ -971,16 +1085,17 @@ def vivifyClause {Kc : Ref → Solver → Prop} (hk : ClauseHooks Kc) (s : Solve
 structure RoundLoopHooks (Kl : Array Ref → Solver → Prop) {Kc : Ref → Solver → Prop} (hc : ClauseHooks Kc) :
     Prop where
   clause : ∀ (sch : Array Ref) (s : Solver), Kl sch s → sch.size ≠ 0 → Kc sch.back! s
-  next : ∀ (counts : Array UInt32) (sch : Array Ref) (s : Solver) (h : Kl sch s) (hs : sch.size ≠ 0),
-    (s.vivifyClause hc counts sch.back! (clause sch s h hs)).1.inconsistent = false →
-    Kl sch.pop { (s.vivifyClause hc counts sch.back! (clause sch s h hs)).1 with
-      arena := (s.vivifyClause hc counts sch.back! (clause sch s h hs)).1.arena.setVivify sch.back! false }
+  next : ∀ (counts : Array UInt32) (hcnt : CountsLt counts) (sch : Array Ref) (s : Solver) (h : Kl sch s)
+    (hs : sch.size ≠ 0),
+    (s.vivifyClause hc counts hcnt sch.back! (clause sch s h hs)).1.inconsistent = false →
+    Kl sch.pop { (s.vivifyClause hc counts hcnt sch.back! (clause sch s h hs)).1 with
+      arena := (s.vivifyClause hc counts hcnt sch.back! (clause sch s h hs)).1.arena.setVivify sch.back! false }
 
 /-- The candidate loop of `vivify_round` (vivify.c): candidates are popped from the end of the
   schedule. -/
 def vivifyRoundLoop {Kl : Array Ref → Solver → Prop} {Kc : Ref → Solver → Prop} {hc : ClauseHooks Kc}
-    (hl : RoundLoopHooks Kl hc) (limit : UInt64) (counts : Array UInt32) (schedule : Array Ref)
-    (tried vivified : Nat) (s : Solver) (h : Kl schedule s) : Solver × Array Ref × Nat × Nat :=
+    (hl : RoundLoopHooks Kl hc) (limit : UInt64) (counts : Array UInt32) (hcnt : CountsLt counts)
+    (schedule : Array Ref) (tried vivified : Nat) (s : Solver) (h : Kl schedule s) : Solver × Array Ref × Nat × Nat :=
   if _h : schedule.size = 0 then (s, schedule, tried, vivified)
   else if s.stats.probing_ticks > limit then (s, schedule, tried, vivified)
   else if s.terminationFlagged then (s, schedule, tried, vivified)
@@ -990,41 +1105,51 @@ def vivifyRoundLoop {Kl : Array Ref → Solver → Prop} {Kc : Ref → Solver �
     -- C asserts that the candidate is not garbage: the scheduled candidates are distinct live
     -- clauses, and vivifying one keeps the other live clauses live
     let tried := tried + 1
-    let r := s.vivifyClause hc counts cand (hl.clause schedule s h _h)
+    let r := s.vivifyClause hc counts hcnt cand (hl.clause schedule s h _h)
     let vivified := if r.2 then vivified + 1 else vivified
     if hn : r.1.inconsistent then (r.1, schedule', tried, vivified) else
     let s' := { r.1 with arena := r.1.arena.setVivify cand false }
-    vivifyRoundLoop hl limit counts schedule' tried vivified s'
-      (hl.next counts schedule s h _h (by simpa using hn))
+    vivifyRoundLoop hl limit counts hcnt schedule' tried vivified s'
+      (hl.next counts hcnt schedule s h _h (by simpa using hn))
 termination_by schedule.size
 decreasing_by all_goals (simp [Array.size_pop]; omega)
 
+/-- The certificate of sorting in the setup of a vivification round (erased): the literals of the
+  scheduled candidates can be sorted by counts. -/
+abbrev SetupPre (s : Solver) (v : Vivifier) : Prop :=
+  SortFoldPre (s.flushLargeWatches.scheduleVivificationCandidates v).2.counts
+    (s.flushLargeWatches.scheduleVivificationCandidates v).1.arena
+    (s.flushLargeWatches.scheduleVivificationCandidates v).2.schedule.toList
+
 /-- The setup of a vivification round: the large watches are flushed, the candidates scheduled
   and sorted, and the large clauses watched again. -/
-def roundSetup (s : Solver) (v : Vivifier) : Solver × Vivifier :=
-  let s := s.flushLargeWatches
-  let (s, v) := s.scheduleVivificationCandidates v
+def roundSetup (s : Solver) (v : Vivifier) (h : SetupPre s v) : Solver × Vivifier :=
+  match hr : s.flushLargeWatches.scheduleVivificationCandidates v with
+  | (s, v) =>
   let (s, v) := if s.options.vivifysort != 0 then
       if v.tier != 0 || s.stats.clauses_irredundant / 10 ≤ s.stats.clauses_redundant then
-        s.sortVivificationCandidates v
+        s.sortVivificationCandidates v (by unfold SetupPre at h; rw [hr] at h; exact h)
       else (s, v)
     else (s, v)
   (s.watchLargeClauses, v)
 
-/-- The certificate of `vivify_round` (erased): the invariant of the candidate loop after the
-  setup. -/
+/-- The certificate of `vivify_round` (erased): the certificate of the setup, and after it counts
+  below `2^31` and the invariant of the candidate loop. -/
 abbrev RoundSetupPre (Kl : Array Ref → Solver → Prop) (s : Solver) (v : Vivifier) : Prop :=
-  (v.tier != 0 && s.stats.clauses_redundant == 0) = false → Kl (s.roundSetup v).2.schedule (s.roundSetup v).1
+  (v.tier != 0 && s.stats.clauses_redundant == 0) = false →
+    SetupPre s v ∧
+      ∀ h : SetupPre s v, CountsLt (s.roundSetup v h).2.counts ∧ Kl (s.roundSetup v h).2.schedule (s.roundSetup v h).1
 
 /-- Port of `vivify_round` (vivify.c). -/
 def vivifyRound {Kl : Array Ref → Solver → Prop} {Kc : Ref → Solver → Prop} {hc : ClauseHooks Kc}
     (hl : RoundLoopHooks Kl hc) (s : Solver) (v : Vivifier) (limit : UInt64) (h : RoundSetupPre Kl s v) :
     Solver × Vivifier :=
   if hb : v.tier != 0 && s.stats.clauses_redundant == 0 then (s, v) else
-  match hs : s.roundSetup v with
+  have h := h (by simpa using hb)
+  match hs : s.roundSetup v h.1 with
   | (s, v) =>
-    match vivifyRoundLoop hl limit v.counts v.schedule 0 0 s
-      (by have h := h (by simpa using hb); rw [hs] at h; exact h) with
+    match vivifyRoundLoop hl limit v.counts (by have h := (h.2 h.1).1; rw [hs] at h; exact h) v.schedule 0 0 s
+      (by have h := (h.2 h.1).2; rw [hs] at h; exact h) with
     | (s, schedule, tried, vivified) =>
       let s := if s.level != 0 then s.backtrackWithoutUpdatingPhases 0 else s
       (s, { v with schedule := schedule, tried := tried, vivified := vivified })
@@ -1036,7 +1161,7 @@ structure VivHooks (Kv : Solver → Prop) (Kl : Array Ref → Solver → Prop) (
     Prop where
   clause : ClauseHooks Kc
   loop : RoundLoopHooks Kl clause
-  setup : ∀ (s : Solver) (v : Vivifier), Kv s → s.inconsistent = false → RoundSetupPre Kl s v
+  setup : ∀ (s : Solver) (v : Vivifier), CountsLt v.counts → Kv s → s.inconsistent = false → RoundSetupPre Kl s v
   keep : ∀ (s : Solver) (v : Vivifier) (limit : UInt64) (h : RoundSetupPre Kl s v), Kv s →
     s.inconsistent = false → Kv (s.vivifyRound loop v limit h).1
   delays : ∀ (s : Solver) (d : Delays), Kv s → Kv { s with delays := d }
@@ -1046,6 +1171,8 @@ structure VivHooks (Kv : Solver → Prop) (Kl : Array Ref → Solver → Prop) (
 def clearVivifier (v : Vivifier) : Vivifier :=
   { v with counts := Array.replicate v.counts.size 0, schedule := #[], sorted := #[] }
 
+theorem countsLt_clearVivifier (v : Vivifier) : CountsLt (clearVivifier v).counts := countsLt_replicate _
+
 /-- `kissat_average` (utilities.h). -/
 @[inline] def average (a b : Nat) : Float := if b == 0 then 0 else a.toFloat / b.toFloat
 
@@ -1053,18 +1180,18 @@ def clearVivifier (v : Vivifier) : Vivifier :=
   `total` ticks (C: `limit += (total * b) / sum; vivify_tierN (&vivifier, limit)`). -/
 def vivifyBudgetRound {Kv : Solver → Prop} {Kl : Array Ref → Solver → Prop} {Kc : Ref → Solver → Prop}
     (hk : VivHooks Kv Kl Kc) (s : Solver) (v : Vivifier) (limit total : UInt64) (sum b : Float) (run : Bool)
-    (v' : Vivifier) (h : run = true → Kv s ∧ s.inconsistent = false) :
+    (v' : Vivifier) (hv : CountsLt v'.counts) (h : run = true → Kv s ∧ s.inconsistent = false) :
     Solver × Vivifier × UInt64 :=
   if hr : run then
     let limit := (limit.toFloat + total.toFloat * b / sum).toUInt64
-    let r := s.vivifyRound hk.loop v' limit (hk.setup s v' (h hr).1 (h hr).2)
+    let r := s.vivifyRound hk.loop v' limit (hk.setup s v' hv (h hr).1 (h hr).2)
     (r.1, r.2, limit)
   else (s, v, limit)
 
 theorem vivifyBudgetRound_Kv {Kv : Solver → Prop} {Kl : Array Ref → Solver → Prop} {Kc : Ref → Solver → Prop}
     (hk : VivHooks Kv Kl Kc) (s : Solver) (v : Vivifier) (limit total : UInt64) (sum b : Float) (run : Bool)
-    (v' : Vivifier) (h : run = true → Kv s ∧ s.inconsistent = false) (hs : Kv s) :
-    Kv (s.vivifyBudgetRound hk v limit total sum b run v' h).1 := by
+    (v' : Vivifier) (hv : CountsLt v'.counts) (h : run = true → Kv s ∧ s.inconsistent = false) (hs : Kv s) :
+    Kv (s.vivifyBudgetRound hk v limit total sum b run v' hv h).1 := by
   unfold vivifyBudgetRound
   split
   · rename_i hr
@@ -1078,7 +1205,7 @@ def vivifyRoundsIrr {Kv : Solver → Prop} {Kl : Array Ref → Solver → Prop} 
     (h : Kv r.1) : Solver :=
   if hb : irrBudget != 0 && !r.1.inconsistent && !r.1.terminationFlagged then
     let r := r.1.vivifyBudgetRound hk r.2.1 r.2.2 total sum irrBudget true { clearVivifier r.2.1 with tier := 0 }
-      (fun _ => ⟨h, by simp_all⟩)
+      (countsLt_clearVivifier r.2.1) (fun _ => ⟨h, by simp_all⟩)
     -- C: `unsigned bumpvivifyirrdelay = GET_OPTION (bumpvivifyirrdelay)`. Mode 1 bumps the delay
     -- unless fewer than 1% of the tried clauses were vivified. That is the opposite of 4.0.4, which
     -- bumped below 1%; the inversion is C's behaviour (vivify.c), kept as is.
@@ -1098,9 +1225,11 @@ def vivifyRounds3 {Kv : Solver → Prop} {Kl : Array Ref → Solver → Prop} {K
       Kv r.1 ∧ r.1.inconsistent = false :=
     fun _ => ⟨h, by simp_all⟩
   vivifyRoundsIrr hk (r.1.vivifyBudgetRound hk r.2.1 r.2.2 total sum tier3Budget
-    (tier3Budget != 0 && !r.1.inconsistent && !r.1.terminationFlagged) { clearVivifier r.2.1 with tier := 3 } hc)
+    (tier3Budget != 0 && !r.1.inconsistent && !r.1.terminationFlagged) { clearVivifier r.2.1 with tier := 3 }
+      (countsLt_clearVivifier r.2.1) hc)
     total sum irrBudget (vivifyBudgetRound_Kv hk r.1 r.2.1 r.2.2 total sum tier3Budget
-      (tier3Budget != 0 && !r.1.inconsistent && !r.1.terminationFlagged) { clearVivifier r.2.1 with tier := 3 } hc h)
+      (tier3Budget != 0 && !r.1.inconsistent && !r.1.terminationFlagged) { clearVivifier r.2.1 with tier := 3 }
+      (countsLt_clearVivifier r.2.1) hc h)
 
 /-- The rounds of `kissat_vivify` (vivify.c) after the first tier round `r`. -/
 def vivifyRounds2 {Kv : Solver → Prop} {Kl : Array Ref → Solver → Prop} {Kc : Ref → Solver → Prop}
@@ -1110,9 +1239,11 @@ def vivifyRounds2 {Kv : Solver → Prop} {Kl : Array Ref → Solver → Prop} {K
       Kv r.1 ∧ r.1.inconsistent = false :=
     fun _ => ⟨h, by simp_all⟩
   vivifyRounds3 hk (r.1.vivifyBudgetRound hk r.2.1 r.2.2 total sum tier2Budget
-    (tier2Budget != 0 && !r.1.inconsistent && !r.1.terminationFlagged) { clearVivifier r.2.1 with tier := 2 } hc)
+    (tier2Budget != 0 && !r.1.inconsistent && !r.1.terminationFlagged) { clearVivifier r.2.1 with tier := 2 }
+      (countsLt_clearVivifier r.2.1) hc)
     total sum tier3Budget irrBudget (vivifyBudgetRound_Kv hk r.1 r.2.1 r.2.2 total sum tier2Budget
-      (tier2Budget != 0 && !r.1.inconsistent && !r.1.terminationFlagged) { clearVivifier r.2.1 with tier := 2 } hc h)
+      (tier2Budget != 0 && !r.1.inconsistent && !r.1.terminationFlagged) { clearVivifier r.2.1 with tier := 2 }
+      (countsLt_clearVivifier r.2.1) hc h)
 
 /-- The vivifier of `kissat_vivify` (vivify.c) before the first round. -/
 def initVivifier (s : Solver) : Vivifier := { counts := Array.replicate (2 * s.vars.toNat) 0 }
@@ -1123,9 +1254,9 @@ def vivifyRounds {Kv : Solver → Prop} {Kl : Array Ref → Solver → Prop} {Kc
     (sum tier1Budget tier2Budget tier3Budget irrBudget : Float)
     (h : Kv s ∧ s.inconsistent = false) : Solver :=
   vivifyRounds2 hk (s.vivifyBudgetRound hk (initVivifier s) limit total sum tier1Budget (tier1Budget != 0)
-    { initVivifier s with tier := 1 } (fun _ => h))
+    { initVivifier s with tier := 1 } (countsLt_replicate _) (fun _ => h))
     total sum tier2Budget tier3Budget irrBudget (vivifyBudgetRound_Kv hk s (initVivifier s) limit total sum
-      tier1Budget (tier1Budget != 0) { initVivifier s with tier := 1 } (fun _ => h) h.1)
+      tier1Budget (tier1Budget != 0) { initVivifier s with tier := 1 } (countsLt_replicate _) (fun _ => h) h.1)
 
 /-- Port of `kissat_vivify` (vivify.c). -/
 def vivify {Kv : Solver → Prop} {Kl : Array Ref → Solver → Prop} {Kc : Ref → Solver → Prop}

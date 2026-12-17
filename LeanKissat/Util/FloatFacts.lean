@@ -82,6 +82,18 @@ theorem Float.lt_asymm {a b : Float} (h : a < b) : ¬ b < a := by
 @[simp] theorem Float.decide_lt_self (a : Float) : decide (a < a) = false := by
   simp [Float.lt_irrefl]
 
+/-- A comparison of floats by `<` with a tie-break is asymmetric if the tie-break is (with NaN
+  too: incomparable floats go to the tie-break both ways). -/
+theorem Float.lex_asymm {u v : Float} {t t' : Bool} (ht : t = true → t' = false)
+    (h : (if u < v then true else if u > v then false else t) = true) :
+    (if v < u then true else if v > u then false else t') = false := by
+  simp only [gt_iff_lt] at h ⊢
+  by_cases h1 : u < v
+  · rw [ite_eq_right (Float.lt_asymm h1), ite_eq_left h1]
+  · by_cases h2 : v < u
+    · rw [ite_eq_right h1, ite_eq_left h2] at h; exact absurd h (by decide)
+    · rw [ite_eq_right h1, ite_eq_right h2] at h; rw [ite_eq_right h2, ite_eq_right h1]; exact ht h
+
 namespace FloatFacts
 
 

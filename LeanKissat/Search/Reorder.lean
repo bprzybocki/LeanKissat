@@ -86,9 +86,12 @@ def computeWeights (s : Solver) : FloatArray := Id.run do
   else if u > v then false
   else q.linkStamp a < q.linkStamp b
 
-theorem lessFocusedOrder_irrefl (q : Queue) (weights : FloatArray) :
-    Sorting.Irrefl (lessFocusedOrder q weights) := by
-  intro a; simp [lessFocusedOrder, Float.lt_irrefl]
+theorem lessFocusedOrder_asymm (q : Queue) (weights : FloatArray) :
+    Sorting.Asymm (lessFocusedOrder q weights) := by
+  intro a b h
+  simp only [lessFocusedOrder] at h ⊢
+  exact Float.lex_asymm (fun ht => by
+    simp only [decide_eq_true_eq] at ht; simp only [decide_eq_false_iff_not]; exact UInt32.lt_asymm ht) h
 
 /-- Port of `less_stable_order` (reorder.c). -/
 @[inline] def lessStableOrder (h : Heap) (weights : FloatArray) (a b : UInt32) : Bool :=
@@ -103,9 +106,12 @@ theorem lessFocusedOrder_irrefl (q : Queue) (weights : FloatArray) :
     else if s > t then false
     else b < a
 
-theorem lessStableOrder_irrefl (h : Heap) (weights : FloatArray) :
-    Sorting.Irrefl (lessStableOrder h weights) := by
-  intro a; simp [lessStableOrder, Float.lt_irrefl]
+theorem lessStableOrder_asymm (h : Heap) (weights : FloatArray) :
+    Sorting.Asymm (lessStableOrder h weights) := by
+  intro a b hab
+  simp only [lessStableOrder] at hab ⊢
+  exact Float.lex_asymm (Float.lex_asymm (fun ht => by
+    simp only [decide_eq_true_eq] at ht; simp only [decide_eq_false_iff_not]; exact UInt32.lt_asymm ht)) hab
 
 /-- Port of `sort_active_variables_by_weight` (reorder.c). -/
 def sortActiveVariablesByWeight (s : Solver) (weights : FloatArray) : U32Vec := Id.run do
@@ -114,10 +120,10 @@ def sortActiveVariablesByWeight (s : Solver) (weights : FloatArray) : U32Vec := 
     if s.isActive (UInt32.ofNat i) then sorted := sorted.push (UInt32.ofNat i)
   if s.stable then
     let h := s.scores
-    return Sorting.sortU32 (lessStableOrder h weights) (lessStableOrder_irrefl h weights) sorted
+    return Sorting.sortU32 (lessStableOrder h weights) (lessStableOrder_asymm h weights) sorted
   else
     let q := s.queue
-    return Sorting.sortU32 (lessFocusedOrder q weights) (lessFocusedOrder_irrefl q weights) sorted
+    return Sorting.sortU32 (lessFocusedOrder q weights) (lessFocusedOrder_asymm q weights) sorted
 
 /-- The moves of `reorder_focused` (reorder.c) from position `i` of the sorted variables. Moving
   needs the queue invariant (`Queue.QL`), which each move keeps, and the sorted variables to be

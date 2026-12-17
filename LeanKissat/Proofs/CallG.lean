@@ -1,4 +1,5 @@
 import LeanKissat.Proofs.PropG
+import LeanKissat.Proofs.SortModel
 
 /-!
 # Models of the callers of the propagation
@@ -285,7 +286,7 @@ def vivifyClauseG (s : Solver) (counts : Array UInt32) (cand : Ref) : Solver × 
     -- vivify_checks: COUNTER
     let s := INC! s vivify_checks
     let s := s.vivifyReasonBacktrack cand lits
-    let sorted := Sorting.sortArray (moreOccurrences counts) (moreOccurrences_irrefl counts) sorted
+    let sorted := Sorting.sortArrayG (moreOccurrences counts) (moreOccurrences_irrefl counts) sorted
     let s := s.vivifyMarkSorted sorted
     let A := vivifyAssumeLoopG cand sorted 0 0 s
     let s := A.s
@@ -320,13 +321,41 @@ def vivifyRoundLoopG (limit : UInt64) (counts : Array UInt32) (schedule : Array 
 termination_by schedule.size
 decreasing_by all_goals (simp [Array.size_pop]; omega)
 
+/-- The model of sorting the literals of a clause by counts (with the guarded sort model). -/
+def sortClauseByCountsG (a : Arena) (counts : Array UInt32) (c : Ref) : Arena :=
+  let lo := Arena.litPos c 0
+  { words := Sorting.sortRangeG (moreOccurrences counts) (moreOccurrences_irrefl counts) a.words lo
+      (lo + (a.size c).toNat) }
+
+def sortVivificationCandidatesG (s : Solver) (v : Vivifier) : Solver × Vivifier :=
+  if v.tier != 0 then
+    let a := v.schedule.foldl (fun a c => sortClauseByCountsG a v.counts c) s.arena
+    let sched := Sorting.sortArray (worseCandidate a v.counts) (worseCandidate_asymm a v.counts) v.schedule
+    ({ s with arena := a }, { v with schedule := sched })
+  else
+    let crs := v.schedule.map (initCountref s.arena v.counts)
+    let crs := Radix.radixSortArray32 (fun cr => ~~~cr.size) crs
+    let crs := Radix.radixSortArray32 (fun cr => cr.count) crs
+    let crs := Radix.radixSortArray32 (fun cr => if cr.vivify then 1 else 0) crs
+    (s, { v with schedule := crs.map (·.ref) })
+
+def roundSetupG (s : Solver) (v : Vivifier) : Solver × Vivifier :=
+  let s := s.flushLargeWatches
+  let (s, v) := s.scheduleVivificationCandidates v
+  let (s, v) := if s.options.vivifysort != 0 then
+      if v.tier != 0 || s.stats.clauses_irredundant / 10 ≤ s.stats.clauses_redundant then
+        s.sortVivificationCandidatesG v
+      else (s, v)
+    else (s, v)
+  (s.watchLargeClauses, v)
+
 def vivifyRoundG (s : Solver) (v : Vivifier) (limit : UInt64) : Solver × Vivifier :=
   if v.tier != 0 && s.stats.clauses_redundant == 0 then (s, v) else
   let s := s.flushLargeWatches
   let (s, v) := s.scheduleVivificationCandidates v
   let (s, v) := if s.options.vivifysort != 0 then
       if v.tier != 0 || s.stats.clauses_irredundant / 10 ≤ s.stats.clauses_redundant then
-        s.sortVivificationCandidates v
+        s.sortVivificationCandidatesG v
       else (s, v)
     else (s, v)
   let s := s.watchLargeClauses

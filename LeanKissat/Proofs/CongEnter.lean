@@ -337,21 +337,21 @@ theorem mem_iff_get {α : Type} [Inhabited α] (a : Array α) (x : α) :
 
 /-- Sorting a group of `extract_binaries` by the second literal. -/
 theorem sortStep_spec (bins : Array (Lit × Lit)) (p q : Nat) (hq : q ≤ bins.size) :
-    (if q - p < 32 then Sorting.sortArrayRange (fun a b => a.2 < b.2) lessSnd_irrefl bins p q
+    (if q - p < 32 then Sorting.sortArrayRange (fun a b => a.2 < b.2) lessSnd_asymm bins p q hq
       else Radix.radixSortArrayRange32 (fun a => a.2) bins p q).size = bins.size ∧
-    (∀ j, (j < p ∨ q ≤ j) → (if q - p < 32 then Sorting.sortArrayRange (fun a b => a.2 < b.2) lessSnd_irrefl bins p q
+    (∀ j, (j < p ∨ q ≤ j) → (if q - p < 32 then Sorting.sortArrayRange (fun a b => a.2 < b.2) lessSnd_asymm bins p q hq
       else Radix.radixSortArrayRange32 (fun a => a.2) bins p q)[j]! = bins[j]!) ∧
-    ((if q - p < 32 then Sorting.sortArrayRange (fun a b => a.2 < b.2) lessSnd_irrefl bins p q
+    ((if q - p < 32 then Sorting.sortArrayRange (fun a b => a.2 < b.2) lessSnd_asymm bins p q hq
       else Radix.radixSortArrayRange32 (fun a => a.2) bins p q).extract p q).toList.Perm (bins.extract p q).toList ∧
     (∀ i j, p ≤ i → i ≤ j → j < q →
-      (if q - p < 32 then Sorting.sortArrayRange (fun a b => a.2 < b.2) lessSnd_irrefl bins p q
+      (if q - p < 32 then Sorting.sortArrayRange (fun a b => a.2 < b.2) lessSnd_asymm bins p q hq
         else Radix.radixSortArrayRange32 (fun a => a.2) bins p q)[i]!.2.toNat ≤
-      (if q - p < 32 then Sorting.sortArrayRange (fun a b => a.2 < b.2) lessSnd_irrefl bins p q
+      (if q - p < 32 then Sorting.sortArrayRange (fun a b => a.2 < b.2) lessSnd_asymm bins p q hq
         else Radix.radixSortArrayRange32 (fun a => a.2) bins p q)[j]!.2.toNat) := by
   split
-  · refine ⟨Sorting.sortArrayRange_size _ _ _ _ _, Sorting.sortArrayRange_frame _ _ _ _ _ hq,
+  · refine ⟨Sorting.sortArrayRange_size _ _ _ _ _ _, Sorting.sortArrayRange_frame _ _ _ _ _ hq,
       Sorting.sortArrayRange_slice_perm _ _ _ _ _ hq, fun i j h1 h2 h3 => ?_⟩
-    exact Sorting.sortArrayRange_sorted (fun a b => a.2 < b.2) lessSnd_irrefl (fun a => a.2.toNat)
+    exact Sorting.sortArrayRange_sorted (fun a b => a.2 < b.2) lessSnd_asymm (fun a => a.2.toNat)
       (fun x y => by simp [UInt32.lt_iff_toNat_lt]) bins p q hq i j h1 h2 h3
   · refine ⟨Radix.radixSortCore_size _ _ _ _ _, Radix.radixSortCore_frame _ _ _ _ _ hq,
       Radix.radixSortCore_slice_perm _ _ _ _ _ hq, fun i j h1 h2 h3 => ?_⟩
@@ -387,16 +387,16 @@ theorem sgi_init (B : Array (Lit × Lit)) (N : Nat) : SGI B N 0 B (Array.replica
 theorem sgi_step {B : Array (Lit × Lit)} {N p : Nat} {cur : Array (Lit × Lit)} {offs : Array (Nat × Nat)}
     (hsB : ∀ i j, i ≤ j → j < B.size → (B[i]!.1).toNat ≤ (B[j]!.1).toNat)
     (hvB : ∀ j, j < B.size → (B[j]!.1).toNat < N)
-    (h : SGI B N p cur offs) (hp : p < B.size) :
+    (h : SGI B N p cur offs) (hp : p < B.size) (hq0 : groupEnd cur cur[p]!.1 (p + 1) ≤ cur.size) :
     SGI B N (groupEnd cur cur[p]!.1 (p + 1))
       (if groupEnd cur cur[p]!.1 (p + 1) - p < 32 then
-        Sorting.sortArrayRange (fun a b => a.2 < b.2) lessSnd_irrefl cur p (groupEnd cur cur[p]!.1 (p + 1))
+        Sorting.sortArrayRange (fun a b => a.2 < b.2) lessSnd_asymm cur p (groupEnd cur cur[p]!.1 (p + 1)) hq0
       else Radix.radixSortArrayRange32 (fun a => a.2) cur p (groupEnd cur cur[p]!.1 (p + 1)))
       (offs.set! cur[p]!.1.toNat (p, groupEnd cur cur[p]!.1 (p + 1) - p)) := by
   have hge := groupEnd_ge cur cur[p]!.1 (p + 1)
   obtain ⟨g1, g2, g3⟩ := groupEnd_spec cur cur[p]!.1 (p + 1) (by rw [h.size]; omega)
-  generalize hlit : cur[p]!.1 = lit at hge g1 g2 g3 ⊢
-  generalize hq : groupEnd cur lit (p + 1) = q at hge g1 g2 g3 ⊢
+  generalize hlit : cur[p]!.1 = lit at hge g1 g2 g3 hq0 ⊢
+  generalize hq : groupEnd cur lit (p + 1) = q at hge g1 g2 g3 hq0 ⊢
   have hcs := h.size
   have hBp : B[p]!.1 = lit := by rw [← h.rest p (Nat.le_refl _), hlit]
   have hBg : ∀ m, p ≤ m → m < q → B[m]!.1 = lit := by
@@ -404,8 +404,8 @@ theorem sgi_step {B : Array (Lit × Lit)} {N p : Nat} {cur : Array (Lit × Lit)}
     by_cases e : m = p
     · subst e; exact hBp
     · rw [← h.rest m h1]; exact g2 m (by omega) h2
-  obtain ⟨s1, s2, s3, s4⟩ := sortStep_spec cur p q (by omega)
-  generalize (if q - p < 32 then Sorting.sortArrayRange (fun a b => a.2 < b.2) lessSnd_irrefl cur p q
+  obtain ⟨s1, s2, s3, s4⟩ := sortStep_spec cur p q hq0
+  generalize (if q - p < 32 then Sorting.sortArrayRange (fun a b => a.2 < b.2) lessSnd_asymm cur p q hq0
       else Radix.radixSortArrayRange32 (fun a => a.2) cur p q) = S at s1 s2 s3 s4 ⊢
   have hlN : lit.toNat < N := by rw [← hBp]; exact hvB p hp
   have hos := h.osize
@@ -469,18 +469,18 @@ theorem sgi_step {B : Array (Lit × Lit)} {N p : Nat} {cur : Array (Lit × Lit)}
 theorem sortGroups_spec {B : Array (Lit × Lit)} {N : Nat}
     (hsB : ∀ i j, i ≤ j → j < B.size → (B[i]!.1).toNat ≤ (B[j]!.1).toNat)
     (hvB : ∀ j, j < B.size → (B[j]!.1).toNat < N) :
-    ∀ (k p : Nat) (cur : Array (Lit × Lit)) (offs : Array (Nat × Nat)), B.size - p = k → SGI B N p cur offs →
-      SGI B N B.size (sortGroups B.size cur p offs).1 (sortGroups B.size cur p offs).2 := by
+    ∀ (k p : Nat) (cur : Array (Lit × Lit)) (hn : B.size ≤ cur.size) (offs : Array (Nat × Nat)), B.size - p = k →
+      SGI B N p cur offs → SGI B N B.size (sortGroups B.size cur hn p offs).1 (sortGroups B.size cur hn p offs).2 := by
   intro k
   induction k using Nat.strongRecOn with
   | _ k ih =>
-  intro p cur offs hk h
+  intro p cur hn offs hk h
   rw [sortGroups]
   by_cases hp : p < B.size
-  · simp only [hp, ↓reduceIte]
+  · simp only [hp, ↓reduceDIte]
     have hge := groupEnd_ge cur cur[p]!.1 (p + 1)
-    exact ih _ (by omega) _ _ _ rfl (sgi_step hsB hvB h hp)
-  · simp only [hp, ↓reduceIte]
+    exact ih _ (by omega) _ _ _ _ rfl (sgi_step hsB hvB h hp (groupEnd_le cur _ _ (by omega)))
+  · simp only [hp, ↓reduceDIte]
     have : p = B.size := by have := h.bd; omega
     subst this; exact h
 
@@ -969,10 +969,10 @@ theorem extractBinaries_post {u v : Solver} {c : Closure} (h : EI Φ u c v) (hw 
     intro j hj
     have hm : c.binaries[j]! ∈ c.binaries.toList := (mem_iff_get _ _).mpr ⟨j, hj, rfl⟩
     rw [stripE_vars h.fr.st]; exact validLit_lt (hB _ hm).l1.valid
-  have hG := sortGroups_spec (sorted_get hs) hvB _ 0 c.binaries (Array.replicate (2 * v.vars.toNat) (0, 0)) rfl
+  have hG := sortGroups_spec (sorted_get hs) hvB _ 0 c.binaries (Nat.le_refl _) (Array.replicate (2 * v.vars.toNat) (0, 0)) rfl
     (sgi_init _ _)
   have hE := ebLoop_spec h hw hG hvB hB v.lastIrredundant
-    { c with binaries := (sortGroups c.binaries.size c.binaries 0 (Array.replicate (2 * v.vars.toNat) (0, 0))).1 }
+    { c with binaries := (sortGroups c.binaries.size c.binaries (Nat.le_refl _) 0 (Array.replicate (2 * v.vars.toNat) (0, 0))).1 }
     (v.arena.clauseRefsFrom 0).toList _ v 0 (hb hb0) (fun d hd => hd)
     ⟨LS.refl v, [], by simp, rfl, by simp⟩
   generalize ebLoop _ _ _ _ _ _ _ _ = r at hE ⊢
@@ -980,7 +980,7 @@ theorem extractBinaries_post {u v : Solver} {c : Closure} (h : EI Φ u c v) (hw 
   obtain ⟨hs2, L, hr1, hn, hLp⟩ := hE
   dsimp only at hs2 hr1 hn
   subst hr1 hn
-  generalize sortGroups c.binaries.size c.binaries 0 (Array.replicate (2 * v.vars.toNat) (0, 0)) = g at hG ⊢
+  generalize sortGroups c.binaries.size c.binaries (Nat.le_refl _) 0 (Array.replicate (2 * v.vars.toNat) (0, 0)) = g at hG ⊢
   obtain ⟨bins, offs⟩ := g
   dsimp only at hG ⊢
   have hsz : (bins ++ L.toArray).size = bins.size + L.length := by simp
@@ -1064,7 +1064,7 @@ theorem extractBinaries_spec {u v : Solver} {c : Closure} (h : EI Φ u c v)
       intro j hj
       have hm : c.binaries[j]! ∈ c.binaries.toList := (mem_iff_get _ _).mpr ⟨j, hj, rfl⟩
       rw [stripE_vars h.fr.st]; exact validLit_lt (h.bins _ hm).l1.valid
-    have hG := sortGroups_spec (sorted_get hs) hvB _ 0 c.binaries (Array.replicate (2 * v.vars.toNat) (0, 0)) rfl
+    have hG := sortGroups_spec (sorted_get hs) hvB _ 0 c.binaries (Nat.le_refl _) (Array.replicate (2 * v.vars.toNat) (0, 0)) rfl
       (sgi_init _ _)
     exact ebPre_of h hw hG hvB h.bins _ _ _ _ (fun d hd => hd) (LS.refl v)
   · obtain ⟨hL, K, hK, hsub, hKb, hKn⟩ := extractBinaries_post h hw hnd hs hb

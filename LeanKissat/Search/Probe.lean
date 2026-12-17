@@ -982,8 +982,17 @@ def lessStableTransitive (s : Solver) (a b : UInt32) : Bool :=
     else if si > sj then false
     else i < j
 
-theorem lessStableTransitive_irrefl (s : Solver) : Sorting.Irrefl s.lessStableTransitive := by
-  intro a; simp [lessStableTransitive, Float.lt_irrefl]
+theorem lessStableTransitive_asymm (s : Solver) : Sorting.Asymm s.lessStableTransitive := by
+  intro a b h
+  simp only [lessStableTransitive] at h ⊢
+  generalize (s.varFlags (IDX a) &&& VarFlags.transitive != 0) = p at h ⊢
+  generalize (s.varFlags (IDX b) &&& VarFlags.transitive != 0) = q at h ⊢
+  cases p <;> cases q <;> simp only [Bool.not_false, Bool.not_true, Bool.and_true, Bool.and_false,
+    Bool.false_eq_true, ↓reduceIte] at h ⊢
+  all_goals first
+    | exact absurd h (by decide)
+    | exact Float.lex_asymm (fun ht => by
+        simp only [decide_eq_true_eq] at ht; simp only [decide_eq_false_iff_not]; exact UInt32.lt_asymm ht) h
 
 /-- `less_focused_transitive` (transitive.c), with the same use of `IDX` as C. -/
 def lessFocusedTransitive (s : Solver) (a b : UInt32) : Bool :=
@@ -995,16 +1004,24 @@ def lessFocusedTransitive (s : Solver) (a b : UInt32) : Bool :=
   else if p && !q then false
   else s.queue.stamps.get! i.toNat < s.queue.stamps.get! j.toNat
 
-theorem lessFocusedTransitive_irrefl (s : Solver) : Sorting.Irrefl s.lessFocusedTransitive := by
-  intro a; simp [lessFocusedTransitive]
+theorem lessFocusedTransitive_asymm (s : Solver) : Sorting.Asymm s.lessFocusedTransitive := by
+  intro a b h
+  simp only [lessFocusedTransitive] at h ⊢
+  generalize (s.varFlags (IDX a) &&& VarFlags.transitive != 0) = p at h ⊢
+  generalize (s.varFlags (IDX b) &&& VarFlags.transitive != 0) = q at h ⊢
+  cases p <;> cases q <;> simp only [Bool.not_false, Bool.not_true, Bool.and_true, Bool.and_false,
+    Bool.false_eq_true, ↓reduceIte] at h ⊢
+  all_goals first
+    | exact absurd h (by decide)
+    | (simp only [decide_eq_true_eq] at h; simp only [decide_eq_false_iff_not]; exact UInt32.lt_asymm h)
 
 /-- `schedule_transitive` (transitive.c). -/
 def scheduleTransitive (s : Solver) : Array UInt32 := Id.run do
   let mut probes : Array UInt32 := #[]
   for i in [0:s.vars.toNat] do
     if s.isActive (UInt32.ofNat i) then probes := probes.push (UInt32.ofNat i)
-  return if s.stable then Sorting.sortArray (s.lessStableTransitive) s.lessStableTransitive_irrefl probes
-    else Sorting.sortArray (s.lessFocusedTransitive) s.lessFocusedTransitive_irrefl probes
+  return if s.stable then Sorting.sortArray (s.lessStableTransitive) s.lessStableTransitive_asymm probes
+    else Sorting.sortArray (s.lessFocusedTransitive) s.lessFocusedTransitive_asymm probes
 
 /-- The invariants of the probing loop of `kissat_transitive_reduction` (erased): `K` between the
   probes, `KS idx` during the probes of the two literals of `idx`. `KS` gives `BinOK` and is kept

@@ -8,7 +8,8 @@ lexicographically:
 * a conflict increases `CONFLICTS`;
 * between conflicts every scheduled procedure fires at most once per limit (its limit moves
   past `CONFLICTS`), which decreases `budget` (`iterating` is cleared, mode switches at most
-  twice);
+  twice; reduction and reordering may fire once more after their counter wrapped around,
+  `countedTerm`);
 * a decision assigns an unassigned variable.
 
 Documented change (C fails here, see `Proofs/README.md`, Termination): when `CONFLICTS` would
@@ -34,10 +35,17 @@ def restartTerm (s : Solver) : Nat :=
   if s.stable then ind s.reluctant.trigger
   else ind (Decidable.decide (s.limits.restartConflicts ≤ s.nConflicts))
 
+/-- The firings still possible before the next conflict of a procedure with the limit `lim` and
+  the counter `count`: one once the limit is reached, and one more if its `INC (count)` then wraps
+  around. The delta of `UPDATE_CONFLICT_LIMIT` is then scaled by the count `0` (as in C), so the
+  limit may stay reached; the next firing counts `1` and moves the limit past `CONFLICTS`. -/
+def countedTerm (lim count n : UInt64) : Nat :=
+  ind (Decidable.decide (lim ≤ n)) + ind (Decidable.decide (lim ≤ n ∧ count.toNat + 1 = 2 ^ 64))
+
 /-- The scheduled procedures other than restarts and mode switches. -/
 def budgetOther (s : Solver) : Nat :=
-  ind (Decidable.decide (s.limits.reduceConflicts ≤ s.nConflicts)) +
-    ind (Decidable.decide (s.limits.reorderConflicts ≤ s.nConflicts)) +
+  countedTerm s.limits.reduceConflicts s.nReductions s.nConflicts +
+    countedTerm s.limits.reorderConflicts s.nReordered s.nConflicts +
     ind (Decidable.decide (s.limits.rephaseConflicts < s.nConflicts)) +
     ind (Decidable.decide (s.limits.probeConflicts < s.nConflicts)) +
     ind (Decidable.decide (s.limits.eliminateConflicts ≤ s.nConflicts))
@@ -84,9 +92,9 @@ structure ProcsProg (P : Procedures StepInv) : Prop where
 theorem budget_congr {s t : Solver} (hk : SKey t = SKey s) (hi : t.iterating = s.iterating)
     (hc : t.nConflicts = s.nConflicts) : budget t = budget s := by
   simp only [SKey, Prod.mk.injEq] at hk
-  obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11⟩ := hk
+  obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13⟩ := hk
   simp only [budget, budgetRest, budgetOther, modeTerm, restartTerm, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10,
-    h11, hi, hc]
+    h11, h12, h13, hi, hc]
 
 /-- A propagation conflict counts one conflict. -/
 theorem prop_conflict_inc {s s1 : Solver} {c : CRef} (hp : s.searchPropagateG = (s1, some c)) :
@@ -217,10 +225,11 @@ theorem MKey.fields {s t : Solver} (h : MKey t = MKey s) :
     t.limits.modeConflicts = s.limits.modeConflicts ∧ t.limits.restartConflicts = s.limits.restartConflicts ∧
     t.limits.reorderConflicts = s.limits.reorderConflicts ∧ t.limits.rephaseConflicts = s.limits.rephaseConflicts ∧
     t.limits.probeConflicts = s.limits.probeConflicts ∧ t.limits.eliminateConflicts = s.limits.eliminateConflicts ∧
+    t.nReductions = s.nReductions ∧ t.nReordered = s.nReordered ∧
     t.iterating = s.iterating ∧ t.nConflicts = s.nConflicts := by
   simp only [MKey, SKey, Prod.mk.injEq] at h
-  obtain ⟨⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11⟩, b, c⟩ := h
-  exact ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, b, c⟩
+  obtain ⟨⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13⟩, b, c⟩ := h
+  exact ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, b, c⟩
 
 theorem restart_prog {t t' : Solver} (h : LoopInv t) (hr : t.restarting = (true, t')) (hd : DecPre t')
     (hf : ¬ Flagged (t'.restart hd)) : Prog t (t'.restart hd) := by
@@ -236,16 +245,16 @@ theorem restart_prog {t t' : Solver} (h : LoopInv t) (hr : t.restarting = (true,
   have hv : MKey v = MKey t' := hb.trans (hm.trans rfl)
   rcases hc with ⟨hst, htr, rfl⟩ | ⟨hst, rfl⟩
   · have e := MKey.fields hv
-    obtain ⟨e1, e2, e3, e4, e5, e6, e7, e8, e9, e10, e11, e12, e13⟩ := e
-    simp only at e1 e2 e3 e4 e5 e6 e7 e8 e9 e10 e11 e12 e13
+    obtain ⟨e1, e2, e3, e4, e5, e6, e7, e8, e9, e10, e11, e12, e13, e14, e15⟩ := e
+    simp only at e1 e2 e3 e4 e5 e6 e7 e8 e9 e10 e11 e12 e13 e14 e15
     rw [ite_eq_right (by simp [e2, hst])] at hf ⊢
     refine ⟨e1, fun _ => ?_⟩
     unfold budget budgetRest budgetOther modeTerm restartTerm
-    rw [e1, e2, e3, e4, e5, e6, e8, e9, e10, e11, e12, e13, hst, htr]
+    rw [e1, e2, e3, e4, e5, e6, e8, e9, e10, e11, e12, e13, e14, e15, hst, htr]
     simp only [ind, ite_true, Bool.false_eq_true, ite_false]
     omega
   · have e := MKey.fields hv
-    obtain ⟨e1, e2, e3, e4, e5, e6, e7, e8, e9, e10, e11, e12, e13⟩ := e
+    obtain ⟨e1, e2, e3, e4, e5, e6, e7, e8, e9, e10, e11, e12, e13, e14, e15⟩ := e
     rw [ite_eq_left (by simp [e2, hst])] at hf ⊢
     unfold updateFocusedRestartLimit at hf ⊢
     dsimp only at hf ⊢
@@ -257,9 +266,9 @@ theorem restart_prog {t t' : Solver} (h : LoopInv t) (hr : t.restarting = (true,
       refine ⟨e1, fun _ => ?_⟩
       unfold budget budgetRest budgetOther modeTerm restartTerm
       simp only
-      rw [e1, e2, e4, e5, e6, e8, e9, e10, e11, e12, e13, hst]
+      rw [e1, e2, e4, e5, e6, e8, e9, e10, e11, e12, e13, e14, e15, hst]
       have h1 : Decidable.decide ((v.conflictsPlus d).1 ≤ t'.nConflicts) = false := by
-        simp only [decide_eq_false_iff_not, UInt64.le_iff_toNat_le, Nat.not_le]; rw [c2, e13]; omega
+        simp only [decide_eq_false_iff_not, UInt64.le_iff_toNat_le, Nat.not_le]; rw [c2, e15]; omega
       have h2 : Decidable.decide (t'.limits.restartConflicts ≤ t'.nConflicts) = true := by simpa using hle
       simp only [Bool.false_eq_true, h1, h2, ind, ↓reduceIte]
       omega
@@ -353,16 +362,17 @@ theorem decide_prog (t : Solver) (h : LoopInv t) (hu : t.asg.unassigned ≠ 0) (
 /-- The fields of the measure other than the mode limits and the restart limit/trigger. -/
 def OKey (s : Solver) :=
   (s.options, s.iterating, s.nConflicts, s.limits.reduceConflicts, s.limits.reorderConflicts,
-    s.limits.rephaseConflicts, s.limits.probeConflicts, s.limits.eliminateConflicts)
+    s.limits.rephaseConflicts, s.limits.probeConflicts, s.limits.eliminateConflicts, s.nReductions,
+    s.nReordered)
 
 theorem budgetOther_congr {s t : Solver} (h : OKey t = OKey s) : budgetOther t = budgetOther s := by
   simp only [OKey, Prod.mk.injEq] at h
-  obtain ⟨_, _, h3, h4, h5, h6, h7, h8⟩ := h
-  simp only [budgetOther, h3, h4, h5, h6, h7, h8]
+  obtain ⟨_, _, h3, h4, h5, h6, h7, h8, h9, h10⟩ := h
+  simp only [budgetOther, h3, h4, h5, h6, h7, h8, h9, h10]
 
 theorem OKey.of_mk {s t : Solver} (h : MKey t = MKey s) : OKey t = OKey s := by
-  obtain ⟨e1, _, _, e4, _, _, _, e8, e9, e10, e11, e12, e13⟩ := MKey.fields h
-  simp only [OKey, e1, e4, e8, e9, e10, e11, e12, e13]
+  obtain ⟨e1, _, _, e4, _, _, _, e8, e9, e10, e11, e12, e13, e14, e15⟩ := MKey.fields h
+  simp only [OKey, e1, e4, e8, e9, e10, e11, e12, e13, e14, e15]
 
 theorem restartTerm_le (s : Solver) : restartTerm s ≤ 1 := by
   unfold restartTerm ind; split <;> split <;> omega
@@ -462,7 +472,7 @@ theorem switchTail_facts (s : Solver) (δ : UInt64) :
     have hm := updateScoresLoop_mk u.initReluctant.vars.toNat u.initReluctant 0
     have hfl := updateScoresLoop_flags u.initReluctant.vars.toNat u.initReluctant 0
     unfold updateScores
-    obtain ⟨e1, _, _, _, e5, e6, _, _, _, _, _, _, _⟩ := MKey.fields hm
+    obtain ⟨e1, _, _, _, e5, e6, _, _, _, _, _, _, _, _, _⟩ := MKey.fields hm
     refine ⟨(OKey.of_mk hm).trans (a1.trans rfl), e5.trans (a3.trans rfl), fun h => hfl (a6 h), fun hp hf => ?_⟩
     rw [e6]; exact a7 hp (fun h => hf (hfl h))
 
@@ -490,7 +500,7 @@ theorem mode_prog (t : Solver) (hs : t.switchingSearchMode = true)
     simp only [IKey, Prod.mk.injEq] at this; rw [this.1, this.2]
   have fk2 := fk.trans gk
   have ok : OKey g'.startRandomSequence = OKey t := (OKey.of_mk fk2).trans (g1.trans k2)
-  obtain ⟨f1, _, _, _, f5, f6, _, _, _, _, _, f12, f13⟩ := MKey.fields fk2
+  obtain ⟨f1, _, _, _, f5, f6, _, _, _, _, _, _, _, f12, f13⟩ := MKey.fields fk2
   simp only [OKey, Prod.mk.injEq] at k2 g1
   refine ⟨f1.trans (g1.1.trans k2.1), fun _ => ?_⟩
   have hO := budgetOther_congr ok

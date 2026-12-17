@@ -5,9 +5,9 @@ import LeanKissat.Proofs.ImportPKey
 # The scheduling fields along the search steps
 
 `SKey` collects what the search-loop measure reads besides `CONFLICTS` and `iterating`: the
-options, the mode, the reluctant trigger and the limits of the scheduled procedures. Every
-search step keeps `SKey` except for the limit of the procedure that runs (which moves past the
-current conflict count).
+options, the mode, the reluctant trigger, the limits of the scheduled procedures and the counters
+`reductions` and `reordered`. Every search step keeps `SKey` except for the limit (and the
+counter) of the procedure that runs (the limit moves past the current conflict count).
 -/
 
 namespace LeanKissat
@@ -17,12 +17,13 @@ namespace Solver
 def SKey (s : Solver) :=
   (s.options, s.stable, s.reluctant.trigger, s.limits.reduceConflicts, s.limits.modeCount,
     s.limits.modeConflicts, s.limits.restartConflicts, s.limits.reorderConflicts,
-    s.limits.rephaseConflicts, s.limits.probeConflicts, s.limits.eliminateConflicts)
+    s.limits.rephaseConflicts, s.limits.probeConflicts, s.limits.eliminateConflicts,
+    s.nReductions, s.nReordered)
 
 theorem PKey.sk {s t : Solver} (h : PKey t = PKey s) : SKey t = SKey s := by
   simp only [PKey, Prod.mk.injEq] at h
-  obtain ⟨h1, h2, _, h4, h5, _⟩ := h
-  simp only [SKey, h1, h2, h4, h5]
+  obtain ⟨h1, h2, _, h4, h5, _, _, h8, h9⟩ := h
+  simp only [SKey, h1, h2, h4, h5, h8, h9]
 
 /-! ### Decisions -/
 

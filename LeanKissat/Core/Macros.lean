@@ -2,7 +2,8 @@ import LeanKissat.Core.Solver
 
 /-! `INC (name)`, `ADD (name, n)`, `DEC`, `SUB` statistics macros (`statistics.h`).
 Only `COUNTER`s exist as fields; `METRIC`/`STATISTIC` updates are omitted in the
-port (they are no-ops in the default build). -/
+port (they are no-ops in the default build). `INC` of `conflicts`, `searches`, `reductions` and
+`reordered` updates their own `Solver` fields (`nConflicts`, ...). -/
 namespace LeanKissat
 open Lean
 
@@ -15,6 +16,8 @@ syntax "GET!" term:max ident : term
 macro_rules
   | `(INC! $s conflicts) => `({ $s with nConflicts := ($s).nConflicts + 1 })
   | `(INC! $s searches) => `({ $s with nSearches := ($s).nSearches + 1 })
+  | `(INC! $s reductions) => `({ $s with nReductions := ($s).nReductions + 1 })
+  | `(INC! $s reordered) => `({ $s with nReordered := ($s).nReordered + 1 })
   | `(INC! $s $f) => do
       let ix := mkIdent (`LeanKissat.Counters ++ (Name.mkSimple ("idx_" ++ f.getId.toString)))
       `({ $s with stats := ($s).stats.add $ix 1 })

@@ -290,7 +290,8 @@ theorem SKey.fields {s t : Solver} (h : SKey t = SKey s) :
     t.limits.reduceConflicts = s.limits.reduceConflicts ∧ t.limits.modeCount = s.limits.modeCount ∧
     t.limits.modeConflicts = s.limits.modeConflicts ∧ t.limits.restartConflicts = s.limits.restartConflicts ∧
     t.limits.reorderConflicts = s.limits.reorderConflicts ∧ t.limits.rephaseConflicts = s.limits.rephaseConflicts ∧
-    t.limits.probeConflicts = s.limits.probeConflicts ∧ t.limits.eliminateConflicts = s.limits.eliminateConflicts := by
+    t.limits.probeConflicts = s.limits.probeConflicts ∧ t.limits.eliminateConflicts = s.limits.eliminateConflicts ∧
+    t.nReductions = s.nReductions ∧ t.nReordered = s.nReordered := by
   simp only [SKey, Prod.mk.injEq] at h
   exact h
 
@@ -306,7 +307,8 @@ theorem reduce_prog (s : Solver) (h : LoopInv s) (hr : s.reducing = true) (_h0 :
   rw [reduce_eq_tail] at hf hc ⊢
   have h2 : SKey (let s1 := (INC! s reductions).computeAndSetTierLimits
       if (if s1.compacting then (0 : Ref) else s1.firstReducible) != INVALID_REF then
-        s1.reduceFromP s1.compacting (if s1.compacting then 0 else s1.firstReducible) else s1) = SKey s := by
+        s1.reduceFromP s1.compacting (if s1.compacting then 0 else s1.firstReducible) else s1) =
+      SKey (INC! s reductions) := by
     have key : ∀ s1 : Solver, SKey (if (if s1.compacting then (0 : Ref) else s1.firstReducible) != INVALID_REF then
         s1.reduceFromP s1.compacting (if s1.compacting then 0 else s1.firstReducible) else s1) = SKey s1 := by
       intro s1
@@ -318,7 +320,7 @@ theorem reduce_prog (s : Solver) (h : LoopInv s) (hr : s.reducing = true) (_h0 :
   generalize (let s1 := (INC! s reductions).computeAndSetTierLimits
       if (if s1.compacting then (0 : Ref) else s1.firstReducible) != INVALID_REF then
         s1.reduceFromP s1.compacting (if s1.compacting then 0 else s1.firstReducible) else s1) = s2 at h2 hf hc ⊢
-  have h3 : SKey s2.classify = SKey s := by unfold classify; dsimp only; split <;> exact h2
+  have h3 : SKey s2.classify = SKey (INC! s reductions) := by unfold classify; dsimp only; split <;> exact h2
   unfold reduceTail at hf hc ⊢
   generalize s2.classify = s3 at h3 hf hc ⊢
   dsimp only at hf hc ⊢
@@ -334,20 +336,26 @@ theorem reduce_prog (s : Solver) (h : LoopInv s) (hr : s.reducing = true) (_h0 :
       exact hc
   rw [hi3] at hX; simp only [Bool.not_false, ↓reduceIte] at hX
   subst hX
-  obtain ⟨e1, e2, e3, e4, e5, e6, e7, e8, e9, e10, e11⟩ := SKey.fields h3
-  have hm1 : 1 ≤ (UInt64.ofNat s3.options.reduceint).toNat := by
-    rw [e1, ho, ofNat_toNat_of_lt _ (by have := clampOpt_le o.reduceint 2 100000 (by omega); simp [Options.clamp]; omega)]
-    have := clampOpt_ge o.reduceint 2 100000 (by omega); simp [Options.clamp]; omega
+  obtain ⟨e1, e2, e3, _, e5, e6, e7, e8, e9, e10, e11, e12, e13⟩ := SKey.fields h3
+  dsimp only at e1 e2 e3 e5 e6 e7 e8 e9 e10 e11 e12 e13
+  have hint : 1 ≤ s3.options.reduceint ∧ s3.options.reduceint < 2 ^ 53 := by
+    rw [e1, ho]
+    have := clampOpt_ge o.reduceint 2 100000 (by omega)
+    have := clampOpt_le o.reduceint 2 100000 (by omega)
+    simp only [Options.clamp]; omega
   unfold updateReduceLimit at hf' ⊢
-  have hd := updateConflictLimitDelta_ge s3 s3.options.reduceint s3.stats.reductions kSqrt false
-    (UInt64.ofNat s3.options.reduceint)
-  generalize s3.updateConflictLimitDelta s3.options.reduceint s3.stats.reductions kSqrt false
-    (UInt64.ofNat s3.options.reduceint) = d at hd hf' ⊢
+  have hd : s.nReductions.toNat + 1 < 2 ^ 64 →
+      1 ≤ (s3.conflictLimitDelta s3.options.reduceint s3.nReductions kSqrt false).toNat := by
+    intro hw
+    have := conflictLimitDelta_sqrt_ge s3 _ hint.1 hint.2 s3.nReductions (by rw [e12]; exact count_succ_pos hw)
+    omega
+  generalize s3.conflictLimitDelta s3.options.reduceint s3.nReductions kSqrt false = d at hd hf' ⊢
   have hno : (s3.conflictsPlus d).2.overflowed = false := by
     cases hov : (s3.conflictsPlus d).2.overflowed
     · rfl
     · exact absurd (Or.inl hov) hf'
-  obtain ⟨c1, c2⟩ := limit_update hm1 hd hno
+  rcases conflictsPlus_cases s3 d with c | ⟨c1, c2⟩
+  · rw [c] at hno; simp at hno
   dsimp only
   generalize s3.conflictsPlus d = R at c1 c2 ⊢
   obtain ⟨lim, s4⟩ := R
@@ -355,14 +363,12 @@ theorem reduce_prog (s : Solver) (h : LoopInv s) (hr : s.reducing = true) (_h0 :
   subst c1
   refine ⟨e1, fun hcc => budget_lt_of_rest ?_⟩
   change s4.nConflicts = s.nConflicts at hcc
+  rw [hcc] at c2
+  have hfire := countedTerm_fire (lim' := lim) hle (fun hw => by
+    rw [UInt64.lt_iff_toNat_lt, c2]; have := hd hw; omega)
   unfold budgetRest budgetOther modeTerm restartTerm
   simp only
-  rw [e1, e2, e3, e5, e6, e7, e8, e9, e10, e11, hcc]
-  have h1 : Decidable.decide (lim ≤ s.nConflicts) = false := by
-    simp only [decide_eq_false_iff_not, UInt64.le_iff_toNat_le, Nat.not_le]
-    simp only [UInt64.lt_iff_toNat_lt] at c2; rw [← hcc]; omega
-  have h2 : Decidable.decide (s.limits.reduceConflicts ≤ s.nConflicts) = true := by simpa using hle
-  simp only [h1, h2, ind, Bool.false_eq_true, ↓reduceIte]
+  rw [e1, e2, e3, e5, e6, e7, e8, e9, e10, e11, e12, e13, hcc]
   omega
 end Solver
 end LeanKissat

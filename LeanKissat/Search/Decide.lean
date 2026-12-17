@@ -43,7 +43,7 @@ def startRandomSequence (s : Solver) : Solver :=
     let s := { s with randec := length }
     -- UPDATE_CONFLICT_LIMIT (randec, random_sequences, LOGN, false)
     if s.inconsistent then s else
-    let delta := s.updateConflictLimitDelta s.options.randecint count kLogn false 0
+    let delta := s.conflictLimitDelta s.options.randecint count kLogn false
     -- `CONFLICTS + SCALED` wraps as in C (random decisions are only a heuristic)
     { s with limits := { s.limits with randecConflicts := s.nConflicts + delta } }
 

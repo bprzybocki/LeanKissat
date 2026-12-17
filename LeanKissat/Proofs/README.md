@@ -116,8 +116,8 @@ The theorems follow:
   flushed, with the search invariants for a formula that continues the start).
 * **Frames.** Keys list the fields a step keeps: `SKey` (`Proofs/SchedFrame.lean`, the fields the
   search-loop measure reads) and its extensions `SwKey`, `PreKey`, `FacKey`, as well as `PKey`,
-  `QKey` and `Flg`. `ProcsProg` (`Exec/Loop.lean`) states that each procedure moves its own limit
-  past `CONFLICTS`.
+  `QKey` and `Flg`. `ProcsProg` (`Exec/Loop.lean`) states that each procedure decreases the budget
+  of the search loop (it moves its own limit past `CONFLICTS`, see "Termination").
 * **Stops.** `Flagged s` (`overflowed` or `outOfResources`) ends the run with 0 (unknown). The
   specifications have a flagged case that claims nothing.
 
@@ -161,8 +161,11 @@ There is no `partial` and no fuel. Every loop recurses structurally or on an exp
 * **The search loop** (`searchLoopN`, `Exec/Loop.lean`) recurses on
   `(2^64 − CONFLICTS, budget, unassigned)`, ordered lexicographically. A conflict increases
   `CONFLICTS`. `budget` counts the scheduled procedures that can still fire before the next
-  conflict; each moves its own limit past `CONFLICTS` (`ProcsProg`). A decision assigns a
-  variable. The loop takes its invariant `LoopInv` as an erased argument.
+  conflict; each moves its own limit past `CONFLICTS` (`ProcsProg`). Reduction and reordering
+  scale their delta by their counter; when its increment wraps around, the delta is scaled by 0
+  as in C and the limit can stay reached, so `budget` counts one more firing for them then
+  (`countedTerm`). A decision assigns a variable. The loop takes its invariant `LoopInv` as an
+  erased argument.
 * **The 2^64 wrap.** When `CONFLICTS` or a limit addition would wrap past 2^64
   (`conflictsPlus`), the loop stops with `overflowed`. C keeps running with wrapped limits and can
   then loop forever without a conflict (for example, `kissat_reducing` holds in every iteration).
@@ -189,10 +192,12 @@ There is no `partial` and no fuel. Every loop recurses structurally or on an exp
 * **Floating point.** Lean's `Float` has a model for `+ - * / sqrt`, comparisons and
   conversions, but `log10` and `floor` are opaque. `Util/FloatFacts.lean` proves the facts about
   the model that the port uses (the value of a finite float, rounding, the operations as rounded
-  exact results, conversions). Each scheduling delta computed in floating point is clamped from
-  below by a provable integer bound that never changes its value in practice
-  (`-- CLAMP:` comments; the `minDelta` argument of `updateConflictLimitDelta` in
-  `Core/Limits.lean`).
+  exact results, conversions). The deltas of reduction and reordering (`sqrt` and linear scaling
+  of the counter) are at least the option interval for a positive counter
+  (`FloatFacts.delta_sqrt_ge`, `delta_linear_ge`). The deltas that use `log10` (restarts, mode
+  switching, rephasing, probing, elimination) are clamped from below by a provable integer bound
+  that never changes their value in practice (`-- CLAMP:` comments; the `minDelta` argument of
+  `updateConflictLimitDelta` in `Core/Limits.lean`).
 
 Idealized Kissat with unbounded counters terminates as well, but that argument (a lexicographic
 measure over the subsumption closure of the database and the growing gaps between scheduled

@@ -92,9 +92,9 @@ theorem reach_lcw {s : Solver} (h : AppReach s) : s.largeClausesWatchedAfterBina
   induction h with
   | init o => rfl
   | initReserve o n =>
-    have := reserve_pk (Solver.init o.clamp) n; simp only [PKey, Prod.mk.injEq] at this; rw [this.2.2.2.2.2.2]; rfl
+    have := reserve_pk (Solver.init o.clamp) n; simp only [PKey, Prod.mk.injEq] at this; rw [this.2.2.2.2.2.2.1]; rfl
   | @add t lit _ ih =>
-    have := add_pk t lit; simp only [PKey, Prod.mk.injEq] at this; rw [this.2.2.2.2.2.2, ih]
+    have := add_pk t lit; simp only [PKey, Prod.mk.injEq] at this; rw [this.2.2.2.2.2.2.1, ih]
   | conflictLimit n _ ih => exact ih
   | decisionLimit n _ ih => exact ih
 

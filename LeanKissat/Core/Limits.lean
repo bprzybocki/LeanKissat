@@ -42,17 +42,19 @@ def conflictsPlus (s : Solver) (delta : UInt64) : UInt64 × Solver :=
   let (r, o) := addOverflow s.nConflicts delta
   if o then (UInt64.ofNat 0xFFFFFFFFFFFFFFFF, { s with overflowed := true }) else (r, s)
 
-/-- Generic `UPDATE_CONFLICT_LIMIT (NAME, COUNT, SCALE_COUNT_FUNCTION, SCALE_DELTA)`
-  (kimits.h). Returns the new limit (or `none` if `inconsistent`, in which case the
-  limit stays). `minDelta` is the provable lower bound clamp (`-- CLAMP:`), use 0 to
-  disable. -/
-def updateConflictLimitDelta (s : Solver) (int : Nat) (count : UInt64)
-    (scale : UInt64 → Float) (scaleDeltaP : Bool) (minDelta : UInt64) : UInt64 :=
+/-- The delta `SCALED` of the generic `UPDATE_CONFLICT_LIMIT (NAME, COUNT, SCALE_COUNT_FUNCTION,
+  SCALE_DELTA)` (kimits.h); the new limit is `CONFLICTS + SCALED`. -/
+def conflictLimitDelta (s : Solver) (int : Nat) (count : UInt64)
+    (scale : UInt64 → Float) (scaleDeltaP : Bool) : UInt64 :=
   let delta : UInt64 := UInt64.ofNat int
   let scaling := scale count
   let delta := (delta.toFloat * scaling).toUInt64
-  let scaled := if scaleDeltaP then s.scaleDelta delta else delta
-  max scaled minDelta
+  if scaleDeltaP then s.scaleDelta delta else delta
+
+/-- `conflictLimitDelta` clamped from below by the provable bound `minDelta` (`-- CLAMP:`). -/
+def updateConflictLimitDelta (s : Solver) (int : Nat) (count : UInt64)
+    (scale : UInt64 → Float) (scaleDeltaP : Bool) (minDelta : UInt64) : UInt64 :=
+  max (s.conflictLimitDelta int count scale scaleDeltaP) minDelta
 
 end Solver
 end LeanKissat

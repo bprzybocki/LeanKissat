@@ -266,8 +266,7 @@ noncomputable def reorderP (s : Solver) : Solver :=
   let s := INC! s reordered
   let s := if s.stable then s.reorderStable else s.reorderFocusedP
   if s.inconsistent then s else
-  let delta := s.updateConflictLimitDelta s.options.reorderint s.stats.reordered kLinear false
-    (UInt64.ofNat s.options.reorderint)
+  let delta := s.conflictLimitDelta s.options.reorderint s.nReordered kLinear false
   let (lim, s) := s.conflictsPlus delta
   { s with limits := { s.limits with reorderConflicts := lim } }
 

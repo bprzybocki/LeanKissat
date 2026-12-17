@@ -561,12 +561,9 @@ theorem conflictsPlus_flagged (s : Solver) (d : UInt64) : Flagged s → Flagged 
 theorem updateReduceLimit_sff (s : Solver) : SFF s.updateReduceLimit s := by
   unfold updateReduceLimit
   dsimp only
-  have h1 := conflictsPlus_sf s
-    (s.updateConflictLimitDelta s.options.reduceint s.stats.reductions kSqrt false (UInt64.ofNat s.options.reduceint))
-  have h2 := conflictsPlus_flagged s
-    (s.updateConflictLimitDelta s.options.reduceint s.stats.reductions kSqrt false (UInt64.ofNat s.options.reduceint))
-  generalize s.conflictsPlus (s.updateConflictLimitDelta s.options.reduceint s.stats.reductions kSqrt false
-    (UInt64.ofNat s.options.reduceint)) = R at h1 h2 ⊢
+  have h1 := conflictsPlus_sf s (s.conflictLimitDelta s.options.reduceint s.nReductions kSqrt false)
+  have h2 := conflictsPlus_flagged s (s.conflictLimitDelta s.options.reduceint s.nReductions kSqrt false)
+  generalize s.conflictsPlus (s.conflictLimitDelta s.options.reduceint s.nReductions kSqrt false) = R at h1 h2 ⊢
   obtain ⟨lim, t⟩ := R
   dsimp only at h1 h2 ⊢
   have h3 : SFr { t with limits := { t.limits with reduceConflicts := lim } } t := by sf_rfl

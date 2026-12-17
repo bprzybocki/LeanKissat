@@ -174,9 +174,7 @@ def reorder (s : Solver) (h : ReorderAt s) : Solver :=
   let s := if hs : t.stable then t.reorderStable else t.reorderFocused (h (by simpa using hs))
   -- UPDATE_CONFLICT_LIMIT (reorder, reordered, LINEAR, false)
   if s.inconsistent then s else
-  let delta := s.updateConflictLimitDelta s.options.reorderint s.stats.reordered kLinear false
-    -- CLAMP: `reorderint ≥ 1` and `reordered ≥ 1`
-    (UInt64.ofNat s.options.reorderint)
+  let delta := s.conflictLimitDelta s.options.reorderint s.nReordered kLinear false
   let (lim, s) := s.conflictsPlus delta
   { s with limits := { s.limits with reorderConflicts := lim } }
 

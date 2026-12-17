@@ -46,13 +46,12 @@ Reporting/verbose printing is ported only where needed for user-visible output
   unboxed fields, no bignum checks). If one would overflow, the solver stops with `unknown`
   (C behaviour there is undefined/wrapping). Where C calls `kissat_fatal` because a resource
   is exhausted (arena, variables), the port sets `outOfResources` and stops with `unknown`.
-* Float-computed scheduling deltas (`log10`, `sqrt`, ...) are computed exactly as in C,
-  then clamped from below by a provable integer bound that never changes the value in
-  practice (see "Termination" in `LeanKissat/Proofs/README.md`). Comment each clamp with
-  `-- CLAMP:`. (Lean's `Float`
-  has a model for `+ - * / sqrt`, comparisons and conversions, but `log10` and `floor` are
-  opaque; there is no custom IEEE implementation. Facts about the model go to
-  `LeanKissat/Util/FloatFacts.lean`.)
+* Float-computed scheduling deltas are computed exactly as in C. Lean's `Float` has a model
+  for `+ - * / sqrt`, comparisons and conversions, but `log10` and `floor` are opaque; there is
+  no custom IEEE implementation. Facts about the model go to `LeanKissat/Util/FloatFacts.lean`.
+  A delta whose lower bound depends on `log10` is clamped from below by a provable integer bound
+  that never changes the value in practice (see "Termination" in
+  `LeanKissat/Proofs/README.md`). Comment each clamp with `-- CLAMP:`.
 * Every deviation from C behaviour gets a `-- DEVIATION:` comment explaining why. A
   deviation is allowed only where C provably misbehaves (aborts, loops forever, overflows,
   or depends on undefined behaviour), never for convenience, and the port adds no runtime
@@ -121,7 +120,7 @@ squeezed non-terminal `simp`. Exceptions and additions for this project:
 
 ## Performance rules (learned the hard way; see git history of Search/Propagate.lean)
 * The `Solver` record has almost 90 fields (its constructor is
-  `lean_alloc_ctor(0, 50, 121)`: 50 boxed fields and 121 bytes of scalars). A structure update
+  `lean_alloc_ctor(0, 50, 136)`: 50 boxed fields and 136 bytes of scalars). A structure update
   `{ s with … }` is in place only if the compiler can reuse `s`. Reuse is lost (the whole record
   is rebuilt: every field copied + allocation + freeing) when the code between reading fields of
   `s` and building the new record contains a *branch*: an `if`/`match`, or an inlined
@@ -131,7 +130,7 @@ squeezed non-terminal `simp`. Exceptions and additions for this project:
     (`Bool.toUInt32`, masks), or move it into a `@[noinline]` helper.
   - Mark helpers that update nested structures `@[noinline]` when they are used
     inside updates of `Solver`.
-  - Check with: `grep "lean_alloc_ctor(0, 50, 121)" .lake/build/ir/LeanKissat/<Module>.c |
+  - Check with: `grep "lean_alloc_ctor(0, 50, 136)" .lake/build/ir/LeanKissat/<Module>.c |
     grep -v reuseFailAlloc`. The compiler names the allocation of a reuse site that finds `s`
     shared `reuseFailAlloc`; every other hit is a function that always rebuilds the record and
     must not run in a hot loop.

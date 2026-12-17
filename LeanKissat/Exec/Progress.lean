@@ -5,7 +5,9 @@ import LeanKissat.Exec.Loop
 
 Each procedure keeps `CONFLICTS`, the options and the limits of the other procedures, and moves
 its own limit past `CONFLICTS` (the scheduling deltas are at least the option interval, which is
-positive for clamped options).
+positive for clamped options). Reduction and reordering scale their delta by their counter
+(`sqrt` and linear), which is positive unless its increment wrapped around; that case is paid by
+the extra unit of `countedTerm`.
 -/
 
 namespace LeanKissat
@@ -26,6 +28,46 @@ theorem le_max_right' (a b : UInt64) : b ≤ max a b := by
 theorem updateConflictLimitDelta_ge (s : Solver) (int : Nat) (count : UInt64) (scale : UInt64 → Float)
     (sd : Bool) (m : UInt64) : m ≤ s.updateConflictLimitDelta int count scale sd m := by
   unfold updateConflictLimitDelta; exact le_max_right' _ _
+
+/-- The unclamped delta of `UPDATE_CONFLICT_LIMIT` with linear scaling is at least `int` for a
+  positive count. -/
+theorem conflictLimitDelta_linear_ge (s : Solver) (int : Nat) (h1 : 1 ≤ int) (h2 : int < 2 ^ 53)
+    (count : UInt64) (hc : 1 ≤ count.toNat) : int ≤ (s.conflictLimitDelta int count kLinear false).toNat := by
+  unfold conflictLimitDelta kLinear
+  exact FloatFacts.delta_linear_ge int h1 h2 count hc
+
+/-- The unclamped delta of `UPDATE_CONFLICT_LIMIT` with `sqrt` scaling is at least `int` for a
+  positive count. -/
+theorem conflictLimitDelta_sqrt_ge (s : Solver) (int : Nat) (h1 : 1 ≤ int) (h2 : int < 2 ^ 53)
+    (count : UInt64) (hc : 1 ≤ count.toNat) : int ≤ (s.conflictLimitDelta int count kSqrt false).toNat := by
+  unfold conflictLimitDelta kSqrt
+  exact FloatFacts.delta_sqrt_ge int h1 h2 count hc
+
+/-- A firing of a counted procedure (its limit `lim` is reached) increments its counter `k` and
+  sets the limit `lim'`, past `CONFLICTS` unless the increment wrapped around: its term drops. -/
+theorem countedTerm_fire {lim lim' k n : UInt64} (hle : lim ≤ n) (h : k.toNat + 1 < 2 ^ 64 → n < lim') :
+    countedTerm lim' (k + 1) n < countedTerm lim k n := by
+  have hk := UInt64.toNat_lt k
+  have hi : ∀ b, ind b ≤ 1 := fun b => by cases b <;> decide
+  have i1 : ind true = 1 := rfl
+  have i0 : ind false = 0 := rfl
+  unfold countedTerm
+  by_cases hw : k.toNat + 1 = 2 ^ 64
+  · have e : (k + 1).toNat = 0 := by rw [UInt64.toNat_add, UInt64.toNat_one, hw]
+    rw [decide_eq_true (show lim ≤ n from hle), decide_eq_true (show lim ≤ n ∧ k.toNat + 1 = 2 ^ 64 from ⟨hle, hw⟩),
+      decide_eq_false (show ¬ (lim' ≤ n ∧ (k + 1).toNat + 1 = 2 ^ 64) from fun hh => by have := hh.2; omega), i1, i0]
+    have := hi (Decidable.decide (lim' ≤ n))
+    omega
+  · have hl := h (by omega)
+    have hn : ¬ lim' ≤ n := by
+      simp only [UInt64.lt_iff_toNat_lt] at hl; simp only [UInt64.le_iff_toNat_le]; omega
+    rw [decide_eq_true (show lim ≤ n from hle), decide_eq_false hn,
+      decide_eq_false (show ¬ (lim' ≤ n ∧ (k + 1).toNat + 1 = 2 ^ 64) from fun hh => hn hh.1), i1, i0]
+    omega
+
+/-- The counter `k + 1` after a firing is positive unless the increment wrapped around. -/
+theorem count_succ_pos {k : UInt64} (h : k.toNat + 1 < 2 ^ 64) : 1 ≤ (k + 1).toNat := by
+  rw [UInt64.toNat_add, UInt64.toNat_one, Nat.mod_eq_of_lt h]; omega
 
 /-- A limit `CONFLICTS + d` with `d ≥ 1` is past `CONFLICTS` (unless the addition overflows). -/
 theorem conflictsPlus_past (s : Solver) (d : UInt64) (hd : 1 ≤ d.toNat)
@@ -67,7 +109,7 @@ theorem reorder_prog (s : Solver) (h : LoopInv s) (hr : s.reordering = true) (hf
   unfold reorderP at hf ⊢
   dsimp only at hf ⊢
   have hm : MKey (if (INC! s reordered).stable = true then (INC! s reordered).reorderStable
-      else (INC! s reordered).reorderFocusedP) = MKey s := by
+      else (INC! s reordered).reorderFocusedP) = MKey (INC! s reordered) := by
     split
     · exact reorderStable_mk _
     · exact reorderFocused_mk _
@@ -79,29 +121,29 @@ theorem reorder_prog (s : Solver) (h : LoopInv s) (hr : s.reordering = true) (hf
   generalize (if (INC! s reordered).stable = true then (INC! s reordered).reorderStable
       else (INC! s reordered).reorderFocusedP) = s2 at hm hinc hf ⊢
   rw [ite_eq_right (by rw [hinc, hi]; simp)] at hf ⊢
-  obtain ⟨e1, e2, e3, e4, e5, e6, e7, e8, e9, e10, e11, e12, e13⟩ := MKey.fields hm
-  have hm1 : 1 ≤ (UInt64.ofNat s2.options.reorderint).toNat := by
-    rw [e1, ho, ofNat_toNat_of_lt _ (by have := clampOpt_le o.reorderint 1 100000 (by omega); simp [Options.clamp]; omega)]
-    have := clampOpt_ge o.reorderint 1 100000 (by omega); simp [Options.clamp]; omega
-  have hd := updateConflictLimitDelta_ge s2 s2.options.reorderint s2.stats.reordered kLinear false
-    (UInt64.ofNat s2.options.reorderint)
-  generalize s2.updateConflictLimitDelta s2.options.reorderint s2.stats.reordered kLinear false
-    (UInt64.ofNat s2.options.reorderint) = d at hd hf ⊢
-  have hno : (s2.conflictsPlus d).2.overflowed = false := by
-    cases hov : (s2.conflictsPlus d).2.overflowed
-    · rfl
-    · exact absurd (Or.inl hov) hf
-  obtain ⟨c1, c2⟩ := limit_update hm1 hd hno
+  obtain ⟨e1, e2, e3, e4, e5, e6, e7, _, e9, e10, e11, e12, e13, e14, e15⟩ := MKey.fields hm
+  dsimp only at e1 e2 e3 e4 e5 e6 e7 e9 e10 e11 e12 e13 e14 e15
+  have hint : 1 ≤ s2.options.reorderint ∧ s2.options.reorderint < 2 ^ 53 := by
+    rw [e1, ho]
+    have := clampOpt_ge o.reorderint 1 100000 (by omega)
+    have := clampOpt_le o.reorderint 1 100000 (by omega)
+    simp only [Options.clamp]; omega
+  have hd : s.nReordered.toNat + 1 < 2 ^ 64 →
+      1 ≤ (s2.conflictLimitDelta s2.options.reorderint s2.nReordered kLinear false).toNat := by
+    intro hw
+    have := conflictLimitDelta_linear_ge s2 _ hint.1 hint.2 s2.nReordered (by rw [e13]; exact count_succ_pos hw)
+    omega
+  generalize s2.conflictLimitDelta s2.options.reorderint s2.nReordered kLinear false = d at hd hf ⊢
+  rcases conflictsPlus_cases s2 d with c | ⟨c1, c2⟩
+  · exfalso; apply hf; rw [c]; exact Or.inl rfl
   rw [c1]
   refine ⟨e1, fun _ => ?_⟩
+  rw [e15] at c2
+  have hfire := countedTerm_fire (lim' := (s2.conflictsPlus d).1) hle (fun hw => by
+    rw [UInt64.lt_iff_toNat_lt, c2]; have := hd hw; omega)
   unfold budget budgetRest budgetOther modeTerm restartTerm
   simp only
-  rw [e1, e2, e3, e4, e5, e6, e7, e9, e10, e11, e12, e13]
-  have h1 : Decidable.decide ((s2.conflictsPlus d).1 ≤ s.nConflicts) = false := by
-    simp only [decide_eq_false_iff_not, UInt64.le_iff_toNat_le, Nat.not_le]
-    simp only [UInt64.lt_iff_toNat_lt] at c2; rw [← e13]; omega
-  have h2 : Decidable.decide (s.limits.reorderConflicts ≤ s.nConflicts) = true := by simpa using hle
-  simp only [h1, h2, ind, Bool.false_eq_true, ↓reduceIte]
+  rw [e1, e2, e3, e4, e5, e6, e7, e9, e10, e11, e12, e13, e14, e15]
   omega
 
 /-! ### Frames: `TKey` (the budget fields besides `CONFLICTS`) -/
@@ -118,8 +160,8 @@ theorem TKey.of_strip {s t : Solver} (h : strip t = strip s) : TKey t = TKey s :
   have := congrArg TKey h; exact this
 
 theorem TKey.of_mk {s t : Solver} (h : MKey t = MKey s) : TKey t = TKey s := by
-  obtain ⟨e1, e2, e3, e4, e5, e6, e7, e8, e9, e10, e11, e12, _⟩ := MKey.fields h
-  simp only [TKey, SKey, e1, e2, e3, e4, e5, e6, e7, e8, e9, e10, e11, e12]
+  obtain ⟨e1, e2, e3, e4, e5, e6, e7, e8, e9, e10, e11, e12, e13, e14, _⟩ := MKey.fields h
+  simp only [TKey, SKey, e1, e2, e3, e4, e5, e6, e7, e8, e9, e10, e11, e12, e13, e14]
 
 theorem budget_of_tk {s t : Solver} (h : TKey t = TKey s) (hc : t.nConflicts = s.nConflicts) :
     budget t = budget s := by
@@ -302,18 +344,18 @@ theorem TKey.fields {s t : Solver} (h : TKey t = TKey s) :
     t.limits.modeConflicts = s.limits.modeConflicts ∧ t.limits.restartConflicts = s.limits.restartConflicts ∧
     t.limits.reorderConflicts = s.limits.reorderConflicts ∧ t.limits.rephaseConflicts = s.limits.rephaseConflicts ∧
     t.limits.probeConflicts = s.limits.probeConflicts ∧ t.limits.eliminateConflicts = s.limits.eliminateConflicts ∧
-    t.iterating = s.iterating := by
+    t.nReductions = s.nReductions ∧ t.nReordered = s.nReordered ∧ t.iterating = s.iterating := by
   simp only [TKey, SKey, Prod.mk.injEq] at h
-  obtain ⟨⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11⟩, b⟩ := h
-  exact ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, b⟩
+  obtain ⟨⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13⟩, b⟩ := h
+  exact ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, b⟩
 
 theorem budget_rephase_drop {s Y : Solver} (hk : TKey Y = TKey s) (hc : Y.nConflicts = s.nConflicts)
     (hlt : s.limits.rephaseConflicts < s.nConflicts) {lim : UInt64} (hl : Y.nConflicts < lim) :
     budget { Y with limits := { Y.limits with rephaseConflicts := lim } } < budget s := by
-  obtain ⟨e1, e2, e3, e4, e5, e6, e7, e8, _, e10, e11, e12⟩ := TKey.fields hk
+  obtain ⟨e1, e2, e3, e4, e5, e6, e7, e8, _, e10, e11, e12, e13, e14⟩ := TKey.fields hk
   unfold budget budgetRest budgetOther modeTerm restartTerm
   simp only
-  rw [e1, e2, e3, e4, e5, e6, e7, e8, e10, e11, e12, hc]
+  rw [e1, e2, e3, e4, e5, e6, e7, e8, e10, e11, e12, e13, e14, hc]
   have h1 : Decidable.decide (lim < s.nConflicts) = false := by
     simp only [decide_eq_false_iff_not, UInt64.lt_iff_toNat_lt, Nat.not_lt]
     simp only [UInt64.lt_iff_toNat_lt] at hl; rw [← hc]; omega

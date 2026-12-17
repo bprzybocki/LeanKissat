@@ -288,10 +288,13 @@ structure Solver where
 
   options : Options := {}
   stats : Counters := Counters.empty
-  /-- The statistics counters `conflicts` (`CONFLICTS`) and `searches`, kept as fields instead of
-    in the packed `stats` (the scheduling and the API checks read them; `statsOut` merges them). -/
+  /-- The statistics counters `conflicts` (`CONFLICTS`), `searches`, `reductions` and `reordered`,
+    kept as fields instead of in the packed `stats` (the scheduling, the search-loop measure and the
+    API checks read them; `statsOut` merges them). -/
   nConflicts : UInt64 := 0
   nSearches : UInt64 := 0
+  nReductions : UInt64 := 0
+  nReordered : UInt64 := 0
   deriving Inhabited
 
 namespace Solver
@@ -335,9 +338,10 @@ namespace Solver
 @[inline] def modifyStats (s : Solver) (f : Counters → Counters) : Solver :=
   { s with stats := f s.stats }
 
-/-- All statistics counters (`stats` with `conflicts` and `searches`). -/
+/-- All statistics counters (`stats` with `conflicts`, `searches`, `reductions` and `reordered`). -/
 def statsOut (s : Solver) : Counters :=
-  (s.stats.set Counters.idx_conflicts s.nConflicts).set Counters.idx_searches s.nSearches
+  (((s.stats.set Counters.idx_conflicts s.nConflicts).set Counters.idx_searches s.nSearches).set
+    Counters.idx_reductions s.nReductions).set Counters.idx_reordered s.nReordered
 
 /-- Frame accessors. -/
 @[inline] def frameDecisionAt (s : Solver) (lvl : UInt32) : Lit := s.frameDecision.get! lvl.toNat

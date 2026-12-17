@@ -480,7 +480,7 @@ theorem probe_prog (H : ProbeHooksG J0 J Kb Kt KSt) (s : Solver) (hj : J0 s.prob
     · unfold updateProbeLimit at hX; rw [hi] at hX; simp only [↓reduceIte] at hX; rw [← hX, hi] at hc
       exact hc
   subst hX
-  obtain ⟨e1, e2, e3, e4, e5, e6, e7, e8, e9, e10, e11⟩ := SKey.fields h3
+  obtain ⟨e1, e2, e3, e4, e5, e6, e7, e8, e9, e10, e11, e12, e13⟩ := SKey.fields h3
   have hm1 : 1 ≤ (UInt64.ofNat s3.options.probeint).toNat := by
     rw [e1, ho, ofNat_toNat_of_lt _ (by have := clampOpt_le o.probeint 2 2147483647 (by omega); simp [Options.clamp]; omega)]
     have := clampOpt_ge o.probeint 2 2147483647 (by omega); simp [Options.clamp]; omega
@@ -504,7 +504,7 @@ theorem probe_prog (H : ProbeHooksG J0 J Kb Kt KSt) (s : Solver) (hj : J0 s.prob
   change s4.nConflicts = s.nConflicts at hcc
   unfold budgetRest budgetOther modeTerm restartTerm
   simp only
-  rw [e1, e2, e3, e4, e5, e6, e7, e8, e9, e11, hcc]
+  rw [e1, e2, e3, e4, e5, e6, e7, e8, e9, e11, e12, e13, hcc]
   have h1 : Decidable.decide (lim < s.nConflicts) = false := by
     simp only [decide_eq_false_iff_not, UInt64.lt_iff_toNat_lt, Nat.not_lt]
     simp only [UInt64.lt_iff_toNat_lt] at c2; rw [← hcc]; omega

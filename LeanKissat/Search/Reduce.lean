@@ -87,7 +87,7 @@ def markLessUsefulClausesAsGarbage (s : Solver) (reds : Array Reducible) : Solve
   let percent :=
     if low < high then
       let delta := high - low
-      high - delta / Float.log10 ((s.stats.reductions + 9).toFloat)
+      high - delta / Float.log10 ((s.nReductions + 9).toFloat)
     else low
   let fraction := percent / 100.0
   let size := reds.size
@@ -130,9 +130,7 @@ def reduceFrom (s : Solver) (compact : Bool) (start : Ref) (hk : ReduceHooks) (h
 
 /-- `UPDATE_CONFLICT_LIMIT (reduce, reductions, SQRT, false)` (reduce.c). -/
 def updateReduceLimit (s : Solver) : Solver :=
-  let delta := s.updateConflictLimitDelta s.options.reduceint s.stats.reductions kSqrt false
-    -- CLAMP: `reduceint ≥ 2` and `sqrt (reductions) ≥ 1`
-    (UInt64.ofNat s.options.reduceint)
+  let delta := s.conflictLimitDelta s.options.reduceint s.nReductions kSqrt false
   let (lim, s3) := s.conflictsPlus delta
   { s3 with limits := { s3.limits with reduceConflicts := lim } }
 

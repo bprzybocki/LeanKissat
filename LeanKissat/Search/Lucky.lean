@@ -270,7 +270,7 @@ def luckySatPhases (s : Solver) (h : PhasesPre s) : UInt32 × Solver :=
 
 /-- The precondition of `kissat_lucky`: the analyses of the phases. -/
 abbrev LuckyPre (s : Solver) : Prop :=
-  s.inconsistent = false → (s.overflowed || s.outOfResources || s.notPorted) = false →
+  s.inconsistent = false → (s.overflowed || s.outOfResources) = false →
     s.options.lucky ≠ 0 → AssignPhasePre { s with probing := true } ∧
     ∀ ha, ({ s with probing := true }.luckyAssignPhase ha).1 = 0 →
     PhasesPre ({ s with probing := true }.luckyAssignPhase ha).2
@@ -279,7 +279,7 @@ abbrev LuckyPre (s : Solver) : Prop :=
 def lucky (s : Solver) (h : LuckyPre s) : UInt32 × Solver :=
   if h1 : s.inconsistent then (0, s)
   -- a flagged state (`unknown`) is left alone
-  else if h2 : s.overflowed || s.outOfResources || s.notPorted then (0, s)
+  else if h2 : s.overflowed || s.outOfResources then (0, s)
   else if h3 : s.options.lucky == 0 then (0, s)
   else
   let s' := { s with probing := true }

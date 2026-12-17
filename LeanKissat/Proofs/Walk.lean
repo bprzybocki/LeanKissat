@@ -1162,74 +1162,74 @@ theorem walkMid_spec (irr : U32Vec) (s : Solver) (n : Nat)
     (connectLargeCounters_spec _ { s with watching := false, watches := #[] } _ _ _ _ _ _ _ n s.watches hl hlitS (connectBinaryCounters_wss _ _ _ _ _ _ _ n hirr)).1
     (connectLargeCounters_spec _ { s with watching := false, watches := #[] } _ _ _ _ _ _ _ n s.watches hl hlitS (connectBinaryCounters_wss _ _ _ _ _ _ _ n hirr)).2
 
-/-! ### Propagation and clause deletion keep `notPorted` (no invariants needed) -/
+/-! ### Propagation and clause deletion keep `outOfResources` (no invariants needed) -/
 
-theorem markFixedLiteral_np (s : Solver) (lit : Lit) : (s.markFixedLiteral lit).notPorted = s.notPorted := by
+theorem markFixedLiteral_oor (s : Solver) (lit : Lit) : (s.markFixedLiteral lit).outOfResources = s.outOfResources := by
   have := markFixedLiteral_anaSide s lit
   simp only [anaSide, Prod.mk.injEq] at this
-  exact this.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+  exact this.2.2.2.2.2.2.2.2.2.2.2.2.1
 
-theorem propLoop_np (ignore : Option Ref) (beyond probing jump : Bool) (level : UInt32) (notLit : Lit) :
+theorem propLoop_oor (ignore : Option Ref) (beyond probing jump : Bool) (level : UInt32) (notLit : Lit) :
     ∀ (ws : WVec) (p q : Nat) (a : Asg) (arena : Arena) (delayed : U32Vec) (s : Solver) (ticks : UInt64)
       (res : Option CRef),
-    (propLoop ignore beyond probing jump level notLit ws p q a arena delayed s ticks res).s.notPorted = s.notPorted := by
+    (propLoop ignore beyond probing jump level notLit ws p q a arena delayed s ticks res).s.outOfResources = s.outOfResources := by
   intro ws p q a arena delayed s ticks res
   fun_induction propLoop ignore beyond probing jump level notLit ws p q a arena delayed s ticks res
   all_goals first
     | rfl
     | (rename_i ih; rw [ih]; done)
-    | (rename_i ih; rw [ih]; dsimp (config := {zetaDelta := true}) only; split <;> simp only [markFixedLiteral_np])
+    | (rename_i ih; rw [ih]; dsimp (config := {zetaDelta := true}) only; split <;> simp only [markFixedLiteral_oor])
 
-theorem propLoop_np' (ignore : Option Ref) (beyond probing jump : Bool) (level : UInt32) (notLit : Lit)
+theorem propLoop_oor' (ignore : Option Ref) (beyond probing jump : Bool) (level : UInt32) (notLit : Lit)
     (ws : WVec) (p q : Nat) (a : Asg) (arena : Arena) (delayed : U32Vec) (s : Solver) (ticks : UInt64)
     (res : Option CRef) (r : PropResult)
     (h : propLoop ignore beyond probing jump level notLit ws p q a arena delayed s ticks res = r) :
-    r.s.notPorted = s.notPorted := h ▸ propLoop_np ignore beyond probing jump level notLit ws p q a arena delayed s ticks res
+    r.s.outOfResources = s.outOfResources := h ▸ propLoop_oor ignore beyond probing jump level notLit ws p q a arena delayed s ticks res
 
-theorem propagateLiteral_np (s : Solver) (ig : Option Ref) (b : Bool) (lit : Lit) :
-    (s.propagateLiteral ig b lit).1.notPorted = s.notPorted := by
+theorem propagateLiteral_oor (s : Solver) (ig : Option Ref) (b : Bool) (lit : Lit) :
+    (s.propagateLiteral ig b lit).1.outOfResources = s.outOfResources := by
   unfold propagateLiteral
   dsimp only
-  exact propLoop_np _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+  exact propLoop_oor _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
 
-theorem searchPropagateLoop_np (bound : Nat) : ∀ (s : Solver) (i : Nat),
-    (searchPropagateLoopG bound s i).1.notPorted = s.notPorted := by
+theorem searchPropagateLoop_oor (bound : Nat) : ∀ (s : Solver) (i : Nat),
+    (searchPropagateLoopG bound s i).1.outOfResources = s.outOfResources := by
   intro s i
   fun_induction searchPropagateLoopG bound s i with
-  | case1 s i h lit s' res hp hr => rw [← propagateLiteral_np s none false lit, hp]
-  | case2 s i h lit s' res hp hr ih => rw [ih, ← propagateLiteral_np s none false lit, hp]
+  | case1 s i h lit s' res hp hr => rw [← propagateLiteral_oor s none false lit, hp]
+  | case2 s i h lit s' res hp hr ih => rw [ih, ← propagateLiteral_oor s none false lit, hp]
   | case3 s i h => rfl
 
-theorem updateConflictsAndTrail_np (s : Solver) (c : Option CRef) (f cc : Bool) :
-    (s.updateConflictsAndTrail c f cc).notPorted = s.notPorted := by
+theorem updateConflictsAndTrail_oor (s : Solver) (c : Option CRef) (f cc : Bool) :
+    (s.updateConflictsAndTrail c f cc).outOfResources = s.outOfResources := by
   unfold updateConflictsAndTrail
   split
   · dsimp only; split <;> (try split) <;> (try split) <;> rfl
   · split <;> rfl
 
-theorem searchPropagate_np (s : Solver) : s.searchPropagateG.1.notPorted = s.notPorted := by
+theorem searchPropagate_oor (s : Solver) : s.searchPropagateG.1.outOfResources = s.outOfResources := by
   rw [searchPropagate_eq]
-  have h := searchPropagateLoop_np s.vars.toNat { s with ticks := 0 } s.propagate
+  have h := searchPropagateLoop_oor s.vars.toNat { s with ticks := 0 } s.propagate
   generalize searchPropagateLoopG s.vars.toNat { s with ticks := 0 } s.propagate = R at h
   obtain ⟨u, c, i⟩ := R
   rw [searchPropFinish_eq]
   unfold spTail
   dsimp only
-  have e := updateConflictsAndTrail_np ({ u with propagate := i }.updateSearchPropagationStatistics s.propagate) c
+  have e := updateConflictsAndTrail_oor ({ u with propagate := i }.updateSearchPropagationStatistics s.propagate) c
     true true
   split
   · exact e.trans h
   · exact e.trans h
 
-theorem probingPropagate_np (s : Solver) : (s.probingPropagateG none true).1.notPorted = s.notPorted := by
+theorem probingPropagate_oor (s : Solver) : (s.probingPropagateG none true).1.outOfResources = s.outOfResources := by
   unfold probingPropagateG
   dsimp only
   rw [propagateTrailLoopG_none]
-  have h := searchPropagateLoop_np s.vars.toNat { s with ticks := 0 } s.propagate
+  have h := searchPropagateLoop_oor s.vars.toNat { s with ticks := 0 } s.propagate
   generalize searchPropagateLoopG s.vars.toNat { s with ticks := 0 } s.propagate = R at h ⊢
   obtain ⟨u, c, i⟩ := R
   dsimp only
-  rw [updateConflictsAndTrail_np]; exact h
+  rw [updateConflictsAndTrail_oor]; exact h
 
 /-- A property kept by `deleteBinary` holds after the inner loop of `flush_large_watches`. -/
 theorem flwLoop_gen (P : Solver → Prop) (hdel : ∀ s a b, P s → P (s.deleteBinary a b))
@@ -1243,24 +1243,24 @@ theorem flwLoop_gen (P : Solver → Prop) (hdel : ∀ s a b, P s → P (s.delete
     | (rename_i ih; exact ih h)
     | (rename_i ih; exact ih (by split <;> first | exact h | exact hdel _ _ _ h))
 
-theorem decClause_np (s : Solver) (r b : Bool) : (s.decClause r b).notPorted = s.notPorted := by
+theorem decClause_oor (s : Solver) (r b : Bool) : (s.decClause r b).outOfResources = s.outOfResources := by
   unfold decClause; split
   · rfl
   · split <;> rfl
 
-theorem markClauseAsGarbage_np (s : Solver) (c : Ref) : (s.markClauseAsGarbage c).notPorted = s.notPorted := by
+theorem markClauseAsGarbage_oor (s : Solver) (c : Ref) : (s.markClauseAsGarbage c).outOfResources = s.outOfResources := by
   unfold markClauseAsGarbage
   dsimp only
-  show (decClause _ _ _).notPorted = _
-  rw [decClause_np]
+  show (decClause _ _ _).outOfResources = _
+  rw [decClause_oor]
   split
-  · have := congrArg Solver.notPorted (strip_markRemovedLiterals s (s.arena.lits c)); exact this
+  · have := congrArg Solver.outOfResources (strip_markRemovedLiterals s (s.arena.lits c)); exact this
   · rfl
 
-theorem watchLargeClauses_np (s : Solver) : s.watchLargeClauses.notPorted = s.notPorted := by
+theorem watchLargeClauses_oor (s : Solver) : s.watchLargeClauses.outOfResources = s.outOfResources := by
   unfold watchLargeClauses
   dsimp only [Id.run]
-  exact id_bind_inv (Q := fun _ => True) (P := fun r : Solver => r.notPorted = s.notPorted) trivial
+  exact id_bind_inv (Q := fun _ => True) (P := fun r : Solver => r.outOfResources = s.outOfResources) trivial
     (fun _ _ => rfl)
 
 /-! ### The walking phase keeps the active bits -/
@@ -1622,7 +1622,7 @@ theorem RebuildPre.inDB (h : RebuildPre u A W P) (hs : SInv Φ u) {c : List Lit}
 theorem value_ne_of_isFalse {s : Solver} {x : Lit} (hf : s.IsFalse x) : s.value x ≠ 0 := by
   unfold IsFalse at hf; unfold value; rw [hf]; decide
 
-theorem RebuildPre.invS (h : RebuildPre u A W P) (hS : SearchInv Φ u) (ht : u.trailL = []) (hp : u.propagate = 0)
+theorem RebuildPre.invS (h : RebuildPre u A W P) (hS : SearchInv Φ u) (ht : u.trailL = []) (_hp : u.propagate = 0)
     {c : List Lit} (hc : (rebuilt u q A W).InDB c) : (rebuilt u q A W).InvS c := by
   have hpF : ∀ w k, (rebuilt u q A W).PropFalseAt (rebuilt u q A W).propagate w k → u.IsFalse w :=
     fun w k hf => hf.1

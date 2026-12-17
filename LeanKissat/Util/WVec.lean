@@ -1,8 +1,8 @@
 /-
 Growable `UInt32` vectors backed by `Array UInt32`, used for watch lists.
 Sequential scans with in-place write-back are ~4x faster than with the
-byte-packed `U32Vec` (bench2/ScanBench.lean); random-access data (the arena)
-stays in `U32Vec`. The API mirrors `U32Vec`.
+byte-packed `U32Vec`; random-access data (the arena) stays in `U32Vec`.
+The API mirrors `U32Vec`.
 -/
 namespace LeanKissat
 

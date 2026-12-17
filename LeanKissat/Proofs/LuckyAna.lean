@@ -134,7 +134,7 @@ theorem oneLiteral_level1 {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef}
     have : cl.toNat ≠ 0 := fun e => hcl0 (UInt32.toNat_inj.mp (by simpa using e))
     simp; omega
   have ht : (if cl < s.level then s.backtrackAfterConflict cl else s) = s :=
-    if_neg (by rw [hclE]; exact UInt32.lt_irrefl _)
+    ite_eq_right (by rw [hclE]; exact UInt32.lt_irrefl _)
   rw [ht]
   have hk2 : ∀ t : Solver, (if s.crefSize c > 2 then (t.moveHighest c (s.crefSize c) cl 0).moveHighest c (s.crefSize c) cl 1
       else t).asg = t.asg ∧ (if s.crefSize c > 2 then (t.moveHighest c (s.crefSize c) cl 0).moveHighest c (s.crefSize c) cl 1
@@ -150,7 +150,7 @@ theorem oneLiteral_level1 {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef}
   generalize (if s.crefSize c > 2 then (s.moveHighest c (s.crefSize c) cl 0).moveHighest c (s.crefSize c) cl 1
       else s) = t2 at hk ⊢
   by_cases hon : on > 1
-  · rw [if_pos hon]; exact ⟨rfl, fun _ => hk⟩
+  · rw [ite_eq_left hon]; exact ⟨rfl, fun _ => hk⟩
   exfalso
   have hon1 : on = 1 := by have := hjump.1; simp at hon; omega
   obtain ⟨hjl, hoth⟩ := hjump.2.1 hon1
@@ -173,7 +173,7 @@ theorem analyzeStep_level1E {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRe
   obtain ⟨forced, cl, s1⟩ := R
   dsimp only at hco hnf hk ⊢
   subst hnf
-  rw [if_neg (by simp)]
+  rw [ite_eq_right (by simp)]
   split
   · intro e; simp at e
   rename_i h0
@@ -188,7 +188,7 @@ theorem analyzeStep_level1E {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRe
     have h2 := UInt32.le_iff_toNat_le.mp hle
     simp only [UInt32.toNat_one] at h2 hpos
     exact UInt32.toNat_inj.mp (by simp only [UInt32.toNat_one]; omega)
-  rw [if_pos (by simp [h1'])]
+  rw [ite_eq_left (by simp [h1'])]
   intro _
   have hcl1 : s1.clause = s.clause := by have := hap.ana; simp only [anaSide, Prod.mk.injEq] at this; exact this.1
   have hclean1 : ∀ i b, AnaBit b → s1.abit i b = false := fun i b hb => by rw [hap.bits]; exact h.clean i b hb
@@ -285,8 +285,8 @@ flags as well, so no lucky step sets one (`luckySatLoop_spec`). -/
 
 /-- The flags that stop the solver with `unknown`, and the flag of the watch order
   (`large_clauses_watched_after_binary_clauses`, set only by substitution). -/
-def stopFlags (s : Solver) : Bool × Bool × Bool × Bool :=
-  (s.overflowed, s.outOfResources, s.notPorted, s.largeClausesWatchedAfterBinaryClauses)
+def stopFlags (s : Solver) : Bool × Bool × Bool :=
+  (s.overflowed, s.outOfResources, s.largeClausesWatchedAfterBinaryClauses)
 
 theorem stop_of_anaSide {s t : Solver} (h : anaSide t = anaSide s)
     (hl : t.largeClausesWatchedAfterBinaryClauses = s.largeClausesWatchedAfterBinaryClauses) :

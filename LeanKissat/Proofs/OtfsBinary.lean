@@ -326,7 +326,7 @@ theorem bin_rel {s : Solver} (hW : s.WatchStruct) {R : Ref} (hR : s.LiveRef R) (
   · have := OFr.of_lf (m1.trans hs3f.1)
     exact ⟨this.asg, this.level, this.frameTrail, this.propagate, this.delayed, this.marks, this.ll, this.queue,
       this.scores, this.stable, this.vars, this.options, this.watching, this.clause, this.analyzed, this.inconsistent,
-      this.overflowed, this.outOfResources, this.probing, this.importLit, this.importBits, this.notPorted,
+      this.overflowed, this.outOfResources, this.probing, this.importLit, this.importBits,
       this.removable, this.poisoned, this.shrinkable, this.minimize, this.levels, this.frameUsed, this.resolventSize,
       this.exportMap, this.units, this.frameDecision, this.extend, this.extended, this.eliminated, this.etrail⟩
   · show WordsOK (s4.watchesOf l).data.toList

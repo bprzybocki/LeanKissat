@@ -375,7 +375,7 @@ theorem factor_fk (s : Solver) (h : FactorPre s) : FacKey (s.factor h) = FacKey 
   rw [hR] at h1 ⊢
   obtain ⟨c, t⟩ := R
   dsimp only at h1 ⊢
-  split <;> split <;> exact h1
+  split <;> exact h1
 
 theorem factor_sk (s : Solver) (h : FactorPre s) : SKey (s.factor h) = SKey s :=
   congrArg Prod.fst (factor_fk s h)

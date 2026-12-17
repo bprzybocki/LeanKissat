@@ -22,13 +22,13 @@ theorem dfrLF_mk (s0 : Solver) (pivot : UInt32) (c : Ref) (n : Nat) :
   induction k with
   | zero =>
     intro i C M hk j hj
-    rw [dfrLargeFirstLoop, if_neg (by omega)] at hj
+    rw [dfrLargeFirstLoop, ite_eq_right (by omega)] at hj
     exact Or.inl hj
   | succ k ih =>
     intro i C M hk j hj
     have hi : i < n := by omega
     have IH := fun C M j hj => ih (i + 1) C M (by omega) j hj
-    rw [dfrLargeFirstLoop, if_pos hi] at hj
+    rw [dfrLargeFirstLoop, ite_eq_left hi] at hj
     dsimp only at hj
     have lift : ∀ M' : ByteArray, (M'.get! j ≠ 0 → M.get! j ≠ 0 ∨ ∃ k', i ≤ k' ∧ k' < n ∧ (s0.arena.lit c k').toNat = j) →
         (M'.get! j ≠ 0 ∨ ∃ k', i + 1 ≤ k' ∧ k' < n ∧ (s0.arena.lit c k').toNat = j) →
@@ -63,26 +63,26 @@ theorem cfrLF_eq (s0 : Solver) (pivot : UInt32) (c : Ref) (n : Nat) :
   induction k with
   | zero =>
     intro i s hk _ _
-    rw [cfrLargeFirstLoop, if_neg (by omega), dfrLargeFirstLoop, if_neg (by omega)]
+    rw [cfrLargeFirstLoop, ite_eq_right (by omega), dfrLargeFirstLoop, ite_eq_right (by omega)]
     rfl
   | succ k ih =>
     intro i s hk ha hasg
     have hi : i < n := by omega
     have hl : s.arena.lit c i = s0.arena.lit c i := by rw [ha]
     have hv : ∀ l, s.value l = s0.value l := fun l => by unfold value; rw [hasg]
-    rw [cfrLargeFirstLoop, if_pos hi, dfrLargeFirstLoop, if_pos hi]
+    rw [cfrLargeFirstLoop, ite_eq_left hi, dfrLargeFirstLoop, ite_eq_left hi]
     dsimp only
     rw [hl, hv]
     generalize s0.arena.lit c i = o
     by_cases e1 : (IDX o == pivot) = true
-    · rw [if_pos e1, if_pos e1]; exact ih (i + 1) s (by omega) ha hasg
-    rw [if_neg e1, if_neg e1]
+    · rw [ite_eq_left e1, ite_eq_left e1]; exact ih (i + 1) s (by omega) ha hasg
+    rw [ite_eq_right e1, ite_eq_right e1]
     by_cases e2 : vNeg (s0.value o) = true
-    · rw [if_pos e2, if_pos e2]; exact ih (i + 1) s (by omega) ha hasg
-    rw [if_neg e2, if_neg e2]
+    · rw [ite_eq_left e2, ite_eq_left e2]; exact ih (i + 1) s (by omega) ha hasg
+    rw [ite_eq_right e2, ite_eq_right e2]
     by_cases e3 : vPos (s0.value o) = true
-    · rw [if_pos e3, if_pos e3]; rfl
-    rw [if_neg e3, if_neg e3]
+    · rw [ite_eq_left e3, ite_eq_left e3]; rfl
+    rw [ite_eq_right e3, ite_eq_right e3]
     exact ih (i + 1) _ (by omega) ha hasg
 
 /-- The outcome of `cfrLargeSecondLoop` over the literals `Q` from the solver `s` (with the marks
@@ -103,7 +103,7 @@ theorem cfrLS_loop (s0 : Solver) (hc : s0.Core) (pivot : UInt32) (d : Ref) (m : 
   induction k with
   | zero =>
     intro i s hk _ _ _
-    rw [cfrLargeSecondLoop, if_neg (by omega)]
+    rw [cfrLargeSecondLoop, ite_eq_right (by omega)]
     have hQ : (s0.clauseL d).drop i = [] := List.drop_eq_nil_of_le (by rw [clauseL_length]; omega)
     rw [hQ]
     exact Or.inl ⟨rfl, by simp, s.clause, by simp, rfl⟩
@@ -115,7 +115,7 @@ theorem cfrLS_loop (s0 : Solver) (hc : s0.Core) (pivot : UInt32) (d : Ref) (m : 
     have hl : s.arena.lit d i = s0.arena.lit d i := by rw [ha]
     have hv : ∀ l, s.value l = s0.value l := fun l => by unfold value; rw [hasg]
     have IH := fun s' => ih (i + 1) s' (by omega)
-    rw [hQ, cfrLargeSecondLoop, if_pos hi]
+    rw [hQ, cfrLargeSecondLoop, ite_eq_left hi]
     dsimp only
     rw [hl, hv]
     generalize s0.arena.lit d i = o
@@ -202,12 +202,12 @@ theorem markStack_eq (C : U32Vec) : ∀ k i (m : ByteArray), C.size - i = k →
   induction k with
   | zero =>
     intro i m hk
-    rw [markStack, if_neg (by omega), List.drop_eq_nil_of_le (by rw [U32Vec.length_view]; omega)]
+    rw [markStack, ite_eq_right (by omega), List.drop_eq_nil_of_le (by rw [U32Vec.length_view]; omega)]
     rfl
   | succ k ih =>
     intro i m hk
     have hi : i < C.size := by omega
-    rw [markStack, if_pos hi, ih (i + 1) _ (by omega),
+    rw [markStack, ite_eq_left hi, ih (i + 1) _ (by omega),
       List.drop_eq_getElem_cons (i := i) (by rw [U32Vec.length_view]; exact hi), List.foldl_cons]
     congr 2
     rw [U32Vec.get!_eq_view, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by rw [U32Vec.length_view]; exact hi)]
@@ -220,14 +220,14 @@ theorem countMarked_eq (s : Solver) (m : ByteArray) (c : Ref) : ∀ k i cnt, (s.
   induction k with
   | zero =>
     intro i cnt hk
-    rw [countMarked, if_neg (by omega), List.drop_eq_nil_of_le (by rw [clauseL_length]; omega)]
+    rw [countMarked, ite_eq_right (by omega), List.drop_eq_nil_of_le (by rw [clauseL_length]; omega)]
     simp
   | succ k ih =>
     intro i cnt hk
     have hi : i < (s.arena.size c).toNat := by omega
-    rw [countMarked, if_pos hi, ih (i + 1) _ (by omega),
+    rw [countMarked, ite_eq_left hi, ih (i + 1) _ (by omega),
       List.drop_eq_getElem_cons (i := i) (by rw [clauseL_length]; exact hi), clauseL_getElem, List.countP_cons]
-    split <;> simp_all <;> omega
+    split <;> simp_all; omega
 
 theorem nodup_len_le : ∀ {l m : List Lit}, l.Nodup → (∀ y ∈ l, y ∈ m) → l.length ≤ m.length
   | [], _, _, _ => Nat.zero_le _
@@ -240,7 +240,7 @@ theorem nodup_len_le : ∀ {l m : List Lit}, l.Nodup → (∀ y ∈ l, y ∈ m) 
     have : 0 < m.length := List.length_pos_of_mem ha
     simp only [List.length_cons]; omega
 
-theorem sub_of_count {C D : List Lit} (hC : C.Nodup) (hD : D.Nodup)
+theorem sub_of_count {C D : List Lit} (_hC : C.Nodup) (hD : D.Nodup)
     (hcnt : C.length ≤ (D.filter (fun z => Decidable.decide (z ∈ C))).length) : ∀ y ∈ C, y ∈ D := by
   intro y hy
   apply Classical.byContradiction
@@ -275,7 +275,7 @@ theorem count_marked_eq {C : List Lit} {m0 : ByteArray} (hm0 : ∀ j, m0.get! j 
 /-- The self-subsumption test `cfrSubsumed`: the marks are cleared again, and a subsumed
   antecedent contains all the literals of the resolvent. -/
 theorem cfrSub_spec (s : Solver) (c d : Ref) (m0 : ByteArray) (hm0 : ∀ j, m0.get! j = 0)
-    (hCv : ∀ y ∈ s.clause.view, y.toNat < m0.size) (hcv : ∀ y ∈ s.clauseL c, y.toNat < m0.size)
+    (_hCv : ∀ y ∈ s.clause.view, y.toNat < m0.size) (hcv : ∀ y ∈ s.clauseL c, y.toNat < m0.size)
     (hdv : ∀ y ∈ s.clauseL d, y.toNat < m0.size)
     (hnd : s.clause.view.Nodup) (hcnd : (s.clauseL c).Nodup) (hdnd : (s.clauseL d).Nodup) :
     (s.cfrSubsumed c d m0).2.2.size = m0.size ∧ (∀ j, (s.cfrSubsumed c d m0).2.2.get! j = 0) ∧
@@ -285,7 +285,7 @@ theorem cfrSub_spec (s : Solver) (c d : Ref) (m0 : ByteArray) (hm0 : ∀ j, m0.g
   dsimp only
   by_cases hmk : (Decidable.decide (s.clause.size < (s.arena.size c).toNat) ||
       Decidable.decide (s.clause.size < (s.arena.size d).toNat)) = true
-  · rw [if_pos hmk, if_pos hmk, markStack_eq s.clause _ 0 m0 rfl, List.drop_zero,
+  · rw [ite_eq_left hmk, ite_eq_left hmk, markStack_eq s.clause _ 0 m0 rfl, List.drop_zero,
       countMarked_eq s _ c _ 0 0 rfl, countMarked_eq s _ d _ 0 0 rfl, List.drop_zero, List.drop_zero,
       count_marked_eq hm0 hcv, count_marked_eq hm0 hdv]
     refine ⟨um_size _ _ _ _, um_zero (fun y hy => ?_) _ hm0, fun e => ?_, fun e => ?_⟩
@@ -295,7 +295,7 @@ theorem cfrSub_spec (s : Solver) (c d : Ref) (m0 : ByteArray) (hm0 : ∀ j, m0.g
       exact sub_of_count hnd hcnd (by rw [U32Vec.length_view]; exact e.2)
     · simp only [Bool.and_eq_true, decide_eq_true_eq, Nat.zero_add] at e
       exact sub_of_count hnd hdnd (by rw [U32Vec.length_view]; exact e.2)
-  · rw [if_neg hmk, if_neg hmk]
+  · rw [ite_eq_right hmk, ite_eq_right hmk]
     refine ⟨rfl, hm0, fun e => ?_, fun e => ?_⟩
     · simp only [Bool.and_eq_true, decide_eq_true_eq] at e
       exact absurd (by simp [e.1]) hmk
@@ -351,7 +351,7 @@ theorem cfrLL_eq (t : Solver) (pivot : UInt32) (c d : Ref) (hg : t.arena.garbage
             (cfrLargeFirstLoop pivot c (t.arena.size c).toNat 0 t).2
         else (.satisfied, (cfrLargeFirstLoop pivot c (t.arena.size c).toNat 0 t).2)).2 c d := by
   unfold canFastResolveLargeLarge
-  rw [if_neg (by simp [hg]), if_neg (by simp [hg2])]
+  rw [ite_eq_right (by simp [hg]), ite_eq_right (by simp [hg2])]
   generalize cfrLargeFirstLoop pivot c (t.arena.size c).toNat 0 t = p
   obtain ⟨ok, s⟩ := p
   have key : ∀ q : CfrScan × Solver, (match q with
@@ -392,11 +392,11 @@ theorem cfrLL_eq (t : Solver) (pivot : UInt32) (c d : Ref) (hg : t.arena.garbage
 
 theorem cfrLL_gc {t : Solver} {pivot : UInt32} {c d : Ref} (hg : t.arena.garbage c = true) :
     (t.canFastResolveLargeLarge pivot c d).2 = t := by
-  unfold canFastResolveLargeLarge; rw [if_pos hg]
+  unfold canFastResolveLargeLarge; rw [ite_eq_left hg]
 
 theorem cfrLL_gd {t : Solver} {pivot : UInt32} {c d : Ref} (hg : t.arena.garbage c = false)
     (hg2 : t.arena.garbage d = true) : (t.canFastResolveLargeLarge pivot c d).2 = t := by
-  unfold canFastResolveLargeLarge; rw [if_neg (by simp [hg]), if_pos hg2]
+  unfold canFastResolveLargeLarge; rw [ite_eq_right (by simp [hg]), ite_eq_left hg2]
 
 theorem lfRes_false (s : Solver) (C : U32Vec) (m : ByteArray) (c : Ref) :
     lfRes s (false, C, m) c = (false, ({ s with clause := C, marks := m } : Solver).markClauseAsGarbage c) := rfl
@@ -436,36 +436,36 @@ theorem unmarkLits_congr {s s' : Solver} (h : s.arena = s'.arena) (c : Ref) (n :
   induction k with
   | zero =>
     intro i m hk
-    rw [unmarkLits, if_neg (by omega), unmarkLits, if_neg (by omega)]
+    rw [unmarkLits, ite_eq_right (by omega), unmarkLits, ite_eq_right (by omega)]
   | succ k ih =>
     intro i m hk
     have hi : i < n := by omega
     have e1 : s.unmarkLits c n i m = s.unmarkLits c n (i + 1) (m.set! (s.arena.lit c i).toNat 0) := by
-      rw [unmarkLits, if_pos hi]
+      rw [unmarkLits, ite_eq_left hi]
     have e2 : s'.unmarkLits c n i m = s'.unmarkLits c n (i + 1) (m.set! (s'.arena.lit c i).toNat 0) := by
-      rw [unmarkLits, if_pos hi]
+      rw [unmarkLits, ite_eq_left hi]
     rw [e1, e2, h]
     exact ih (i + 1) _ (by omega)
 
 theorem llAfter_sat' (t : Solver) (C : U32Vec) (m : ByteArray) (c d : Ref) :
     (llAfter .satisfied ({ t with clause := C, marks := m } : Solver) c d).2 =
       { t with clause := C.clear, marks := t.unmarkLits c (t.arena.size c).toNat 0 m } := by
-  rw [llAfter_sat, unmarkLits_congr (s := ({ t with clause := C, marks := m } : Solver)) (s' := t) rfl c _ _ 0 _ rfl] <;> rfl
+  rw [llAfter_sat, unmarkLits_congr (s := ({ t with clause := C, marks := m } : Solver)) (s' := t) rfl c _ _ 0 _ rfl]
 
 theorem llAfter_taut' (t : Solver) (C : U32Vec) (m : ByteArray) (c d : Ref) :
     (llAfter .tautological ({ t with clause := C, marks := m } : Solver) c d).2 =
       { t with clause := C.clear, marks := t.unmarkLits c (t.arena.size c).toNat 0 m } := by
-  rw [llAfter_taut, unmarkLits_congr (s := ({ t with clause := C, marks := m } : Solver)) (s' := t) rfl c _ _ 0 _ rfl] <;> rfl
+  rw [llAfter_taut, unmarkLits_congr (s := ({ t with clause := C, marks := m } : Solver)) (s' := t) rfl c _ _ 0 _ rfl]
 
 theorem llAfter_done' (t : Solver) (C : U32Vec) (m : ByteArray) (c d : Ref) :
     llAfter .done ({ t with clause := C, marks := m } : Solver) c d =
       llDone { t with clause := C, marks := t.unmarkLits c (t.arena.size c).toNat 0 m } c d := by
-  rw [llAfter_done, unmarkLits_congr (s := ({ t with clause := C, marks := m } : Solver)) (s' := t) rfl c _ _ 0 _ rfl] <;> rfl
+  rw [llAfter_done, unmarkLits_congr (s := ({ t with clause := C, marks := m } : Solver)) (s' := t) rfl c _ _ 0 _ rfl]
 
 theorem llDone_0' (t : Solver) (C : U32Vec) (M : ByteArray) (c d : Ref) (h : C.size = 0) :
     (llDone ({ t with clause := C, marks := M } : Solver) c d).2 =
       { t with clause := C.clear, marks := M, inconsistent := true } := by
-  unfold llDone; rw [if_pos (by simp [h])] <;> rfl
+  unfold llDone; rw [ite_eq_left (by simp [h])]
 
 theorem lu_cm (t : Solver) (C : U32Vec) (M : ByteArray) (u : Lit) :
     ({ t with clause := C, marks := M } : Solver).learnedUnit u =
@@ -475,20 +475,20 @@ theorem lu_cm (t : Solver) (C : U32Vec) (M : ByteArray) (u : Lit) :
 theorem llDone_1' (t : Solver) (C : U32Vec) (M : ByteArray) (c d : Ref) (h : C.size = 1) :
     (llDone ({ t with clause := C, marks := M } : Solver) c d).2 =
       { ({ t with marks := M } : Solver).learnedUnit (C.get! 0) with clause := C.clear } := by
-  unfold llDone; rw [if_neg (by simp [h]), if_pos (by simp [h])]
+  unfold llDone; rw [ite_eq_right (by simp [h]), ite_eq_left (by simp [h])]
   dsimp only
-  rw [lu_cm] <;> rfl
+  rw [lu_cm]
 
 theorem llDone_2' (t : Solver) (C : U32Vec) (M : ByteArray) (c d : Ref) (h0 : C.size ≠ 0) (h1 : C.size ≠ 1) :
     llDone ({ t with clause := C, marks := M } : Solver) c d =
       llSub { t with clause := C, marks := (({ t with clause := C, marks := ByteArray.empty } : Solver).cfrSubsumed c d M).2.2 }
         (({ t with clause := C, marks := ByteArray.empty } : Solver).cfrSubsumed c d M).1
         (({ t with clause := C, marks := ByteArray.empty } : Solver).cfrSubsumed c d M).2.1 c d := by
-  unfold llDone; rw [if_neg (by simp [h0]), if_neg (by simp [h1])] <;> rfl
+  unfold llDone; rw [ite_eq_right (by simp [h0]), ite_eq_right (by simp [h1])]
 
 theorem llSub_ff (t : Solver) (C : U32Vec) (M : ByteArray) (cS dS : Bool) (c d : Ref) (h : (cS || dS) = false) :
     (llSub ({ t with clause := C, marks := M } : Solver) cS dS c d).2 = { t with clause := C.clear, marks := M } := by
-  unfold llSub; rw [if_neg (by simp [h])] <;> rfl
+  unfold llSub; rw [ite_eq_right (by simp [h])]
 
 theorem llSub_tt (t : Solver) (C : U32Vec) (M : ByteArray) (cS dS : Bool) (c d : Ref) (h : (cS || dS) = true) :
     ∃ st, (llSub ({ t with clause := C, marks := M } : Solver) cS dS c d).2 =
@@ -497,7 +497,7 @@ theorem llSub_tt (t : Solver) (C : U32Vec) (M : ByteArray) (cS dS : Bool) (c d :
        let s := if dS then s.markClauseAsGarbage d else s
        let s := if cS && dS then INC! s fast_subsumed else s
        ({ s with clause := s.clause.clear } : Solver)) := by
-  unfold llSub; rw [if_pos h]
+  unfold llSub; rw [ite_eq_left h]
   exact ⟨_, rfl⟩
 
 theorem llSub_tf (t : Solver) (C : U32Vec) (M : ByteArray) (c d : Ref) :

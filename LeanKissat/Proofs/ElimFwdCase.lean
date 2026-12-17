@@ -179,10 +179,10 @@ theorem cfr_remark {c : Ref} {s X : Solver} {M : ByteArray} (h : CFr c { s with 
     CFr c s { X with marks := s.marks } := by
   have hk := h.key
   simp only [FKey, Prod.mk.injEq] at hk
-  obtain ⟨k1, k2, k3, k4, -, k6, k7, k8, k9⟩ := hk
+  obtain ⟨k1, k2, k3, k4, -, k6, k7, k8⟩ := hk
   refine ⟨?_, fun r hne hr hw => h.keep r hne hr hw, fun r hr => h.watched r hr, h.refs, h.credu⟩
   simp only [FKey, Prod.mk.injEq]
-  exact ⟨k1, k2, k3, k4, trivial, k6, k7, k8, k9⟩
+  exact ⟨k1, k2, k3, k4, trivial, k6, k7, k8⟩
 
 theorem FInW.noTaut {S : Solver → Prop} {P : Nat} {conn : Bool} {t : Solver} (h : DI Φ S P conn t) {c : Ref}
     {D : List Lit} (hD : FInW t c D) : NoTaut D := by

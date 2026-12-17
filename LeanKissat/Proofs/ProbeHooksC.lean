@@ -187,12 +187,12 @@ theorem probe_bbKeepC (t : Solver) (hb : BBPre KbI t) (ht : JI t) : JI (bbStep b
   rw [bbStep_eqG bbHooksC bbHooks]; exact probe_bbKeep t hb ht
 
 theorem probe_bbSC {Ks Kr Ke : Solver → Prop} (hk : SubstHooks Ks Kr Ke) (t : Solver) (ht : JI t)
-    (h : t.notPorted = false → Ks t) : BBPre KbI (substStep hk false t h) := by
+    (h : t.outOfResources = false → Ks t) : BBPre KbI (substStep hk false t h) := by
   rw [substStep_eqG]; exact probe_bbS t ht
 
 theorem probe_bbTC {Ks Kr Ke : Solver → Prop} (hk : SubstHooks Ks Kr Ke) (t : Solver) (ht : JI t)
-    (h : t.notPorted = false → Ks t)
-    (hc : (substStep hk false t h).notPorted = false → (substStep hk false t h).inconsistent = false →
+    (h : t.outOfResources = false → Ks t)
+    (hc : (substStep hk false t h).outOfResources = false → (substStep hk false t h).inconsistent = false →
       KtI (substStep hk false t h).prioritizeBinaries) :
     BBPre KbI (trStep trHooksC (substStep hk false t h) hc) := by
   revert hc

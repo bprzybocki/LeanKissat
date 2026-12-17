@@ -506,8 +506,8 @@ theorem reorderMovesP_inv (s : Solver) (sorted : U32Vec) (P : Queue → Prop)
     (hq : P q) : P (s.reorderMovesP sorted i q) := by
   rw [reorderMovesP]
   by_cases hi : i < sorted.size
-  · rw [if_pos hi]; exact reorderMovesP_inv s sorted P step (i + 1) _ (step i q hi hq)
-  · rw [if_neg hi]; exact hq
+  · rw [ite_eq_left hi]; exact reorderMovesP_inv s sorted P step (i + 1) _ (step i q hi hq)
+  · rw [ite_eq_right hi]; exact hq
 termination_by sorted.size - i
 
 theorem reorderFocused_sf (s : Solver) : SFr s.reorderFocusedP s := by
@@ -618,7 +618,7 @@ namespace LeanKissat
 namespace Solver
 
 /-- The solver stopped with `unknown` (flags checked by the search loop). -/
-def Flagged (t : Solver) : Prop := t.overflowed = true ∨ t.outOfResources = true ∨ t.notPorted = true
+def Flagged (t : Solver) : Prop := t.overflowed = true ∨ t.outOfResources = true
 
 theorem searchProp_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (h : SearchInv Φ s) :
     IMono s s.searchPropagateG.1 ∧
@@ -635,7 +635,7 @@ theorem searchProp_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (h : SearchI
   have hxt := searchPropagate_extend h.inv h.invS
   obtain ⟨hx1, hx2, hx3⟩ := searchPropagate_ext4 h.inv h.invS
   obtain ⟨q1, q2, q3, q4, q5, q6⟩ := searchPropagate_side h.inv h.invS
-  obtain ⟨-, -, -, nf1, nf2, nf3⟩ := searchPropagate_nf h.inv h.invS
+  obtain ⟨-, -, nf1, nf2, nf3⟩ := searchPropagate_nf h.inv h.invS
   have hlvs := searchPropagate_levels h.inv h.invS
   have hshv := searchPropagate_shrinkable h.inv h.invS
   have hanv := searchPropagate_analyzed h.inv h.invS
@@ -698,7 +698,7 @@ theorem searchAnalyze_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef
   refine ⟨a1, a2, fun h0 => ?_⟩
   rcases a3 h0 with h' | h' | co
   · exact Or.inl (Or.inl h')
-  · exact Or.inl (Or.inr (Or.inl h'))
+  · exact Or.inl (Or.inr h')
   · right
     refine ⟨⟨co.inv, co.invS, co.clean, co.clauseEmpty, fun e => hinc (by rw [← Flg.inconsistent co.incons]; exact e),
       by rw [Flg.watching co.incons]; exact hA.cpre.watching, 

@@ -213,7 +213,7 @@ structure AR (t u : Solver) (lit : Lit) : Prop where
   lvlLit : u.lvl lit = t.level.toNat + 1
   fdOld : ∀ j ≤ t.level.toNat, u.frameDecision.get! j = t.frameDecision.get! j
   fdNew : u.frameDecision.get! (t.level.toNat + 1) = lit
-  notPorted : u.notPorted = t.notPorted
+  outOfResources : u.outOfResources = t.outOfResources
   flg : Flg u = Flg t
 
 theorem getD_append_left' {α : Type} (l m : List α) (j : Nat) (d : α) (hj : j < l.length) :
@@ -362,7 +362,7 @@ structure PR (t u : Solver) (cand : Ref) (c : Option CRef) : Prop where
   analyzed : u.analyzed = t.analyzed
   clause : u.clause = t.clause
   marks : u.marks = t.marks
-  notPorted : u.notPorted = t.notPorted
+  outOfResources : u.outOfResources = t.outOfResources
   flg : Flg u = Flg t
   bits : BitsShrink u.asg t.asg
   db : DBRel t u
@@ -406,7 +406,7 @@ theorem VB.propagate {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (h : VB Φ s
     h.cont.trans (IMono.cont (IMono.of P.db.irrMono P.flg) P.inv.core),
     h.x.of_dbrel P.db (by have := probingPropagate_lkey t (some cand) true; rw [hR] at this; exact this),
     by rw [P.levels]; exact h.levelsEmpty, by rw [P.shrinkable]; exact h.shrinkEmpty, h.cap.mono P.sz (Flg.vars P.flg)⟩,
-    ⟨P.level, P.frameTrail, P.frameDecision, P.analyzed, P.clause, P.marks, P.notPorted, P.flg, P.bits, P.db,
+    ⟨P.level, P.frameTrail, P.frameDecision, P.analyzed, P.clause, P.marks, P.outOfResources, P.flg, P.bits, P.db,
       P.propGe, P.done, P.conf, ⟨ext, hext⟩, P.top, P.newL, P.newNR, P.oldR, P.ow⟩⟩
   · -- level-sorted
     rw [ePush]

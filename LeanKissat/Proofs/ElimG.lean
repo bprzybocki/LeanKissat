@@ -241,7 +241,7 @@ instance (a b : Nat × Nat × Nat) : Decidable (ElimLe a b) := by unfold ElimLe;
 /-- The elimination loop of a round of `eliminate_variables` (eliminate.c): whether the round is
   still complete and the number of eliminated variables. The model has no hooks, so it tests that
   the measure does not increase (`ElimLe`, true on the states of the proofs: `LoopHooks.dec`), and
-  stops otherwise, marking the state `notPorted`. -/
+  stops otherwise, marking the state `outOfResources`. -/
 def elimLoopG (limit : UInt64) (complete : Bool) (eliminated : Nat) (s : Solver) : Bool × Nat × Solver :=
   if h1 : s.inconsistent || s.schedule.isEmpty then (complete, eliminated, s)
   else if s.terminationFlagged then (false, eliminated, s) else
@@ -255,7 +255,7 @@ def elimLoopG (limit : UInt64) (complete : Bool) (eliminated : Nat) (s : Solver)
   if R.2.inconsistent then (complete, eliminated, R.2) else
   let t := R.2.flushUnitsWhileConnectedG
   if _hd : ElimLe (elimMeasure t) (elimMeasure s1) then elimLoopG limit complete eliminated t
-  else (complete, eliminated, { t with notPorted := true })
+  else (complete, eliminated, { t with outOfResources := true })
 termination_by elimMeasure s
 decreasing_by
   · exact elimMeasure_pop h1
@@ -365,8 +365,8 @@ def eliminateG (s : Solver) : UInt32 × Solver :=
   let s := s.classify
   let s := s.updateEliminateLimit
   let s := { s with last := { s.last with ticksEliminate := s.stats.search_ticks } }
-  -- after a failed check the result is `unknown`
-  (if s.inconsistent && !s.notPorted then 20 else 0, s)
+  -- when out of resources the result is `unknown`
+  (if s.inconsistent && !s.outOfResources then 20 else 0, s)
 
 end Solver
 end LeanKissat

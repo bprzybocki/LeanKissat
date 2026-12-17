@@ -35,14 +35,14 @@ def PreState (s : Solver) : Prop :=
 
 /-- The invariant of the preprocessing rounds for the formula `Φ` from `s0`. -/
 def PQ (Φ : (Nat → Bool) → Prop) (s0 t : Solver) : Prop :=
-  PRes Φ s0 t ∧ (t.notPorted = false → t.inconsistent = false → LcwOK t)
+  PRes Φ s0 t ∧ (t.outOfResources = false → t.inconsistent = false → LcwOK t)
 
 /-- The erased invariant of the preprocessing rounds. -/
 def PJC (t : Solver) : Prop := ∃ Φ s0, PQ Φ s0 t
 
 /-- `PQ` with a formula that continues `Φ0` (factorization adds extension variables). -/
 def PQX (Φ0 : (Nat → Bool) → Prop) (s0 t : Solver) : Prop :=
-  PResX Φ0 s0 t ∧ (t.notPorted = false → t.inconsistent = false → LcwOK t)
+  PResX Φ0 s0 t ∧ (t.outOfResources = false → t.inconsistent = false → LcwOK t)
 
 theorem PQ.x {s0 t : Solver} (h : PQ Φ s0 t) : PQX Φ s0 t := ⟨h.1.x, h.2⟩
 
@@ -65,7 +65,7 @@ theorem PQX.ex {s0 t : Solver} (h : PQX Φ s0 t) : ∃ Φ' s, PQ Φ' s t := by
 theorem PJC.ji {t : Solver} (h : PJC t) : JI t := by
   obtain ⟨Φ, s0, h⟩ := h; exact ⟨Φ, s0, h.1⟩
 
-theorem PJC.lcw {t : Solver} (h : PJC t) : t.notPorted = false → t.inconsistent = false → LcwOK t := by
+theorem PJC.lcw {t : Solver} (h : PJC t) : t.outOfResources = false → t.inconsistent = false → LcwOK t := by
   obtain ⟨_, _, h⟩ := h; exact h.2
 
 theorem PJC.of {t u : Solver} (h : PJC t) (hf : ∀ Φ s0, PQ Φ s0 t → PQ Φ s0 u) : PJC u := by
@@ -92,7 +92,7 @@ theorem PQ.withProbing {s0 t : Solver} (h : PQ Φ s0 t) (b : Bool) : PQ Φ s0 { 
   · exact Or.inl hn
   · exact Or.inr (hg.withProbing b)
 
-theorem PQ.of_sfr {s0 t u : Solver} (h : PQ Φ s0 t) (hs : SFr u t) (hn : u.notPorted = t.notPorted)
+theorem PQ.of_sfr {s0 t u : Solver} (h : PQ Φ s0 t) (hs : SFr u t) (hn : u.outOfResources = t.outOfResources)
     (hl : u.largeClausesWatchedAfterBinaryClauses = t.largeClausesWatchedAfterBinaryClauses) : PQ Φ s0 u := by
   refine ⟨?_, fun hn' hi' => ?_⟩
   · rcases h.1 with h1 | hg
@@ -107,68 +107,68 @@ theorem PQ.probeStart {s0 t : Solver} (h : PQ Φ s0 t) : PQ Φ s0 t.probeStart :
 theorem PQ.finish {s0 t : Solver} (h : PQ Φ s0 t) : PQ Φ s0 t.probeInitiallyFinish := h.withProbing false
 
 /-- A step that keeps the state up to `SFr` or stops, and keeps binaries-first watch lists. -/
-theorem PQ.unlessNP {f : Solver → Solver} (hc : ∀ t, SFr (f t) t ∨ (f t).notPorted = true)
-    (hk : ∀ t, LcwOK t → LcwOK (f t)) {s0 t : Solver} (h : PQ Φ s0 t) : PQ Φ s0 (unlessNP f t) := by
-  refine ⟨unlessNP_res (PStepOK.of_sfr hc) h.1, fun hn hi => ?_⟩
-  cases hnt : t.notPorted
-  · have e : Solver.unlessNP f t = f t := by simp [Solver.unlessNP, hnt]
+theorem PQ.unlessOOR {f : Solver → Solver} (hc : ∀ t, SFr (f t) t ∨ (f t).outOfResources = true)
+    (hk : ∀ t, LcwOK t → LcwOK (f t)) {s0 t : Solver} (h : PQ Φ s0 t) : PQ Φ s0 (unlessOOR f t) := by
+  refine ⟨unlessOOR_res (PStepOK.of_sfr hc) h.1, fun hn hi => ?_⟩
+  cases hnt : t.outOfResources
+  · have e : Solver.unlessOOR f t = f t := by simp [Solver.unlessOOR, hnt]
     rw [e] at hn hi ⊢
     rcases hc t with hs | hn'
     · exact hk t (h.2 hnt (by rw [← Flg.inconsistent hs.flg]; exact hi))
     · rw [hn'] at hn; exact absurd hn (by simp)
-  · have e : Solver.unlessNP f t = t := by simp [Solver.unlessNP, hnt]
+  · have e : Solver.unlessOOR f t = t := by simp [Solver.unlessOOR, hnt]
     rw [e, hnt] at hn; exact absurd hn (by simp)
 
-theorem unlessNPB_snd (f : Solver → Bool × Solver) (t : Solver) :
-    (unlessNPB f t).2 = unlessNP (fun t => (f t).2) t := by
-  unfold unlessNPB Solver.unlessNP; split <;> rfl
+theorem unlessOORB_snd (f : Solver → Bool × Solver) (t : Solver) :
+    (unlessOORB f t).2 = unlessOOR (fun t => (f t).2) t := by
+  unfold unlessOORB Solver.unlessOOR; split <;> rfl
 
-theorem PQ.congIf {s0 t : Solver} (h : PQ Φ s0 t) (hc : t.notPorted = false → CongPre t) :
+theorem PQ.congIf {s0 t : Solver} (h : PQ Φ s0 t) (hc : t.outOfResources = false → CongPre t) :
     PQ Φ s0 (congIf t hc).2 := by
   unfold Solver.congIf
   split
   · rw [congStepB_snd]; exact ⟨congStep_res h.1 hc, congStep_lcw h.1 hc h.2⟩
   · exact h
 
-theorem PQ.sweepIf {s0 t : Solver} (h : PQ Φ s0 t) (hc : t.notPorted = false → SweepPre t) :
+theorem PQ.sweepIf {s0 t : Solver} (h : PQ Φ s0 t) (hc : t.outOfResources = false → SweepPre t) :
     PQ Φ s0 (sweepIf t hc).2 := by
   unfold Solver.sweepIf
   split
   · split
     · exact h
     · rename_i hn
-      have hn' : t.notPorted = false := by simpa using hn
+      have hn' : t.outOfResources = false := by simpa using hn
       rcases h.1 with q | q
       · rw [hn'] at q; exact absurd q (by decide)
       · exact ⟨sweep_res q hn' _, fun hn2 hi => sweep_lcw q hn' _ (h.2 hn') hn2 hi⟩
   · exact h
 
-theorem PQ.facStep {s0 t : Solver} (h : PQ Φ s0 t) (hc : t.notPorted = false → FactorPre t) :
+theorem PQ.facStep {s0 t : Solver} (h : PQ Φ s0 t) (hc : t.outOfResources = false → FactorPre t) :
     PQX Φ s0 (facStep t hc) := by
   unfold Solver.facStep
   split
   · exact h.x
   · rename_i hn
-    have hn' : t.notPorted = false := by simpa using hn
+    have hn' : t.outOfResources = false := by simpa using hn
     rcases h.1 with q | q
     · rw [hn'] at q; exact absurd q (by decide)
     · exact ⟨factor_res q hn' _, fun _ hi => factor_lcw q hn' _ (h.2 hn') hi⟩
 
-theorem PQ.factorIf {s0 t : Solver} (h : PQ Φ s0 t) (hc : t.notPorted = false → FactorPre t) :
+theorem PQ.factorIf {s0 t : Solver} (h : PQ Φ s0 t) (hc : t.outOfResources = false → FactorPre t) :
     PQX Φ s0 (factorIf t hc) := by
   unfold Solver.factorIf
   split
   · exact h.facStep hc
   · exact h.x
 
-theorem PQ.fastelIf {s0 t : Solver} (h : PQ Φ s0 t) (hc : t.notPorted = false → FastelPre t) :
+theorem PQ.fastelIf {s0 t : Solver} (h : PQ Φ s0 t) (hc : t.outOfResources = false → FastelPre t) :
     PQ Φ s0 (fastelIf t hc) :=
   ⟨fastelIf_res h.1 hc, fastelIf_lcw t hc h.2⟩
 
 /-- Substitution (`complete` or not). -/
 theorem PQ.substitute {s0 t : Solver} (complete : Bool) (h : PQ Φ s0 t) :
-    PQ Φ s0 (Solver.unlessNP (substituteG complete) t) :=
-  ⟨unlessNP_res (substitute_ok' Φ s0 complete) h.1, subst_lcw' complete t ⟨Φ, s0, h.1⟩⟩
+    PQ Φ s0 (Solver.unlessOOR (substituteG complete) t) :=
+  ⟨unlessOOR_res (substitute_ok' Φ s0 complete) h.1, subst_lcw' complete t ⟨Φ, s0, h.1⟩⟩
 
 /-! ### The backbone computation keeps binaries-first watch lists -/
 
@@ -262,14 +262,14 @@ theorem computeBackbone_lcw (s : Solver) (h : BBStart KbI s) : LcwOK (computeBac
   · exact h2.congr (keep_lcw v cs) (keep_sfr v cs).same.watches (keep_sfr v cs).same.vars
 
 theorem bbStepG_lcwOK (t : Solver) (hb : BBPre KbI t)
-    (h : t.notPorted = false → t.inconsistent = false → LcwOK t) :
-    (bbStepG bbHooks t hb).notPorted = false → (bbStepG bbHooks t hb).inconsistent = false →
+    (h : t.outOfResources = false → t.inconsistent = false → LcwOK t) :
+    (bbStepG bbHooks t hb).outOfResources = false → (bbStepG bbHooks t hb).inconsistent = false →
       LcwOK (bbStepG bbHooks t hb) := by
   unfold bbStepG
-  by_cases hn : t.notPorted = true
+  by_cases hn : t.outOfResources = true
   · rw [dite_eq_left hn]; exact h
   rw [dite_eq_right hn]
-  have hn' : t.notPorted = false := by simpa using hn
+  have hn' : t.outOfResources = false := by simpa using hn
   unfold binaryClausesBackboneG
   by_cases hi : t.inconsistent = true
   · rw [dite_eq_left hi]; exact h
@@ -355,14 +355,14 @@ theorem PQX.preprocessRounds (H : PreHooks J0 J KbI Ks Kr Ke) {s0 : Solver} (t :
       (fun _ hc q => q.lift fun _ _ q => q.fastelIf hc)) t ht r m hrm h
 
 /-- A stopped state stays stopped. -/
-theorem preprocessRounds_np (H : PreHooks J0 J Kb Ks Kr Ke) (t : Solver) (ht : J t) (r m : Nat) (hrm : r ≤ m)
-    (h : t.notPorted = true) : (preprocessRounds H t ht r m hrm).notPorted = true := by
-  have hu : ∀ (f : Solver → Solver) (u : Solver), u.notPorted = true → (unlessNP f u).notPorted = true := by
-    intro f u hu; simp [Solver.unlessNP, hu]
-  refine preprocessRounds_inv H (fun u => u.notPorted = true)
+theorem preprocessRounds_oor (H : PreHooks J0 J Kb Ks Kr Ke) (t : Solver) (ht : J t) (r m : Nat) (hrm : r ≤ m)
+    (h : t.outOfResources = true) : (preprocessRounds H t ht r m hrm).outOfResources = true := by
+  have hu : ∀ (f : Solver → Solver) (u : Solver), u.outOfResources = true → (unlessOOR f u).outOfResources = true := by
+    intro f u hu; simp [Solver.unlessOOR, hu]
+  refine preprocessRounds_inv H (fun u => u.outOfResources = true)
     (preprocessRound_inv H _ (probeInitially_inv H _ (fun _ q => q) ?_ ?_ ?_ ?_ ?_ (fun _ q => q)) ?_) t ht r m hrm h
   · intro u hc q; unfold congIf; split
-    · rw [congStepB_snd, congStep_np hc q]; exact q
+    · rw [congStepB_snd, congStep_oor hc q]; exact q
     · exact q
   · intro b c u hu' q; unfold substIf; split
     · unfold substStep; rw [dite_eq_left q]; exact q
@@ -375,7 +375,7 @@ theorem preprocessRounds_np (H : PreHooks J0 J Kb Ks Kr Ke) (t : Solver) (ht : J
     · unfold facStep; rw [dite_eq_left q]; exact q
     · exact q
   · intro u hc q; unfold fastelIf; split
-    · simp only [q, dite_true]
+    · simp only [q]
     · exact q
 
 /-! ### The initial propagation -/
@@ -407,13 +407,12 @@ theorem searchPropagateG_eq_done (s : Solver) (hp : s.propagate = s.asg.trail.si
   rfl
 
 theorem uct_none_flags (x : Solver) :
-    (x.updateConflictsAndTrail none true true).notPorted = x.notPorted ∧
     (x.updateConflictsAndTrail none true true).overflowed = x.overflowed ∧
     (x.updateConflictsAndTrail none true true).outOfResources = x.outOfResources ∧
     (x.updateConflictsAndTrail none true true).inconsistent = x.inconsistent := by
   unfold updateConflictsAndTrail
   dsimp only
-  split <;> exact ⟨rfl, rfl, rfl, rfl⟩
+  split <;> exact ⟨rfl, rfl, rfl⟩
 
 theorem PKey.options {s t : Solver} (h : PKey t = PKey s) : t.options = s.options := by
   simp only [PKey, Prod.mk.injEq] at h; exact h.1
@@ -430,7 +429,7 @@ theorem initialPropagation_spec {s : Solver} (hS : SearchInv Φ s) (h0 : s.level
     (s.initialPropagation h).1.propagate = (s.initialPropagation h).1.trailL.length ∧
     (s.initialPropagation h).1.asg.unflushed = 0 ∧
     LKey (s.initialPropagation h).1 = LKey s ∧ PKey (s.initialPropagation h).1 = PKey s ∧
-    (s.initialPropagation h).1.notPorted = s.notPorted ∧ (s.initialPropagation h).1.overflowed = s.overflowed ∧
+    (s.initialPropagation h).1.overflowed = s.overflowed ∧
     (s.initialPropagation h).1.outOfResources = s.outOfResources := by
   have hp' : s.propagate = s.asg.trail.size := by rw [hp, length_trailL]
   rw [initialPropagation_eq s h hp']
@@ -444,9 +443,9 @@ theorem initialPropagation_spec {s : Solver} (hS : SearchInv Φ s) (h0 : s.level
         none true true) := uct_sfr (by sf_rfl) none true true true
   have hl : ((({ s with ticks := 0 } : Solver).updateInitialPropagationStatistics s.propagate).updateConflictsAndTrail
       none true true).level = 0 := by rw [updateConflictsAndTrail_level]; exact h0
-  obtain ⟨f1, f2, f3, f4⟩ :=
+  obtain ⟨f2, f3, f4⟩ :=
     uct_none_flags (({ s with ticks := 0 } : Solver).updateInitialPropagationStatistics s.propagate)
-  refine ⟨rfl, hsf.searchInv a, m.trans hsf.imono, f4, hl, ?_, ?_, ?_, ?_, f1, f2, f3⟩
+  refine ⟨rfl, hsf.searchInv a, m.trans hsf.imono, f4, hl, ?_, ?_, ?_, ?_, f2, f3⟩
   · rw [hsf.same.propagate, b]; simp [trailL, hsf.same.asg]
   · exact updateConflictsAndTrail_unflushed _ true true rfl h0
   · rw [updateConflictsAndTrail_li]; rfl
@@ -487,7 +486,7 @@ theorem rewatchClauses_ck (s : Solver) (st : Ref) : CKey (s.rewatchClauses st) =
   unless it stops, no clause is reducible afterwards, and the flags and the watch order are kept. -/
 theorem collect0_frame {u : Solver} {Q : List Ref} (h : ColPre Φ u 0 [] Q)
     (hnr : ∀ r, u.LiveRef r → u.arena.redundant r = false) :
-    (u.sparseCollectP false 0).notPorted = true ∨
+    (u.sparseCollectP false 0).outOfResources = true ∨
     ((u.sparseCollectP false 0).firstReducible = INVALID_REF ∧
       (u.sparseCollectP false 0).overflowed = u.overflowed ∧
       (u.sparseCollectP false 0).outOfResources = u.outOfResources ∧
@@ -512,10 +511,10 @@ theorem collect0_frame {u : Solver} {Q : List Ref} (h : ColPre Φ u 0 [] Q)
   obtain ⟨res, t0⟩ := R
   dsimp only at hsw hfr ⊢
   rcases hsw with hn | ⟨N, ⟨hO, hK⟩, hr⟩
-  · left; rw [rewatchClauses_np]; split
-    · exact move_np _ _ hn
+  · left; rw [rewatchClauses_oor]; split
+    · exact move_oor _ _ hn
     · exact hn
-  have key : t0.notPorted = true ∨ t0.firstReducible = INVALID_REF := by
+  have key : t0.outOfResources = true ∨ t0.firstReducible = INVALID_REF := by
     rcases hfr with hf | hf | hf
     · exact Or.inl hf
     · exact Or.inr hf
@@ -528,8 +527,8 @@ theorem collect0_frame {u : Solver} {Q : List Ref} (h : ColPre Φ u 0 [] Q)
         have := hnr o ⟨by rw [h.refs]; exact List.mem_append_right [] ho, by rw [← ea]; exact hg⟩
         rw [this] at hred; exact absurd hred (by simp)
   rcases key with hn | hf
-  · left; rw [rewatchClauses_np]; split
-    · exact move_np _ _ hn
+  · left; rw [rewatchClauses_oor]; split
+    · exact move_oor _ _ hn
     · exact hn
   have hres : res = INVALID_REF := by
     rcases hr with e | ⟨-, e⟩
@@ -558,7 +557,7 @@ theorem collect0_frame {u : Solver} {Q : List Ref} (h : ColPre Φ u 0 [] Q)
 theorem initialCollect_spec {u : Solver} (hS : SearchInv Φ u) (hi : u.inconsistent = false)
     (h0 : u.level = 0) (hp : u.propagate = u.trailL.length) (huf : u.asg.unflushed = 0)
     (hfr : u.firstReducible = INVALID_REF) (b : Bool) :
-    (u.sparseCollectP b 0).notPorted = true ∨
+    (u.sparseCollectP b 0).outOfResources = true ∨
     ((u.sparseCollectP b 0).inconsistent = false ∧ (u.sparseCollectP b 0).overflowed = u.overflowed ∧
       (u.sparseCollectP b 0).outOfResources = u.outOfResources ∧
       (u.sparseCollectP b 0).firstReducible = INVALID_REF ∧
@@ -594,18 +593,18 @@ theorem initialCollect_spec {u : Solver} (hS : SearchInv Φ u) (hi : u.inconsist
     ⟨hSW.inv, hSW.invS, hSW.act.core, fun v _ h => hSW.act.core.fna v h, hSW.act.db, hSW.imp, huf, hC.empty,
       hSW.act.units.2.2.2.2.2, hSW.act.ext⟩
   -- the compacting collection renames the non-compacting one
-  have hren : (u.sparseCollectP true 0).notPorted = true ∨
+  have hren : (u.sparseCollectP true 0).outOfResources = true ∨
       ∃ R, Ren R (u.sparseCollectP false 0) (u.sparseCollectP true 0) := by
     rcases collect_ren hCP hC (units_ne_export hCP hSW.act.units) with hnc | ⟨M, -, hR⟩
     · exact Or.inl hnc
     · exact Or.inr ⟨_, hR⟩
-  have stop : (u.sparseCollectP false 0).notPorted = true → (u.sparseCollectP b 0).notPorted = true := by
+  have stop : (u.sparseCollectP false 0).outOfResources = true → (u.sparseCollectP b 0).outOfResources = true := by
     intro hn0
     cases b
     · exact hn0
     · rcases hren with hnc | ⟨R, hR⟩
       · exact hnc
-      · have := congrArg Solver.notPorted hR.strip; exact this.trans hn0
+      · have := congrArg Solver.outOfResources hR.strip; exact this.trans hn0
   rcases sparseCollect_spec hC hS.x.li with hn0 | ⟨N, hO⟩
   · exact Or.inl (stop hn0)
   rcases collect0_frame hC hnr with hn0 | ⟨k1, k2, k3, k4⟩
@@ -665,31 +664,29 @@ theorem initialSparseCollect_spec {u : Solver} (hk : CollectHooks)
     (hS : SearchInv Φ u) (hi : u.inconsistent = false) (h0 : u.level = 0) (hp : u.propagate = u.trailL.length)
     (huf : u.asg.unflushed = 0) (hfr : u.firstReducible = INVALID_REF)
     (hl : u.largeClausesWatchedAfterBinaryClauses = false) (hn : ¬ Flagged u) :
-    (u.initialSparseCollect hk hc).notPorted = true ∨
+    (u.initialSparseCollect hk hc).outOfResources = true ∨
     ∃ Φ', ((¬ ∃ β, Φ' β) → ¬ ∃ β, Φ β) ∧ PQ Φ' u (u.initialSparseCollect hk hc) ∧
       (u.initialSparseCollect hk hc).firstReducible = INVALID_REF ∧
       (u.initialSparseCollect hk hc).options = u.options ∧ (u.initialSparseCollect hk hc).stable = u.stable := by
   rw [initialSparseCollect_eqP]
   have hnf : u.overflowed = false ∧ u.outOfResources = false := by
     unfold Flagged at hn
-    exact ⟨(by simpa using fun e => hn (Or.inl e)), (by simpa using fun e => hn (Or.inr (Or.inl e)))⟩
+    exact ⟨(by simpa using fun e => hn (Or.inl e)), (by simpa using fun e => hn (Or.inr e))⟩
   split
   · rcases initialCollect_spec hS hi h0 hp huf hfr (u.options.compact != 0) with hs | ⟨a1, a2, a3, a4, a5, a6,
       a7, a8, a9, a10, a11⟩
     · exact Or.inl hs
-    cases hs : (u.sparseCollectP (u.options.compact != 0) 0).notPorted
-    · obtain ⟨Φ', b1, b2⟩ := a11 (by unfold Flagged; rw [a2, a3, hnf.1, hnf.2, hs]; simp)
-      refine Or.inr ⟨Φ', b2.unsat, ⟨Or.inr ⟨fun e => (by rw [a1] at e; cases e),
-        fun _ => ⟨b1, ⟨id, b2.cov⟩, a8, a9, a10⟩⟩, fun _ _ => LcwOK.of_false (by rw [a5, hl])⟩, a4, a6, a7⟩
-    · exact Or.inl rfl
+    obtain ⟨Φ', b1, b2⟩ := a11 (by unfold Flagged; rw [a2, a3, hnf.1, hnf.2]; simp)
+    refine Or.inr ⟨Φ', b2.unsat, ⟨Or.inr ⟨fun e => (by rw [a1] at e; cases e),
+      fun _ => ⟨b1, ⟨id, b2.cov⟩, a8, a9, a10⟩⟩, fun _ _ => LcwOK.of_false (by rw [a5, hl])⟩, a4, a6, a7⟩
   · exact Or.inr ⟨Φ, id, ⟨Or.inr ⟨fun e => (by rw [hi] at e; cases e),
       fun _ => ⟨hS, Cont.refl Φ u, h0, hp, huf⟩⟩, fun _ _ => LcwOK.of_false hl⟩, hfr, rfl, rfl⟩
 
 /-! ### The entry -/
 
-theorem not_flagged_of_bool {s : Solver} (hf : (s.overflowed || s.outOfResources || s.notPorted) = false) :
+theorem not_flagged_of_bool {s : Solver} (hf : (s.overflowed || s.outOfResources) = false) :
     ¬ Flagged s := by
-  intro h; rcases h with e | e | e <;> simp [e] at hf
+  intro h; rcases h with e | e <;> simp [e] at hf
 
 /-- The entry of preprocessing on `s` with the search invariant for `Φ`: the initial propagation finds
   no conflict, and unless the initial collection stops, it gives the invariant of the rounds for a
@@ -702,7 +699,7 @@ theorem preEntry_spec {s : Solver} (hS : SearchInv Φ s) (hi : s.inconsistent = 
     SearchInv Φ (s.initialPropagation hpp).1 ∧
     PKey (s.initialPropagation hpp).1 = PKey s ∧
     ∀ (hk : CollectHooks) hc,
-      (({ (s.initialPropagation hpp).1 with preprocessing := true } : Solver).initialSparseCollect hk hc).notPorted
+      (({ (s.initialPropagation hpp).1 with preprocessing := true } : Solver).initialSparseCollect hk hc).outOfResources
         = true ∨
       ∃ Φ', ((¬ ∃ β, Φ' β) → ¬ ∃ β, Φ β) ∧
         PQ Φ' { (s.initialPropagation hpp).1 with preprocessing := true }
@@ -713,15 +710,14 @@ theorem preEntry_spec {s : Solver} (hS : SearchInv Φ s) (hi : s.inconsistent = 
           = s.options ∧
         (({ (s.initialPropagation hpp).1 with preprocessing := true } : Solver).initialSparseCollect hk hc).stable
           = s.stable := by
-  obtain ⟨g1, g2, g3, g4, g5, g6, g7, g8, g9, g10, g11, g12⟩ := initialPropagation_spec hS h0 hp hpp
+  obtain ⟨g1, g2, g3, g4, g5, g6, g7, g8, g9, g11, g12⟩ := initialPropagation_spec hS h0 hp hpp
   refine ⟨g1, g3, g2, g9, fun hk hc => ?_⟩
   have hsf : SFr ({ (s.initialPropagation hpp).1 with preprocessing := true } : Solver)
       (s.initialPropagation hpp).1 := by sf_rfl
   have hfl : ¬ Flagged ({ (s.initialPropagation hpp).1 with preprocessing := true } : Solver) := by
     unfold Flagged at hn ⊢
-    show ¬ ((s.initialPropagation hpp).1.overflowed = true ∨ (s.initialPropagation hpp).1.outOfResources = true ∨
-      (s.initialPropagation hpp).1.notPorted = true)
-    rw [g10, g11, g12]; exact hn
+    show ¬ ((s.initialPropagation hpp).1.overflowed = true ∨ (s.initialPropagation hpp).1.outOfResources = true)
+    rw [g11, g12]; exact hn
   rcases initialSparseCollect_spec hk hc (hsf.searchInv g2) (by rw [Flg.inconsistent hsf.flg, g4]; exact hi)
       g5 g6 g7 (by show (s.initialPropagation hpp).1.firstReducible = _; rw [LKey.fr g8]; exact hfr)
       (by show (s.initialPropagation hpp).1.largeClausesWatchedAfterBinaryClauses = _; rw [PKey.lcw g9]; exact hl)
@@ -731,7 +727,7 @@ theorem preEntry_spec {s : Solver} (hS : SearchInv Φ s) (hi : s.inconsistent = 
 
 /-- The entry of preprocessing: initial propagation and the initial sparse collection. -/
 theorem preEntry (s : Solver) (h : PreState s)
-    (hf : (s.overflowed || s.outOfResources || s.notPorted) = false) : PreEntry PJC s := by
+    (hf : (s.overflowed || s.outOfResources) = false) : PreEntry PJC s := by
   have hn := not_flagged_of_bool hf
   obtain ⟨Φ, hS, hi, h0, hp, hfr, hl, o, ho⟩ := h hn
   have hpp : PropPre none s := propPre_of_sinv hS.inv hS.invS

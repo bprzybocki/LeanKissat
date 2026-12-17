@@ -275,7 +275,7 @@ theorem dfrBL_loop (s0 : Solver) (hc : s0.Core) (pivot : UInt32) (lit : Lit) (c 
   induction k with
   | zero =>
     intro i C hk
-    rw [dfrBinLargeLoop, if_neg (by omega)]
+    rw [dfrBinLargeLoop, ite_eq_right (by omega)]
     have hQ : (s0.clauseL c).drop i = [] := List.drop_eq_nil_of_le (by rw [clauseL_length]; omega)
     rw [hQ]
     exact Or.inl ⟨rfl, by simp, C, rfl, by simp⟩
@@ -285,7 +285,7 @@ theorem dfrBL_loop (s0 : Solver) (hc : s0.Core) (pivot : UInt32) (lit : Lit) (c 
     have hQ : (s0.clauseL c).drop i = s0.arena.lit c i :: (s0.clauseL c).drop (i + 1) := by
       rw [List.drop_eq_getElem_cons (by rw [clauseL_length]; exact hi), clauseL_getElem]
     have IH := fun C => ih (i + 1) C (by omega)
-    rw [hQ, dfrBinLargeLoop, if_pos hi]
+    rw [hQ, dfrBinLargeLoop, ite_eq_left hi]
     have ev : ∀ o, ({ s0 with clause := C } : Solver).value o = s0.value o := fun _ => rfl
     simp only [ev]
     split
@@ -538,7 +538,7 @@ theorem foldl_set1 : ∀ (P : List Lit) (m : ByteArray), (P.foldl set1 m).size =
         · exact Or.inl (by decide)
         · exact Or.inl h
       · rcases List.mem_cons.mp hz with rfl | hz
-        · rw [if_pos ⟨e, e ▸ hj⟩]; exact Or.inl (by decide)
+        · rw [ite_eq_left ⟨e, e ▸ hj⟩]; exact Or.inl (by decide)
         · exact Or.inr ⟨z, hz, e, hj⟩
 
 theorem unmarkStack_size (clause : U32Vec) (n : Nat) (i : Nat) (m : ByteArray) :
@@ -601,7 +601,7 @@ theorem dfrLF_loop (s0 : Solver) (hc : s0.Core) (pivot : UInt32) (c : Ref) :
   induction k with
   | zero =>
     intro i clause marks hk
-    rw [dfrLargeFirstLoop, if_neg (by omega)]
+    rw [dfrLargeFirstLoop, ite_eq_right (by omega)]
     have hQ : (s0.clauseL c).drop i = [] := List.drop_eq_nil_of_le (by rw [clauseL_length]; omega)
     rw [hQ]
     exact Or.inl ⟨rfl, by simp, by simp, rfl⟩
@@ -611,7 +611,7 @@ theorem dfrLF_loop (s0 : Solver) (hc : s0.Core) (pivot : UInt32) (c : Ref) :
     have hQ : (s0.clauseL c).drop i = s0.arena.lit c i :: (s0.clauseL c).drop (i + 1) := by
       rw [List.drop_eq_getElem_cons (by rw [clauseL_length]; exact hi), clauseL_getElem]
     have IH := fun cl m => ih (i + 1) cl m (by omega)
-    rw [hQ, dfrLargeFirstLoop, if_pos hi]
+    rw [hQ, dfrLargeFirstLoop, ite_eq_left hi]
     generalize s0.arena.lit c i = o
     generalize (s0.clauseL c).drop (i + 1) = Q at IH
     dsimp only
@@ -679,7 +679,7 @@ theorem dfrLS_loop (s0 : Solver) (hc : s0.Core) (pivot : UInt32) (d : Ref) (m : 
   induction k with
   | zero =>
     intro i clause hk
-    rw [dfrLargeSecondLoop, if_neg (by omega)]
+    rw [dfrLargeSecondLoop, ite_eq_right (by omega)]
     have hQ : (s0.clauseL d).drop i = [] := List.drop_eq_nil_of_le (by rw [clauseL_length]; omega)
     rw [hQ]
     exact Or.inl ⟨rfl, by simp, by simp⟩
@@ -689,7 +689,7 @@ theorem dfrLS_loop (s0 : Solver) (hc : s0.Core) (pivot : UInt32) (d : Ref) (m : 
     have hQ : (s0.clauseL d).drop i = s0.arena.lit d i :: (s0.clauseL d).drop (i + 1) := by
       rw [List.drop_eq_getElem_cons (by rw [clauseL_length]; exact hi), clauseL_getElem]
     have IH := fun cl => ih (i + 1) cl (by omega)
-    rw [hQ, dfrLargeSecondLoop, if_pos hi]
+    rw [hQ, dfrLargeSecondLoop, ite_eq_left hi]
     generalize s0.arena.lit d i = o
     generalize (s0.clauseL d).drop (i + 1) = Q at IH
     dsimp only

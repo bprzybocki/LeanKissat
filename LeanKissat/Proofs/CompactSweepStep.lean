@@ -16,8 +16,8 @@ theorem stripC_asg {a b : Solver} (h : stripC b = stripC a) : b.asg = a.asg := b
   have := congrArg Solver.asg h; exact this
 theorem stripC_vars {a b : Solver} (h : stripC b = stripC a) : b.vars = a.vars := by
   have := congrArg Solver.vars h; exact this
-theorem stripC_np {a b : Solver} (h : stripC b = stripC a) : b.notPorted = a.notPorted := by
-  have := congrArg Solver.notPorted h; exact this
+theorem stripC_oor {a b : Solver} (h : stripC b = stripC a) : b.outOfResources = a.outOfResources := by
+  have := congrArg Solver.outOfResources h; exact this
 
 /-- The watch lists of the compacting run are the renamed watch lists of the other run. -/
 structure WRel (m : Lit → Lit) (mv : Lit → Prop) (a b : Solver) : Prop where
@@ -186,10 +186,6 @@ theorem sweepLarge_split (s : Solver) (dst src : Ref) (newSize : Nat) (L : Sweep
 
 theorem stripC_arena (x : Solver) (A : Arena) : stripC { x with arena := A } = stripC x := rfl
 
-theorem stripC_notPorted {a b : Solver} (h : stripC b = stripC a) (v : Bool) :
-    stripC { b with notPorted := v } = stripC { a with notPorted := v } := by
-  show { stripC b with notPorted := v } = { stripC a with notPorted := v }; rw [h]
-
 /-- The reason update of `sweepLarge` on related states. -/
 theorem slReason_couple {ua ub : Solver} {dst src : Ref} {f : Lit} (h : stripC ub = stripC ua)
     (hr : ub.arena.reason dst = ua.arena.reason dst) :
@@ -319,17 +315,6 @@ theorem decIf_fields (x : Solver) (c : Bool) (f g : Nat) :
     (if c then { x with stats := x.stats.sub f 1 } else { x with stats := x.stats.sub g 1 }).watches = x.watches ∧
     stripC (if c then { x with stats := x.stats.sub f 1 } else { x with stats := x.stats.sub g 1 }) = stripC x := by
   split <;> exact ⟨rfl, rfl, rfl⟩
-
-theorem npIf_fields (x : Solver) (c : Prop) [Decidable c] :
-    (if c then { x with notPorted := true } else x).arena = x.arena ∧
-    (if c then { x with notPorted := true } else x).watches = x.watches := by
-  split <;> exact ⟨rfl, rfl⟩
-
-theorem npIf_strip {a b : Solver} (h : stripC b = stripC a) (c : Prop) [Decidable c] :
-    stripC (if c then { b with notPorted := true } else b) = stripC (if c then { a with notPorted := true } else a) := by
-  split
-  · exact stripC_notPorted h true
-  · exact h
 
 theorem scTail_sat (s : Solver) (first : Ref) (st : SweepState) (src : Ref) (L : SweepLits) :
     (scTail s first st src (false, L)).2 = st.dropLast src first ∧

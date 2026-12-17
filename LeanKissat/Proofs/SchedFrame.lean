@@ -179,7 +179,7 @@ theorem searchPropagate_vmono (s : Solver) : VMono s.asg.values s.searchPropagat
 /-! ### The decision variable choice keeps the assignment -/
 
 /-- What `next_decision_variable` keeps (besides `SKey`). -/
-def DKey (s : Solver) := (s.iterating, s.nConflicts, s.asg, s.vars, s.notPorted, s.overflowed, s.outOfResources)
+def DKey (s : Solver) := (s.iterating, s.nConflicts, s.asg, s.vars, s.overflowed, s.outOfResources)
 
 theorem startRandomSequence_dk (s : Solver) :
     DKey s.startRandomSequence = DKey s ∨ s.startRandomSequence.overflowed = true := by

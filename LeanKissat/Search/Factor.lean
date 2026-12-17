@@ -899,7 +899,7 @@ theorem countP_lt_of_imp {α : Type} {p q : α → Bool} : ∀ {l : List α}, (�
     · subst e; simp [hpx, hqx]; omega
     · have ih := countP_lt_of_imp (fun y hy => h y (List.mem_cons_of_mem _ hy)) ⟨x, e, hpx, hqx⟩
       have ha := h a List.mem_cons_self
-      cases hp : p a <;> cases hq : q a <;> simp_all <;> omega
+      cases hp : p a <;> cases hq : q a <;> simp_all; omega
 
 theorem unfactored_lt {initial : Lit} {m m' : ByteArray} {next : Lit} (hn : next ≤ initial)
     (h0 : m.get! next.toNat &&& FACTOR = 0) (h1 : m'.get! next.toNat &&& FACTOR ≠ 0)
@@ -962,7 +962,7 @@ theorem quotientLoop_dec (s : Solver) (f : Factoring) (w : FW) (h : QPre s f w.m
 
 /-- The loop of `run_factorization` (factor.c) over `next_factor` and `factorize_next`. -/
 def quotientLoop (s : Solver) (f : Factoring) (w : FW) (h : QPre s f w.marks) : Factoring × FW :=
-  if hn : (Factoring.nextFactor s f w).1 == INVALID_LIT then
+  if _hn : (Factoring.nextFactor s f w).1 == INVALID_LIT then
     ((Factoring.nextFactor s f w).2.2.1, (Factoring.nextFactor s f w).2.2.2)
   -- `assert (next_count > 1); if (next_count < 2) break;`
   else if (Factoring.nextFactor s f w).2.1 < 2 then
@@ -974,7 +974,7 @@ def quotientLoop (s : Solver) (f : Factoring) (w : FW) (h : QPre s f w.marks) : 
       (Factoring.factorizeNext s (Factoring.nextFactor s f w).1 (Factoring.nextFactor s f w).2.2.1
         (Factoring.nextFactor s f w).2.2.2).2 (quotientLoop_pre s f w h)
 termination_by unfactored f.initial w.marks
-decreasing_by exact quotientLoop_dec s f w h (by simpa using hn)
+decreasing_by exact quotientLoop_dec s f w h (by simpa using _hn)
 
 /-- Port of `best_quotient` (factor.c) from position `i`: the best quotient and its reduction. -/
 def bestQuotient (f : Factoring) (i : Nat) (factors : Nat) (best : Option Nat) (bestReduction : Nat) :
@@ -1983,8 +1983,8 @@ abbrev FactorPre (s : Solver) : Prop :=
 
   DEVIATION: when the arena is exhausted while a factored quotient clause is allocated, C aborts
   (`kissat_fatal` in `kissat_allocate_clause`). Here the allocation sets `outOfResources` and
-  factorization finishes; the solver then stops with `unknown` (`notPorted`), since the clauses of
-  the matrix are deleted without their replacement. -/
+  factorization finishes; the solver then stops with `unknown`, since the clauses of the matrix are
+  deleted without their replacement. -/
 def factor (s : Solver) (h : FactorPre s) : Solver :=
   if hi : s.inconsistent then s
   else if hf : !s.factoring then s
@@ -1993,8 +1993,7 @@ def factor (s : Solver) (h : FactorPre s) : Solver :=
     let limit := (INC! s factorizations).factorLimit
     let (completed, s) := runFactorization s.factorStart limit
       (h (by simpa using hi) (by simpa using hf) (by simpa using hm))
-    let s := if completed then { s with limits := { s.limits with factorMarked := s.stats.literals_factor } } else s
-    if s.outOfResources then { s with notPorted := true } else s
+    if completed then { s with limits := { s.limits with factorMarked := s.stats.literals_factor } } else s
 
 end Solver
 end LeanKissat

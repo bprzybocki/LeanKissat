@@ -1840,7 +1840,6 @@ def congruence (s : Solver) (h : CongPre s) : Bool × Solver :=
       let d := if kissatAverage equivalent.toFloat s.active.toFloat < 0.001 then bumpDelay d
         else reduceDelay d
       let s := { s with delays := { s.delays with congruence := d } }
-      let s := if s.outOfResources then { s with notPorted := true } else s
       (equivalent != 0, s)
 
 end Solver

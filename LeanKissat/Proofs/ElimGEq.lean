@@ -18,23 +18,23 @@ theorem densePropagateLoop_eqG {K : Solver → Nat → Prop} (hd : DenseHooks K)
   rw [densePropagateLoop, densePropagateLoopG]
   by_cases h : i < s.asg.trail.size
   · have hib : i < bound := by have := hd.cap s i hs; omega
-    rw [dite_cond_eq_true (eq_true h), dite_cond_eq_true (eq_true (show i < s.asg.trail.size ∧ i < bound from ⟨h, hib⟩))]
+    rw [dite_eq_left_of_eq_true (eq_true h), dite_eq_left_of_eq_true (eq_true (show i < s.asg.trail.size ∧ i < bound from ⟨h, hib⟩))]
     dsimp only
     by_cases hr : (s.densePropagateLiteral (s.asg.trail.get! i)).1 = true
-    · rw [dite_cond_eq_true (eq_true hr)]
+    · rw [dite_eq_left_of_eq_true (eq_true hr)]
       rw [densePropagateLoop_eqG hd bound _ (i + 1) _ (by rw [hd.vars]; exact hb)]
       generalize s.densePropagateLiteral (s.asg.trail.get! i) = q at hr ⊢
       obtain ⟨r1, r2⟩ := q
       simp only at hr
       subst hr
       rfl
-    · rw [dite_cond_eq_false (eq_false hr)]
+    · rw [dite_eq_right_of_eq_false (eq_false hr)]
       generalize s.densePropagateLiteral (s.asg.trail.get! i) = q at hr ⊢
       obtain ⟨r1, r2⟩ := q
       simp only [Bool.not_eq_true] at hr
       subst hr
       rfl
-  · rw [dite_cond_eq_false (eq_false h), dite_cond_eq_false (eq_false (fun h' : i < s.asg.trail.size ∧ i < bound => h h'.1))]
+  · rw [dite_eq_right_of_eq_false (eq_false h), dite_eq_right_of_eq_false (eq_false (fun h' : i < s.asg.trail.size ∧ i < bound => h h'.1))]
 termination_by s.vars.toNat - i
 decreasing_by
   have := hd.cap s i hs
@@ -73,10 +73,10 @@ theorem fwdCandLoop_eqG {K : Solver → Nat → Prop} {C : Solver → Ref → Pr
   intro nb s hs
   rw [fwdCandLoop, fwdCandLoopG]
   by_cases hp : p < cands.size
-  · rw [dite_cond_eq_true (eq_true hp), if_pos hp]
+  · rw [dite_eq_left_of_eq_true (eq_true hp), ite_eq_left hp]
     simp only [forwardSubsumedClause_eqG, fwdCandLoop_eqG hk cands limit occlim (p + 1)]
     rfl
-  · rw [dite_cond_eq_false (eq_false hp), if_neg hp]
+  · rw [dite_eq_right_of_eq_false (eq_false hp), ite_eq_right hp]
 termination_by cands.size - p
 
 theorem forwardSubsumeAll_eqG {K : Solver → Nat → Prop} {C : Solver → Ref → Prop}

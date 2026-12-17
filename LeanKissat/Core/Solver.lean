@@ -172,11 +172,11 @@ structure Solver where
   /-- DEVIATION: set when a `UInt64` scheduling counter would overflow; search then
     stops with `unknown`. -/
   overflowed : Bool := false
-  /-- DEVIATION: set instead of `kissat_fatal` when the arena or variable capacity
-    is exhausted; search stops with `unknown`. -/
+  /-- DEVIATION: set where C aborts (`kissat_fatal`, `kissat_require`) or would misbehave because a
+    resource is exhausted (the arena, the variables, kitten, the gate table of congruence closure,
+    a watch list with 2^32 occurrences); the remaining procedures are skipped and the search stops
+    with `unknown`. -/
   outOfResources : Bool := false
-  /-- Set when a scheduled procedure is reached that is not ported yet. -/
-  notPorted : Bool := false
 
   vars : UInt32 := 0
   size : UInt32 := 0

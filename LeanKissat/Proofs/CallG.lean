@@ -272,7 +272,7 @@ open Classical in
 def vivifyDeduceG (s : Solver) (cand : Ref) (conflict : Option CRef) (implied : Lit) :
     Solver × Option CRef × Bool :=
   if h : VDPre s cand conflict implied then s.vivifyDeduce cand conflict implied h
-  else ({ s with notPorted := true }, none, false)
+  else ({ s with outOfResources := true }, none, false)
 
 def vivifyClauseG (s : Solver) (counts : Array UInt32) (cand : Ref) : Solver × Bool :=
   let lits := s.arena.lits cand
@@ -548,29 +548,29 @@ def transitiveReductionG {K : Solver → Prop} {KS : UInt32 → Solver → Prop}
 
 def bbStepG {K : Solver → Array Lit → Nat → Array Lit → Prop} (hK : BBHooksG K) (s : Solver)
     (h : BBPre K s) : Solver :=
-  if hn : s.notPorted then s else binaryClausesBackboneG hK s (h (by simpa using hn))
+  if hn : s.outOfResources then s else binaryClausesBackboneG hK s (h (by simpa using hn))
 
 def trStepG {K : Solver → Prop} {KS : UInt32 → Solver → Prop} (hT : TRHooksG K KS) (s : Solver)
-    (h : s.notPorted = false → s.inconsistent = false → K s.prioritizeBinaries) : Solver :=
-  if hn : s.notPorted then s else transitiveReductionG hT s (h (by simpa using hn))
+    (h : s.outOfResources = false → s.inconsistent = false → K s.prioritizeBinaries) : Solver :=
+  if hn : s.outOfResources then s else transitiveReductionG hT s (h (by simpa using hn))
 
 structure ProbeHooksG (J0 J : Solver → Prop) (Kb : Solver → Array Lit → Nat → Array Lit → Prop)
     (Kt : Solver → Prop) (KSt : UInt32 → Solver → Prop) : Prop where
-  first : ∀ t, J0 t → J (unlessNP backtrackPropagateAndFlushTrailG t)
-  congPre : ∀ t, J t → t.notPorted = false → CongPre t
+  first : ∀ t, J0 t → J (unlessOOR backtrackPropagateAndFlushTrailG t)
+  congPre : ∀ t, J t → t.outOfResources = false → CongPre t
   cong : ∀ t (ht : J t), J (congStep t (congPre t ht))
-  subst : ∀ t, J t → J (unlessNP (substituteG false) t)
-  viv : ∀ t, J t → J (unlessNP vivifyG t)
-  swPre : ∀ t, J t → t.notPorted = false → SweepPre t
+  subst : ∀ t, J t → J (unlessOOR (substituteG false) t)
+  viv : ∀ t, J t → J (unlessOOR vivifyG t)
+  swPre : ∀ t, J t → t.outOfResources = false → SweepPre t
   sweep : ∀ t (ht : J t), J (swStep t (swPre t ht))
-  facPre : ∀ t, J t → t.notPorted = false → FactorPre t
+  facPre : ∀ t, J t → t.outOfResources = false → FactorPre t
   factor : ∀ t (ht : J t), J (facStep t (facPre t ht))
   htr : TRHooksG Kt KSt
-  tr : ∀ t, J t → t.notPorted = false → t.inconsistent = false → Kt t.prioritizeBinaries
+  tr : ∀ t, J t → t.outOfResources = false → t.inconsistent = false → Kt t.prioritizeBinaries
   trKeep : ∀ t (ht : J t), J (trStepG htr t (tr t ht))
   hbb : BBHooksG Kb
-  bbS : ∀ t, J t → BBPre Kb (unlessNP (substituteG false) t)
-  bbT : ∀ t (ht : J t), BBPre Kb (trStepG htr (unlessNP (substituteG false) t) (tr _ (subst t ht)))
+  bbS : ∀ t, J t → BBPre Kb (unlessOOR (substituteG false) t)
+  bbT : ∀ t (ht : J t), BBPre Kb (trStepG htr (unlessOOR (substituteG false) t) (tr _ (subst t ht)))
   bbKeep : ∀ t (hb : BBPre Kb t), J t → J (bbStepG hbb t hb)
   last : ∀ t, J t → J0 t
 
@@ -578,20 +578,20 @@ variable {J0 J : Solver → Prop} {Kb : Solver → Array Lit → Nat → Array L
   {KSt : UInt32 → Solver → Prop}
 
 def probeRoundG (H : ProbeHooksG J0 J Kb Kt KSt) (s : Solver) (h : J0 s) : Solver :=
-  let s1 := unlessNP backtrackPropagateAndFlushTrailG s
+  let s1 := unlessOOR backtrackPropagateAndFlushTrailG s
   have h1 := H.first s h
   -- STOP_SEARCH_AND_START_SIMPLIFIER and kissat_phase: profiling and output only
   let s2 := congStep s1 (H.congPre s1 h1)
   have h2 := H.cong s1 h1
-  let s3 := unlessNP (substituteG false) s2
+  let s3 := unlessOOR (substituteG false) s2
   have h3 := H.subst s2 h2
   let s4 := bbStepG H.hbb s3 (H.bbS s2 h2)
   have h4 := H.bbKeep s3 _ h3
-  let s5 := unlessNP vivifyG s4
+  let s5 := unlessOOR vivifyG s4
   have h5 := H.viv s4 h4
   let s6 := swStep s5 (H.swPre s5 h5)
   have h6 := H.sweep s5 h5
-  let s7 := unlessNP (substituteG false) s6
+  let s7 := unlessOOR (substituteG false) s6
   have h7 := H.subst s6 h6
   let s8 := trStepG H.htr s7 (H.tr s7 h7)
   let s9 := bbStepG H.hbb s8 (H.bbT s6 h6)

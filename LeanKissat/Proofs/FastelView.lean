@@ -58,10 +58,10 @@ theorem fv_watchesOf (s : Solver) (l : Lit) :
   unfold watchesOf fv setW; exact fvW_get s l.toNat
 
 theorem fv_watchesOf_lo (s : Solver) {l : Lit} (hl : l.toNat < 2 * s.vars.toNat) :
-    (fv s).watchesOf l = fvL s.flags (s.watchesOf l) := by rw [fv_watchesOf, if_pos hl]
+    (fv s).watchesOf l = fvL s.flags (s.watchesOf l) := by rw [fv_watchesOf, ite_eq_left hl]
 
 theorem fv_watchesOf_hi (s : Solver) {l : Lit} (hl : 2 * s.vars.toNat ≤ l.toNat) :
-    (fv s).watchesOf l = s.watchesOf l := by rw [fv_watchesOf, if_neg (by omega)]
+    (fv s).watchesOf l = s.watchesOf l := by rw [fv_watchesOf, ite_eq_right (by omega)]
 
 theorem fvL_data (fl : U32Vec) (ws : WVec) : (fvL fl ws).data.toList = ws.data.toList.filter (keepW fl) := by
   unfold fvL; simp
@@ -317,7 +317,7 @@ theorem elimF_deleteBinary (s : Solver) (a b : Lit) (v : Nat) : elimF (s.deleteB
   rw [this, elimF_markRemovedLiteral, elimF_markRemovedLiteral]
 
 theorem learnedUnit_vars (s : Solver) (u : Lit) : (s.learnedUnit u).vars = s.vars :=
-  (learnedUnit_side s u).2.2.2.2.2.2.2
+  (learnedUnit_side s u).2.2.2.2.2.2
 
 theorem markRemovedLiteral_vars (s : Solver) (l : Lit) : (s.markRemovedLiteral l).vars = s.vars := by
   rw [markRemovedLiteral_shape]

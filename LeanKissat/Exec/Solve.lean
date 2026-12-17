@@ -17,8 +17,8 @@ reserve the variables (`kissat_reserve`), add every clause of `F` literal by lit
 eliminated variables). Variable `v` of `F` is the external DIMACS variable `v + 1`.
 
 The main theorems `solveCNF_unsat_sound` and `solveCNF_sat_sound` state soundness for every
-option setting. Results other than 10 and 20 (unknown, limits hit, overflow, resources,
-not-yet-ported procedures) carry no claim.
+option setting. Results other than 10 and 20 (unknown: limits hit, an overflowing counter, out of
+resources) carry no claim.
 -/
 
 namespace LeanKissat
@@ -132,8 +132,8 @@ instance : SolverInterface ISolver where
       | some n => ⟨s.1.setDecisionLimit n, .decisionLimit n s.2⟩ | none => s
     let (res, s) := Solver.solve s.1 s.2
     let r : SolveResult := if res == 10 then .sat else if res == 20 then .unsat else .unknown
-    if s.notPorted then
-      IO.eprintln "c [lkissat] stopped: reached a procedure that is not ported yet"
+    if s.outOfResources then
+      IO.eprintln "c [lkissat] stopped: out of resources (C Kissat aborts here)"
     pure (r, s)
   value s lit := Int32.ofInt (s.valueOf lit.toInt)
   statistics s := s.statsOut.toStats

@@ -18,7 +18,7 @@ theorem fvL_push (fl : U32Vec) (ws : WVec) (w : UInt32) (h : keepW fl w = true) 
   unfold fvL WVec.push
   congr 1
   apply Array.ext'
-  simp [Array.toList_filter, List.filter_append, h]
+  simp [h]
 
 theorem fvW_modify (s : Solver) (l : Nat) (f : WVec → WVec)
     (hf : l < 2 * s.vars.toNat → ∀ ws, fvL s.flags (f ws) = f (fvL s.flags ws)) :
@@ -33,11 +33,11 @@ theorem fvW_modify (s : Solver) (l : Nat) (f : WVec → WVec)
     simp only [Array.getElem_mapIdx]
     by_cases hi : l = i
     · subst hi
-      rw [if_pos rfl, if_pos rfl]
+      rw [ite_eq_left rfl, ite_eq_left rfl]
       split
       · rename_i h; exact hf h _
       · rfl
-    · rw [if_neg hi, if_neg hi]
+    · rw [ite_eq_right hi, ite_eq_right hi]
 
 theorem fv_modifyWatches (s : Solver) (l : Lit) (f : WVec → WVec)
     (hf : l.toNat < 2 * s.vars.toNat → ∀ ws, fvL s.flags (f ws) = f (fvL s.flags ws)) :
@@ -129,13 +129,13 @@ theorem fv_newClause (s : Solver) (lits : U32Vec) (hw : s.watching = false)
   · have hT : (lits.size == 2) = true := by simp [e]
     have E1 : ∀ t : Solver, t.newClause false false 0 lits =
         (INVALID_REF, t.newBinaryClauseAux false true (lits.get! 0) (lits.get! 1)) := fun t => by
-      unfold newClause; rw [if_pos hT]
+      unfold newClause; rw [ite_eq_left hT]
     rw [E1, E1]
     obtain ⟨a1, a2, a3, a4⟩ := h2 e
     exact ⟨rfl, fv_newBinaryClauseAux s _ _ a1 a2 a3 a4⟩
   · have hF : ¬ (lits.size == 2) = true := by simp [e]
     have E1 : ∀ t : Solver, t.newClause false false 0 lits = t.newLargeClause false false 0 lits := fun t => by
-      unfold newClause; rw [if_neg hF]
+      unfold newClause; rw [ite_eq_right hF]
     rw [E1, E1]
     exact fv_newLargeClause s lits hw
 
@@ -179,11 +179,11 @@ theorem newBinaryClauseAux_asg (s : Solver) (a b : Lit) :
 
 theorem newClause_bin_eq {lits : U32Vec} (e : lits.size = 2) (t : Solver) :
     t.newClause false false 0 lits = (INVALID_REF, t.newBinaryClauseAux false true (lits.get! 0) (lits.get! 1)) := by
-  unfold newClause; rw [if_pos (show (lits.size == 2) = true by simp [e])]
+  unfold newClause; rw [ite_eq_left (show (lits.size == 2) = true by simp [e])]
 
 theorem newClause_large_eq {lits : U32Vec} (e : ¬ lits.size = 2) (t : Solver) :
     t.newClause false false 0 lits = t.newLargeClause false false 0 lits := by
-  unfold newClause; rw [if_neg (show ¬ (lits.size == 2) = true by simp [e])]
+  unfold newClause; rw [ite_eq_right (show ¬ (lits.size == 2) = true by simp [e])]
 
 /-- In dense mode a new clause pushes watches only on the lists of its literals. -/
 theorem newClause_watchesOf_other (t : Solver) (lits : U32Vec) (hl : t.arena.Layout) (hw : t.watching = false)

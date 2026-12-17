@@ -54,8 +54,7 @@ theorem compact_incons {Φ : (Nat → Bool) → Prop} {u : Solver} (h : CmpPre �
 theorem Ren.flagged {R : RenMap} {a b : Solver} (hR : Ren R a b) (h : Flagged a) : Flagged b := by
   have e1 : b.overflowed = a.overflowed := by have := congrArg Solver.overflowed hR.strip; exact this
   have e2 : b.outOfResources = a.outOfResources := by have := congrArg Solver.outOfResources hR.strip; exact this
-  have e3 : b.notPorted = a.notPorted := by have := congrArg Solver.notPorted hR.strip; exact this
-  unfold Flagged at *; rw [e1, e2, e3]; exact h
+  unfold Flagged at *; rw [e1, e2]; exact h
 
 /-- The compacting collection. -/
 theorem compact_out {Φ : (Nat → Bool) → Prop} {u : Solver} {Q : List Ref} (hS : SearchInvW Φ u)
@@ -66,8 +65,8 @@ theorem compact_out {Φ : (Nat → Bool) → Prop} {u : Solver} {Q : List Ref} (
   have hinc : (u.sparseCollectP true 0).inconsistent = true → ¬ ∃ β, Φ β := by
     rw [compact_incons hP]; exact hS.incons
   refine ⟨hinc, ?_⟩
-  rcases collect_ren hP hC (units_ne_export hP hS.act.units) with hnp | ⟨M, hM, hR⟩
-  · exact Or.inl (Or.inr (Or.inr hnp))
+  rcases collect_ren hP hC (units_ne_export hP hS.act.units) with hoor | ⟨M, hM, hR⟩
+  · exact Or.inl (Or.inr hoor)
   obtain ⟨_, a2⟩ := collect_false_out hS hC (fun c _ _ => UInt32.le_iff_toNat_le.mpr (Nat.zero_le _))
   rcases a2 with hfa | ⟨hSa, hma, hfa, hfx, hvA, haV, haQ, haH, haS, Na, hNa, hNs⟩
   · exact Or.inl (hR.flagged hfa)

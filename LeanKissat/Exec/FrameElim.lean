@@ -422,7 +422,7 @@ theorem sk_marks (t : Solver) (m : ByteArray) : SKey { t with marks := m } = SKe
 theorem sk_schedule (t : Solver) (h : Heap) : SKey { t with schedule := h } = SKey t := rfl
 theorem sk_clause (t : Solver) (c : U32Vec) : SKey { t with clause := c } = SKey t := rfl
 theorem sk_bounds (t : Solver) (b : Bounds) : SKey { t with bounds := b } = SKey t := rfl
-theorem sk_notPorted (t : Solver) (b : Bool) : SKey { t with notPorted := b } = SKey t := rfl
+theorem sk_outOfResources (t : Solver) (b : Bool) : SKey { t with outOfResources := b } = SKey t := rfl
 theorem sk_watching (t : Solver) (b : Bool) : SKey { t with watching := b } = SKey t := rfl
 theorem fbS_sk (t : Solver) : SKey (fbS t) = SKey t := rfl
 theorem watchBinary_sk (t : Solver) (a b : Lit) : SKey (t.watchBinary a b) = SKey t := rfl
@@ -989,7 +989,7 @@ theorem elimLoop_sk (limit : UInt64) (c : Bool) (e : Nat) (s : Solver) :
     have hR : s1.eliminateVariableG idx = R := rfl
     have h3 := eliminateVariable_sk s1 idx
     rw [hR] at h3
-    exact (sk_notPorted _ _).trans ((flushUnitsWhileConnected_sk _).trans h3)
+    exact (sk_outOfResources _ _).trans ((flushUnitsWhileConnected_sk _).trans h3)
 
 /-- The solver after `rndPre` keeps `SKey`. -/
 def RPS (s : Solver) : Solver ⊕ (Bool × Solver) → Prop

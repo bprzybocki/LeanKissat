@@ -241,7 +241,7 @@ theorem factorStart_cci {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (h : PGoo
   the entry state as coverage reference, and cleared marks. -/
 theorem factorStart_spec {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (h : PGood Φ s0 t) (hc : t.inconsistent = false) :
     FI Φ t Φ t.factorStart ∧ (∀ j, t.factorStart.marks.get! j = 0) ∧ t.factorStart.vars = t.vars ∧
-    t.factorStart.notPorted = t.notPorted ∧ t.factorStart.outOfResources = t.outOfResources ∧
+    t.factorStart.outOfResources = t.outOfResources ∧
     t.factorStart.options = t.options ∧ t.factorStart.active = t.active := by
   obtain ⟨R, D0⟩ := factorStart_cci h hc
   obtain ⟨hS, -, hl, -, hu⟩ := h.2 hc
@@ -255,7 +255,6 @@ theorem factorStart_spec {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (h : PGo
   have har : u.arena = t.arena := by rw [F0]
   have hv : u.vars = t.vars := by rw [F0]
   have hmk : u.marks = t.marks := by rw [F0]
-  have hnp : u.notPorted = t.notPorted := by rw [F0]
   have hoor : u.outOfResources = t.outOfResources := by rw [F0]
   have hopt : u.options = t.options := by rw [F0]
   have hact : u.active = t.active := by rw [F0]
@@ -269,7 +268,7 @@ theorem factorStart_spec {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (h : PGo
     unfold bv; dsimp only; rw [hb]
   refine ⟨⟨R.di, R.wl, fun r' hr' x hx => ?_, by show u.asg.trail.view = []; rw [hasg]; exact ht, id,
     fun _ => hcov1.trans (hbv ▸ D0.cov.covRel)⟩, fun j => by show u.marks.get! j = 0; rw [hmk]; exact hS.marks.1 j,
-    hv, hnp, hoor, hopt, hact⟩
+    hv, hoor, hopt, hact⟩
   have hr : t.LiveRef r' := by
     have : u.LiveRef r' := hr'
     unfold LiveRef refsL at this ⊢; rw [har] at this; exact this
@@ -617,7 +616,7 @@ theorem factor_rewatch {Φ0 : (Nat → Bool) → Prop} {E : Solver} {Φ : (Nat �
     SearchInv Φ (t.resumeState .empty) ∧ TRel (bv t) (t.resumeState .empty) ∧
     (t.resumeState .empty).level = 0 ∧ (t.resumeState .empty).asg = t.asg ∧
     (t.resumeState .empty).overflowed = t.overflowed ∧
-    (t.resumeState .empty).outOfResources = t.outOfResources ∧ (t.resumeState .empty).notPorted = t.notPorted ∧
+    (t.resumeState .empty).outOfResources = t.outOfResources ∧
     (t.resumeState .empty).vars = t.vars ∧
     AllBF (2 * (t.resumeState .empty).vars.toNat) (t.resumeState .empty).watches := by
   obtain ⟨D0, e0, hB0⟩ := hI.di.flushLarge
@@ -653,12 +652,11 @@ theorem factor_rewatch {Φ0 : (Nat → Bool) → Prop} {E : Solver} {Φ : (Nat �
     rw [← K.shape]
   have et : ∀ {α : Type} (g : Solver → α), g t0 = g ({ t with watches := t0.watches } : Solver) :=
     fun g => by rw [← e0]
-  refine ⟨hS, hbv ▸ hTR, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨hS, hbv ▸ hTR, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · rw [eT Solver.level]; exact D0.level
   · rw [eT Solver.asg]; exact et Solver.asg
   · rw [eT Solver.overflowed]; exact et Solver.overflowed
   · rw [eT Solver.outOfResources]; exact et Solver.outOfResources
-  · rw [eT Solver.notPorted]; exact et Solver.notPorted
   · rw [eT Solver.vars]; exact et Solver.vars
   · rw [← hT]
     show AllBF (2 * ({ t0 with watching := true } : Solver).watchLargeClauses.vars.toNat)
@@ -684,12 +682,11 @@ theorem factor_resume {Φ0 : (Nat → Bool) → Prop} {E : Solver} {Φ : (Nat �
       (t.resumeSparseMode .empty h).asg.unflushed = 0 ∧ CovRel (bv t) (t.resumeSparseMode .empty h) ∧
       AllBF (2 * (t.resumeSparseMode .empty h).vars.toNat) (t.resumeSparseMode .empty h).watches) ∧
     (t.resumeSparseMode .empty h).level = 0 ∧
-    (t.resumeSparseMode .empty h).outOfResources = t.outOfResources ∧
-    (t.resumeSparseMode .empty h).notPorted = t.notPorted := by
-  obtain ⟨hS, hTR, hl, ha, -, ho, hn, -, hbf⟩ := factor_rewatch hI hm
+    (t.resumeSparseMode .empty h).outOfResources = t.outOfResources := by
+  obtain ⟨hS, hTR, hl, ha, -, ho, -, hbf⟩ := factor_rewatch hI hm
   rw [resumeSparseMode_eqG, resumeSparseModeG_eq_propRoot t .empty hI.di.incons]
-  generalize t.resumeState .empty = T at hS hTR hl ha ho hn hbf
-  obtain ⟨r1, r2, r3, -, r5, r6⟩ := propRoot_spec hS hl
+  generalize t.resumeState .empty = T at hS hTR hl ha ho hbf
+  obtain ⟨r1, r2, r3, -, r5⟩ := propRoot_spec hS hl
   have hTt : T.trailL = [] := by unfold trailL; rw [ha]; exact hI.trail
   have htr : T.asg.trail.size = 0 := by rw [← length_trailL, hTt]; rfl
   have huf : T.asg.unflushed = 0 := by
@@ -701,7 +698,7 @@ theorem factor_resume {Φ0 : (Nat → Bool) → Prop} {E : Solver} {Φ : (Nat �
     split
     · exact probingPropagate_empty _ htr huf
     · exact searchPropagate_empty _ htr huf
-  refine ⟨r1, fun hi => ?_, r3, r5.trans ho, r6.trans hn⟩
+  refine ⟨r1, fun hi => ?_, r3, r5.trans ho⟩
   obtain ⟨g1, g2, g3⟩ := r2 hi
   refine ⟨g1, g2, by rw [hsf.same.asg]; exact huf, hTR.covRel.trans (g3.cov g1.inv.core), ?_⟩
   rw [hsf.same.watches, hsf.same.vars]; exact hbf

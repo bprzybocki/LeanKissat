@@ -30,16 +30,16 @@ theorem ELInv.incons {S0 s0 t : Solver} (h : ¬ ∃ β, Φ β) (ht : t.inconsist
     fun e => by rw [ht] at e; simp at e, fun e => by rw [ht] at e; simp at e, fun e => by rw [ht] at e; simp at e,
     fun e => by rw [ht] at e; simp at e⟩
 
-/-- Changing the schedule or the `notPorted` flag keeps the invariant. -/
+/-- Changing the schedule or the `outOfResources` flag keeps the invariant. -/
 theorem ELInv.schedule {S0 s0 t : Solver} (h : ELInv Φ S0 s0 t) (hp : Heap) :
     ELInv Φ S0 s0 { t with schedule := hp } :=
   ⟨h.unsat, fun e => (h.di e).schedule hp, fun e o => (h.cov e o).trans (CovRel.of_tau (fun _ hτ =>
     ⟨hτ.neg, fun d hd => hτ.irr d hd, fun y hy => hτ.roots y hy⟩) rfl rfl rfl), h.clean, h.vars, h.opts, h.oor⟩
 
-theorem ELInv.notPorted {S0 s0 t : Solver} (h : ELInv Φ S0 s0 t) :
-    ELInv Φ S0 s0 { t with notPorted := true } :=
-  ⟨h.unsat, fun e => (h.di e).notPorted true, fun e o => (h.cov e o).trans (CovRel.of_tau (fun _ hτ =>
-    ⟨hτ.neg, fun d hd => hτ.irr d hd, fun y hy => hτ.roots y hy⟩) rfl rfl rfl), h.clean, h.vars, h.opts, h.oor⟩
+theorem ELInv.outOfResources {S0 s0 t : Solver} (h : ELInv Φ S0 s0 t) :
+    ELInv Φ S0 s0 { t with outOfResources := true } :=
+  ⟨h.unsat, fun e => (h.di e).outOfResources true, fun _ o => absurd o (by simp), h.clean, h.vars, h.opts,
+    fun _ _ => rfl⟩
 
 /-- Flushing the units keeps the invariant. -/
 theorem ELInv.flush {S0 s0 t : Solver} (h : ELInv Φ S0 s0 t) (hc : t.inconsistent = false) :
@@ -48,7 +48,7 @@ theorem ELInv.flush {S0 s0 t : Solver} (h : ELInv Φ S0 s0 t) (hc : t.inconsiste
   obtain ⟨FL, FU⟩ := flushUnits_spec D
   have hk := flush_fkey t
   simp only [FKey, Prod.mk.injEq] at hk
-  obtain ⟨-, -, -, kopt, kmarks, koor, -, kvars, -⟩ := hk
+  obtain ⟨-, -, -, kopt, kmarks, koor, kvars, -⟩ := hk
   cases hF : t.flushUnitsWhileConnectedG.inconsistent
   · obtain ⟨⟨P', DF, -⟩, -, -⟩ := FL hF
     have DF' : DI Φ (fun _ => True) t.flushUnitsWhileConnectedG.propagate true t.flushUnitsWhileConnectedG := by
@@ -110,7 +110,7 @@ theorem elimLoop_spec {S0 s0 : Solver} (hocc : s0.options.eliminateocclim < 2 ^ 
     have hce1 : s1.canEliminateVariable idx = true := bool_of_not_not hce
     have I2 : ELInv Φ S0 s0 (s1.eliminateVariableG idx).2 := hs1.elim hocc hc1 hce1
     rw [hR] at I2
-    exact (I2.flush (Bool.eq_false_iff.mpr hi2)).notPorted
+    exact (I2.flush (Bool.eq_false_iff.mpr hi2)).outOfResources
 
 
 /-- The options are clamped: the occurrence limit fits into an `int`. -/

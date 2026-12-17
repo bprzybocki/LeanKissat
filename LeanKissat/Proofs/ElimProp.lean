@@ -234,9 +234,9 @@ theorem propFalseAt_succ {s : Solver} {P : Nat} {x n : Lit} (hn : s.trailL[P]? =
 
 /-- The watch invariant of a binary clause after propagating the negation of `n`, if the other
   literal of every occurrence of `n` is true. -/
-theorem invSAt_bin_succ {s : Solver} {P : Nat} {n a b : Lit} (hc : s.Core) (hn : s.trailL[P]? = some (NOT n))
+theorem invSAt_bin_succ {s : Solver} {P : Nat} {n a b : Lit} (_hc : s.Core) (hn : s.trailL[P]? = some (NOT n))
     (hl0 : ∀ y, s.IsTrue y → s.lvl y = 0)
-    (ha : b = n → s.IsTrue a) (hb : a = n → s.IsTrue b) (h : s.InvSAt P [a, b]) : s.InvSAt (P + 1) [a, b] := by
+    (ha : b = n → s.IsTrue a) (_hb : a = n → s.IsTrue b) (h : s.InvSAt P [a, b]) : s.InvSAt (P + 1) [a, b] := by
   refine ⟨fun a' b' rest he k hb' => ?_, fun _ _ _ _ he => by simp at he⟩
   simp only [List.cons.injEq] at he
   obtain ⟨-, e1, -⟩ := he

@@ -52,7 +52,7 @@ structure OIn (Φ : (Nat → Bool) → Prop) (s0 : Solver) (cand : Ref) (sorted 
   vb : VB Φ s0 u
   nr : NRc cand u
   live : u.LiveRef cand
-  np : u.notPorted = false
+  oor : u.outOfResources = false
   marks : MarksClean u
   ana : ANA u
   oth : ∀ v b, AnaBit b → b ≠ ABits.analyzed → u.abit v b = false
@@ -143,7 +143,7 @@ theorem OIn.keep {Φ : (Nat → Bool) → Prop} {s0 : Solver} {cand : Ref} {sort
   have hana := hK.ana
   simp only [anaSide, Prod.mk.injEq] at hana
   refine ⟨fun hc => ?_, Or.inr ⟨hV, fun v hv => ?_, fun v b hb hb' => ?_, hI.marks.congr hK.marks (Flg.vars (by have := flg_of_anaSide hK.ana; exact this)),
-    by rw [hana.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1]; exact hI.np, hK.refs, ?_, hF, fun r hr hne hu => ?_⟩⟩
+    by rw [hana.2.2.2.2.2.2.2.2.2.2.2.2.1]; exact hI.oor, hK.refs, ?_, hF, fun r hr hne hu => ?_⟩⟩
   · exact (hI.confL hc).1
   · have hv' : u.isAnalyzed v = true := by unfold isAnalyzed abit abits at hv ⊢; rw [← hK.asg]; exact hv
     rw [hana.2.1]; exact hI.ana v hv'

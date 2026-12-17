@@ -321,10 +321,10 @@ theorem fvK_step (s : Solver) (k : Nat) (hk : k < s.vars.toNat) (hv : s.vars.toN
     rw [← hF]; funext i ws
     dsimp only
     by_cases e1 : i < 2 * k
-    · rw [if_pos (by omega), if_neg (by omega), if_pos e1]
+    · rw [ite_eq_left (by omega), ite_eq_right (by omega), ite_eq_left e1]
     · by_cases e2 : i = 2 * k ∨ i = 2 * k + 1
-      · rw [if_pos (by omega), if_pos e2]
-      · rw [if_neg (by omega), if_neg e2, if_neg e1]
+      · rw [ite_eq_left (by omega), ite_eq_left e2]
+      · rw [ite_eq_right (by omega), ite_eq_right e2, ite_eq_right e1]
   rw [hF']
   have hF2 : ∀ ws, F (2 * k) ws = ws := fun ws => by rw [← hF]; simp
   have hF3 : ∀ ws, F (2 * k + 1) ws = ws := fun ws => by rw [← hF]; simp; omega
@@ -337,17 +337,17 @@ theorem fvK_step (s : Solver) (k : Nat) (hk : k < s.vars.toNat) (hv : s.vars.toN
       rw [getElem!_pos _ _ (by simp; omega), getElem!_pos s.watches _ (by omega), Array.getElem_mapIdx, hF2]
     have g2 : ((s.watches.mapIdx F).modify (2 * k) (fun _ => fvL s.flags s.watches[2 * k]!))[2 * k + 1]! =
         s.watches[2 * k + 1]! := by
-      rw [getElem!_pos _ _ (by simp; omega), getElem!_pos s.watches (2 * k + 1) hk1, Array.getElem_modify, if_neg (by omega),
+      rw [getElem!_pos _ _ (by simp; omega), getElem!_pos s.watches (2 * k + 1) hk1, Array.getElem_modify, ite_eq_right (by omega),
         Array.getElem_mapIdx, hF3]
     simp only [g1, g2, Array.getElem_modify, Array.getElem_mapIdx]
     by_cases e1 : 2 * k + 1 = i
     · subst e1
-      rw [if_pos rfl, if_pos (Or.inr rfl), getElem!_pos s.watches _ hi]
-    · rw [if_neg e1]
+      rw [ite_eq_left rfl, ite_eq_left (Or.inr rfl), getElem!_pos s.watches _ hi]
+    · rw [ite_eq_right e1]
       by_cases e2 : 2 * k = i
       · subst e2
-        rw [if_pos rfl, if_pos (Or.inl rfl), getElem!_pos s.watches _ hi]
-      · rw [if_neg e2, if_neg (by omega)]
+        rw [ite_eq_left rfl, ite_eq_left (Or.inl rfl), getElem!_pos s.watches _ hi]
+      · rw [ite_eq_right e2, ite_eq_right (by omega)]
 
 theorem fvK_zero (s : Solver) : fvK s 0 = s := by
   unfold fvK setW
@@ -395,7 +395,7 @@ theorem propRoot_unflushed {T : Solver} (hS : SearchInv Φ T) (hl : T.level = 0)
   have hsp := searchPropagate_spec hS.inv hS.invS
   unfold propRoot at hi ⊢
   by_cases hpr : T.probing = true
-  · rw [if_pos hpr] at hi ⊢
+  · rw [ite_eq_left hpr] at hi ⊢
     obtain ⟨e1, e2, -⟩ := probingPropagate_sf T
     have hlev : (T.probingPropagateG none true).1.level = 0 := by rw [e2.same.level, hsp.level, hl]
     cases hr : (T.probingPropagateG none true).2 with
@@ -406,7 +406,7 @@ theorem propRoot_unflushed {T : Solver} (hS : SearchInv Φ T) (hl : T.level = 0)
       have := (hsp.some c hs2).2.2.2.2.1 (by rw [hsp.level, hl])
       rw [← Flg.inconsistent e2.flg] at this
       rw [hi] at this; exact absurd this (by simp)
-  · rw [if_neg hpr] at hi ⊢
+  · rw [ite_eq_right hpr] at hi ⊢
     cases hr : T.searchPropagateG.2 with
     | none => exact searchPropagate_unflushed T hr (by rw [hsp.level, hl])
     | some c =>
@@ -423,8 +423,7 @@ theorem fastelEnd_spec {E t : Solver} (h : FH Φ E t) :
       t.fastelEnd.resumeSparseModeElimG.asg.unflushed = 0 ∧
       (t.outOfResources = false → CovRel E t.fastelEnd.resumeSparseModeElimG)) ∧
     t.fastelEnd.resumeSparseModeElimG.level = 0 ∧
-    t.fastelEnd.resumeSparseModeElimG.outOfResources = t.outOfResources ∧
-    t.fastelEnd.resumeSparseModeElimG.notPorted = t.notPorted := by
+    t.fastelEnd.resumeSparseModeElimG.outOfResources = t.outOfResources := by
   have D := h.di
   have hv : t.vars.toNat < 2 ^ 30 := D.shd.inv.ws.varsBound
   have hsz : 2 * t.vars.toNat ≤ t.watches.size := by
@@ -440,7 +439,6 @@ theorem fastelEnd_spec {E t : Solver} (h : FH Φ E t) :
   generalize hu : ({ fv t with flags := F } : Solver) = u at DU
   have hup : u.propagate = t.propagate := by rw [← hu]; rfl
   have huo : u.outOfResources = t.outOfResources := by rw [← hu]; rfl
-  have hun : u.notPorted = t.notPorted := by rw [← hu]; rfl
   have hum : u.marks = t.marks := by rw [← hu]; rfl
   have hutr : u.trailL = t.trailL := by rw [← hu]; rfl
   have huv : u.vars.toNat < 2 ^ 30 := by rw [← hu]; exact hv
@@ -458,11 +456,10 @@ theorem fastelEnd_spec {E t : Solver} (h : FH Φ E t) :
     intro _
     unfold resumeElimState
     exact propPre_of_sinv hS.inv hS.invS
-  obtain ⟨r1, r2, r3, -, r5, r6⟩ := resumeSparseModeElim_spec Dw hwp.symm hB hwm
+  obtain ⟨r1, r2, r3, -, r5⟩ := resumeSparseModeElim_spec Dw hwp.symm hB hwm
   rw [hR]
   have hwo : u.flushLargeConnected.outOfResources = t.outOfResources := by rw [ew]; exact huo
-  have hwn : u.flushLargeConnected.notPorted = t.notPorted := by rw [ew]; exact hun
-  refine ⟨hpre, r1, fun hi => ?_, r3, r5.trans hwo, r6.trans hwn⟩
+  refine ⟨hpre, r1, fun hi => ?_, r3, r5.trans hwo⟩
   obtain ⟨g1, g2, g3⟩ := r2 hi
   refine ⟨g1, g2, ?_, fun ho => ?_⟩
   · have e := resumeSparseModeElim_eq _ Dw.incons

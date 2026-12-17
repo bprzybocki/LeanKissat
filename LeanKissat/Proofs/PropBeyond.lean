@@ -391,7 +391,7 @@ theorem propagateLiteralB_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {i : 
     at hcorr hR hW hJ hU hfr hbits hvs1 hact1 hactR hsz1
   have hfr' : Frame st.s s := by
     refine hfr.trans ?_
-    rw [← hcold]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    rw [← hcold]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   generalize propLoop none true s.probing jump lv (NOT lit) (s.watches[(NOT lit).toNat]!) 0 0
     s.asg s.arena s.delayed cold (1 + cacheLines (UInt64.ofNat (s.watches[(NOT lit).toNat]!).size))
     none = R at hcorr
@@ -657,7 +657,7 @@ theorem propagateLiteral_propagate (s : Solver) (ig : Option Ref) (b : Bool) (li
 theorem Frame.unprop {r s : Solver} {X Y : Nat} (h : Frame { r with propagate := X } { s with propagate := Y })
     (hp : r.propagate = s.propagate) : Frame r s :=
   ⟨h.vars, h.level, h.frameTrail, hp, h.importLit, h.options, h.inconsistent, h.clause, h.watching, h.probing,
-    h.importBits, h.overflowed, h.outOfResources, h.notPorted, h.marks, h.lastLearned, h.exportMap,
+    h.importBits, h.overflowed, h.outOfResources, h.marks, h.lastLearned, h.exportMap,
     h.frameDecision, h.analyzed, h.extend, h.extended, h.eliminated, h.etrail, h.frameUsed, h.levels,
     h.shrinkable⟩
 
@@ -679,9 +679,8 @@ theorem InvSAt.anti {s : Solver} {P Q : Nat} {c : List Lit} (h : s.InvSAt P c) (
 
 /-- `propagate_literals_beyond_conflicts` keeps the invariants of the state with the propagation
   pointer moved to the end of the trail, and the watch invariant at pointer `0` (for the root-level
-  literals only). Moving the pointer is needed after a decision taken while the pointer is not at
-  the end of the trail (on the `notPorted` path, after a conflict in
-  `kissat_backtrack_propagate_and_flush_trail`). -/
+  literals only). Moving the pointer covers a decision taken while the pointer is not at the end of
+  the trail. -/
 theorem propagateBeyondLoop_spec {Φ : (Nat → Bool) → Prop} {K : Solver → Prop} (hb : BeyondHooks K)
     (s : Solver) (hs : K s) (i : Nat) :
     SInv Φ { s with propagate := s.trailL.length } → (∀ c, s.InDB c → s.InvSAt 0 c) → i ≤ s.trailL.length →

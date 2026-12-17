@@ -364,7 +364,7 @@ theorem dfrLL_spec {E t : Solver} {T0 : List Lit} (h : FA Φ E T0 t) {x : UInt32
     obtain ⟨k, hk, e⟩ := prefix_get hv2 hy
     refine ⟨k, ?_, ?_⟩
     · rw [U32Vec.size_shrink]; omega
-    · rw [U32Vec.get!_shrink, if_pos (by omega), e]
+    · rw [U32Vec.get!_shrink, ite_eq_left (by omega), e]
   have F' := F.setMarks (unmarkStack ((({ t with clause := C } : Solver).newIrredundantClause).2.clause.shrink C1.size)
       ((({ t with clause := C } : Solver).newIrredundantClause).2.clause.shrink C1.size).size 0 m1)
     (by rw [unmarkStack_size, hm1s]; exact congrArg ByteArray.size hXm.symm) (by rw [hm1]; exact um_zero hget _ hm0)

@@ -113,9 +113,9 @@ theorem rounds_dec {rounds round : UInt32} (h : ¬ (round + 1 == rounds) = true)
 
 /-! ### The elimination loop ends propagated -/
 
-theorem prop_notPorted {u : Solver} (h : u.inconsistent = false → u.propagate = u.trailL.length) :
-    ({ u with notPorted := true } : Solver).inconsistent = false →
-      ({ u with notPorted := true } : Solver).propagate = ({ u with notPorted := true } : Solver).trailL.length := h
+theorem prop_outOfResources {u : Solver} (h : u.inconsistent = false → u.propagate = u.trailL.length) :
+    ({ u with outOfResources := true } : Solver).inconsistent = false →
+      ({ u with outOfResources := true } : Solver).propagate = ({ u with outOfResources := true } : Solver).trailL.length := h
 
 theorem elimLoop_prop {S0 s0 : Solver} (hocc : s0.options.eliminateocclim < 2 ^ 31) (limit : UInt64)
     (complete : Bool) (eliminated : Nat) (t : Solver) (h : ELInv Φ S0 s0 t)
@@ -149,7 +149,7 @@ theorem elimLoop_prop {S0 s0 : Solver} (hocc : s0.options.eliminateocclim < 2 ^ 
     rw [hR] at I2
     have hc2 := Bool.eq_false_iff.mpr hi2
     obtain ⟨FL, -⟩ := flushUnits_spec (I2.di hc2)
-    exact prop_notPorted (u := t) (fun e => (FL e).2.1)
+    exact prop_outOfResources (u := t) (fun e => (FL e).2.1)
 
 /-! ### The rounds -/
 
@@ -180,14 +180,14 @@ theorem ocov_out {S0 t u : Solver} (h : CovP (OCov S0 t) (bv u)) (hmono : u.outO
   obtain ⟨w, hw, htr⟩ := h
   exact (hw (hmono hu)).trans htr.covRel
 
-theorem RInv.notPorted {S0 s0 t : Solver} (h : RInv Φ S0 s0 t) : RInv Φ S0 s0 { t with notPorted := true } :=
-  ⟨h.unsat, fun e => (h.di e).notPorted true, h.bin, fun e o => (h.cov e o).trans (CovRel.of_tau (fun _ hτ =>
-    ⟨hτ.neg, fun d hd => hτ.irr d hd, fun y hy => hτ.roots y hy⟩) rfl rfl rfl), h.clean, h.vars, h.opts, h.oor, h.prop⟩
+theorem RInv.outOfResources {S0 s0 t : Solver} (h : RInv Φ S0 s0 t) : RInv Φ S0 s0 { t with outOfResources := true } :=
+  ⟨h.unsat, fun e => (h.di e).outOfResources true, h.bin, fun _ o => absurd o (by simp), h.clean, h.vars, h.opts,
+    fun _ _ => rfl, h.prop⟩
 
 theorem fkey_parts {s t : Solver} (h : FKey t = FKey s) : t.options = s.options ∧ t.marks = s.marks ∧
     t.outOfResources = s.outOfResources ∧ t.vars = s.vars := by
   simp only [FKey, Prod.mk.injEq] at h
-  exact ⟨h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1, h.2.2.2.2.2.2.2.1⟩
+  exact ⟨h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1, h.2.2.2.2.2.2.1⟩
 
 /-- After the elimination loop: dense garbage collection and the release of the schedule. -/
 theorem rnd_after {S0 s0 s2 u : Solver} (hE : ELInv Φ S0 s2 u) (hcu : u.inconsistent = false)

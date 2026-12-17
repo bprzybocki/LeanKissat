@@ -387,33 +387,33 @@ structure OKeep (u w : Solver) : Prop where
   bits : BitsShrink w.asg u.asg
   analyzed : w.analyzed = u.analyzed
   marks : w.marks = u.marks
-  np : w.notPorted = u.notPorted
+  oor : w.outOfResources = u.outOfResources
   refs : w.refsL = u.refsL
   vars : w.vars = u.vars
 
 theorem OKeep.refl (u : Solver) : OKeep u u := ⟨BitsShrink.refl _, rfl, rfl, rfl, rfl, rfl⟩
 
 theorem OKeep.trans {u v w : Solver} (h1 : OKeep u v) (h2 : OKeep v w) : OKeep u w :=
-  ⟨h1.bits.trans h2.bits, h2.analyzed.trans h1.analyzed, h2.marks.trans h1.marks, h2.np.trans h1.np,
+  ⟨h1.bits.trans h2.bits, h2.analyzed.trans h1.analyzed, h2.marks.trans h1.marks, h2.oor.trans h1.oor,
     h2.refs.trans h1.refs, h2.vars.trans h1.vars⟩
 
 theorem OKeep.backtrack {t : Solver} {L : UInt32} (hB : BR t (t.backtrackWithoutUpdatingPhases L) L) :
     OKeep t (t.backtrackWithoutUpdatingPhases L) := by
   have hba := backtrack_anaSide t L
   simp only [anaSide, Prod.mk.injEq] at hba
-  exact ⟨fun j => Or.inl (by rw [hB.bits]), hba.2.1, hB.marks, (backtrack_np_refs t L).1,
+  exact ⟨fun j => Or.inl (by rw [hB.bits]), hba.2.1, hB.marks, (backtrack_oor_refs t L).1,
     by unfold refsL; rw [hB.arena], backtrack_vars t L⟩
 
 theorem OKeep.assume {t u : Solver} {lit : Lit} (hA : AR t u lit) : OKeep t u :=
-  ⟨hA.bits, hA.analyzed, hA.marks, hA.notPorted, by unfold refsL; rw [hA.arena], Flg.vars hA.flg⟩
+  ⟨hA.bits, hA.analyzed, hA.marks, hA.outOfResources, by unfold refsL; rw [hA.arena], Flg.vars hA.flg⟩
 
 theorem OKeep.propagate {t u : Solver} {cand : Ref} {c : Option CRef} (hP : PR t u cand c) : OKeep t u :=
-  ⟨hP.bits, hP.analyzed, hP.marks, hP.notPorted, hP.db.refs, Flg.vars hP.flg⟩
+  ⟨hP.bits, hP.analyzed, hP.marks, hP.outOfResources, hP.db.refs, Flg.vars hP.flg⟩
 
 theorem OKeep.keepA {t u : Solver} (hK : KeepA t u) : OKeep t u := by
   have hana := hK.ana
   simp only [anaSide, Prod.mk.injEq] at hana
-  exact ⟨by rw [hK.asg]; exact BitsShrink.refl _, hana.2.1, hK.marks, hana.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+  exact ⟨by rw [hK.asg]; exact BitsShrink.refl _, hana.2.1, hK.marks, hana.2.2.2.2.2.2.2.2.2.2.2.2.1,
     hK.refs, by have := flg_of_anaSide hK.ana; exact Flg.vars this⟩
 
 /-- A vivification state with the analysis of `u` and a complete propagation is an outcome. -/
@@ -424,7 +424,7 @@ theorem OIn.out {Φ : (Nat → Bool) → Prop} {s0 : Solver} {cand : Ref} {sorte
     (hF : OFrame cand u w) (hW : ∀ r, u.LiveRef r → r ≠ cand → u.OWB r (u.owBound cin) → w.OW r) :
     OOut Φ s0 cand u.level cin u (w, res, c) :=
   ⟨hc, Or.inr ⟨hV, hI.ana.shrink hK.bits hK.analyzed, oth_shrink hI.oth hK.bits,
-    hI.marks.congr hK.marks hK.vars, by rw [hK.np]; exact hI.np, hK.refs, Or.inl hp, hF,
+    hI.marks.congr hK.marks hK.vars, by rw [hK.oor]; exact hI.oor, hK.refs, Or.inl hp, hF,
     fun r hr hne hu => hW r hr hne hu _⟩⟩
 
 theorem OWB.level_of_bound {t : Solver} {r : Ref} {b : Bool} (h : t.OWB r (t.owBound b)) :
@@ -887,7 +887,7 @@ theorem instBinary_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {cand : Ref
     have hana := eNw.2.2.1
     simp only [anaSide, Prod.mk.injEq] at hana
     exact ⟨by rw [eNw.2.1]; exact BitsShrink.refl _, hana.2.1, eNw.2.2.2.1,
-      hana.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1, by unfold refsL; rw [eNw.1], hana.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1⟩
+      hana.2.2.2.2.2.2.2.2.2.2.2.2.1, by unfold refsL; rw [eNw.1], hana.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1⟩
   refine hI.out hVB (hKp.trans (hKN.trans (hKG.trans (OKeep.backtrack hB)))) hB.prop true (some x) (fun _ => hlv0)
     ((OFrame.of_gfacts' G hliveN.1 (fun r hr _ => ?_)).congr hB.arena (fun y hy => hB.rootTrue hy))
     (fun r hr hne hu => ?_)

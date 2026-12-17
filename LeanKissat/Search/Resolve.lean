@@ -345,8 +345,9 @@ def occurrencesLiteral (s : Solver) (lit : Lit) (update : Bool) : UInt32 × Bool
   let ws := s.watchesOf lit
   -- Not in C, and unreachable there: `kissat_enlarge_vectors` aborts (`kissat_fatal`) before the
   -- vector storage exceeds 2^32 words. The watch vectors here are unbounded, and with 2^32
-  -- occurrences the `unsigned` counter would wrap around (to a wrong pure literal).
-  if 2 ^ 32 ≤ ws.size then (UINT_MAX, update, { s with notPorted := true }) else
+  -- occurrences the `unsigned` counter would wrap around (to a wrong pure literal). Here the solver
+  -- is out of resources instead.
+  if 2 ^ 32 ≤ ws.size then (UINT_MAX, update, { s with outOfResources := true }) else
   let (r, p, out, s) := occLoop lit s.options.eliminateclslim ws 0 #[] 0 s
   let changed := out.size != p
   let s := if changed then s.modifyWatches lit (fun _ => ⟨out ++ ws.data.extract p ws.size⟩) else s

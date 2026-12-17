@@ -440,7 +440,7 @@ def Step.toOutcome (r : Step α) (bytes : Nat) : ParseOutcome α :=
     return (atEOF cfg add st acc).toOutcome bytes
   else
   let bytes' := bytes + buf.size
-  if hb : 2 ^ 64 ≤ bytes' then return .error (.plain "input too large") none bytes'
+  if _hb : 2 ^ 64 ≤ bytes' then return .error (.plain "input too large") none bytes'
   else
   match feed cfg header add buf 0 st acc with
   | .cont st acc => readLoop stream cfg header add st acc bytes'

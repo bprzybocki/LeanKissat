@@ -11,15 +11,15 @@ import LeanKissat.Proofs.CongSpec
 
 `probe_ok`: the probing procedure (backbone computation and transitive reduction) meets `ProbeOK`.
 During probing the state is at the root, propagated and flushed (`PGood`); every technique keeps
-`PGood` or stops at an unported procedure or a failed check (`notPorted`). Factorization changes the
-formula (extension variables), so across the rounds the formula is one that continues the formula
-before probing (`PResX`).
+`PGood` or runs out of resources (`outOfResources`). Factorization changes the formula (extension
+variables), so across the rounds the formula is one that continues the formula before probing
+(`PResX`).
 -/
 
 namespace LeanKissat
 namespace Solver
 
-/-! ### The entries of the unported techniques -/
+/-! ### The entries of substitution and vivification -/
 
 theorem sfr_delays (t : Solver) (d : Delays) : SFr { t with delays := d } t := by sf_rfl
 
@@ -49,17 +49,17 @@ variable {J0 J : Solver → Prop} {Kb : Solver → Array Lit → Nat → Array L
 
 theorem probeRound_res (H : ProbeHooksG J0 J Kb Kt KSt) (hKl : ∀ {s c f u}, Kb s c f u → LcwOK s)
     {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (ht : J0 t)
-    (h : PResX Φ s0 (unlessNP backtrackPropagateAndFlushTrailG t)) : PResX Φ s0 (probeRoundG H t ht) := by
+    (h : PResX Φ s0 (unlessOOR backtrackPropagateAndFlushTrailG t)) : PResX Φ s0 (probeRoundG H t ht) := by
   unfold probeRoundG
   dsimp only
   refine facStep_resX (h.lift fun Φ s0 h => ?_) _
   exact bbStep_res H.hbb hKl _ (trStep_res H.htr _
-    (unlessNP_res (substitute_ok Φ s0) (swStep_res (unlessNP_res (vivify_ok Φ s0)
-    (bbStep_res H.hbb hKl _ (unlessNP_res (substitute_ok Φ s0) (congStep_res h _)))) _)))
+    (unlessOOR_res (substitute_ok Φ s0) (swStep_res (unlessOOR_res (vivify_ok Φ s0)
+    (bbStep_res H.hbb hKl _ (unlessOOR_res (substitute_ok Φ s0) (congStep_res h _)))) _)))
 
 /-- The state after the probing rounds. -/
 def PEnd (Φ : (Nat → Bool) → Prop) (s0 t : Solver) : Prop :=
-  t.notPorted = true ∨ ((t.inconsistent = true → ¬ ∃ β, Φ β) ∧
+  t.outOfResources = true ∨ ((t.inconsistent = true → ¬ ∃ β, Φ β) ∧
     (t.inconsistent = false → ∃ Φ', SearchInv Φ' t ∧ Cont Φ s0 Φ' t))
 
 theorem PResX.toEnd {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (h : PResX Φ s0 t) : PEnd Φ s0 t := by
@@ -71,7 +71,7 @@ theorem PResX.toEnd {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (h : PResX Φ
 
 theorem probeRounds_end (H : ProbeHooksG J0 J Kb Kt KSt) (hKl : ∀ {s c f u}, Kb s c f u → LcwOK s)
     {Φ : (Nat → Bool) → Prop} {s0 : Solver} (t : Solver)
-    (ht : J0 t) (r m : Nat) (h1 : PResX Φ s0 (unlessNP backtrackPropagateAndFlushTrailG t)) (h2 : PEnd Φ s0 t) :
+    (ht : J0 t) (r m : Nat) (h1 : PResX Φ s0 (unlessOOR backtrackPropagateAndFlushTrailG t)) (h2 : PEnd Φ s0 t) :
     PEnd Φ s0 (probeRoundsG H t ht r m) := by
   rw [probeRoundsG]
   split
@@ -79,12 +79,12 @@ theorem probeRounds_end (H : ProbeHooksG J0 J Kb Kt KSt) (hKl : ∀ {s c f u}, K
     have hr := probeRound_res H hKl ht h1
     split
     · exact hr.toEnd
-    · exact probeRounds_end H hKl _ _ (r + 1) m (unlessNP_resX bpft_ok hr) hr.toEnd
+    · exact probeRounds_end H hKl _ _ (r + 1) m (unlessOOR_resX bpft_ok hr) hr.toEnd
   · exact h2
 termination_by m - r
 
 theorem PEnd.of_sfr {Φ : (Nat → Bool) → Prop} {s0 t t' : Solver} (h : PEnd Φ s0 t) (hs : SFr t' t)
-    (hn : t'.notPorted = t.notPorted) : PEnd Φ s0 t' := by
+    (hn : t'.outOfResources = t.outOfResources) : PEnd Φ s0 t' := by
   rcases h with h | ⟨h1, h2⟩
   · exact Or.inl (by rw [hn]; exact h)
   · refine Or.inr ⟨fun e => h1 (by rw [← Flg.inconsistent hs.flg]; exact e), fun e => ?_⟩
@@ -92,7 +92,7 @@ theorem PEnd.of_sfr {Φ : (Nat → Bool) → Prop} {s0 t t' : Solver} (h : PEnd 
     obtain ⟨Φ', a, b⟩ := h2 e
     exact ⟨Φ', hs.searchInv a, b.trans (hs.imono.cont (hs.searchInv a).inv.core)⟩
 
-theorem updateProbeLimit_sf (s : Solver) : SFr s.updateProbeLimit s ∧ s.updateProbeLimit.notPorted = s.notPorted := by
+theorem updateProbeLimit_sf (s : Solver) : SFr s.updateProbeLimit s ∧ s.updateProbeLimit.outOfResources = s.outOfResources := by
   unfold updateProbeLimit
   split
   · exact ⟨SFr.refl _, rfl⟩
@@ -100,7 +100,7 @@ theorem updateProbeLimit_sf (s : Solver) : SFr s.updateProbeLimit s ∧ s.update
     have h := conflictsPlus_sf s (s.updateConflictLimitDelta s.options.probeint s.stats.probings (kNlogpown · 1) true
       (UInt64.ofNat s.options.probeint))
     have hn : (s.conflictsPlus (s.updateConflictLimitDelta s.options.probeint s.stats.probings (kNlogpown · 1) true
-      (UInt64.ofNat s.options.probeint))).2.notPorted = s.notPorted := by
+      (UInt64.ofNat s.options.probeint))).2.outOfResources = s.outOfResources := by
       unfold conflictsPlus; dsimp only; split <;> rfl
     generalize s.conflictsPlus _ = R at h hn ⊢
     obtain ⟨lim, u⟩ := R
@@ -108,13 +108,13 @@ theorem updateProbeLimit_sf (s : Solver) : SFr s.updateProbeLimit s ∧ s.update
 
 /-- The result of probing from the state after the rounds. -/
 theorem finish_res {Φ : (Nat → Bool) → Prop} {s0 X : Solver} (hX : PEnd Φ s0 X) :
-    ((if (X.inconsistent && !X.notPorted) = true then (20 : UInt32) else 0) = 20 → ¬ ∃ β, Φ β) ∧
-    ((if (X.inconsistent && !X.notPorted) = true then (20 : UInt32) else 0) = 0 ∨
-      (if (X.inconsistent && !X.notPorted) = true then (20 : UInt32) else 0) = 20) ∧
-    ((if (X.inconsistent && !X.notPorted) = true then (20 : UInt32) else 0) = 0 →
+    ((if (X.inconsistent && !X.outOfResources) = true then (20 : UInt32) else 0) = 20 → ¬ ∃ β, Φ β) ∧
+    ((if (X.inconsistent && !X.outOfResources) = true then (20 : UInt32) else 0) = 0 ∨
+      (if (X.inconsistent && !X.outOfResources) = true then (20 : UInt32) else 0) = 20) ∧
+    ((if (X.inconsistent && !X.outOfResources) = true then (20 : UInt32) else 0) = 0 →
       Flagged X ∨ ∃ Φ', SearchInv Φ' X ∧ Cont Φ s0 Φ' X ∧ X.inconsistent = false) := by
   refine ⟨fun e => ?_, ?_, fun e => ?_⟩
-  · have hb : (X.inconsistent && !X.notPorted) = true := by
+  · have hb : (X.inconsistent && !X.outOfResources) = true := by
       apply Classical.byContradiction; intro hb
       rw [ite_eq_right (by simpa using hb)] at e; simp at e
     simp only [Bool.and_eq_true, Bool.not_eq_true'] at hb
@@ -124,7 +124,7 @@ theorem finish_res {Φ : (Nat → Bool) → Prop} {s0 X : Solver} (hX : PEnd Φ 
   · split
     · right; rfl
     · left; rfl
-  · cases hn : X.notPorted
+  · cases hn : X.outOfResources
     · rcases hX with h | ⟨_, h2⟩
       · rw [hn] at h; simp at h
       · have hi : X.inconsistent = false := by
@@ -133,7 +133,7 @@ theorem finish_res {Φ : (Nat → Bool) → Prop} {s0 X : Solver} (hX : PEnd Φ 
           · rw [hi, hn] at e; simp at e
         obtain ⟨Φ', a, b⟩ := h2 hi
         exact Or.inr ⟨Φ', a, b, hi⟩
-    · exact Or.inl (Or.inr (Or.inr hn))
+    · exact Or.inl (Or.inr hn)
 
 theorem probeFinish_ok {Φ : (Nat → Bool) → Prop} {s0 s3 : Solver} (hE3 : PEnd Φ s0 s3) :
     ((probeFinish s3).1 = 20 → ¬ ∃ β, Φ β) ∧ ((probeFinish s3).1 = 0 ∨ (probeFinish s3).1 = 20) ∧
@@ -156,7 +156,7 @@ theorem probeFinish_ok {Φ : (Nat → Bool) → Prop} {s0 s3 : Solver} (hE3 : PE
 /-- The start of probing. -/
 theorem probeStart_res {Φ : (Nat → Bool) → Prop} {s : Solver} (hS : SearchInv Φ s) (hc : s.inconsistent = false)
     (hp : s.propagate = s.trailL.length) (hu0 : s.level = 0 → s.asg.unflushed = 0) :
-    PRes Φ s (unlessNP backtrackPropagateAndFlushTrailG s.probeStart) ∧ PEnd Φ s s.probeStart := by
+    PRes Φ s (unlessOOR backtrackPropagateAndFlushTrailG s.probeStart) ∧ PEnd Φ s s.probeStart := by
   unfold probeStart
   -- the start of probing
   have hS1 : SFr (INC! s probings) s := by sf_rfl
@@ -175,9 +175,9 @@ theorem probeStart_res {Φ : (Nat → Bool) → Prop} {s : Solver} (hS : SearchI
     show s1.level = 0 → s1.asg.unflushed = 0; rw [hS1.same.level, hS1.same.asg]; exact hu0
   generalize hs2 : ({ s1 with probing := true } : Solver) = s2 at hT2 hM2 hC2 hc2 hp2 hu2
   have hE2 : PEnd Φ s s2 := Or.inr ⟨fun e => by rw [hc2] at e; simp at e, fun _ => ⟨Φ, hT2, hC2⟩⟩
-  have hR2 : PRes Φ s (unlessNP backtrackPropagateAndFlushTrailG s2) := by
-    unfold unlessNP
-    cases hn : s2.notPorted
+  have hR2 : PRes Φ s (unlessOOR backtrackPropagateAndFlushTrailG s2) := by
+    unfold unlessOOR
+    cases hn : s2.outOfResources
     · simp only [Bool.false_eq_true, ite_false]
       obtain ⟨b1, a, b, c, d⟩ := bpft_spec hT2 hp2
       have hf := bpft_unflushed hT2 hp2 hu2
@@ -210,35 +210,35 @@ def KStI (idx : UInt32) (s : Solver) : Prop :=
 def JI (t : Solver) : Prop := ∃ Φ s0, PRes Φ s0 t
 
 /-- The invariant at the start of a probing round. -/
-def J0I (t : Solver) : Prop := JI (unlessNP backtrackPropagateAndFlushTrailG t)
+def J0I (t : Solver) : Prop := JI (unlessOOR backtrackPropagateAndFlushTrailG t)
 
 theorem JI.step {f : Solver → Solver} (hf : ∀ Φ s0, PStepOK Φ s0 f) {t : Solver} (h : JI t) :
-    JI (unlessNP f t) := by
-  obtain ⟨Φ, s0, h⟩ := h; exact ⟨Φ, s0, unlessNP_res (hf Φ s0) h⟩
+    JI (unlessOOR f t) := by
+  obtain ⟨Φ, s0, h⟩ := h; exact ⟨Φ, s0, unlessOOR_res (hf Φ s0) h⟩
 
-theorem JI.congPre {t : Solver} (h : JI t) (hn : t.notPorted = false) : CongPre t := by
+theorem JI.congPre {t : Solver} (h : JI t) (hn : t.outOfResources = false) : CongPre t := by
   obtain ⟨Φ, s0, h⟩ := h; exact congPre_of_res h hn
 
-theorem JI.congStep {t : Solver} (h : JI t) (hc : t.notPorted = false → CongPre t) : JI (congStep t hc) := by
+theorem JI.congStep {t : Solver} (h : JI t) (hc : t.outOfResources = false → CongPre t) : JI (congStep t hc) := by
   obtain ⟨Φ, s0, h⟩ := h; exact ⟨Φ, s0, congStep_res h hc⟩
 
-theorem JI.facPre {t : Solver} (h : JI t) (hn : t.notPorted = false) : FactorPre t := by
+theorem JI.facPre {t : Solver} (h : JI t) (hn : t.outOfResources = false) : FactorPre t := by
   obtain ⟨Φ, s0, h | h⟩ := h
   · rw [hn] at h; exact absurd h (by decide)
   · exact factorPre_of h hn
 
-theorem JI.facStep {t : Solver} (h : JI t) (hc : t.notPorted = false → FactorPre t) : JI (facStep t hc) := by
+theorem JI.facStep {t : Solver} (h : JI t) (hc : t.outOfResources = false → FactorPre t) : JI (facStep t hc) := by
   obtain ⟨Φ, s0, h⟩ := h; exact (facStep_resX h.x hc).ex
 
-theorem JI.swPre {t : Solver} (h : JI t) (hn : t.notPorted = false) : SweepPre t := by
+theorem JI.swPre {t : Solver} (h : JI t) (hn : t.outOfResources = false) : SweepPre t := by
   obtain ⟨Φ, s0, h | h⟩ := h
   · rw [hn] at h; exact absurd h (by decide)
   · exact sweepPre_of h hn
 
-theorem JI.swStep {t : Solver} (h : JI t) (hc : t.notPorted = false → SweepPre t) : JI (swStep t hc) := by
+theorem JI.swStep {t : Solver} (h : JI t) (hc : t.outOfResources = false → SweepPre t) : JI (swStep t hc) := by
   obtain ⟨Φ, s0, h⟩ := h; exact ⟨Φ, s0, swStep_res h hc⟩
 
-theorem JI.rstart {t : Solver} (h : JI t) (hn : t.notPorted = false) (hi : t.inconsistent = false) :
+theorem JI.rstart {t : Solver} (h : JI t) (hn : t.outOfResources = false) (hi : t.inconsistent = false) :
     ∃ Φ s0, RStart Φ s0 t := by
   obtain ⟨Φ, s0, h | h⟩ := h
   · rw [hn] at h; exact absurd h (by decide)
@@ -295,7 +295,7 @@ theorem trHooks : TRHooksG KtI KStI where
     exact ⟨Φ, s0, r2 hinc, by rw [r3]; exact hi, by rw [r4 _ hi]; exact hn⟩
   back := fun _ _ ⟨Φ, s0, hR, _⟩ => ⟨Φ, s0, hR⟩
 
-theorem bbPre_of (u : Solver) (hu : JI u) (hl : u.notPorted = false → u.inconsistent = false → LcwOK u) :
+theorem bbPre_of (u : Solver) (hu : JI u) (hl : u.outOfResources = false → u.inconsistent = false → LcwOK u) :
     BBPre KbI u := by
   intro hn hi
   obtain ⟨Φ, s0, hR⟩ := hu.rstart hn hi
@@ -303,28 +303,28 @@ theorem bbPre_of (u : Solver) (hu : JI u) (hl : u.notPorted = false → u.incons
   exact ⟨Φ, s0, hR1, schedule_candOK hR1.inv.inv.ws.varsBound, by simp, rfl, hl hn hi⟩
 
 /-- Substitution establishes the binaries-first watch lists when it sets the flag. -/
-theorem subst_lcw' (complete : Bool) (t : Solver) (ht : JI t) : (unlessNP (substituteG complete) t).notPorted = false →
-    (unlessNP (substituteG complete) t).inconsistent = false → LcwOK (unlessNP (substituteG complete) t) := by
+theorem subst_lcw' (complete : Bool) (t : Solver) (ht : JI t) : (unlessOOR (substituteG complete) t).outOfResources = false →
+    (unlessOOR (substituteG complete) t).inconsistent = false → LcwOK (unlessOOR (substituteG complete) t) := by
   intro hn hi
-  by_cases h : t.notPorted = true
-  · simp [unlessNP, h] at hn
-  · have h' : t.notPorted = false := by simpa using h
-    simp only [unlessNP, h', Bool.false_eq_true, ↓reduceIte] at hi ⊢
+  by_cases h : t.outOfResources = true
+  · simp [unlessOOR, h] at hn
+  · have h' : t.outOfResources = false := by simpa using h
+    simp only [unlessOOR, h', Bool.false_eq_true, ↓reduceIte] at hi ⊢
     obtain ⟨Φ, s0, hP | hP⟩ := ht
     · rw [h'] at hP; exact absurd hP (by decide)
     · exact substituteG_lcw h' hP hi
 
-theorem subst_lcw (t : Solver) (ht : JI t) : (unlessNP (substituteG false) t).notPorted = false →
-    (unlessNP (substituteG false) t).inconsistent = false → LcwOK (unlessNP (substituteG false) t) :=
+theorem subst_lcw (t : Solver) (ht : JI t) : (unlessOOR (substituteG false) t).outOfResources = false →
+    (unlessOOR (substituteG false) t).inconsistent = false → LcwOK (unlessOOR (substituteG false) t) :=
   subst_lcw' false t ht
 
 theorem trStepG_inc {K : Solver → Prop} {KS : UInt32 → Solver → Prop} (hT : TRHooksG K KS) {t : Solver}
-    (hc : t.notPorted = false → t.inconsistent = false → K t.prioritizeBinaries) :
-    (trStepG hT t hc).notPorted = false → (trStepG hT t hc).inconsistent = false →
-      t.notPorted = false ∧ t.inconsistent = false := by
+    (hc : t.outOfResources = false → t.inconsistent = false → K t.prioritizeBinaries) :
+    (trStepG hT t hc).outOfResources = false → (trStepG hT t hc).inconsistent = false →
+      t.outOfResources = false ∧ t.inconsistent = false := by
   intro hn hi
   unfold trStepG at hn hi
-  by_cases h : t.notPorted = true
+  by_cases h : t.outOfResources = true
   · rw [dite_eq_left h] at hn; rw [h] at hn; exact absurd hn (by decide)
   · rw [dite_eq_right h] at hi
     refine ⟨by simpa using h, ?_⟩
@@ -333,7 +333,7 @@ theorem trStepG_inc {K : Solver → Prop} {KS : UInt32 → Solver → Prop} (hT 
     · rw [dite_eq_left h2] at hi; rw [h2] at hi; exact absurd hi (by decide)
     · simpa using h2
 
-theorem probe_tr (t : Solver) (h : JI t) (hn : t.notPorted = false) (hi : t.inconsistent = false) :
+theorem probe_tr (t : Solver) (h : JI t) (hn : t.outOfResources = false) (hi : t.inconsistent = false) :
     KtI t.prioritizeBinaries := by
   obtain ⟨Φ, s0, hR⟩ := h.rstart hn hi
   exact ⟨Φ, s0, (prioritize_rstart hR).1⟩
@@ -344,15 +344,15 @@ theorem probe_bbKeep (t : Solver) (hb : BBPre KbI t) (ht : JI t) : JI (bbStepG b
 theorem probe_trKeep (t : Solver) (ht : JI t) : JI (trStepG trHooks t (probe_tr t ht)) := by
   obtain ⟨Φ, s0, h⟩ := id ht; exact ⟨Φ, s0, trStep_res trHooks _ h⟩
 
-theorem probe_bbS (t : Solver) (ht : JI t) : BBPre KbI (unlessNP (substituteG false) t) :=
+theorem probe_bbS (t : Solver) (ht : JI t) : BBPre KbI (unlessOOR (substituteG false) t) :=
   bbPre_of _ (ht.step substitute_ok) (subst_lcw t ht)
 
 /-- After transitive reduction, which keeps the binaries-first watch lists. -/
 theorem probe_bbT (t : Solver) (ht : JI t)
-    (hc : (unlessNP (substituteG false) t).notPorted = false → (unlessNP (substituteG false) t).inconsistent = false →
-      KtI (unlessNP (substituteG false) t).prioritizeBinaries) :
-    BBPre KbI (trStepG trHooks (unlessNP (substituteG false) t) hc) := by
-  have h7 : JI (unlessNP (substituteG false) t) := ht.step substitute_ok
+    (hc : (unlessOOR (substituteG false) t).outOfResources = false → (unlessOOR (substituteG false) t).inconsistent = false →
+      KtI (unlessOOR (substituteG false) t).prioritizeBinaries) :
+    BBPre KbI (trStepG trHooks (unlessOOR (substituteG false) t) hc) := by
+  have h7 : JI (unlessOOR (substituteG false) t) := ht.step substitute_ok
   refine bbPre_of _ (probe_trKeep _ h7) ?_
   intro hn hi
   obtain ⟨n7, i7⟩ := trStepG_inc trHooks hc hn hi

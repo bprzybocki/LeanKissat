@@ -398,10 +398,10 @@ section Hooks
 
 /-- The start of the first round: a search state at the root, propagated (large watches). -/
 def KrW (s : Solver) : Prop :=
-  ∃ Φ, s.notPorted = false ∧ SearchInv Φ s ∧ s.level = 0 ∧ s.propagate = s.trailL.length
+  ∃ Φ, s.outOfResources = false ∧ SearchInv Φ s ∧ s.level = 0 ∧ s.propagate = s.trailL.length
 
 /-- The start of a later round: binary watches only (`BSt`), no unflushed false literal. -/
-def KrB (s : Solver) : Prop := ∃ Φ, s.notPorted = false ∧ BSt Φ s ∧ NoFF s
+def KrB (s : Solver) : Prop := ∃ Φ, s.outOfResources = false ∧ BSt Φ s ∧ NoFF s
 
 /-- The invariant at the start of a round. -/
 def KrC (s : Solver) : Prop := KrW s ∨ KrB s
@@ -411,9 +411,9 @@ def KeC (s : Solver) : Prop := s.inconsistent = true ∨ ∃ Φ, BSt Φ s ∧ No
 
 /-- The invariant at the start of `kissat_substitute` (the facts used by `substitute_ok'`). -/
 def KsC (s : Solver) : Prop :=
-  s.notPorted = false ∧ (s.inconsistent = false → ∃ Φ, SearchInv Φ s ∧ s.level = 0 ∧ s.propagate = s.trailL.length)
+  s.outOfResources = false ∧ (s.inconsistent = false → ∃ Φ, SearchInv Φ s ∧ s.level = 0 ∧ s.propagate = s.trailL.length)
 
-theorem subPreC (t : Solver) (ht : JI t) (hn : t.notPorted = false) : KsC t := by
+theorem subPreC (t : Solver) (ht : JI t) (hn : t.outOfResources = false) : KsC t := by
   refine ⟨hn, fun hi => ?_⟩
   obtain ⟨Φ, s0, h | h⟩ := ht
   · rw [hn] at h; cases h

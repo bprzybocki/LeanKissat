@@ -263,8 +263,8 @@ theorem SwRI.garbage {t : Solver} (h : SwRI Φ S t0 N t) {r : Ref} (hw : EnvWatc
     · rw [mcg_garbage_mono hlay hr hx (Or.inl e)] at hg; cases hg
   · rw [clauseL_eq_litsL, clauseL_eq_litsL, m2, (G.size hlay hx).2.2]
 
-/-- `mark_clause_as_garbage` keeps `notPorted` and `inconsistent`. -/
-theorem mcg_notPorted (t : Solver) (r : Ref) : (t.markClauseAsGarbage r).notPorted = t.notPorted := by
+/-- `mark_clause_as_garbage` keeps `outOfResources` and `inconsistent`. -/
+theorem mcg_outOfResources (t : Solver) (r : Ref) : (t.markClauseAsGarbage r).outOfResources = t.outOfResources := by
   rw [markClauseAsGarbage_shape]
 
 theorem mcg_inconsistent (t : Solver) (r : Ref) : (t.markClauseAsGarbage r).inconsistent = t.inconsistent := by
@@ -428,7 +428,7 @@ theorem EnvI.binary (hQ : EnvQOK Φ t0 Q) {e : EnvSt V} (h : EnvI Φ S t0 N Q e)
 theorem EnvI.reference (hQ : EnvQOK Φ t0 Q) {e : EnvSt V} (h : EnvI Φ S t0 N Q e) (depth : UInt32)
     (hdp : depth.toNat < 2 ^ 31) (ref : Ref) (hw : EnvWatched e.s ref) :
     EnvI Φ S t0 N Q (sweepEnvReference e depth hdp ref hw).1 ∧
-      (sweepEnvReference e depth hdp ref hw).1.s.notPorted = e.s.notPorted := by
+      (sweepEnvReference e depth hdp ref hw).1.s.outOfResources = e.s.outOfResources := by
   have D := h.ri.di
   obtain ⟨hr, hred⟩ := D.envWatched hw
   unfold sweepEnvReference
@@ -442,7 +442,7 @@ theorem EnvI.reference (hQ : EnvQOK Φ t0 Q) {e : EnvSt V} (h : EnvI Φ S t0 N Q
   · rename_i heq
     obtain ⟨R, hrefs⟩ := h.ri.garbage hw (refLits_none D.core ref 0 #[] heq)
     exact ⟨⟨R, by rw [mcg_inconsistent]; exact h.inc, h.q, h.pv, fun r hr' => by rw [hrefs]; exact h.refs r hr'⟩,
-      mcg_notPorted _ _⟩
+      mcg_outOfResources _ _⟩
   · rename_i clause heq
     have hcov := refLits_cover e.s ref 0 #[] clause heq
     have hmem := refLits_mem e.s ref heq
@@ -472,7 +472,7 @@ theorem EnvI.watch (hQ : EnvQOK Φ t0 Q) {e : EnvSt V} (h : EnvI Φ S t0 N Q e) 
         sweepEnvBinary e depth hdp lit (watchLit w) hl (e.vars ▸ (e.env.bin lit hl' w hmem hb).1)
           (e.env.bin lit hl' w hmem hb).2
       else sweepEnvReference e depth hdp (watchRef w) ⟨lit, hl', w, hmem, by simpa using hb, rfl⟩
-    EnvI Φ S t0 N Q r.1 ∧ r.1.s.notPorted = e.s.notPorted := by
+    EnvI Φ S t0 N Q r.1 ∧ r.1.s.outOfResources = e.s.outOfResources := by
   intro r
   dsimp only [r]
   split
@@ -486,13 +486,13 @@ theorem EnvI.watchLoop (hQ : EnvQOK Φ t0 Q) (depth : UInt32) (hdp : depth.toNat
     (hl : lit.toNat < 2 * V) (ws : WVec) (i : Nat) (e : EnvSt V) (hws : ws = e.s.watchesOf lit)
     (h : EnvI Φ S t0 N Q e) :
     EnvI Φ S t0 N Q (envWatchLoop depth hdp lit hl ws i e hws).1.2 ∧
-      (envWatchLoop depth hdp lit hl ws i e hws).1.2.s.notPorted = e.s.notPorted := by
+      (envWatchLoop depth hdp lit hl ws i e hws).1.2.s.outOfResources = e.s.outOfResources := by
   fun_induction envWatchLoop depth hdp lit hl ws i e hws with
   | case1 i e hws hi w hmem hl' r hge =>
-    have hR : EnvI Φ S t0 N Q r.val ∧ r.val.s.notPorted = e.s.notPorted := EnvI.watch hQ h depth hdp lit hl w hmem hl'
+    have hR : EnvI Φ S t0 N Q r.val ∧ r.val.s.outOfResources = e.s.outOfResources := EnvI.watch hQ h depth hdp lit hl w hmem hl'
     exact hR
   | case2 i e hws hi w hmem hl' r hge r2 ih2 ih1 =>
-    have hR : EnvI Φ S t0 N Q r.val ∧ r.val.s.notPorted = e.s.notPorted := EnvI.watch hQ h depth hdp lit hl w hmem hl'
+    have hR : EnvI Φ S t0 N Q r.val ∧ r.val.s.outOfResources = e.s.outOfResources := EnvI.watch hQ h depth hdp lit hl w hmem hl'
     exact ⟨(ih2 hR.1).1, (ih2 hR.1).2.trans hR.2⟩
   | case3 i e hws hi => exact ⟨h, rfl⟩
 
@@ -500,7 +500,7 @@ theorem EnvI.watchLoop (hQ : EnvQOK Φ t0 Q) (depth : UInt32) (hdp : depth.toNat
 theorem EnvI.variable (hQ : EnvQOK Φ t0 Q) (depth : UInt32) (hdp : depth.toNat < 2 ^ 31) (idx : UInt32)
     (hi : idx.toNat < V) (e : EnvSt V) (h : EnvI Φ S t0 N Q e) :
     EnvI Φ S t0 N Q (envVariable depth hdp idx hi e).1.2 ∧
-      (envVariable depth hdp idx hi e).1.2.s.notPorted = e.s.notPorted := by
+      (envVariable depth hdp idx hi e).1.2.s.outOfResources = e.s.outOfResources := by
   unfold envVariable
   dsimp only
   have R := EnvI.watchLoop hQ depth hdp _ (by rw [sw_LIT_toNat idx (by have := e.vars ▸ e.env.vars; omega)]; omega)
@@ -517,7 +517,7 @@ theorem EnvI.variable (hQ : EnvQOK Φ t0 Q) (depth : UInt32) (hdp : depth.toNat 
 /-- The random swap keeps the invariant. -/
 theorem EnvI.randomSwap (expand : Nat) (choices : UInt32) (e : EnvSt V) (h : EnvI Φ S t0 N Q e) :
     EnvI Φ S t0 N Q (envRandomSwap expand choices e).1 ∧
-      (envRandomSwap expand choices e).1.s.notPorted = e.s.notPorted := by
+      (envRandomSwap expand choices e).1.s.outOfResources = e.s.outOfResources := by
   unfold envRandomSwap
   split
   · dsimp only
@@ -530,7 +530,7 @@ theorem EnvI.randomSwap (expand : Nat) (choices : UInt32) (e : EnvSt V) (h : Env
 theorem EnvI.loop (hQ : EnvQOK Φ t0 Q) (expand next : Nat) (depth : UInt32) (hd : depth.toNat < 2 ^ 31)
     (e : EnvSt V) (he : expand ≤ next ∧ next ≤ e.sw.vars.size) (h : EnvI Φ S t0 N Q e) :
     EnvI Φ S t0 N Q (envLoop expand next depth hd e he).1 ∧
-      (envLoop expand next depth hd e he).1.s.notPorted = e.s.notPorted := by
+      (envLoop expand next depth hd e he).1.s.outOfResources = e.s.outOfResources := by
   fun_induction envLoop expand next depth hd e he with
   | case1 => exact ⟨h, rfl⟩
   | case2 => exact ⟨h, rfl⟩
@@ -561,7 +561,7 @@ theorem envLoop_rs {V : Nat} {S : Solver → Prop} {t0 : Solver} {N : Lit → Pr
     SwRS Φ S t0 N (envLoop expand next depth hd e h).1.s ∧ Q (envLoop expand next depth hd e h).1.k.1 ∧
       (∀ idx ∈ (envLoop expand next depth hd e h).1.sw.vars.toList, PV t0 idx.toNat) ∧
       (∀ r ∈ (envLoop expand next depth hd e h).1.sw.refs.toList, r ∈ (envLoop expand next depth hd e h).1.s.refsL) ∧
-      (envLoop expand next depth hd e h).1.s.notPorted = e.s.notPorted := by
+      (envLoop expand next depth hd e h).1.s.outOfResources = e.s.outOfResources := by
   obtain ⟨R, hn⟩ := EnvI.loop hQ expand next depth hd e h ⟨hs.2 hc, hc, hk, hv, hr⟩
   exact ⟨⟨fun e' => absurd e' (by rw [R.inc]; decide), fun _ => R.ri⟩, R.q, R.pv, R.refs, hn⟩
 

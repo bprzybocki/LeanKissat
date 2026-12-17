@@ -40,7 +40,6 @@ theorem swk_modifyWatches (t : Solver) (l : Lit) (f : WVec → WVec) :
 theorem swk_sched (t : Solver) (A : Array UInt32) : SwKey { t with sweepSchedule := A } = SwKey t := rfl
 theorem swk_incomplete (t : Solver) (b : Bool) : SwKey { t with sweepIncomplete := b } = SwKey t := rfl
 theorem swk_propagate (t : Solver) (p : Nat) : SwKey { t with propagate := p } = SwKey t := rfl
-theorem swk_np (t : Solver) (b : Bool) : SwKey { t with notPorted := b } = SwKey t := rfl
 theorem incSweep_swk (t : Solver) : SwKey t.incSweep = SwKey t := rfl
 theorem incSweepCompleted_swk (t : Solver) : SwKey t.incSweepCompleted = SwKey t := rfl
 theorem incSweepEquivalences_swk (t : Solver) : SwKey t.incSweepEquivalences = SwKey t := rfl
@@ -684,7 +683,7 @@ theorem sweepEnd_swk (s : Solver) (r : Solver × Sweeper × SKit × Nat) (h : Sw
     r.2.2.2).trans ((sweepFinish_swk _ _ _).trans (unscheduleSweeping_swk _ _ _))
   unfold sweepEnd
   dsimp only
-  exact swk_ite ((swk_np _ _).trans hu) hu
+  exact hu
 
 theorem sweepRun_swk (s : Solver) (h : SweepRunOK s) : SwKey (sweepRun s h).2 = SwKey s := by
   unfold sweepRun

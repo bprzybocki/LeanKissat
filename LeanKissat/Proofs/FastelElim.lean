@@ -105,7 +105,7 @@ theorem mem_take_succ_wv (ws : WVec) (j : Nat) (h : j < ws.size) (b : UInt32) :
   have e : ws.data.toList[j]? = some ws[j] := by
     show ws.data.toList[j]? = some ws.data[j]
     rw [List.getElem?_eq_getElem (by rw [Array.length_toList]; exact h)]; simp; rfl
-  rw [List.take_succ, List.mem_append, e]; simp
+  rw [List.take_add_one, List.mem_append, e]; simp
 
 theorem mem_take_all_wv (ws : WVec) (j : Nat) (h : ws.size ≤ j) (b : UInt32) :
     b ∈ ws.data.toList.take j ↔ b ∈ ws.data.toList := by
@@ -142,7 +142,7 @@ structure XW (s3 : Solver) (x : UInt32) : Prop where
   keep : ∀ l, IDX l = x → ∀ w ∈ (s3.watchesOf l).data.toList, keepW s3.flags w = true
   refs : ∀ l, IDX l = x → ∀ w ∈ (s3.watchesOf l).data.toList, watchIsBinary w = false → watchRef w ∈ s3.refsL
 
-theorem XW.lit {s3 : Solver} {x : UInt32} (W : XW s3 x) (hv : s3.vars.toNat < 2 ^ 30) {l : Lit} (hl : IDX l = x) :
+theorem XW.lit {s3 : Solver} {x : UInt32} (W : XW s3 x) (_hv : s3.vars.toNat < 2 ^ 30) {l : Lit} (hl : IDX l = x) :
     l.toNat < 2 * s3.vars.toNat :=
   validLit_lt (s := s3) (by unfold ValidLit; rw [hl]; exact W.lt)
 
@@ -164,7 +164,7 @@ theorem dfeInner_spec {E s3 : Solver} {T0 : List Lit} {x : UInt32} (W : XW s3 x)
   induction k with
   | zero =>
     intro j t hk I
-    rw [doFastEliminateInner, dif_neg (by omega)]
+    rw [doFastEliminateInner, dite_eq_right (by omega)]
     refine ⟨fun e => absurd e (by simp), fun _ => I.weaken (fun a b hab => ?_)⟩
     rcases hab with h | ⟨e, hb⟩
     · exact Or.inl h
@@ -172,7 +172,7 @@ theorem dfeInner_spec {E s3 : Solver} {T0 : List Lit} {x : UInt32} (W : XW s3 x)
   | succ k ih =>
     intro j t hk I
     have hj : j < qs.size := by omega
-    rw [doFastEliminateInner, dif_pos hj]
+    rw [doFastEliminateInner, dite_eq_left hj]
     dsimp only
     have hw1 : qs[j] ∈ qs.data.toList := wv_mem qs j hj
     have S := dfr_step I.fa (by rw [I.xr.vars]; exact W.lt) (fv_mem_of I.xr hL (W.lit hv hL) (W.keep _ hL) hw0)
@@ -213,13 +213,13 @@ theorem dfeOuter_spec {E s3 : Solver} {T0 : List Lit} {x : UInt32} (W : XW s3 x)
   induction k with
   | zero =>
     intro i t hk I
-    rw [doFastEliminateOuter, dif_neg (by omega)]
+    rw [doFastEliminateOuter, dite_eq_right (by omega)]
     refine ⟨fun e => absurd e (by simp), fun _ => I.weaken (fun a b hab => ?_)⟩
     exact ⟨(mem_take_all_wv _ i (by omega) a).mpr hab.1, hab.2⟩
   | succ k ih =>
     intro i t hk I
     have hi : i < (s3.watchesOf (LIT x)).size := by omega
-    rw [doFastEliminateOuter, dif_pos hi]
+    rw [doFastEliminateOuter, dite_eq_left hi]
     have hw0 := wv_mem _ i hi
     have O := dfeInner_spec (Φ := Φ) (E := E) (T0 := T0) W hv hw0
       (fun a b => a ∈ (s3.watchesOf (LIT x)).data.toList.take i ∧ b ∈ (s3.watchesOf (NOT (LIT x))).data.toList)

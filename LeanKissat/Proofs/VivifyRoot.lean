@@ -84,7 +84,7 @@ theorem probingPropRootX {Φ : (Nat → Bool) → Prop} {s : Solver} (hS : Searc
       (s.probingPropagateG none true).1.inconsistent = s.inconsistent) ∧
     ((s.probingPropagateG none true).2 ≠ none → (s.probingPropagateG none true).1.inconsistent = true ∧ ¬ ∃ β, Φ β) ∧
     (s.probingPropagateG none true).1.clause = s.clause ∧ BitsShrink (s.probingPropagateG none true).1.asg s.asg ∧
-    (s.probingPropagateG none true).1.notPorted = s.notPorted ∧
+    (s.probingPropagateG none true).1.outOfResources = s.outOfResources ∧
     (s.probingPropagateG none true).1.analyzed = s.analyzed ∧
     (s.probingPropagateG none true).1.refsL = s.refsL ∧
     (∀ r, (s.probingPropagateG none true).1.LiveRef r ↔ s.LiveRef r) := by
@@ -95,27 +95,27 @@ theorem probingPropRootX {Φ : (Nat → Bool) → Prop} {s : Solver} (hS : Searc
   have hxt := searchPropagate_extend hS.inv hS.invS
   obtain ⟨hx1, hx2, hx3⟩ := searchPropagate_ext4 hS.inv hS.invS
   obtain ⟨q1, q2, _, q4, q5, q6⟩ := searchPropagate_side hS.inv hS.invS
-  obtain ⟨_, _, nf3, nf4, nf5, nf6⟩ := searchPropagate_nf hS.inv hS.invS
+  obtain ⟨_, _, nf4, nf5, nf6⟩ := searchPropagate_nf hS.inv hS.invS
   have hana := probingPropagate_analyzed hS.inv hS.invS
   have hlvs := searchPropagate_levels hS.inv hS.invS
   have hshv := searchPropagate_shrinkable hS.inv hS.invS
   have hsz := searchPropagate_sz hS.inv hS.invS
-  have hnpP := probingPropagate_np s
+  have hoorP := probingPropagate_oor s
   have hunf : (s.probingPropagateG none true).2 = none → (s.probingPropagateG none true).1.level = 0 →
       (s.probingPropagateG none true).1.asg.unflushed = 0 := probingPropagate_unflushed s none
   have hlev : (s.probingPropagateG none true).1.level = 0 := by rw [e2.same.level, sp.level, hl]
-  generalize hR : s.searchPropagateG = R at sp hib hex hxt hx1 hx2 hx3 q1 q2 q4 q5 q6 nf3 nf4 nf5 nf6 e1 e2 hlvs hshv hsz
+  generalize hR : s.searchPropagateG = R at sp hib hex hxt hx1 hx2 hx3 q1 q2 q4 q5 q6 nf4 nf5 nf6 e1 e2 hlvs hshv hsz
   obtain ⟨t, res⟩ := R
-  dsimp only at sp hib hex hxt hx1 hx2 hx3 q1 q2 q4 q5 q6 nf3 nf4 nf5 nf6 e1 e2 hlvs hshv hsz
+  dsimp only at sp hib hex hxt hx1 hx2 hx3 q1 q2 q4 q5 q6 nf4 nf5 nf6 e1 e2 hlvs hshv hsz
   have himp : ImportOK t := hS.imp.congr sp.importLit hib sp.vars hex (h9 := sp.options)
   have hmk : MarksClean t := hS.marks.congr nf4 sp.vars
   have hll : LLOK t := hS.ll.congr nf5 nf6
   have hact : ActInv t := hS.act.of_step sp.act sp.vars sp.db hxt sp.importLit hib
   have hm : IMono s t := ⟨sp.db.irrMono, ⟨sp.importLit, hib, hxt⟩⟩
   have hsf := e2
-  generalize (s.probingPropagateG none true) = P at e1 hsf hlev hana hnpP hunf ⊢
+  generalize (s.probingPropagateG none true) = P at e1 hsf hlev hana hoorP hunf ⊢
   obtain ⟨u, c⟩ := P
-  dsimp only at e1 hsf hlev hana hnpP hunf ⊢
+  dsimp only at e1 hsf hlev hana hoorP hunf ⊢
   refine ⟨hm.trans hsf.imono, hlev, fun hn => ?_, fun hn => ?_, by rw [hsf.clause, q1],
     by rw [hsf.same.asg]; exact q4, ?_, ?_, ?_, fun r => (liveRef_congr hsf.same.arena r).trans (sp.db.live r)⟩
   · rw [e1] at hn
@@ -141,7 +141,7 @@ theorem probingPropRootX {Φ : (Nat → Bool) → Prop} {s : Solver} (hS : Searc
     rcases q6 (by rw [← Flg.inconsistent hsf.flg]; exact hi) with h' | h'
     · exact hS.incons h' e
     · exact root_conflict_unsat sp.inv g1 h' e
-  · exact hnpP
+  · exact hoorP
   · exact hana
   · unfold refsL at *; rw [hsf.same.arena]; exact nf6
 

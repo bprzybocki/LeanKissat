@@ -663,7 +663,7 @@ theorem reassignLoop_spec (next : U32Vec) : ∀ (R : List UInt32) (x : UInt32) (
     have hx : x = DISCONNECT := hl
     subst hx
     have e : reassignLoop next stamps DISCONNECT st0 h = (stamps, st0) := by
-      rw [reassignLoop, dif_pos disconnected_disc]
+      rw [reassignLoop, dite_eq_left disconnected_disc]
     rw [e]
     exact ⟨by simp, List.Pairwise.nil, fun _ h => absurd h List.not_mem_nil, fun _ _ => rfl⟩
   | y :: R, x, stamps, st0, h, ⟨hx, hy31, hl⟩, hnd, hst, hsz => by
@@ -676,7 +676,7 @@ theorem reassignLoop_spec (next : U32Vec) : ∀ (R : List UInt32) (x : UInt32) (
     obtain ⟨i1, i2, i3, i4⟩ := reassignLoop_spec next R _ (stamps.set! x.toNat (st0 + 1)) (st0 + 1)
       (chainPre_next h hne) hl hnd'.2 (by rw [hs1]; omega)
       (by intro z hz; rw [U32Vec.size_set!]; exact hsz z (List.mem_cons_of_mem _ hz))
-    rw [reassignLoop, dif_neg (by rw [disconnected_of_lt hy31]; decide)]
+    rw [reassignLoop, dite_eq_right (by rw [disconnected_of_lt hy31]; decide)]
     generalize reassignLoop next (stamps.set! x.toNat (st0 + 1)) (next.get! x.toNat) (st0 + 1)
       (chainPre_next h hne) = res at i1 i2 i3 i4 ⊢
     have hyv : res.1.get! x.toNat = st0 + 1 := by
@@ -726,8 +726,8 @@ theorem enqueueLinks_eq (q : Queue) (i : UInt32) (hc : EnqueuePre q i) :
   unfold enqueueLinks
   obtain ⟨-, -, -, -, -, a6, a7, -⟩ := appendLink_fields q i
   by_cases h : q.stamp = UINT_MAX
-  · left; exact ⟨h, by rw [if_pos (by simp [h])]⟩
-  · right; refine ⟨h, ?_⟩; rw [if_neg (by simpa using h)]; dsimp only; rw [a6, a7]
+  · left; exact ⟨h, by rw [ite_eq_left (by simp [h])]⟩
+  · right; refine ⟨h, ?_⟩; rw [ite_eq_right (by simpa using h)]; dsimp only; rw [a6, a7]
 
 /-! #### The size of the stamps -/
 
@@ -922,7 +922,7 @@ theorem QVA.moveToFront {A : Nat → Bool} {n : Nat} {S : Nat → Bool} {stb : B
       (b = true → stb = false → ∀ v, Prec (P ++ Q) (q.mtfCursor i b).searchIdx v → S v.toNat = true) := by
     unfold Queue.mtfCursor
     by_cases hcc : (b && q.searchIdx == i) = true
-    · rw [if_pos hcc]
+    · rw [ite_eq_left hcc]
       dsimp only
       have hbt : b = true := by simp at hcc; exact hcc.1
       have hci : q.searchIdx = i := by simp at hcc; exact hcc.2
@@ -977,7 +977,7 @@ theorem QVA.moveToFront {A : Nat → Bool} {n : Nat} {S : Nat → Bool} {stb : B
           have h2 : q.st i < q.st a := prec_pairwise hq.sorted hia
           have hvL := hmemM v (prec_mem hv).2
           exact hq.fwd hst v (by rw [hci]; exact (lt_iff_prec hq.sorted hiL hvL).mp (by omega))
-    · rw [if_neg hcc]
+    · rw [ite_eq_right hcc]
       refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, ?_, fun hm => hq.sstamp (qll_ne_disc hL (hmemM _ hm)),
         fun e => ⟨e, rfl⟩, fun hbt hst v hv => ?_⟩
       · rcases hs with e | e
@@ -1116,7 +1116,7 @@ noncomputable def enqueueP (q : Queue) (i : UInt32) (b : Bool) : Queue :=
 
 theorem enqueue_eqP (q : Queue) (i : UInt32) (b : Bool) (h : EnqueuePre (q.detach i) i) :
     q.enqueue i b h = q.enqueueP i b := by
-  unfold enqueueP; rw [dif_pos h]
+  unfold enqueueP; rw [dite_eq_left h]
 
 open Classical in
 /-- `kissat_move_to_front` when its precondition holds. -/
@@ -1125,7 +1125,7 @@ noncomputable def moveToFrontP (q : Queue) (i : UInt32) (b : Bool) : Queue :=
 
 theorem moveToFront_eqP (q : Queue) (i : UInt32) (b : Bool) (h : MoveToFrontPre q i b) :
     q.moveToFront i b h = q.moveToFrontP i b := by
-  unfold moveToFrontP; rw [dif_pos h]
+  unfold moveToFrontP; rw [dite_eq_left h]
 
 theorem enqueueP_sizes (q : Queue) (i : UInt32) (b : Bool) :
     (q.enqueueP i b).prev.size = q.prev.size ∧ (q.enqueueP i b).next.size = q.next.size := by

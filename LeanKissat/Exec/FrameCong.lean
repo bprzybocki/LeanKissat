@@ -1008,7 +1008,7 @@ theorem congFinish_cgk (r : Closure × Solver) : CgKey (congFinish r).2 = CgKey 
   dsimp only
   generalize UInt32.ofNat (c.resetRepr s) = e
   generalize (if kissatAverage e.toFloat _ < 0.001 then _ else _) = d
-  split <;> split <;> rfl
+  split <;> rfl
 
 /-- Congruence closure keeps the scheduling fields, `last_irredundant` and `first_reducible`. -/
 theorem congruence_cgk (s : Solver) (h : CongPre s) : CgKey (s.congruence h).2 = CgKey s := by
@@ -1041,12 +1041,12 @@ theorem congruence_sk (s : Solver) (h : CongPre s) : SKey (s.congruenceEntry h).
 theorem congruence_lk (s : Solver) (h : CongPre s) : LKey (s.congruenceEntry h).2 = LKey s :=
   CgKey.lk (congruence_cgk s h)
 
-theorem congStep_sk (s : Solver) (h : s.notPorted = false → CongPre s) : SKey (congStep s h) = SKey s := by
+theorem congStep_sk (s : Solver) (h : s.outOfResources = false → CongPre s) : SKey (congStep s h) = SKey s := by
   unfold congStep congStepB; split
   · rfl
   · exact congruence_sk _ _
 
-theorem congStep_lk (s : Solver) (h : s.notPorted = false → CongPre s) : LKey (congStep s h) = LKey s := by
+theorem congStep_lk (s : Solver) (h : s.outOfResources = false → CongPre s) : LKey (congStep s h) = LKey s := by
   unfold congStep congStepB; split
   · rfl
   · exact congruence_lk _ _

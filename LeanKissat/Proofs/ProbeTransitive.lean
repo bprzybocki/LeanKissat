@@ -1968,7 +1968,7 @@ theorem transitive_ok {K : Solver → Prop} {KS : UInt32 → Solver → Prop} (h
 /-- `transitiveReduction` unless stopped. -/
 theorem trStep_res {K : Solver → Prop} {KS : UInt32 → Solver → Prop} (hT : TRHooksG K KS)
     {Φ : (Nat → Bool) → Prop} {s0 t : Solver}
-    (hc : t.notPorted = false → t.inconsistent = false → K t.prioritizeBinaries)
+    (hc : t.outOfResources = false → t.inconsistent = false → K t.prioritizeBinaries)
     (h : PRes Φ s0 t) : PRes Φ s0 (trStepG hT t hc) := by
   unfold trStepG
   split

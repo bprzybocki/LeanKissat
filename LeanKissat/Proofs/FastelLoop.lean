@@ -109,8 +109,8 @@ theorem fastelEnd_fw (t : Solver) : FWOnly t.fastelEnd t := by
     (NOT (LIT (UInt32.ofNat i)))) _) ⟨s.flags, _, rfl⟩
 
 theorem fastelEnd_frame (t : Solver) : t.fastelEnd.inconsistent = t.inconsistent ∧ t.fastelEnd.level = t.level ∧
-    t.fastelEnd.outOfResources = t.outOfResources ∧ t.fastelEnd.notPorted = t.notPorted := by
-  obtain ⟨F, W, e⟩ := fastelEnd_fw t; rw [e]; exact ⟨rfl, rfl, rfl, rfl⟩
+    t.fastelEnd.outOfResources = t.outOfResources := by
+  obtain ⟨F, W, e⟩ := fastelEnd_fw t; rw [e]; exact ⟨rfl, rfl, rfl⟩
 
 /-- The invariant of the hooks of fast elimination. -/
 def FL (s : Solver) : Prop := ∃ (Φ : (Nat → Bool) → Prop) (E : Solver), FH Φ E s
@@ -131,7 +131,7 @@ theorem fastelHooks : FastelHooks FL where
     · exact (fastelEnd_spec hs).1
     · intro hc; rw [(fastelEnd_frame s).1, hi] at hc; exact absurd hc (by simp)
 
-theorem fastelPre_of {t : Solver} (h : ∃ Φ s0, PRes Φ s0 t) (hn : t.notPorted = false) : FastelPre t := by
+theorem fastelPre_of {t : Solver} (h : ∃ Φ s0, PRes Φ s0 t) (hn : t.outOfResources = false) : FastelPre t := by
   intro hc _
   obtain ⟨Φ, s0, q⟩ := h
   rcases q with q | q
@@ -139,14 +139,14 @@ theorem fastelPre_of {t : Solver} (h : ∃ Φ s0, PRes Φ s0 t) (hn : t.notPorte
   obtain ⟨hS, -, hl, hp, hu⟩ := q.2 hc
   exact ⟨FL, fastelHooks, Φ, t, fastelStart_spec hS hl hp hu hc⟩
 
-theorem fastelIf_res {s0 t : Solver} (h : PRes Φ s0 t) (hc : t.notPorted = false → FastelPre t) :
+theorem fastelIf_res {s0 t : Solver} (h : PRes Φ s0 t) (hc : t.outOfResources = false → FastelPre t) :
     PRes Φ s0 (fastelIf t hc) := by
   unfold fastelIf
   split
   · split
     · exact h
     · rename_i hn
-      have hn' : t.notPorted = false := by simpa using hn
+      have hn' : t.outOfResources = false := by simpa using hn
       rcases h with q | q
       · rw [hn'] at q; exact absurd q (by decide)
       unfold fastVariableElimination
@@ -162,12 +162,9 @@ theorem fastelIf_res {s0 t : Solver} (h : PRes Φ s0 t) (hc : t.notPorted = fals
       have h0 : FLoopOK t.fastelStart := hc hn' hc' (by simpa using hf)
       have FO := fastelRounds_sem t.options.fastelrounds 0 t.fastelStart h0 (fastelStart_spec hS hl hp hu hc')
       generalize fastelRounds t.options.fastelrounds 0 t.fastelStart h0 = R at FO ⊢
-      split
-      · exact Or.inl rfl
-      · rename_i ho
-        have ho' : R.fastelEnd.resumeSparseModeElimG.outOfResources = false := by simpa using ho
-        right
-        obtain ⟨f1, f2, -, -⟩ := fastelEnd_frame R
+      cases ho' : R.fastelEnd.resumeSparseModeElimG.outOfResources
+      · right
+        obtain ⟨f1, f2, -⟩ := fastelEnd_frame R
         by_cases hRi : R.inconsistent = true
         · have e1 : R.fastelEnd.inconsistent = true := by rw [f1]; exact hRi
           have e2 : R.fastelEnd.resumeSparseModeElimG = R.fastelEnd := by
@@ -176,10 +173,11 @@ theorem fastelIf_res {s0 t : Solver} (h : PRes Φ s0 t) (hc : t.notPorted = fals
           exact ⟨fun _ => ⟨FO.unsat hRi, by rw [f2]; exact FO.level⟩,
             fun e => by rw [e1] at e; exact absurd e (by simp)⟩
         · have hRc : R.inconsistent = false := by simpa using hRi
-          obtain ⟨-, r1, r2, r3, r4, -⟩ := fastelEnd_spec (FO.inv hRc)
+          obtain ⟨-, r1, r2, r3, r4⟩ := fastelEnd_spec (FO.inv hRc)
           refine ⟨fun e => ⟨r1 e, r3⟩, fun e => ?_⟩
           obtain ⟨g1, g2, g3, g4⟩ := r2 e
           exact ⟨g1, hC.trans ⟨fun x => x, g4 (by rw [← r4]; exact ho')⟩, r3, g2, g3⟩
+      · exact Or.inl ho'
   · exact h
 
 end Loop

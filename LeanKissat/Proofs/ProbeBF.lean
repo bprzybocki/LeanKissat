@@ -345,7 +345,7 @@ theorem allBin_bf {s : Solver} {n : Nat} (h : AllBin s n) : AllBF n s.watches :=
 
 /-- Substitution ends with the large clauses watched after the binary ones
   (`substitute_rounds`, substitute.c): the flag implies binaries first. -/
-theorem substituteG_lcw {Φ : (Nat → Bool) → Prop} {s0 t : Solver} {complete : Bool} (hn : t.notPorted = false)
+theorem substituteG_lcw {Φ : (Nat → Bool) → Prop} {s0 t : Solver} {complete : Bool} (hn : t.outOfResources = false)
     (h : PGood Φ s0 t) :
     (substituteG complete t).inconsistent = false → LcwOK (substituteG complete t) := by
   intro hinc0
@@ -363,7 +363,7 @@ theorem substituteG_lcw {Φ : (Nat → Bool) → Prop} {s0 t : Solver} {complete
   rw [ite_eq_right h1, ite_eq_right h2] at hinc0
   obtain ⟨hS, hC, hl, hp, -⟩ := h.2 hinc
   have hfr : SFr { t with largeClausesWatchedAfterBinaryClauses := false } t := by sf_rfl
-  have hnu : ({ t with largeClausesWatchedAfterBinaryClauses := false } : Solver).notPorted = false := hn
+  have hnu : ({ t with largeClausesWatchedAfterBinaryClauses := false } : Solver).outOfResources = false := hn
   generalize { t with largeClausesWatchedAfterBinaryClauses := false } = u at hfr hnu hinc0 ⊢
   have hSu := hfr.searchInv hS
   have hlu : u.level = 0 := by rw [hfr.same.level]; exact hl
@@ -757,7 +757,7 @@ theorem transitiveReductionG_lcw {K : Solver → Prop} {KS : UInt32 → Solver �
 /-- Transitive reduction keeps the flag condition (and establishes binaries first when it runs). -/
 theorem trStepG_lcw {K : Solver → Prop} {KS : UInt32 → Solver → Prop} (hT : TRHooksG K KS)
     {Φ : (Nat → Bool) → Prop} {s0 t : Solver}
-    (hc : t.notPorted = false → t.inconsistent = false → K t.prioritizeBinaries)
+    (hc : t.outOfResources = false → t.inconsistent = false → K t.prioritizeBinaries)
     (h : PRes Φ s0 t) (hl : LcwOK t) : LcwOK (trStepG hT t hc) := by
   unfold trStepG
   split

@@ -260,7 +260,6 @@ theorem FA.unit {E t : Solver} {T0 : List Lit} (h : FA Φ E T0 t) {x : UInt32} {
   obtain ⟨-, X, hT⟩ := cr_unit h.di (x := x) hx hv hun hnv hi
   rw [← fv_learnedUnit] at X hT
   obtain ⟨f1, f2, -, f4⟩ := learnedUnit_fields t y
-  obtain ⟨-, -, -, -, -, -, -, -⟩ := learnedUnit_side t y
   have hTr := learnedUnit_trailL t y
   refine ⟨FA.step2 h (fun S D => by rw [fv_learnedUnit]; exact (cr_unit D (x := x) hx hv hun hnv hi).1)
     (fun e => by rw [← (learnedUnit_side t y).2.1]; exact e)

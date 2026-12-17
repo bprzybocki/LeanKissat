@@ -312,7 +312,7 @@ theorem colPre_rf {Φ : (Nat → Bool) → Prop} {x c : Solver} {start : Ref} {P
     (hrf : RF c x) (hr : ∀ y ∈ x.arena.chain 0 x.arena.sizeWards, c.arena.reason y = x.arena.reason y) :
     ColPre Φ c start P Q := by
   have hA := hrf.af
-  obtain ⟨f1, _, _, _, _, f6, _, f8, f9⟩ := hrf.fields
+  obtain ⟨f1, _, _, _, f6, _, f8, f9⟩ := hrf.fields
   have hl := h.sinv.layout
   have hch := hrf.arena.chain
   have hsw : c.arena.sizeWards = x.arena.sizeWards := by simp [sizeWards, hrf.arena.wsize]
@@ -341,7 +341,7 @@ theorem colPre_rf {Φ : (Nat → Bool) → Prop} {x c : Solver} {start : Ref} {P
 
 /-- After marking less useful clauses as garbage, the search invariants still hold. -/
 theorem markGarbage_searchInv {Φ : (Nat → Bool) → Prop} {c v : Solver} {start : Ref} {P Q : List Ref}
-    (hSc : SearchInvW Φ c) (g1 : stripRFN v = stripRFN c) (hpv : ColPre Φ v start P Q) (_hmv : IrrMono c v)
+    (hSc : SearchInvW Φ c) (g1 : stripRF v = stripRF c) (hpv : ColPre Φ v start P Q) (_hmv : IrrMono c v)
     (hbv : ∀ i b, AnaBit b → v.abit i b = c.abit i b) (hclv : v.clause = c.clause) (hflv : Flg v = Flg c)
     (hdbv : ∀ d, v.InDB d → c.InDB d) (hrf : v.refsL = c.refsL) (hG : GSet c.arena v.arena) : SearchInvW Φ v := by
   have ef : v.flags = c.flags := by have := congrArg Solver.flags g1; exact this
@@ -386,7 +386,7 @@ theorem collect_false_out {Φ : (Nat → Bool) → Prop} {v : Solver} {start : R
   have hinc : (v.sparseCollectP false start).inconsistent = true → ¬ ∃ β, Φ β := by
     rw [sparseCollect_incons]; exact hSv.incons
   rcases sparseCollect_spec hpv hSv.x.li with hf | ⟨N, hC⟩
-  · exact ⟨hinc, Or.inl (Or.inr (Or.inr hf))⟩
+  · exact ⟨hinc, Or.inl (Or.inr hf)⟩
   · obtain ⟨f1, f2, f3⟩ := hC.final hpv
     have hll : LLOK (v.sparseCollectP false start) := by
       intro i hi hne
@@ -546,12 +546,12 @@ theorem ROut.sff {Φ : (Nat → Bool) → Prop} {s0 t u : Solver} (h : ROut Φ s
   · exact Or.inl (hf.fl hfl)
   · exact Or.inr ⟨hf.sf.searchInv hS, hm.trans hf.sf.imono⟩
 
-theorem flagged_of_eq {s t : Solver} (h1 : t.notPorted = s.notPorted) (h2 : t.overflowed = s.overflowed)
-    (h3 : t.outOfResources = s.outOfResources) : Flagged s → Flagged t := by
-  unfold Flagged; rw [h1, h2, h3]; exact id
+theorem flagged_of_eq {s t : Solver} (h1 : t.outOfResources = s.outOfResources) (h2 : t.overflowed = s.overflowed) :
+    Flagged s → Flagged t := by
+  unfold Flagged; rw [h1, h2]; exact id
 
 theorem classify_sff (s : Solver) : SFF s.classify s := by
-  refine ⟨classify_sf s, flagged_of_eq ?_ ?_ ?_⟩ <;> (unfold classify; dsimp only; split <;> rfl)
+  refine ⟨classify_sf s, flagged_of_eq ?_ ?_⟩ <;> (unfold classify; dsimp only; split <;> rfl)
 
 theorem conflictsPlus_flagged (s : Solver) (d : UInt64) : Flagged s → Flagged (s.conflictsPlus d).2 := by
   unfold conflictsPlus; dsimp only; split

@@ -100,13 +100,6 @@ theorem ArenaRen.setWord0 {R : RenMap} {A B : Arena} (h : ArenaRen R A B) (hl : 
     rw [ei.1]; exact h.kept x hx i hi
 
 
-theorem RenX.np {R : RenMap} {a b : Solver} (h : RenX R a b) (v : Bool) :
-    RenX R { a with notPorted := v } { b with notPorted := v } := by
-  have hs : stripRen { b with notPorted := v } = stripRen { a with notPorted := v } := by
-    show { stripRen b with notPorted := v } = { stripRen a with notPorted := v }; rw [h.strip]
-  exact ⟨hs, h.vars, h.val, h.lvl, h.atrail, h.bits, h.bitsF, h.reason, h.trail, h.trailK, h.asz, h.unassigned, h.unflushed,
-    h.ent, h.entK, h.words, h.wsz, h.flags, h.fsize, h.fhi, h.vz, h.ahi, h.entA, h.fdec, h.tsz⟩
-
 theorem RenX.trail_get {R : RenMap} {a b : Solver} (h : RenX R a b) {i : Nat} (hi : i < a.asg.trail.size) :
     b.asg.trail.get! i = R.rL (a.asg.trail.get! i) ∧ R.KA (a.asg.trail.get! i) := by
   have ht := h.trail
@@ -256,11 +249,11 @@ theorem RenX.value_rL {R : RenMap} {a b : Solver} (h : RenX R a b) {x : Lit} (hx
   unfold value; rw [h.val, ite_eq_left (R.rL_lt hx), R.sL_rL hx]
 
 /-- `get_forced` on related clauses. -/
-theorem RenX.np_eq {R : RenMap} {a b : Solver} (h : RenX R a b) : b.notPorted = a.notPorted := by
-  have := congrArg Solver.notPorted h.strip; exact this
+theorem RenX.oor_eq {R : RenMap} {a b : Solver} (h : RenX R a b) : b.outOfResources = a.outOfResources := by
+  have := congrArg Solver.outOfResources h.strip; exact this
 
-theorem sweepFinal_np (t : Solver) (d : Ref) (fr li : Option Ref) :
-    ((t.updateFirstReducibleEnd d fr).updateLastIrredundantEnd d li).resetLastLearned.notPorted = t.notPorted :=
+theorem sweepFinal_oor (t : Solver) (d : Ref) (fr li : Option Ref) :
+    ((t.updateFirstReducibleEnd d fr).updateLastIrredundantEnd d li).resetLastLearned.outOfResources = t.outOfResources :=
   (sweepFinal_fields t d fr li).2.2.2.1
 
 theorem getForcedLoop_couple {R : RenMap} {a b : Solver} (hX : RenX R a b) (da db : Ref) (n : Nat)
@@ -355,8 +348,8 @@ theorem moveClause_couple {R : RenMap} {w : Solver} {start : Ref} {Q : List Ref}
     {pairs : List (Ref × Ref)} (hI : MvI w t ref N2 sa q pairs) {o : Ref} (ho : o ∈ N2)
     (hq : q + wardsOfClause (t.arena.size o).toNat ≤ t.arena.sizeWards) (hrq : ref.toNat ≤ q)
     (hAB : ArenaRen R A B) (hX : RenX R sa sb) (hM : CMv R B ref sa.arena sb.arena pairs) :
-    ((moveClause A.words sa o.toNat q (wardsOfClause (t.arena.size o).toNat)).notPorted = true ∧
-      (moveClause B.words sb o.toNat q (wardsOfClause (t.arena.size o).toNat)).notPorted = true) ∨
+    ((moveClause A.words sa o.toNat q (wardsOfClause (t.arena.size o).toNat)).outOfResources = true ∧
+      (moveClause B.words sb o.toNat q (wardsOfClause (t.arena.size o).toNat)).outOfResources = true) ∨
     (RenX R (moveClause A.words sa o.toNat q (wardsOfClause (t.arena.size o).toNat))
         (moveClause B.words sb o.toNat q (wardsOfClause (t.arena.size o).toNat)) ∧
       CMv R B ref (moveClause A.words sa o.toNat q (wardsOfClause (t.arena.size o).toNat)).arena
@@ -490,8 +483,8 @@ theorem moveRed_couple {R : RenMap} {w : Solver} {start : Ref} {Q : List Ref} {t
     ∀ (L : List Ref) (s sb : Solver) (first : Option Ref) (q : Nat) (pairs : List (Ref × Ref)),
     (∀ x ∈ L, x ∈ N2) → MvI w t ref N2 s q pairs → q + wsum t.arena L = t.arena.sizeWards → ref.toNat ≤ q →
     RenX R s sb → CMv R B ref s.arena sb.arena pairs →
-    ((moveRedLoop A.words s first q (L.map UInt32.toNat)).1.notPorted = true ∧
-      (moveRedLoop B.words sb first q (L.map UInt32.toNat)).1.notPorted = true) ∨
+    ((moveRedLoop A.words s first q (L.map UInt32.toNat)).1.outOfResources = true ∧
+      (moveRedLoop B.words sb first q (L.map UInt32.toNat)).1.outOfResources = true) ∨
     ∃ pairs', MvI w t ref N2 (moveRedLoop A.words s first q (L.map UInt32.toNat)).1 t.arena.sizeWards pairs' ∧
       pairs'.map Prod.snd = pairs.map Prod.snd ++ L ∧
       (moveRedLoop B.words sb first q (L.map UInt32.toNat)).2 = (moveRedLoop A.words s first q (L.map UInt32.toNat)).2 ∧
@@ -515,9 +508,9 @@ theorem moveRed_couple {R : RenMap} {w : Solver} {start : Ref} {Q : List Ref} {t
     rw [moveRedLoop.eq_2, moveRedLoop.eq_2]
     rw [e1, f1]
     rcases moveClause_couple hC hI hx (by omega) hrq hAB hX hM with h' | ⟨hX', hM'⟩
-    · left; exact ⟨moveRedLoop_np _ _ _ _ _ h'.1, moveRedLoop_np _ _ _ _ _ h'.2⟩
+    · left; exact ⟨moveRedLoop_oor _ _ _ _ _ h'.1, moveRedLoop_oor _ _ _ _ _ h'.2⟩
     rcases move_step hC hI hx (by omega) hrq with h | h
-    · left; exact ⟨moveRedLoop_np _ _ _ _ _ h, moveRedLoop_np _ _ _ _ _ (by rw [hX'.np_eq]; exact h)⟩
+    · left; exact ⟨moveRedLoop_oor _ _ _ _ _ h, moveRedLoop_oor _ _ _ _ _ (by rw [hX'.oor_eq]; exact h)⟩
     rcases ih _ _ _ _ _ (fun y hy => hR y (by simp [hy])) h (by omega) (by omega) hX' hM' with
       h'' | ⟨pairs', g1, g2, g3, g4, g5⟩
     · exact Or.inl h''
@@ -532,8 +525,8 @@ theorem moveIrr_couple {R : RenMap} {w : Solver} {start : Ref} {Q : List Ref} {t
     reds.toList = (D.filter (fun x => t.arena.redundant x)).map UInt32.toNat →
     q + wsum t.arena (D.filter (fun x => t.arena.redundant x)) = r.toNat → ref.toNat ≤ q →
     RenX R s sb → CMv R B ref s.arena sb.arena pairs →
-    ((moveIrrLoopF A.words A.sizeWards s li reds r.toNat q fuel).1.notPorted = true ∧
-      (moveIrrLoopF B.words A.sizeWards sb li reds r.toNat q fuel).1.notPorted = true) ∨
+    ((moveIrrLoopF A.words A.sizeWards s li reds r.toNat q fuel).1.outOfResources = true ∧
+      (moveIrrLoopF B.words A.sizeWards sb li reds r.toNat q fuel).1.outOfResources = true) ∨
     ∃ pairs', MvI w t ref N2 (moveIrrLoopF A.words A.sizeWards s li reds r.toNat q fuel).1
         (moveIrrLoopF A.words A.sizeWards s li reds r.toNat q fuel).2.2.2 pairs' ∧
       pairs'.map Prod.snd = N2.filter (fun x => !t.arena.redundant x) ∧
@@ -603,9 +596,9 @@ theorem moveIrr_couple {R : RenMap} {w : Solver} {start : Ref} {Q : List Ref} {t
         have hfq : wsum t.arena (D.filter (fun x => t.arena.redundant x)) ≤ wsum t.arena D := by
           exact wsum_filter_le _ _ _
         rcases moveClause_couple hC hI ho (by omega) hrq hAB hX hM with h' | ⟨hX', hM'⟩
-        · left; exact ⟨moveIrrLoop_np _ _ _ _ _ _ _ _ h'.1, moveIrrLoop_np _ _ _ _ _ _ _ _ h'.2⟩
+        · left; exact ⟨moveIrrLoop_oor _ _ _ _ _ _ _ _ h'.1, moveIrrLoop_oor _ _ _ _ _ _ _ _ h'.2⟩
         rcases move_step hC hI ho (by omega) hrq with h | h
-        · left; exact ⟨moveIrrLoop_np _ _ _ _ _ _ _ _ h, moveIrrLoop_np _ _ _ _ _ _ _ _ (by rw [hX'.np_eq]; exact h)⟩
+        · left; exact ⟨moveIrrLoop_oor _ _ _ _ _ _ _ _ h, moveIrrLoop_oor _ _ _ _ _ _ _ _ (by rw [hX'.oor_eq]; exact h)⟩
         rw [show o.toNat + wardsOfClause (t.arena.size o).toNat = (t.arena.nextClause o).toNat by rw [hnext]]
         exact ih _ _ _ _ _ _ _ _ _ hN' hrest (by simp at hf; omega) h
           (by rw [List.map_append, hpr, List.filter_append, List.filter_cons, ite_eq_left (by simp [hred']),
@@ -698,7 +691,7 @@ theorem RenX.fin {R : RenMap} {a b : Solver} (h : RenX R a b) (x y : Ref) (z : A
 /-- `move_redundant_clauses_to_the_end` on renamed states (`start = 0`). -/
 theorem move_ren {R : RenMap} {w : Solver} {Q : List Ref} {t u : Solver} {N : List Ref} {ref : Ref}
     (hp : SwPre w 0 Q) (hO : SwOut w 0 Q t N) (href : ref ∈ N) (hR : Ren R t u) :
-    ((t.moveRedundantClausesToTheEnd ref).notPorted = true ∧ (u.moveRedundantClausesToTheEnd ref).notPorted = true) ∨
+    ((t.moveRedundantClausesToTheEnd ref).outOfResources = true ∧ (u.moveRedundantClausesToTheEnd ref).outOfResources = true) ∨
     Ren R (t.moveRedundantClausesToTheEnd ref) (u.moveRedundantClausesToTheEnd ref) := by
   obtain ⟨N1, L2, hN, h1, h2, hC, hI0, hch⟩ := move_setup hp hO href
   obtain ⟨Pt, _, _, hcht, hPt⟩ := hO.chain
@@ -752,10 +745,10 @@ theorem move_ren {R : RenMap} {w : Solver} {Q : List Ref} {t u : Solver} {N : Li
   obtain ⟨s1, li1, reds1, q1⟩ := R1
   obtain ⟨s1b, li1b, reds1b, q1b⟩ := R1b
   dsimp only at L1 ⊢
-  rcases L1 with hnp | ⟨pairs1, hI1, hp1, hr1, hq1, hrq1, hout1, hX1, hM1⟩
+  rcases L1 with hoor | ⟨pairs1, hI1, hp1, hr1, hq1, hrq1, hout1, hX1, hM1⟩
   · left
-    exact ⟨by rw [sweepFinal_np]; exact moveRedLoop_np _ _ _ _ _ hnp.1,
-      by rw [sweepFinal_np]; exact moveRedLoop_np _ _ _ _ _ hnp.2⟩
+    exact ⟨by rw [sweepFinal_oor]; exact moveRedLoop_oor _ _ _ _ _ hoor.1,
+      by rw [sweepFinal_oor]; exact moveRedLoop_oor _ _ _ _ _ hoor.2⟩
   simp only [Prod.mk.injEq] at hout1
   obtain ⟨o1, o2, o3⟩ := hout1
   rw [o1, o2, o3]
@@ -769,9 +762,9 @@ theorem move_ren {R : RenMap} {w : Solver} {Q : List Ref} {t u : Solver} {N : Li
   obtain ⟨s2, fr2, q2⟩ := R2
   obtain ⟨s2b, fr2b, q2b⟩ := R2b
   dsimp only at L2' ⊢
-  rcases L2' with hnp | ⟨pairs2, hI2, hp2, hout2, hX2, hM2⟩
+  rcases L2' with hoor | ⟨pairs2, hI2, hp2, hout2, hX2, hM2⟩
   · left
-    exact ⟨by rw [sweepFinal_np]; exact hnp.1, by rw [sweepFinal_np]; exact hnp.2⟩
+    exact ⟨by rw [sweepFinal_oor]; exact hoor.1, by rw [sweepFinal_oor]; exact hoor.2⟩
   simp only [Prod.mk.injEq] at hout2
   obtain ⟨o1, o2⟩ := hout2
   rw [o1, o2]

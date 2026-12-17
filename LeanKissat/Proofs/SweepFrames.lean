@@ -271,7 +271,7 @@ theorem connectIrredundant_clw {S : Solver → Prop} {P : Nat} {d : Solver} (D :
   `kissat_connect_irredundant_large_clauses`). -/
 theorem sweepStart_b {s0 t : Solver} (h : PGood Φ s0 t) (hc : t.inconsistent = false) :
     SwB Φ (CovRel t) (fun _ => False) t.incSweep.sweepStart ∧ t.incSweep.sweepStart.vars = t.vars ∧
-      t.incSweep.sweepStart.notPorted = t.notPorted ∧ t.incSweep.sweepStart.inconsistent = false := by
+      t.incSweep.sweepStart.outOfResources = t.outOfResources ∧ t.incSweep.sweepStart.inconsistent = false := by
   obtain ⟨hS, -, hl, hp, hu⟩ := h.2 hc
   have hS1 : SFr t.incSweep t := by sf_rfl
   have hT1 := hS1.searchInv hS
@@ -287,8 +287,8 @@ theorem sweepStart_b {s0 t : Solver} (h : PGood Φ s0 t) (hc : t.inconsistent = 
       stats := t.incSweep.flushLargeWatches.stats, watching := false } := by
     rw [← hd]; conv => lhs; rw [F0]
   have hdp : d.propagate = 0 := by
-    rw [hdE]; show t.propagate = 0; rw [hp, ht] <;> rfl
-  have hda : d.arena = t.arena := by rw [hdE] <;> rfl
+    rw [hdE]; show t.propagate = 0; rw [hp, ht]; rfl
+  have hda : d.arena = t.arena := by rw [hdE]; rfl
   have hdact : actF d.flags = actF t.flags := by rw [hdE]; exact F4
   obtain ⟨D1, h1, h2, h3⟩ := connectIrredundant_spec D0 hdp.symm
   have C := connectIrredundant_clw D0 hB
@@ -299,10 +299,10 @@ theorem sweepStart_b {s0 t : Solver} (h : PGood Φ s0 t) (hc : t.inconsistent = 
   generalize d.connectIrredundantLargeClauses = u at D1 h1 h2 h3 C hk ⊢
   simp only [FKey, Prod.mk.injEq] at hk
   have hup : u.propagate = 0 := h1.trans hdp
-  have hua : u.asg = t.asg := by rw [h2, hdE] <;> rfl
-  have huv : u.vars = t.vars := by rw [h3, hdE] <;> rfl
-  have hmk : u.marks = t.marks := by rw [hk.2.2.2.2.1, hdE] <;> rfl
-  have hnp : u.notPorted = t.notPorted := by rw [hk.2.2.2.2.2.2.1, hdE] <;> rfl
+  have hua : u.asg = t.asg := by rw [h2, hdE]; rfl
+  have huv : u.vars = t.vars := by rw [h3, hdE]; rfl
+  have hmk : u.marks = t.marks := by rw [hk.2.2.2.2.1, hdE]; rfl
+  have hoor : u.outOfResources = t.outOfResources := by rw [hk.2.2.2.2.2.1, hdE]; rfl
   have htr : u.trailL = [] := by unfold trailL; rw [hua]; exact ht
   have hlive : ∀ c, EnvWatched u c → u.LiveRef c := fun c hc => by
     obtain ⟨l, -, w, hw, hb, rfl⟩ := hc
@@ -312,9 +312,9 @@ theorem sweepStart_b {s0 t : Solver} (h : PGood Φ s0 t) (hc : t.inconsistent = 
     exact { D1 with
       occ := fun l hl w hw hb => ⟨(D1.occ l hl w hw hb).1, (D1.occ l hl w hw hb).2.1, trivial⟩
       cov := by obtain ⟨w, hw, hw1⟩ := D1.cov; exact ⟨w, hcov1.trans hw, hw1⟩ }
-  refine ⟨⟨Dn, by rw [hup, htr] <;> rfl, ⟨D1.shd.inv.ws.varsBound, fun l _ w hw hb => ?_, fun c hc i hi => ?_,
+  refine ⟨⟨Dn, by rw [hup, htr]; rfl, ⟨D1.shd.inv.ws.varsBound, fun l _ w hw hb => ?_, fun c hc i hi => ?_,
     fun c hc => ?_, fun c r hc hr i hi => ?_⟩, fun r hr x hx => ?_, fun j => by rw [hmk]; exact hS.marks.1 j,
-    fun l hl w hw hb hg => Or.inl ((D1.occ l hl w hw hb).2.2 hg), fun l _ _ _ => ?_⟩, huv, hnp, D1.incons⟩
+    fun l hl w hw hb hg => Or.inl ((D1.occ l hl w hw hb).2.2 hg), fun l _ _ _ => ?_⟩, huv, hoor, D1.incons⟩
   · -- the binary watches
     obtain ⟨-, -, hv2, hne, -⟩ := D1.dbin (a := l) (b := watchLit w) ⟨w, hw, hb, rfl⟩
     exact ⟨validLit_lt hv2, swf_div2_ne (Ne.symm hne) (D1.btaut l (watchLit w) ⟨w, hw, hb, rfl⟩)⟩
@@ -357,13 +357,13 @@ theorem sweepStart_b {s0 t : Solver} (h : PGood Φ s0 t) (hc : t.inconsistent = 
 theorem sweepBegin_b {s0 t : Solver} (h : PGood Φ s0 t) (hc : t.inconsistent = false)
     (ch : SchedChain (sweepSched t).2 (sweepSched t).2.first) :
     SwB Φ (CovRel t) (fun _ => False) (sweepBegin t ch).1 ∧ (sweepBegin t ch).1.vars = t.vars ∧
-      (sweepBegin t ch).1.notPorted = t.notPorted ∧ (sweepBegin t ch).1.inconsistent = false := by
-  obtain ⟨B, hv, hnp, hc'⟩ := sweepStart_b h hc
+      (sweepBegin t ch).1.outOfResources = t.outOfResources ∧ (sweepBegin t ch).1.inconsistent = false := by
+  obtain ⟨B, hv, hoor, hc'⟩ := sweepStart_b h hc
   have hf : SchF (sweepBegin t ch).1 t.incSweep.sweepStart := by
     unfold sweepBegin initSweeper; exact scheduleSweeping_schF _ _ _
   obtain ⟨f, st, A, b, e, e1, e2⟩ := hf
   rw [e]
-  exact ⟨B.schF ⟨f, st, A, b, rfl, e1, e2⟩, hv, hnp, hc'⟩
+  exact ⟨B.schF ⟨f, st, A, b, rfl, e1, e2⟩, hv, hoor, hc'⟩
 
 /-! ### The certificate of dense propagation during sweeping -/
 
@@ -411,7 +411,7 @@ theorem denseHooks_KDS : DenseHooks KDS where
     have := dwl_fkey (NOT lit) (s.watchesOf (NOT lit)) 0 s
     unfold densePropagateLiteral
     simp only [FKey, Prod.mk.injEq] at this
-    exact this.2.2.2.2.2.2.2.1
+    exact this.2.2.2.2.2.2.1
 
 /-- The certificate of dense propagation during sweeping holds for every dense state. -/
 theorem sdk_of {S : Solver → Prop} {P : Nat} {conn sb : Bool} {t : Solver} (D : DI Φ S P conn t sb) :
@@ -568,7 +568,7 @@ theorem sweepDense_b {S : Solver → Prop} {N : Lit → Prop} {t : Solver}
       (∀ j, t.marks.get! j = 0) ∧ Stale t N ∧ Uniq t N) :
     ((sweepDense t hk).inconsistent = true → (¬ ∃ β, Φ β) ∧ (sweepDense t hk).level = 0) ∧
     ((sweepDense t hk).inconsistent = false → SwB Φ S N (sweepDense t hk)) ∧
-    (sweepDense t hk).vars = t.vars ∧ (sweepDense t hk).notPorted = t.notPorted := by
+    (sweepDense t hk).vars = t.vars ∧ (sweepDense t hk).outOfResources = t.outOfResources := by
   rcases swf_sweepDense_cases t hk with ⟨e, hcase⟩ | ⟨e, hc, -⟩
   · rw [e]
     refine ⟨hu, fun hc => ?_, rfl, rfl⟩
@@ -588,16 +588,16 @@ theorem sweepDense_b {S : Solver → Prop} {N : Lit → Prop} {t : Solver}
     generalize t.densePropagateG = r at R hfr hkey hX hlv
     obtain ⟨res, u⟩ := r
     simp only [FKey, Prod.mk.injEq] at hkey
-    have hnp : u.notPorted = t.notPorted := hkey.2.2.2.2.2.2.1
+    have hoor : u.outOfResources = t.outOfResources := hkey.2.2.2.2.2.1
     have hmk : u.marks = t.marks := hkey.2.2.2.2.1
     obtain ⟨hwt, hel, hv⟩ := hfr
     obtain ⟨hG, hF⟩ := hX
-    dsimp only at R hwt hel hv hG hF hnp hmk hlv ⊢
+    dsimp only at R hwt hel hv hG hF hoor hmk hlv ⊢
     cases res
     · obtain ⟨hun, hinc⟩ := R.2 rfl
-      exact ⟨fun _ => ⟨hun, hlv.trans D.level⟩, fun h => absurd (hinc.symm.trans h) (by simp), hv, hnp⟩
+      exact ⟨fun _ => ⟨hun, hlv.trans D.level⟩, fun h => absurd (hinc.symm.trans h) (by simp), hv, hoor⟩
     obtain ⟨⟨P', D', -⟩, hpl, -⟩ := R.1 rfl
-    refine ⟨fun h => absurd (D'.incons.symm.trans h) (by simp), fun _ => ?_, hv, hnp⟩
+    refine ⟨fun h => absurd (D'.incons.symm.trans h) (by simp), fun _ => ?_, hv, hoor⟩
     have hP : P' = u.propagate := D'.pconn rfl
     have hlay := D.lay
     have hrefs : u.refsL = t.refsL := hG.chain hlay
@@ -809,7 +809,7 @@ theorem SwRI.arenaSame {S : Solver → Prop} {t0 : Solver} {N : Lit → Prop} {s
 /-- `clear_sweeper` unsets the `swept` bits of clauses of the arena. -/
 theorem clearSwept_rs {S : Solver → Prop} {t0 : Solver} {N : Lit → Prop} (refs : Array Ref) (i : Nat) (s : Solver)
     (hs : SwRS Φ S t0 N s) (hr : s.inconsistent = false → ∀ r ∈ refs.toList, r ∈ s.refsL) :
-    SwRS Φ S t0 N (clearSwept refs i s) ∧ (clearSwept refs i s).notPorted = s.notPorted ∧
+    SwRS Φ S t0 N (clearSwept refs i s) ∧ (clearSwept refs i s).outOfResources = s.outOfResources ∧
       (clearSwept refs i s).inconsistent = s.inconsistent ∧ (clearSwept refs i s).vars = s.vars := by
   revert hs hr
   fun_induction clearSwept refs i s with
@@ -838,12 +838,11 @@ theorem clearSwept_rs {S : Solver → Prop} {t0 : Solver} {N : Lit → Prop} (re
 theorem unscheduleSweeping_b {S : Solver → Prop} {N : Lit → Prop} {t : Solver} (sw : Sweeper)
     (ch : SchedChain sw sw.first) :
     ((unscheduleSweeping t sw ch).inconsistent = t.inconsistent) ∧
-    (unscheduleSweeping t sw ch).notPorted = t.notPorted ∧
     (unscheduleSweeping t sw ch).outOfResources = t.outOfResources ∧
     (unscheduleSweeping t sw ch).vars = t.vars ∧
     (SwB Φ S N t → SwB Φ S N (unscheduleSweeping t sw ch)) := by
   have hf := unscheduleSweeping_schF t sw ch
-  refine ⟨?_, ?_, ?_, ?_, fun h => h.schF hf⟩ <;>
+  refine ⟨?_, ?_, ?_, fun h => h.schF hf⟩ <;>
   · obtain ⟨f, st, A, b, e, -, -⟩ := hf
     rw [e]
 

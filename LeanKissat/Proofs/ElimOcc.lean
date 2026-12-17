@@ -57,14 +57,14 @@ structure OF (s0 s : Solver) : Prop where
   fx : fxS s.flags = fxS s0.flags
   wsize : s.watches.size = s0.watches.size
   opts : s.options = s0.options
-  oor : s.outOfResources = s0.outOfResources
+  oor : s0.outOfResources = true → s.outOfResources = true
 
-theorem OF.refl (s : Solver) : OF s s := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+theorem OF.refl (s : Solver) : OF s s := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, id⟩
 
 theorem OF.trans {a b c : Solver} (h1 : OF a b) (h2 : OF b c) : OF a c :=
   ⟨h2.asg.trans h1.asg, h2.arena.trans h1.arena, h2.vars.trans h1.vars, h2.prop.trans h1.prop,
     h2.marks.trans h1.marks, h2.act.trans h1.act, h2.fx.trans h1.fx, h2.wsize.trans h1.wsize, h2.opts.trans h1.opts,
-    h2.oor.trans h1.oor⟩
+    fun h => h2.oor (h1.oor h)⟩
 
 /-- The watch list of `lit` replaced by `A`. -/
 abbrev VS (s : Solver) (lit : Lit) (A : Array UInt32) : Solver := s.modifyWatches lit (fun _ => ⟨A⟩)
@@ -131,7 +131,7 @@ theorem occ_binSat {S : Solver → Prop} {P : Nat} {conn : Bool} {lit : Lit} {s 
       rw [hW'l, ite_eq_right h1, ite_eq_right h2, hT, ite_eq_right h1]
     · exact Or.inr ht
   have D2 := (D1.flagsStats F St hact hfx).schedule H
-  refine ⟨D2, ?_, ⟨rfl, rfl, rfl, rfl, rfl, hact, hfx, by simp, rfl, rfl⟩⟩
+  refine ⟨D2, ?_, ⟨rfl, rfl, rfl, rfl, rfl, hact, hfx, by simp, rfl, id⟩⟩
   show (s.modifyWatches (watchLit w) (removeFromVector · (binaryWatch lit))).watchesOf lit = _
   rw [modifyWatches_watchesOf s _ _ hol, ite_eq_right (Ne.symm hne')]
 
@@ -266,10 +266,10 @@ theorem occLoop_spec {S : Solver → Prop} {P : Nat} {conn : Bool} {lit : Lit} {
         · exact ⟨by rw [push_extract out ws hp]; exact D, hws, hsubp, by show p + 1 ≤ ws.size; omega, OF.refl s⟩
         · exact next _ _ (by rw [push_extract out ws hp]; exact D) hws hsubp (OF.refl s) _
 
-/-- The `notPorted` flag is not part of the invariant. -/
-theorem DI.notPorted {S : Solver → Prop} {P : Nat} {conn : Bool} {t : Solver} (h : DI Φ S P conn t) (b : Bool) :
-    DI Φ S P conn { t with notPorted := b } := by
-  have hf : SFr ({ dsh t with notPorted := b } : Solver) (dsh t) := by sf_rfl
+/-- The `outOfResources` flag is not part of the invariant. -/
+theorem DI.outOfResources {S : Solver → Prop} {P : Nat} {conn : Bool} {t : Solver} (h : DI Φ S P conn t) (b : Bool) :
+    DI Φ S P conn { t with outOfResources := b } := by
+  have hf : SFr ({ dsh t with outOfResources := b } : Solver) (dsh t) := by sf_rfl
   exact ⟨hf.searchInv h.shd, h.lay, h.level, h.incons, h.dense, h.p0, h.pconn, h.occ, h.hiw, h.live, h.db, h.act,
     h.ract, h.conn, h.good, h.red, h.cov.trans (TRel.of_tau (fun _ hτ => ⟨hτ.neg, fun d hd => hτ.irr d hd,
       fun y hy => hτ.roots y hy⟩) rfl rfl rfl), h.li, h.fr, h.taut, h.btaut, h.rclr⟩
@@ -292,7 +292,7 @@ theorem occurrencesLiteral_spec {S : Solver → Prop} {P : Nat} {conn : Bool} {s
   unfold occurrencesLiteral
   dsimp only
   split
-  · exact ⟨D.notPorted true, ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩⟩
+  · exact ⟨D.outOfResources true, ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun _ => rfl⟩⟩
   generalize occLoop lit s.options.eliminateclslim (s.watchesOf lit) 0 #[] 0 s = r at R ⊢
   obtain ⟨r1, p', out', s'⟩ := r
   obtain ⟨R1, R2, R3, R4, R5⟩ := R
@@ -302,7 +302,7 @@ theorem occurrencesLiteral_spec {S : Solver → Prop} {P : Nat} {conn : Bool} {s
       OF s (if (out'.size != p') = true then
       s'.modifyWatches lit (fun _ => ⟨out' ++ (s.watchesOf lit).data.extract p' (s.watchesOf lit).size⟩) else s') := by
     split
-    · exact ⟨R1, R5.trans ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, by rw [modifyWatches_size], rfl, rfl⟩⟩
+    · exact ⟨R1, R5.trans ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, by rw [modifyWatches_size], rfl, id⟩⟩
     · rename_i hc
       have hc' : out'.size = p' := by simpa using hc
       have hsz : (s.watchesOf lit).size = (s.watchesOf lit).data.size := rfl

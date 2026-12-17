@@ -574,16 +574,16 @@ theorem propRoot_spec {T : Solver} (hS : SearchInv Φ T) (hl : T.level = 0) :
     ((propRoot T).inconsistent = false → SearchInv Φ (propRoot T) ∧
       (propRoot T).propagate = (propRoot T).trailL.length ∧ IMono T (propRoot T)) ∧
     (propRoot T).level = 0 ∧ (propRoot T).overflowed = T.overflowed ∧
-    (propRoot T).outOfResources = T.outOfResources ∧ (propRoot T).notPorted = T.notPorted := by
+    (propRoot T).outOfResources = T.outOfResources := by
   have hsp := searchPropagate_spec hS.inv hS.invS
-  obtain ⟨n1, n2, n3, -⟩ := searchPropagate_nf hS.inv hS.invS
+  obtain ⟨n1, n2, -⟩ := searchPropagate_nf hS.inv hS.invS
   unfold propRoot
   split
   · obtain ⟨m, hn, hc⟩ := probingProp_spec hS
     obtain ⟨e1, e2, -⟩ := probingPropagate_sf T
     obtain ⟨p1, p2⟩ := probingPropagate_nf hS.inv hS.invS
     have hlev : (T.probingPropagateG none true).1.level = 0 := by rw [e2.same.level, hsp.level, hl]
-    refine ⟨?_, fun hi => ?_, hlev, p1, p2, probingPropagate_np T⟩
+    refine ⟨?_, fun hi => ?_, hlev, p1, p2⟩
     · intro hi
       cases hr : (T.probingPropagateG none true).2 with
       | none => exact (hn hr).1.incons hi
@@ -597,7 +597,7 @@ theorem propRoot_spec {T : Solver} (hS : SearchInv Φ T) (hl : T.level = 0) :
         rw [← Flg.inconsistent e2.flg] at this
         rw [hi] at this; exact absurd this (by simp)
   · obtain ⟨m, hn, hc⟩ := searchProp_spec hS
-    refine ⟨?_, fun hi => ?_, by rw [hsp.level, hl], n1, n2, n3⟩
+    refine ⟨?_, fun hi => ?_, by rw [hsp.level, hl], n1, n2⟩
     · intro hi
       cases hr : T.searchPropagateG.2 with
       | none => exact (hn hr).1.incons hi
@@ -617,18 +617,17 @@ theorem resumeSparseModeElim_spec {S : Solver → Prop} {P : Nat} {t : Solver} (
       t.resumeSparseModeElimG.propagate = t.resumeSparseModeElimG.trailL.length ∧
       CovRel (bv t) t.resumeSparseModeElimG) ∧
     t.resumeSparseModeElimG.level = 0 ∧ t.resumeSparseModeElimG.overflowed = t.overflowed ∧
-    t.resumeSparseModeElimG.outOfResources = t.outOfResources ∧ t.resumeSparseModeElimG.notPorted = t.notPorted := by
+    t.resumeSparseModeElimG.outOfResources = t.outOfResources := by
   have hv : t.vars.toNat < 2 ^ 30 := D.shd.inv.ws.varsBound
   rw [resumeSparseModeElim_eq t D.incons, flushLargeConnected_allBin t hB hv]
   have K := resume_rk D hB
   obtain ⟨hS, hT⟩ := resume_inv D hP hB hmk K
   generalize { ({ t with watching := true } : Solver).resumeWatchingAfterElim with propagate := 0 } = T at K hS hT ⊢
   have hl : T.level = 0 := by rw [K.shape]; exact D.level
-  obtain ⟨r1, r2, r3, r4, r5, r6⟩ := propRoot_spec hS hl
+  obtain ⟨r1, r2, r3, r4, r5⟩ := propRoot_spec hS hl
   have eo : T.overflowed = t.overflowed := by rw [K.shape]
   have er : T.outOfResources = t.outOfResources := by rw [K.shape]
-  have en : T.notPorted = t.notPorted := by rw [K.shape]
-  refine ⟨r1, fun hi => ?_, r3, r4.trans eo, r5.trans er, r6.trans en⟩
+  refine ⟨r1, fun hi => ?_, r3, r4.trans eo, r5.trans er⟩
   obtain ⟨g1, g2, g3⟩ := r2 hi
   exact ⟨g1, g2, hT.covRel.trans (g3.cov g1.inv.core)⟩
 

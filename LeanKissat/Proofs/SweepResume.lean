@@ -476,7 +476,6 @@ theorem sweep_rewatch {S : Solver → Prop} {sb : Bool} {t : Solver} (D : DI Φ 
     (hm : ∀ j, t.marks.get! j = 0) (hnv : NV t) :
     SearchInv Φ (t.resumeState .empty) ∧ TRel (bv t) (t.resumeState .empty) ∧
     (t.resumeState .empty).level = 0 ∧ (t.resumeState .empty).outOfResources = t.outOfResources ∧
-    (t.resumeState .empty).notPorted = t.notPorted ∧
     AllBF (2 * (t.resumeState .empty).vars.toNat) (t.resumeState .empty).watches := by
   obtain ⟨D0, e0, hB0⟩ := D.flushLarge
   have hbv := flushLargeConnected_bv t
@@ -512,10 +511,9 @@ theorem sweep_rewatch {S : Solver → Prop} {sb : Bool} {t : Solver} (D : DI Φ 
     rw [← K.shape]
   have et : ∀ {α : Type} (g : Solver → α), g t0 = g ({ t with watches := t0.watches } : Solver) :=
     fun g => by rw [← e0]
-  refine ⟨hS, hbv ▸ hTR, ?_, ?_, ?_, ?_⟩
+  refine ⟨hS, hbv ▸ hTR, ?_, ?_, ?_⟩
   · rw [eT Solver.level]; exact D0.level
   · rw [eT Solver.outOfResources]; exact et Solver.outOfResources
-  · rw [eT Solver.notPorted]; exact et Solver.notPorted
   · rw [← hT]
     show AllBF (2 * ({ t0 with watching := true } : Solver).watchLargeClauses.vars.toNat)
       ({ t0 with watching := true } : Solver).watchLargeClauses.watches
@@ -547,14 +545,13 @@ theorem probRoot_spec {T : Solver} (hS : SearchInv Φ T) (hl : T.level = 0) :
       (T.probingPropagateG none true).1.propagate = (T.probingPropagateG none true).1.trailL.length ∧
       (T.probingPropagateG none true).1.asg.unflushed = 0 ∧ IMono T (T.probingPropagateG none true).1) ∧
     (T.probingPropagateG none true).1.level = 0 ∧
-    (T.probingPropagateG none true).1.outOfResources = T.outOfResources ∧
-    (T.probingPropagateG none true).1.notPorted = T.notPorted := by
+    (T.probingPropagateG none true).1.outOfResources = T.outOfResources := by
   have hsp := searchPropagate_spec hS.inv hS.invS
   obtain ⟨m, hn, hc⟩ := probingProp_spec hS
   obtain ⟨e1, e2, -⟩ := probingPropagate_sf T
   obtain ⟨-, p2⟩ := probingPropagate_nf hS.inv hS.invS
   have hlev : (T.probingPropagateG none true).1.level = 0 := by rw [e2.same.level, hsp.level, hl]
-  refine ⟨?_, fun hi => ?_, hlev, p2, probingPropagate_np T⟩
+  refine ⟨?_, fun hi => ?_, hlev, p2⟩
   · intro hi
     cases hr : (T.probingPropagateG none true).2 with
     | none => exact (hn hr).1.incons hi
@@ -584,12 +581,12 @@ theorem sweepResume_core {S : Solver → Prop} {sb : Bool} {u : Solver} (D : DI 
       (F.inconsistent = true → ¬ ∃ β, Φ β) ∧
       (F.inconsistent = false → SearchInv Φ F ∧ F.propagate = F.trailL.length ∧ F.asg.unflushed = 0 ∧
         CovRel (bv u) F ∧ AllBF (2 * F.vars.toNat) F.watches) ∧
-      F.level = 0 ∧ F.outOfResources = u.outOfResources ∧ F.notPorted = u.notPorted := by
-  obtain ⟨hS, hTR, hl, ho, hn, hbf⟩ := sweep_rewatch D hm hnv
+      F.level = 0 ∧ F.outOfResources = u.outOfResources := by
+  obtain ⟨hS, hTR, hl, ho, hbf⟩ := sweep_rewatch D hm hnv
   have hpre : ResumePre u .empty := fun _ => propPre_of_sinv hS.inv hS.invS
   rw [resumeSparseModeG_eq_propRoot u .empty D.incons]
-  generalize u.resumeState .empty = T at hS hTR hl ho hn hbf
-  obtain ⟨r1, r2, r3, -, r5, r6⟩ := propRoot_spec hS hl
+  generalize u.resumeState .empty = T at hS hTR hl ho hbf
+  obtain ⟨r1, r2, r3, -, r5⟩ := propRoot_spec hS hl
   have hbf1 : AllBF (2 * (propRoot T).vars.toNat) (propRoot T).watches := by
     unfold propRoot
     split
@@ -597,7 +594,7 @@ theorem sweepResume_core {S : Solver → Prop} {sb : Bool} {u : Solver} (D : DI 
       rw [c2]; exact c1
     · obtain ⟨c1, c2⟩ := searchPropagateG_bfs T hbf
       rw [c2]; exact c1
-  generalize propRoot T = R at r1 r2 r3 r5 r6 hbf1
+  generalize propRoot T = R at r1 r2 r3 r5 hbf1
   refine ⟨hpre, fun hi => ?_, fun F hF => ?_⟩
   · have hS1 := SearchInv.lowerProp (r2 hi).1 r3 (Nat.zero_le _)
     exact propPre_of_sinv hS1.inv hS1.invS
@@ -606,15 +603,15 @@ theorem sweepResume_core {S : Solver → Prop} {sb : Bool} {u : Solver} (D : DI 
   · rw [ite_eq_right (by simp)]
     obtain ⟨g1, g2, g3⟩ := r2 hi
     have hS1 : SearchInv Φ { R with propagate := 0 } := SearchInv.lowerProp g1 r3 (Nat.zero_le _)
-    obtain ⟨q1, q2, q3, q4, q5⟩ := probRoot_spec hS1 r3
+    obtain ⟨q1, q2, q3, q4⟩ := probRoot_spec hS1 r3
     obtain ⟨b1, b2, -⟩ := probingPropagateG_bfv ({ R with propagate := 0 } : Solver) none true hbf1
-    refine ⟨q1, fun hi' => ?_, q3, q4.trans (r5.trans ho), q5.trans (r6.trans hn)⟩
+    refine ⟨q1, fun hi' => ?_, q3, q4.trans (r5.trans ho)⟩
     obtain ⟨k1, k2, k3, k4⟩ := q2 hi'
     refine ⟨k1, k2, k3, ((hTR.covRel.trans (g3.cov g1.inv.core)).trans (covRel_prop R 0)).trans (k4.cov k1.inv.core),
       ?_⟩
     rw [b2]; exact b1
   · rw [ite_eq_left rfl]
-    exact ⟨fun _ => r1 hi, fun h => absurd (hi.symm.trans h) (by simp), r3, r5.trans ho, r6.trans hn⟩
+    exact ⟨fun _ => r1 hi, fun h => absurd (hi.symm.trans h) (by simp), r3, r5.trans ho⟩
 
 /-- `release_sweeper` (writing the kitten statistics back, `out_of_resources`, dropping the kitten)
   keeps the dense invariant, the assignment, the clauses and the binary view. -/
@@ -622,16 +619,15 @@ theorem releaseKitten_spec {S : Solver → Prop} {P : Nat} {conn sb : Bool} {t :
     (D : DI Φ S P conn t sb) (k : SKit) (hnv : NV t) :
     DI Φ S P conn (t.releaseKitten k) sb ∧ (t.releaseKitten k).asg = t.asg ∧
     (t.releaseKitten k).marks = t.marks ∧ NV (t.releaseKitten k) ∧
-    (t.releaseKitten k).outOfResources = (t.outOfResources || k.1.outOfResources) ∧
-    (t.releaseKitten k).notPorted = t.notPorted ∧ TRel (bv t) (bv (t.releaseKitten k)) := by
+    (t.releaseKitten k).outOfResources = (t.outOfResources || k.1.outOfResources) ∧ TRel (bv t) (bv (t.releaseKitten k)) := by
   unfold releaseKitten
   dsimp only
   split
   · rename_i hk
-    exact ⟨D.setOOR.statsKitten _ default, rfl, rfl, hnv, by rw [hk, Bool.or_true], rfl,
+    exact ⟨D.setOOR.statsKitten _ default, rfl, rfl, hnv, by rw [hk, Bool.or_true],
       TRel.of_tau (fun _ hτ => ⟨hτ.neg, fun d hd => hτ.irr d hd, fun y hy => hτ.roots y hy⟩) rfl rfl rfl⟩
   · rename_i hk
-    exact ⟨D.statsKitten _ default, rfl, rfl, hnv, by rw [Bool.eq_false_iff.mpr hk, Bool.or_false], rfl,
+    exact ⟨D.statsKitten _ default, rfl, rfl, hnv, by rw [Bool.eq_false_iff.mpr hk, Bool.or_false],
       TRel.of_tau (fun _ hτ => ⟨hτ.neg, fun d hd => hτ.irr d hd, fun y hy => hτ.roots y hy⟩) rfl rfl rfl⟩
 
 /-- `sweepFinish` with the erased certificates. -/
@@ -645,7 +641,7 @@ theorem sweepFinish_eqG (s : Solver) (k : SKit) (h : SweepFinPre s k) :
 /-- `release_sweeper` and the final propagation of `kissat_sweep` on a dense state whose units are
   propagated. -/
 theorem sweepFinish_spec {S : Solver → Prop} {sb : Bool} {t : Solver} (k : SKit)
-    (D : DI Φ S t.trailL.length false t sb) (hP : t.propagate = t.trailL.length)
+    (D : DI Φ S t.trailL.length false t sb) (_hP : t.propagate = t.trailL.length)
     (hm : ∀ j, t.marks.get! j = 0) (hnv : NV t) :
     SweepFinPre t k ∧ ∀ h : SweepFinPre t k,
       ((sweepFinish t k h).inconsistent = true → ¬ ∃ β, Φ β) ∧
@@ -654,17 +650,16 @@ theorem sweepFinish_spec {S : Solver → Prop} {sb : Bool} {t : Solver} (k : SKi
         (sweepFinish t k h).asg.unflushed = 0 ∧ CovRel (bv t) (sweepFinish t k h) ∧
         LcwOK (sweepFinish t k h)) ∧
       (sweepFinish t k h).level = 0 ∧
-      (sweepFinish t k h).outOfResources = (t.outOfResources || k.1.outOfResources) ∧
-      (sweepFinish t k h).notPorted = t.notPorted := by
-  obtain ⟨Du, hua, hum, hunv, huo, hun, hcv⟩ := releaseKitten_spec D k hnv
+      (sweepFinish t k h).outOfResources = (t.outOfResources || k.1.outOfResources) := by
+  obtain ⟨Du, hua, hum, hunv, huo, hcv⟩ := releaseKitten_spec D k hnv
   have htr : (t.releaseKitten k).trailL = t.trailL := by unfold trailL; rw [hua]
   rw [← htr] at Du
   obtain ⟨c1, c2, c3⟩ := sweepResume_core Du (by rw [hum]; exact hm) hunv
   have hF : SweepFinPre t k := ⟨c1, by rw [resumeSparseMode_eqG]; exact c2⟩
   refine ⟨hF, fun h => ?_⟩
   rw [sweepFinish_eqG]
-  obtain ⟨f1, f2, f3, f4, f5⟩ := c3 _ rfl
-  refine ⟨f1, fun hi => ?_, f3, f4.trans huo, f5.trans hun⟩
+  obtain ⟨f1, f2, f3, f4⟩ := c3 _ rfl
+  refine ⟨f1, fun hi => ?_, f3, f4.trans huo⟩
   obtain ⟨g1, g2, g3, g4, g5⟩ := f2 hi
   exact ⟨g1, g2, g3, hcv.covRel.trans g4, fun _ => g5⟩
 

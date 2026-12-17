@@ -402,8 +402,8 @@ def eliminate {K : Solver → Nat → Prop} {C : Solver → Ref → Prop} {L : A
   let s' := s'.classify
   let s' := s'.updateEliminateLimit
   let s' := { s' with last := { s'.last with ticksEliminate := s'.stats.search_ticks } }
-  -- after a failed check the result is `unknown`
-  (if s'.inconsistent && !s'.notPorted then 20 else 0, s')
+  -- when out of resources the result is `unknown`
+  (if s'.inconsistent && !s'.outOfResources then 20 else 0, s')
 
 end Solver
 end LeanKissat

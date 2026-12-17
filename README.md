@@ -152,7 +152,6 @@ Not verified (part of the trusted base):
 | `CONVENTIONS.md` | porting conventions |
 | `scripts/` | random CNF generator, differential tester, profiling helper |
 | `test/` | unit tests against Kissat's C data structures, kitten tests, regression tests |
-| `bench/`, `bench2/` | Lean micro-benchmarks used for data-structure choices |
 
 ## Testing against C Kissat (optional)
 

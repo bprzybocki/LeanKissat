@@ -52,7 +52,7 @@ theorem facF_proj {Φ : (Nat → Bool) → Prop} {X n : Nat} {R : Nat → List L
 theorem facF_div {Φ : (Nat → Bool) → Prop} {X n : Nat} {R : Nat → List Lit} {fresh f : Lit}
     (hlv : ∀ β, litVal β fresh = β X)
     (hD : ∀ k < n, ∃ D : List Lit, Implied Φ D ∧ (∀ y ∈ D, (IDX y).toNat ≠ X) ∧ ∀ y ∈ D, y = f ∨ y ∈ R k)
-    (hR : ∀ k < n, ∀ y ∈ R k, (IDX y).toNat ≠ X) :
+    (_hR : ∀ k < n, ∀ y ∈ R k, (IDX y).toNat ≠ X) :
     Implied (facF Φ X n R) [fresh, f] := by
   intro β hβ
   cases hX : β X

@@ -324,7 +324,7 @@ theorem ppNF_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (h : SearchInv Φ 
       (s.probingPropagateG none false).1.propagate = (s.probingPropagateG none false).1.trailL.length ∧
       IMono s (s.probingPropagateG none false).1 ∧ (s.probingPropagateG none false).1.level = 0 ∧
       (s.probingPropagateG none false).1.vars = s.vars ∧
-      (s.probingPropagateG none false).1.notPorted = s.notPorted ∧
+      (s.probingPropagateG none false).1.outOfResources = s.outOfResources ∧
       (s.probingPropagateG none false).1.inconsistent = s.inconsistent ∧
       NSame s.flags s.asg (s.probingPropagateG none false).1.flags (s.probingPropagateG none false).1.asg s.vars.toNat ∧
       (∀ a b, (s.probingPropagateG none false).1.BinWatched a b ↔ s.BinWatched a b) ∧
@@ -390,7 +390,7 @@ theorem ppNF_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (h : SearchInv Φ 
       by rw [hXF.levels, hfr.levels]; exact h.levelsEmpty, by rw [hXF.shrinkable, hfr.shrinkable]; exact h.shrinkEmpty, by rw [hXF.analyzed, hfr.analyzed]; exact h.anaEmpty,
       h.cap.mono (hXz.trans (Lz.trans (SzMono.of_eq (t := { s with ticks := 0 }) rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl)))
         (by rw [hXF.vars, hfr.vars])⟩, by rw [hXp, hXtr, hi'], ?_,
-      by rw [hXF.level, hfr.level]; exact hl, by rw [hXF.vars, hfr.vars], by rw [hXF.notPorted, hfr.notPorted],
+      by rw [hXF.level, hfr.level]; exact hl, by rw [hXF.vars, hfr.vars], by rw [hXF.outOfResources, hfr.outOfResources],
       by rw [hXF.inconsistent, hfr.inconsistent], ?_, fun a b => ?_, by rw [hXF.exportMap, hfr.exportMap]⟩
     · unfold InvS; rw [hXp, invSAt_congr hXa (by rw [hXF.frameTrail])]
       exact hinvi c ((hdbX c).mp hc)
@@ -442,14 +442,14 @@ def UnitsOK' (Φ : (Nat → Bool) → Prop) (s : Solver) (units : Array Lit) (i 
 theorem learnedUnit_exp (s : Solver) (x : Lit) : (s.learnedUnit x).exportMap = s.exportMap := by
   have hana := assign_anaSide s s.probing 0 false x UNIT_REASON
   simp only [anaSide, Prod.mk.injEq] at hana
-  exact hana.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+  exact hana.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
 
 theorem substituteUnitsLoop_spec {Φ : (Nat → Bool) → Prop} (units : Array Lit) :
     ∀ i s, SearchInv Φ s → s.level = 0 → s.propagate = s.trailL.length → UnitsOK' Φ s units i →
       let r := substituteUnitsLoopG units i s
       (r.inconsistent = true → (¬ ∃ β, Φ β) ∧ r.level = 0) ∧
       (r.inconsistent = false → SearchInv Φ r ∧ r.propagate = r.trailL.length ∧ IMono s r ∧ r.level = 0 ∧
-        r.vars = s.vars ∧ r.notPorted = s.notPorted ∧ NSame s.flags s.asg r.flags r.asg s.vars.toNat ∧
+        r.vars = s.vars ∧ r.outOfResources = s.outOfResources ∧ NSame s.flags s.asg r.flags r.asg s.vars.toNat ∧
         (∀ a b, r.BinWatched a b ↔ s.BinWatched a b) ∧ (∀ j < i, r.RootTrue units[j]!) ∧
         r.exportMap = s.exportMap) := by
   intro i

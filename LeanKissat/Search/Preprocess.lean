@@ -8,7 +8,7 @@ fast variable elimination (`fastel.c`, in `Fastel.lean`). Initial probing runs c
 (`congruence.c`, in `CongruenceMain.lean`), the binary clause backbone (`backbone.c`), sweeping
 (`sweep.c`, in `Sweep.lean`), substitution (`substitute.c`, in `Substitute.lean`) and
 factorization (`factor.c`, in `Factor.lean`). When a technique runs out of resources, the solver
-stops with `unknown` (`notPorted`) and the techniques after it are skipped (`unlessNP`).
+stops with `unknown` (`outOfResources`) and the techniques after it are skipped (`unlessOOR`).
 
 Counters of kind `METRIC` and `STATISTIC` are not kept (as everywhere in the port); only the
 `COUNTER`s that steer the search are.
@@ -59,25 +59,25 @@ def initialSparseCollect (s : Solver) (hk : CollectHooks)
 
 /-- `if (GET_OPTION (preprocesscongruence)) kissat_congruence (solver)` (probe.c), with its result
   (`false` when it does not run). -/
-def congIf (s : Solver) (h : s.notPorted = false → CongPre s) : Bool × Solver :=
+def congIf (s : Solver) (h : s.outOfResources = false → CongPre s) : Bool × Solver :=
   if s.options.preprocesscongruence != 0 then congStepB s h else (false, s)
 
 /-- `if (GET_OPTION (preprocessweep)) kissat_sweep (solver)` (probe.c), with its result (`false`
   when it does not run). -/
-def sweepIf (s : Solver) (h : s.notPorted = false → SweepPre s) : Bool × Solver :=
+def sweepIf (s : Solver) (h : s.outOfResources = false → SweepPre s) : Bool × Solver :=
   if s.options.preprocessweep != 0 then
-    if hn : s.notPorted then (false, s) else s.sweep (h (by simpa using hn))
+    if hn : s.outOfResources then (false, s) else s.sweep (h (by simpa using hn))
   else (false, s)
 
 /-- `if (GET_OPTION (preprocessfactor)) kissat_factor (solver)` (probe.c). -/
-def factorIf (s : Solver) (h : s.notPorted = false → FactorPre s) : Solver :=
+def factorIf (s : Solver) (h : s.outOfResources = false → FactorPre s) : Solver :=
   if s.options.preprocessfactor != 0 then facStep s h else s
 
 /-- `if (GET_OPTION (fastel)) kissat_fast_variable_elimination (solver)` (preprocess.c), unless
   stopped. -/
-def fastelIf (s : Solver) (h : s.notPorted = false → FastelPre s) : Solver :=
+def fastelIf (s : Solver) (h : s.outOfResources = false → FastelPre s) : Solver :=
   if s.options.fastel != 0 then
-    if hn : s.notPorted then s else s.fastVariableElimination (h (by simpa using hn))
+    if hn : s.outOfResources then s else s.fastVariableElimination (h (by simpa using hn))
   else s
 
 /-- The end of `kissat_probe_initially` (probe.c). -/
@@ -102,22 +102,22 @@ structure PreEntry (J : Solver → Prop) (s : Solver) : Prop where
 structure PreHooks (J0 J : Solver → Prop) (Kb : Solver → Array Lit → Nat → Array Lit → Prop)
     (Ks Kr Ke : Solver → Prop) : Prop where
   hk : CollectHooks
-  entry : ∀ s, J0 s → (s.overflowed || s.outOfResources || s.notPorted) = false → PreEntry J s
+  entry : ∀ s, J0 s → (s.overflowed || s.outOfResources) = false → PreEntry J s
   start : ∀ t, J t → J t.probeStart
-  congPre : ∀ t, J t → t.notPorted = false → CongPre t
+  congPre : ∀ t, J t → t.outOfResources = false → CongPre t
   cong : ∀ t (ht : J t), J (congIf t (congPre t ht)).2
   hsub : SubstHooks Ks Kr Ke
-  subPre : ∀ t, J t → t.notPorted = false → Ks t
+  subPre : ∀ t, J t → t.outOfResources = false → Ks t
   subst : ∀ complete t (ht : J t), J (substStep hsub complete t (subPre t ht))
   hbb : BBHooks Kb
   bbPre : ∀ t, J t → BBPre Kb t
   bbKeep : ∀ t (hb : BBPre Kb t), J t → J (bbStep hbb t hb)
-  swPre : ∀ t, J t → t.notPorted = false → SweepPre t
+  swPre : ∀ t, J t → t.outOfResources = false → SweepPre t
   sweep : ∀ t (ht : J t), J (sweepIf t (swPre t ht)).2
-  facPre : ∀ t, J t → t.notPorted = false → FactorPre t
+  facPre : ∀ t, J t → t.outOfResources = false → FactorPre t
   factor : ∀ t (ht : J t), J (factorIf t (facPre t ht))
   finish : ∀ t, J t → J t.probeInitiallyFinish
-  fastelPre : ∀ t, J t → t.notPorted = false → FastelPre t
+  fastelPre : ∀ t, J t → t.outOfResources = false → FastelPre t
   fastel : ∀ t (ht : J t), J (fastelIf t (fastelPre t ht))
 
 variable {J0 J : Solver → Prop} {Kb : Solver → Array Lit → Nat → Array Lit → Prop} {Ks Kr Ke : Solver → Prop}
@@ -210,16 +210,16 @@ def preprocessRounds (H : PreHooks J0 J Kb Ks Kr Ke) (s : Solver) (h : J s) (rou
 termination_by maxRounds - round
 
 /-- The end of `kissat_preprocess` (preprocess.c): `solver->preprocessing = false` and the result;
-  after an unported procedure or a failed check it is `unknown`. -/
+  when out of resources it is `unknown`. -/
 def preprocessFinish (s : Solver) : UInt32 × Solver :=
   let s := { s with preprocessing := false }
   -- STOP (preprocess), REPORT and the messages: profiling and output only
-  (if s.inconsistent && !s.notPorted then 20 else 0, s)
+  (if s.inconsistent && !s.outOfResources then 20 else 0, s)
 
 /-- Port of `kissat_preprocess` (preprocess.c); `h` is the invariant on entry (erased). -/
 def preprocess (H : PreHooks J0 J Kb Ks Kr Ke) (s : Solver) (h : J0 s) : UInt32 × Solver :=
   -- a flagged state (`unknown`) is left alone
-  if hf : s.overflowed || s.outOfResources || s.notPorted then (0, s) else
+  if hf : s.overflowed || s.outOfResources then (0, s) else
   have he := H.entry s h (by simpa using hf)
   match hp : s.initiallyPropagate he.prop he.ana with
   | (false, t) => (20, t)

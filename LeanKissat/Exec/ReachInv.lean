@@ -190,7 +190,7 @@ theorem RI.initReserve (o : Options) (n : Nat) : RI ((Solver.init o.clamp).reser
   · left
     have e : (Solver.init o.clamp).reserveP n = { Solver.init o.clamp with outOfResources := true } := by
       unfold reserveP; rw [ite_eq_left hbig]
-    rw [e]; exact Or.inr (Or.inl rfl)
+    rw [e]; exact Or.inr rfl
   · have hn : n < 2 ^ 30 := by rw [EXTERNAL_MAX_VAR_eq] at hbig; omega
     exact Or.inr (Or.inr ⟨_, [], init_reserve_stage o n hn⟩)
 
@@ -216,7 +216,7 @@ theorem RI.add {s : Solver} (h : RI s) (elit : Int) : RI (s.addP elit) := by
     have e : s.addP elit = { s with outOfResources := true } := by
       unfold Solver.addP
       rw [ite_eq_right (by simp [h.1]), ite_eq_right (by simpa using h0), ite_eq_left hbig]
-    rw [e]; exact Or.inr (Or.inl rfl)
+    rw [e]; exact Or.inr rfl
   obtain ⟨base1, P1, hst1⟩ := add_stage hst h.1 elit h0 (by omega)
   exact Or.inr (Or.inr ⟨base1, P1, hst1⟩)
 
@@ -331,7 +331,7 @@ theorem Stage.bodyPre {base s : Solver} {P : List (Literal Nat)} (hst : Stage No
 theorem addPre_reach {s : Solver} (h : AppReach s) (elit : Int) : elit = 0 → s.nSearches = 0 → BodyPre s := by
   intro _ _ hi hf hs ht
   rcases (appReach_ri h).2 with hfl | hinc | ⟨base, P, hst⟩
-  · exfalso; rcases hfl with e | e | e <;> simp [e] at hf
+  · exfalso; rcases hfl with e | e <;> simp [e] at hf
   · rw [hi] at hinc; exact absurd hinc (by decide)
   · exact hst.bodyPre hi hf hs ht
 

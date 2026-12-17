@@ -26,9 +26,8 @@ theorem SwB.mono {S : Solver → Prop} {N N' : Lit → Prop} {t : Solver} (h : S
   { h with stale := h.stale.mono hN, uniq := h.uniq.mono hN }
 
 theorem releaseKitten_incons (t : Solver) (k : SKit) :
-    (t.releaseKitten k).inconsistent = t.inconsistent ∧ (t.releaseKitten k).level = t.level ∧
-    (t.releaseKitten k).notPorted = t.notPorted := by
-  unfold releaseKitten; dsimp only; split <;> exact ⟨rfl, rfl, rfl⟩
+    (t.releaseKitten k).inconsistent = t.inconsistent ∧ (t.releaseKitten k).level = t.level := by
+  unfold releaseKitten; dsimp only; split <;> exact ⟨rfl, rfl⟩
 
 /-- The certificate of the end of sweeping holds for a refuted state. -/
 theorem sweepFinPre_incons {t : Solver} (k : SKit) (hi : t.inconsistent = true) : SweepFinPre t k := by
@@ -136,7 +135,7 @@ theorem swLJ_begin {s0 t : Solver} (h : PGood Φ s0 t) (hc : t.inconsistent = fa
 theorem swLJ_fin {E : Solver} {V : Nat} {t : Solver} {sw : Sweeper} {k : SKit} (h : SwLJ Φ E V t sw k) :
     SweepFin t sw k := by
   refine ⟨SwJ.chain h.1, ?_⟩
-  obtain ⟨u1, -, -, -, u5⟩ := unscheduleSweeping_b (Φ := Φ) (S := CovRel E) (N := NR sw) (t := t) sw (SwJ.chain h.1)
+  obtain ⟨u1, -, -, u5⟩ := unscheduleSweeping_b (Φ := Φ) (S := CovRel E) (N := NR sw) (t := t) sw (SwJ.chain h.1)
   by_cases hi : t.inconsistent = true
   · exact sweepFinPre_incons k (by rw [u1]; exact hi)
   · obtain ⟨-, hB, -, -⟩ := h.2.2.2 (by simpa using hi)
@@ -149,10 +148,10 @@ theorem swFinish_pgood {s0 t : Solver} (h : PGood Φ s0 t) (hi : t.inconsistent 
     {sw : Sweeper} {k : SKit} (hJ : SwLJ Φ t V u sw k) (ch : SchedChain sw sw.first)
     (hf : SweepFinPre (unscheduleSweeping u sw ch) k) :
     PGood Φ s0 (sweepFinish (unscheduleSweeping u sw ch) k hf) := by
-  obtain ⟨u1, -, -, -, u5⟩ := unscheduleSweeping_b (Φ := Φ) (S := CovRel t) (N := NR sw) (t := u) sw ch
+  obtain ⟨u1, -, -, u5⟩ := unscheduleSweeping_b (Φ := Φ) (S := CovRel t) (N := NR sw) (t := u) sw ch
   by_cases hu : u.inconsistent = true
   · rw [sweepFinish_incons k hf (by rw [u1]; exact hu)]
-    obtain ⟨r1, r2, -⟩ := releaseKitten_incons (unscheduleSweeping u sw ch) k
+    obtain ⟨r1, r2⟩ := releaseKitten_incons (unscheduleSweeping u sw ch) k
     obtain ⟨hu1, hu2⟩ := hJ.2.2.1 hu
     have hl : (unscheduleSweeping u sw ch).level = u.level := by
       obtain ⟨f, st, A, b, e, -, -⟩ := unscheduleSweeping_schF u sw ch
@@ -162,7 +161,7 @@ theorem swFinish_pgood {s0 t : Solver} (h : PGood Φ s0 t) (hi : t.inconsistent 
   · obtain ⟨-, hB, -, -⟩ := hJ.2.2.2 (by simpa using hu)
     have hB' := u5 hB
     obtain ⟨-, F⟩ := sweepFinish_spec k (by rw [← hB'.plen]; exact hB'.di.forget) hB'.plen hB'.marks hB'.nv
-    obtain ⟨F1, F2, F3, -, -⟩ := F hf
+    obtain ⟨F1, F2, F3, -⟩ := F hf
     refine ⟨fun e => ⟨F1 e, F3⟩, fun e => ?_⟩
     obtain ⟨g1, g2, g3, g4, -⟩ := F2 e
     obtain ⟨-, hC, -, -, -⟩ := h.2 hi

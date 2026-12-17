@@ -469,7 +469,7 @@ def weakenPushes (s : Solver) (L : Lit) : List Extension :=
 
 /-- The fields not changed by removing a clause in dense mode. -/
 def EBKey (s : Solver) := (s.options, s.exportMap, s.importLit, s.importBits, s.asg, s.vars, s.marks, s.propagate,
-  s.inconsistent, s.outOfResources, s.notPorted, s.level, s.lastIrredundant, s.clause, s.extend)
+  s.inconsistent, s.outOfResources, s.level, s.lastIrredundant, s.clause, s.extend)
 
 theorem eliminateBinary_key (s : Solver) (a b : Lit) : EBKey (s.eliminateBinary a b) = EBKey s := by
   obtain ⟨F, St, H, hsh, -, -⟩ := eliminateBinary_shape s a b; rw [hsh]; rfl

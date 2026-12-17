@@ -291,7 +291,7 @@ theorem newLargeClause_invalid {s : Solver} (_hl : s.arena.Layout) (glue : UInt3
   clause may set it). -/
 def anaRest (s : Solver) := (s.analyzed, s.removable, s.poisoned, s.shrinkable, s.minimize,
   s.levels, s.options, s.inconsistent, s.overflowed, s.watching, s.probing, s.outOfResources,
-  s.conflictLit0, s.conflictLit1, s.importLit, s.importBits, s.vars, s.notPorted, s.exportMap, s.extend, s.extended,
+  s.conflictLit0, s.conflictLit1, s.importLit, s.importBits, s.vars, s.exportMap, s.extend, s.extended,
   s.eliminated, s.etrail, s.lastIrredundant)
 
 theorem anaRest_levels {s t : Solver} (h : anaRest t = anaRest s) : t.levels = s.levels :=

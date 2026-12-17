@@ -605,7 +605,7 @@ theorem sortFold_aperm (counts : Array UInt32) : ∀ (L : List Ref) (a : Arena),
 theorem sort_spec {Φ : (Nat → Bool) → Prop} {S s : Solver} (h : NW Φ S s) (v : Vivifier)
     (hsch : ∀ c ∈ v.schedule.toList, c ∈ s.refsL) :
     NW Φ S (s.sortVivificationCandidates v).1 ∧ (s.sortVivificationCandidates v).1.refsL = s.refsL ∧
-    (s.sortVivificationCandidates v).1.notPorted = s.notPorted ∧
+    (s.sortVivificationCandidates v).1.outOfResources = s.outOfResources ∧
     ∀ c ∈ (s.sortVivificationCandidates v).2.schedule.toList, c ∈ s.refsL := by
   unfold sortVivificationCandidates
   split

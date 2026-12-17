@@ -208,7 +208,7 @@ def MarkedR (s0 : Solver) (start : Ref) (l : Lit) : Prop :=
   0 < s0.lvl l ∧ s0.binOf l = false ∧ s0.reasonOf l ≠ DECISION_REASON ∧ start ≤ s0.reasonOf l
 
 /-- The solver without the fields changed by marking. -/
-def stripAN (s : Solver) : Solver := { s with arena := default, notPorted := false }
+def stripAN (s : Solver) : Solver := { s with arena := default }
 
 theorem markLoop_move (ref : Ref) (n : Nat) (t : Solver) (hlay : t.arena.Layout) (hn : n ≤ t.asg.trail.size)
     (hch : ∀ l ∈ t.trailL, MarkedR t ref l → t.reasonOf l ∈ t.arena.chain 0 t.arena.sizeWards)
@@ -553,7 +553,7 @@ theorem move_step {w : Solver} {start : Ref} {Q : List Ref} {t : Solver} {N : Li
     {N2 : List Ref} (hC : MvCtx w start Q t N ref A N2) {s : Solver} {q : Nat} {pairs : List (Ref × Ref)}
     (hI : MvI w t ref N2 s q pairs) {o : Ref} (ho : o ∈ N2)
     (hq : q + wardsOfClause (t.arena.size o).toNat ≤ t.arena.sizeWards) (hrq : ref.toNat ≤ q) :
-    (moveClause A.words s o.toNat q (wardsOfClause (t.arena.size o).toNat)).notPorted = true ∨
+    (moveClause A.words s o.toNat q (wardsOfClause (t.arena.size o).toNat)).outOfResources = true ∨
     MvI w t ref N2 (moveClause A.words s o.toNat q (wardsOfClause (t.arena.size o).toNat))
       (q + wardsOfClause (t.arena.size o).toNat) (pairs ++ [(UInt32.ofNat q, o)]) := by
   have hp := hC.pre
@@ -666,22 +666,22 @@ theorem move_step {w : Solver} {start : Ref} {Q : List Ref} {t : Solver} {N : Li
 
 /-! ### The two loops -/
 
-theorem moveClause_np (old : U32Vec) (s : Solver) (p q w : Nat) (h : s.notPorted = true) :
-    (moveClause old s p q w).notPorted = true := by
+theorem moveClause_oor (old : U32Vec) (s : Solver) (p q w : Nat) (h : s.outOfResources = true) :
+    (moveClause old s p q w).outOfResources = true := by
   unfold moveClause updateLargeReason
   dsimp only
   repeat' split
-  all_goals first | exact h | rfl
+  all_goals exact h
 
-theorem moveRedLoop_np (old : U32Vec) : ∀ (L : List Nat) (s : Solver) (first : Option Ref) (q : Nat),
-    s.notPorted = true → (moveRedLoop old s first q L).1.notPorted = true := by
+theorem moveRedLoop_oor (old : U32Vec) : ∀ (L : List Nat) (s : Solver) (first : Option Ref) (q : Nat),
+    s.outOfResources = true → (moveRedLoop old s first q L).1.outOfResources = true := by
   intro L
   induction L with
   | nil => intro s _ _ h; exact h
-  | cons x L ih => intro s first q h; rw [moveRedLoop]; exact ih _ _ _ (moveClause_np _ _ _ _ _ h)
+  | cons x L ih => intro s first q h; rw [moveRedLoop]; exact ih _ _ _ (moveClause_oor _ _ _ _ _ h)
 
-theorem moveIrrLoop_np (old : U32Vec) (e : Nat) : ∀ (fuel : Nat) (s : Solver) (li : Option Ref) (reds : Array Nat)
-    (p q : Nat), s.notPorted = true → (moveIrrLoopF old e s li reds p q fuel).1.notPorted = true := by
+theorem moveIrrLoop_oor (old : U32Vec) (e : Nat) : ∀ (fuel : Nat) (s : Solver) (li : Option Ref) (reds : Array Nat)
+    (p q : Nat), s.outOfResources = true → (moveIrrLoopF old e s li reds p q fuel).1.outOfResources = true := by
   intro fuel
   induction fuel with
   | zero => intro s _ _ _ _ h; exact h
@@ -692,7 +692,7 @@ theorem moveIrrLoop_np (old : U32Vec) (e : Nat) : ∀ (fuel : Nat) (s : Solver) 
     · exact h
     · dsimp only; split
       · exact ih _ _ _ _ _ h
-      · exact ih _ _ _ _ _ (moveClause_np _ _ _ _ _ h)
+      · exact ih _ _ _ _ _ (moveClause_oor _ _ _ _ _ h)
 
 theorem MvCtx.size_eq {w : Solver} {start : Ref} {Q : List Ref} {t : Solver} {N : List Ref} {ref : Ref} {A : Arena}
     {N2 : List Ref} (hC : MvCtx w start Q t N ref A N2) {x : Ref} (hx : x ∈ N2) :
@@ -708,7 +708,7 @@ theorem moveRed_spec {w : Solver} {start : Ref} {Q : List Ref} {t : Solver} {N :
     {N2 : List Ref} (hC : MvCtx w start Q t N ref A N2) :
     ∀ (R : List Ref) (s : Solver) (first : Option Ref) (q : Nat) (pairs : List (Ref × Ref)),
     (∀ x ∈ R, x ∈ N2) → MvI w t ref N2 s q pairs → q + wsum t.arena R = t.arena.sizeWards → ref.toNat ≤ q →
-    (moveRedLoop A.words s first q (R.map UInt32.toNat)).1.notPorted = true ∨
+    (moveRedLoop A.words s first q (R.map UInt32.toNat)).1.outOfResources = true ∨
     ∃ pairs', MvI w t ref N2 (moveRedLoop A.words s first q (R.map UInt32.toNat)).1 t.arena.sizeWards pairs' ∧
       pairs'.map Prod.snd = pairs.map Prod.snd ++ R ∧
       (moveRedLoop A.words s first q (R.map UInt32.toNat)).2.2 = t.arena.sizeWards ∧
@@ -730,7 +730,7 @@ theorem moveRed_spec {w : Solver} {start : Ref} {Q : List Ref} {t : Solver} {N :
     rw [moveRedLoop]
     rw [e1]
     rcases move_step hC hI hx (by omega) hrq with h | h
-    · left; exact moveRedLoop_np _ _ _ _ _ h
+    · left; exact moveRedLoop_oor _ _ _ _ _ h
     · rcases ih _ _ _ _ (fun y hy => hR y (by simp [hy])) h (by omega) (by omega) with h' | ⟨pairs', h1, h2, h3, ext, h4, h5, -⟩
       · exact Or.inl h'
       · have hbd := hC.out.lay.bound
@@ -767,7 +767,7 @@ theorem moveIrr_spec {w : Solver} {start : Ref} {Q : List Ref} {t : Solver} {N :
     MvI w t ref N2 s q pairs → pairs.map Prod.snd = D.filter (fun x => !t.arena.redundant x) →
     reds.toList = (D.filter (fun x => t.arena.redundant x)).map UInt32.toNat →
     q + wsum t.arena (D.filter (fun x => t.arena.redundant x)) = r.toNat → ref.toNat ≤ q → LiP li0 ref li q pairs →
-    (moveIrrLoopF A.words A.sizeWards s li reds r.toNat q fuel).1.notPorted = true ∨
+    (moveIrrLoopF A.words A.sizeWards s li reds r.toNat q fuel).1.outOfResources = true ∨
     ∃ pairs', MvI w t ref N2 (moveIrrLoopF A.words A.sizeWards s li reds r.toNat q fuel).1
         (moveIrrLoopF A.words A.sizeWards s li reds r.toNat q fuel).2.2.2 pairs' ∧
       pairs'.map Prod.snd = N2.filter (fun x => !t.arena.redundant x) ∧
@@ -830,7 +830,7 @@ theorem moveIrr_spec {w : Solver} {start : Ref} {Q : List Ref} {t : Solver} {N :
         have hfq : wsum t.arena (D.filter (fun x => t.arena.redundant x)) ≤ wsum t.arena D := by
           exact wsum_filter_le _ _ _
         rcases move_step hC hI ho (by omega) hrq with h | h
-        · left; exact moveIrrLoop_np _ _ _ _ _ _ _ _ h
+        · left; exact moveIrrLoop_oor _ _ _ _ _ _ _ _ h
         · rw [show o.toNat + wardsOfClause (t.arena.size o).toNat = (t.arena.nextClause o).toNat by rw [hnext]]
           refine ih _ _ _ _ _ _ _ _ hN' hrest (by simp at hf; omega) h
             (by rw [List.map_append, hpr, List.filter_append, List.filter_cons, ite_eq_left (by simp [hred']),
@@ -1080,7 +1080,7 @@ theorem move_setup {w : Solver} {start : Ref} {Q : List Ref} {t : Solver} {N : L
 theorem move_spec {w : Solver} {start : Ref} {Q : List Ref} {t : Solver} {N : List Ref} {ref : Ref}
     (hp : SwPre w start Q) (hO : SwOut w start Q t N) (href : ref ∈ N) (hK : SwOK w start t N)
     (hres : ref = t.firstReducible) :
-    (t.moveRedundantClausesToTheEnd ref).notPorted = true ∨
+    (t.moveRedundantClausesToTheEnd ref).outOfResources = true ∨
     ∃ N', SwOut w start Q (t.moveRedundantClausesToTheEnd ref) N' ∧
       SwOK w start (t.moveRedundantClausesToTheEnd ref) N' := by
   obtain ⟨N1, L2, hN, h1, h2, hC, hI0, _⟩ := move_setup hp hO href
@@ -1105,13 +1105,13 @@ theorem move_spec {w : Solver} {start : Ref} {Q : List Ref} {t : Solver} {N : Li
     m.arena.sizeWards = R1 at L1 ⊢
   obtain ⟨s1, li1, reds1, q1⟩ := R1
   dsimp only at L1 ⊢
-  rcases L1 with hnp | ⟨pairs1, hI1, hp1, hr1, hq1, hrq1, hLi⟩
+  rcases L1 with hoor | ⟨pairs1, hI1, hp1, hr1, hq1, hrq1, hLi⟩
   · left
     obtain ⟨_, _, _, f4, _⟩ := sweepFinal_fields
       (moveRedLoop m.arena.words s1 none q1 reds1.toList).1
       (UInt32.ofNat (moveRedLoop m.arena.words s1 none q1 reds1.toList).2.2)
       (moveRedLoop m.arena.words s1 none q1 reds1.toList).2.1 li1
-    rw [f4]; exact moveRedLoop_np _ _ _ _ _ hnp
+    rw [f4]; exact moveRedLoop_oor _ _ _ _ _ hoor
   rw [hr1]
   have L2' := moveRed_spec hC ((ref :: L2).filter (fun x => t.arena.redundant x)) s1 none q1 pairs1
     (fun x hx => (List.mem_filter.mp hx).1) hI1 hq1 hrq1
@@ -1123,8 +1123,8 @@ theorem move_spec {w : Solver} {start : Ref} {Q : List Ref} {t : Solver} {N : Li
   dsimp only at L2' hfirst ⊢
   obtain ⟨f1, f2, f3, f4, f5⟩ := sweepFinal_fields s2 (UInt32.ofNat q2) fr2 li1
   obtain ⟨k1, k2⟩ := sweepFinal_lk s2 (UInt32.ofNat q2) fr2 li1
-  rcases L2' with hnp | ⟨pairs2, hI2, hp2, hq2, ext, hext, hextq, hexth⟩
-  · left; rw [f4]; exact hnp
+  rcases L2' with hoor | ⟨pairs2, hI2, hp2, hq2, ext, hext, hextq, hexth⟩
+  · left; rw [f4]; exact hoor
   right
   have hOf := mvI_swOut hC hN h1 hI2 (by rw [hp2, hp1]; exact List.perm_append_comm.trans (List.filter_append_perm _ _))
     f1 f2 f3 f5

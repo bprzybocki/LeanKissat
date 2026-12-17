@@ -112,14 +112,14 @@ theorem vivifyDeduce_shrinkable (s : Solver) (cand : Ref) (c : Option CRef) (imp
 
 open Std.Do in
 set_option linter.deprecated.syntax false in
-theorem recomputeAndPromote_notPorted (s : Solver) (r : Ref) :
-    (s.recomputeAndPromote r).notPorted = s.notPorted := by
-  have h : (s.recomputeGlue r (s.arena.glue r)).2.notPorted = s.notPorted := by
+theorem recomputeAndPromote_outOfResources (s : Solver) (r : Ref) :
+    (s.recomputeAndPromote r).outOfResources = s.outOfResources := by
+  have h : (s.recomputeGlue r (s.arena.glue r)).2.outOfResources = s.outOfResources := by
     generalize hR : s.recomputeGlue r (s.arena.glue r) = R
     apply Id.of_wp_run_eq hR
     mvcgen invariants
-    · ⇓⟨_, st⟩ => ⌜st.1.notPorted = s.notPorted⌝
-    · ⇓⟨_, st⟩ => ⌜st.notPorted = s.notPorted⌝
+    · ⇓⟨_, st⟩ => ⌜st.1.outOfResources = s.outOfResources⌝
+    · ⇓⟨_, st⟩ => ⌜st.outOfResources = s.outOfResources⌝
   unfold recomputeAndPromote
   dsimp only
   split
@@ -127,10 +127,10 @@ theorem recomputeAndPromote_notPorted (s : Solver) (r : Ref) :
   · exact h
 
 /-- The deduction does not stop the solver. -/
-theorem vivifyDeduce_notPorted (s : Solver) (cand : Ref) (c : Option CRef) (implied : Lit)
-    (h : VDPre s cand c implied) : (s.vivifyDeduce cand c implied h).1.notPorted = s.notPorted :=
-  vivifyDeduce_induct (fun t => t.notPorted = s.notPorted) (fun _ _ e => e) (fun _ _ e => e) (fun _ _ _ e => e)
-    (fun t r e => (recomputeAndPromote_notPorted t r).trans e) s cand c implied h rfl
+theorem vivifyDeduce_outOfResources (s : Solver) (cand : Ref) (c : Option CRef) (implied : Lit)
+    (h : VDPre s cand c implied) : (s.vivifyDeduce cand c implied h).1.outOfResources = s.outOfResources :=
+  vivifyDeduce_induct (fun t => t.outOfResources = s.outOfResources) (fun _ _ e => e) (fun _ _ e => e) (fun _ _ _ e => e)
+    (fun t r e => (recomputeAndPromote_outOfResources t r).trans e) s cand c implied h rfl
 
 /-! ### Transfer of the invariant -/
 
@@ -583,7 +583,7 @@ structure DL (s : Solver) (V : Nat) (cand : Ref) (K B : List Lit) (i : Nat) (red
 /-- The outcome of the analysis loop: stopped, done (with the loop invariant at the end), or a
   subsuming binary or large clause whose literals are all marked. -/
 def DLR (s : Solver) (V : Nat) (cand : Ref) (K B : List Lit) (red0 : Bool) (R : Solver × Option CRef × Bool) : Prop :=
-  R.1.notPorted = true ∨
+  R.1.outOfResources = true ∨
   (R.2.1 = none ∧ DL s V cand K B R.1.analyzed.size R.2.2 R.1 ∧ (R.2.2 = false → red0 = false)) ∨
   (R.2.1 = some .binConflict ∧ ∃ u, AF u s ∧ ANA u ∧ (∀ v b, AnaBit b → b ≠ ABits.analyzed → u.abit v b = s.abit v b) ∧
     R.1 = { u with conflictLit0 := R.1.conflictLit0, conflictLit1 := R.1.conflictLit1 } ∧
@@ -1039,7 +1039,7 @@ theorem vdok_of_dl {Φ : (Nat → Bool) → Prop} {s0 s : Solver} (hV : VB Φ s0
   are marked or false at the root. -/
 def DOK (s : Solver) (V : Nat) (cand : Ref) (conflict : Option CRef) (implied : Lit)
     (R : Solver × Option CRef × Bool) : Prop :=
-  R.1.notPorted = true ∨
+  R.1.outOfResources = true ∨
   (R.2.1 = none ∧ ∃ K B, DL s V cand K B R.1.analyzed.size R.2.2 R.1 ∧
     (implied ≠ INVALID_LIT → K = [implied] ∧ NOT implied ∈ R.1.analyzed.view) ∧
     (implied = INVALID_LIT → K = [] ∧

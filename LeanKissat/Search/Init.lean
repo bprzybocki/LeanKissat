@@ -94,7 +94,7 @@ abbrev UnitPre (t : Solver) : Prop :=
   (`kissat_activate_literals`) needs the queue invariant (`ActPre`), and propagating an original
   unit on the root level needs the certificate of propagation. -/
 abbrev BodyPre (s : Solver) : Prop :=
-  s.inconsistent = false → (s.overflowed || s.outOfResources || s.notPorted) = false →
+  s.inconsistent = false → (s.overflowed || s.outOfResources) = false →
     s.clauseSatisfied = false → s.clauseTrivial = false →
     ActPre s ∧ ClauseVars s ∧ ∀ ha hc, UnitPre (s.activateLiterals s.clause.toArray ha hc)
 
@@ -102,7 +102,7 @@ abbrev BodyPre (s : Solver) : Prop :=
 def addClauseBody (s : Solver) (h : BodyPre s) : Solver :=
   if h1 : s.inconsistent then s
   -- a flagged state (`unknown`, out of memory) does not add further clauses
-  else if h2 : s.overflowed || s.outOfResources || s.notPorted then s
+  else if h2 : s.overflowed || s.outOfResources then s
   else if h3 : s.clauseSatisfied then s
   else if h4 : s.clauseTrivial then s
   else

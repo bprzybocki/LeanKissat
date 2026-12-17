@@ -125,15 +125,15 @@ theorem vivifyLearnUnit_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {cand 
         unfold BinWatched entries watchesOf at *; rw [G'.watches]; exact hab
     · exact (rootTrue_congr G'.keep.asg y).mpr hy
   have hlvG : (M.markClauseAsGarbage cand).level = 0 := by rw [G.keep.level, hlvM]
-  obtain ⟨hIW, hlvW, hnone, hsome, hclW, hbW, hnpW, hanW, hrfW, hlW⟩ := probingPropRootX hXG hlvG
-  generalize hG : M.markClauseAsGarbage cand = g at hXG G hcov hlvG hIW hlvW hnone hsome hclW hbW hnpW hanW hrfW hlW
+  obtain ⟨hIW, hlvW, hnone, hsome, hclW, hbW, hoorW, hanW, hrfW, hlW⟩ := probingPropRootX hXG hlvG
+  generalize hG : M.markClauseAsGarbage cand = g at hXG G hcov hlvG hIW hlvW hnone hsome hclW hbW hoorW hanW hrfW hlW
   have hGk := G.keep
   have hanaG := hGk.ana
   simp only [anaSide, Prod.mk.injEq] at hanaG hanaL
   have eMa := eM.2.2; simp only [anaSide, Prod.mk.injEq] at eMa
-  have hnp : (g.probingPropagateG none true).1.notPorted = false := by
-    rw [hnpW, hanaG.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1, eMa.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
-      hanaL.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1, hba.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1]; exact hI.np
+  have hoor : (g.probingPropagateG none true).1.outOfResources = false := by
+    rw [hoorW, hanaG.2.2.2.2.2.2.2.2.2.2.2.2.1, eMa.2.2.2.2.2.2.2.2.2.2.2.2.1,
+      hanaL.2.2.2.2.2.2.2.2.2.2.2.2.1, hba.2.2.2.2.2.2.2.2.2.2.2.2.1]; exact hI.oor
   have hLa : L.arena = b.arena := by rw [← hL]; unfold learnedUnit; exact assign_arena _ _ _ _ _ _
   have hliveW : ∀ r, u.LiveRef r → r ≠ cand → (g.probingPropagateG none true).1.LiveRef r := by
     intro r hr hne
@@ -155,14 +155,14 @@ theorem vivifyLearnUnit_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {cand 
       rw [hanW, hanaG.2.1, eMa.2.1, hanaL.2.1, hba.2.1]
     have hVW := VB.ofX hXW hlvW hpW huW hinc hcont
     refine Or.inr ⟨hVW, hI.ana.shrink hbits hanl, oth_shrink hI.oth hbits,
-      hXW.marks, hnp, ?_, Or.inl hpW, ?_, fun r hr hne _ => VB.ow0 hVW hlvW (hliveW r hr hne) _⟩
+      hXW.marks, hoor, ?_, Or.inl hpW, ?_, fun r hr hne _ => VB.ow0 hVW hlvW (hliveW r hr hne) _⟩
     · rw [hrfW, hGk.refs]
       have : M.refsL = L.refsL := by unfold refsL; rw [eM.2.1]
       rw [this, hrefL]; unfold refsL; rw [hB.arena]
     · exact OFrame.garbage (by rw [hrfW, hGk.refs]; exact hliveM.1)
         hliveW (fun h => ((G.live cand).mp ((hlW cand).mp h)).2 rfl)
   · obtain ⟨h1, h2⟩ := hsome hc
-    exact Or.inl ⟨h1, h2, hlvW, hnp⟩
+    exact Or.inl ⟨h1, h2, hlvW, hoor⟩
 
 /-- The root-level state after backtracking for learning. -/
 theorem OIn.root {Φ : (Nat → Bool) → Prop} {s0 : Solver} {cand : Ref} {sorted : Array Lit} {implied : Lit}
@@ -267,8 +267,8 @@ theorem vivifyLearnBinary_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {can
       (by rw [hanaK.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1, hanaN.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1, hba.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1]), ?_, ?_, Or.inl ?_,
       OFrame.of_gfacts' G hliveN.1 hlN,
       fun r hr hne _ => VB.ow0 hVG hlvG ((G.live r).mpr ⟨hlN r hr hne, hne⟩) _⟩
-  · rw [hanaK.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1, hanaN.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
-      hba.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1]; exact hI.np
+  · rw [hanaK.2.2.2.2.2.2.2.2.2.2.2.2.1, hanaN.2.2.2.2.2.2.2.2.2.2.2.2.1,
+      hba.2.2.2.2.2.2.2.2.2.2.2.2.1]; exact hI.oor
   · rw [hK.refs]; unfold refsL; rw [eNw.1, hB.arena]
   · rw [hK.propagate, eNw.2.2.2.2.2]; unfold trailL; rw [hK.asg, eNw.2.1]; exact hB.prop
 
@@ -385,7 +385,7 @@ theorem vivifyLearnLarge_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {cand
       refine ⟨fun h => (hI.confL h).1, Or.inr ⟨R1, hI.ana.shrink hbits (by rw [hanaK.2.1, hba.2.1]),
         oth_shrink hI.oth hbits, hI.marks.congr (by rw [hK.marks, hB.marks]) (by rw [hanaK.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1, hba.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1]),
         ?_, ?_, Or.inl ?_, R3, fun r hr hne hu => ?_⟩⟩
-      · rw [hanaK.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1, hba.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1]; exact hI.np
+      · rw [hanaK.2.2.2.2.2.2.2.2.2.2.2.2.1, hba.2.2.2.2.2.2.2.2.2.2.2.2.1]; exact hI.oor
       · rw [hK.refs]; unfold refsL; rw [hB.arena]
       · rw [hK.propagate]; unfold trailL; rw [hK.asg]; exact hB.prop
       · have hrb : (u.backtrackWithoutUpdatingPhases L).LiveRef r := by unfold LiveRef refsL at hr ⊢; rw [hB.arena]; exact hr

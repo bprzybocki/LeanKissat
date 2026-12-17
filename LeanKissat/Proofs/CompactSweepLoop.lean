@@ -24,8 +24,8 @@ theorem sweepLoop_couple {w : Solver} {Q : List Ref} {m : Lit → Lit} {mv : Lit
     ∀ (rest : List Ref) (a b : Solver) (st : SweepState) (src : Ref) (D N : List Ref),
     SwI w 0 Q mapLiteralNoCompact a st src rest D N → SwK w 0 a st N →
     SwR m mv N st.dst src a b →
-    ((a.sweepLoop mapLiteralNoCompact 0 (UInt32.ofNat w.arena.sizeWards) st src).1.notPorted = true ∧
-      (b.sweepLoop m 0 (UInt32.ofNat w.arena.sizeWards) st src).1.notPorted = true) ∨
+    ((a.sweepLoop mapLiteralNoCompact 0 (UInt32.ofNat w.arena.sizeWards) st src).1.outOfResources = true ∧
+      (b.sweepLoop m 0 (UInt32.ofNat w.arena.sizeWards) st src).1.outOfResources = true) ∨
     ((a.sweepLoop mapLiteralNoCompact 0 (UInt32.ofNat w.arena.sizeWards) st src).2 =
         (b.sweepLoop m 0 (UInt32.ofNat w.arena.sizeWards) st src).2 ∧
       ∃ src' N', SwI w 0 Q mapLiteralNoCompact
@@ -93,11 +93,11 @@ theorem sweepLoop_couple {w : Solver} {Q : List Ref} {m : Lit → Lit} {mv : Lit
           rw [(rootF_congr hI.asg _).1] at hf; rw [(rootF_congr hI.asg _).2.1] at ht
           exact hH.moved src hsrcQ (by rw [← hga]; exact hg) _ (hmemA k hk) hf ht)
       rw [← c1]
-      rcases sweepClause_spec hp hm hI hK with hnp | ⟨N', hN', hI', hK'⟩
+      rcases sweepClause_spec hp hm hI hK with hoor | ⟨N', hN', hI', hK'⟩
       · left
-        have hnpb : (b.sweepClause m 0 st src).1.notPorted = true := by
-          rcases c3 with ⟨_, h⟩ | ⟨_, h⟩ <;> rw [stripC_np h.strip]; exact hnp; exact hnp
-        exact ⟨sweepLoop_np _ _ _ _ _ _ hnp, sweepLoop_np _ _ _ _ _ _ hnpb⟩
+        have hoorb : (b.sweepClause m 0 st src).1.outOfResources = true := by
+          rcases c3 with ⟨_, h⟩ | ⟨_, h⟩ <;> rw [stripC_oor h.strip]; exact hoor; exact hoor
+        exact ⟨sweepLoop_oor _ _ _ _ _ _ hoor, sweepLoop_oor _ _ _ _ _ _ hoorb⟩
       · -- the old new clauses keep their layout
         have hpre : LayoutTo (a.sweepClause mapLiteralNoCompact 0 st src).1.arena 0 st.dst.toNat N :=
           (newPart_congr hI.lnew (fun j _ hj => c2 j hj)).1
@@ -156,8 +156,8 @@ theorem sweepFinal_stripC {x y : Solver} (h : stripC y = stripC x) (d : Ref) (fr
 theorem sparseSweep_couple {w v : Solver} {Q : List Ref} {m : Lit → Lit} {mv : Lit → Prop}
     (hp : SwPre w 0 Q) (hm : MapOK w Q mapLiteralNoCompact) (hH : SwMapH w Q m mv)
     (hR0 : SwR m mv [] 0 0 w v) :
-    ((w.sparseSweepGarbageClauses 0 mapLiteralNoCompact).2.notPorted = true ∧
-      (v.sparseSweepGarbageClauses 0 m).2.notPorted = true) ∨
+    ((w.sparseSweepGarbageClauses 0 mapLiteralNoCompact).2.outOfResources = true ∧
+      (v.sparseSweepGarbageClauses 0 m).2.outOfResources = true) ∨
     ((w.sparseSweepGarbageClauses 0 mapLiteralNoCompact).1 = (v.sparseSweepGarbageClauses 0 m).1 ∧
       SwPost m mv (w.sparseSweepGarbageClauses 0 mapLiteralNoCompact).2.refsL
         (w.sparseSweepGarbageClauses 0 mapLiteralNoCompact).2 (v.sparseSweepGarbageClauses 0 m).2) := by
@@ -186,8 +186,8 @@ theorem sparseSweep_couple {w v : Solver} {Q : List Ref} {m : Lit → Lit} {mv :
   obtain ⟨g1, g2, g3, g4, g5⟩ := sweepFinal_fields r1b stb.dst stb.firstReducible stb.lastIrredundant
   rcases L with ⟨h1, h2⟩ | ⟨hst, src', N, hI, hR⟩
   · left
-    exact ⟨by show _ = true; rw [show ∀ t : Solver, ({ t with arena := { words := t.arena.words.shrink (4 * st.dst.toNat) } } : Solver).notPorted = t.notPorted from fun _ => rfl, f4]; exact h1,
-      by show _ = true; rw [show ∀ t : Solver, ({ t with arena := { words := t.arena.words.shrink (4 * stb.dst.toNat) } } : Solver).notPorted = t.notPorted from fun _ => rfl, g4]; exact h2⟩
+    exact ⟨by show _ = true; rw [show ∀ t : Solver, ({ t with arena := { words := t.arena.words.shrink (4 * st.dst.toNat) } } : Solver).outOfResources = t.outOfResources from fun _ => rfl, f4]; exact h1,
+      by show _ = true; rw [show ∀ t : Solver, ({ t with arena := { words := t.arena.words.shrink (4 * stb.dst.toNat) } } : Solver).outOfResources = t.outOfResources from fun _ => rfl, g4]; exact h2⟩
   subst hst
   right
   refine ⟨rfl, ?_⟩

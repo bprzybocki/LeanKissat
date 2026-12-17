@@ -631,7 +631,6 @@ structure OFr (t s : Solver) : Prop where
   probing : t.probing = s.probing
   importLit : t.importLit = s.importLit
   importBits : t.importBits = s.importBits
-  notPorted : t.notPorted = s.notPorted
   removable : t.removable = s.removable
   poisoned : t.poisoned = s.poisoned
   shrinkable : t.shrinkable = s.shrinkable
@@ -653,9 +652,9 @@ theorem lfTuple_li {s t : Solver} (h : lfTuple t = lfTuple s) : LKey t = LKey s 
 theorem OFr.of_lf {s t : Solver} (h : lfTuple t = lfTuple s) : OFr t s := by
   unfold lfTuple anaSide at h
   simp only [Prod.mk.injEq] at h
-  obtain ⟨h1, ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, _, _, a16, a17, a18, a19, a20, a21, a22, a23,
+  obtain ⟨h1, ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, _, _, a16, a17, a18, a20, a21, a22, a23,
     a24, _⟩, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15⟩ := h
-  exact ⟨h1, h3, h4, h5, h6, h7, h8, h9, h10, h11, a18, a8, a11, a1, a2, a9, a10, a13, a12, a16, a17, a19, a3, a4,
+  exact ⟨h1, h3, h4, h5, h6, h7, h8, h9, h10, h11, a18, a8, a11, a1, a2, a9, a10, a13, a12, a16, a17, a3, a4,
     a5, a6, a7, h12, h13, a20, h14, h15, a21, a22, a23, a24⟩
 
 theorem OFr.trans {a b c : Solver} (h1 : OFr a b) (h2 : OFr b c) : OFr a c :=
@@ -665,7 +664,7 @@ theorem OFr.trans {a b c : Solver} (h1 : OFr a b) (h2 : OFr b c) : OFr a c :=
    h1.watching.trans h2.watching, h1.clause.trans h2.clause, h1.analyzed.trans h2.analyzed,
    h1.inconsistent.trans h2.inconsistent, h1.overflowed.trans h2.overflowed, h1.outOfResources.trans h2.outOfResources,
    h1.probing.trans h2.probing, h1.importLit.trans h2.importLit, h1.importBits.trans h2.importBits,
-   h1.notPorted.trans h2.notPorted, h1.removable.trans h2.removable, h1.poisoned.trans h2.poisoned,
+   h1.removable.trans h2.removable, h1.poisoned.trans h2.poisoned,
    h1.shrinkable.trans h2.shrinkable, h1.minimize.trans h2.minimize, h1.levels.trans h2.levels,
    h1.frameUsed.trans h2.frameUsed, h1.resolventSize.trans h2.resolventSize, h1.exportMap.trans h2.exportMap,
    h1.units.trans h2.units, h1.frameDecision.trans h2.frameDecision, h1.extend.trans h2.extend,

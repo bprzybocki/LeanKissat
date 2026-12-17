@@ -304,14 +304,14 @@ theorem bv_entries_of_allBin {t : Solver} (h : ∀ (l : Lit), ∀ w ∈ (t.watch
 theorem di_entry {E : Solver} (hS : SearchInv Φ E) (hl : E.level = 0) (hp : E.propagate = E.trailL.length)
     (hu : E.asg.unflushed = 0) (hc : E.inconsistent = false) (hX : XInv E) :
     DI Φ (CovRel E) 0 false { E.flushLargeWatches with watching := false } ∧
-    E.flushLargeWatches.notPorted = E.notPorted ∧ E.flushLargeWatches.refsL = E.refsL := by
+    E.flushLargeWatches.outOfResources = E.outOfResources ∧ E.flushLargeWatches.refsL = E.refsL := by
   have hP : PGood Φ E E := ⟨fun h => absurd h (by rw [hc]; simp), fun _ => ⟨hS, Cont.refl Φ E, hl, hp, hu⟩⟩
-  obtain ⟨hN, hrefs, hnp⟩ := flush_nw hP hc
+  obtain ⟨hN, hrefs, hoor⟩ := flush_nw hP hc
   obtain ⟨F0, F1, F2, F3, F4, F5⟩ := flushLargeWatches_spec hS.inv hS.marks
   have ht := trail_empty_root hS.inv hu hl
   have hW := hS.inv.ws
-  refine ⟨?_, hnp, hrefs⟩
-  generalize hu' : E.flushLargeWatches = u at hN hrefs hnp F0 F1 F2 F3 F4 F5
+  refine ⟨?_, hoor, hrefs⟩
+  generalize hu' : E.flushLargeWatches = u at hN hrefs hoor F0 F1 F2 F3 F4 F5
   -- every watch of `u` is binary
   have hallB : ∀ (l : Lit), ∀ w ∈ (u.watchesOf l).data.toList, watchIsBinary w = true := by
     intro l

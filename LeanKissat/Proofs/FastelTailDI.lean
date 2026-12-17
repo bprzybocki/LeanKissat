@@ -48,7 +48,7 @@ theorem fdwTail_DI {s3 : Solver} (DV : DI Φ (fun _ => True) s3.propagate true (
   rw [hIL] at hPO
   have hBF := weakenPF_bfs (fv s3) (LIT x)
   simp only [EBKey, Prod.mk.injEq] at kW
-  obtain ⟨-, -, -, -, kasg, kvars, -, -, -, -, -, -, -, -, kext⟩ := kW
+  obtain ⟨-, -, -, -, kasg, kvars, -, -, -, -, -, -, -, kext⟩ := kW
   have hIf : (INC! (INC! s3 eliminated) fast_eliminated).flags = s3.flags := rfl
   generalize INC! (INC! s3 eliminated) fast_eliminated = I0 at hac hfx hIf
   have hfs' : x.toNat < I0.flags.size := by rw [hIf]; exact hfs
@@ -85,8 +85,8 @@ theorem fdwTail_DI {s3 : Solver} (DV : DI Φ (fun _ => True) s3.propagate true (
   have DZ3 := DZ2.schedule A4.schedule
   -- the watch lists of the view
   have hW := fdw_w (A := A4) hx31 hwat hA4v hws ⟨hLt, hNt⟩
-  have hEx : elimF A4.flags x.toNat = true := by rw [hE4, if_pos rfl]
-  have hEo : ∀ v, v ≠ x.toNat → elimF A4.flags v = elimF s3.flags v := fun v hv => by rw [hE4, if_neg hv]
+  have hEx : elimF A4.flags x.toNat = true := by rw [hE4, ite_eq_left rfl]
+  have hEo : ∀ v, v ≠ x.toNat → elimF A4.flags v = elimF s3.flags v := fun v hv => by rw [hE4, ite_eq_right hv]
   have hxl : ∀ l : Lit, IDX l = x → l.toNat < 2 * s3.vars.toNat := fun l hl => by
     rcases (IDX_eq_iff l (LIT x)).mp (by rw [hl, hIL]) with rfl | rfl
     · exact hLt
@@ -101,7 +101,7 @@ theorem fdwTail_DI {s3 : Solver} (DV : DI Φ (fun _ => True) s3.propagate true (
     · rw [(hW _).1 ha] at hw; simp [WVec.empty] at hw
     rw [(hW _).2 ha] at hw
     by_cases hal : a.toNat < 2 * s3.vars.toNat
-    · rw [if_pos hal, fvL_data] at hw
+    · rw [ite_eq_left hal, fvL_data] at hw
       obtain ⟨hw1, hw2⟩ := List.mem_filter.mp hw
       have hke : elimF A4.flags (IDX (watchLit w)).toNat = false := by
         unfold keepW at hw2; rw [hb] at hw2; simpa using hw2
@@ -110,7 +110,7 @@ theorem fdwTail_DI {s3 : Solver} (DV : DI Φ (fun _ => True) s3.propagate true (
       rw [fv_watchesOf_lo s3 hal, fvL_data]
       refine List.mem_filter.mpr ⟨hw1, ?_⟩
       unfold keepW; rw [hb, ← hEo _ (hIx _ hwx), hke]; rfl
-    · rw [if_neg hal] at hw
+    · rw [ite_eq_right hal] at hw
       have := DV.hiw a (by rw [fv_vars]; omega)
       rw [fv_watchesOf_hi s3 (by omega)] at this
       rw [this] at hw; simp at hw
@@ -118,17 +118,17 @@ theorem fdwTail_DI {s3 : Solver} (DV : DI Φ (fun _ => True) s3.propagate true (
       if IDX a = x ∨ IDX b = x then 0 else bcnt ((fv s3).watchesOf a).data.toList b := by
     intro a b
     by_cases ha : IDX a = x
-    · rw [(hW _).1 ha, if_pos (Or.inl ha)]; exact bcnt_nil b
+    · rw [(hW _).1 ha, ite_eq_left (Or.inl ha)]; exact bcnt_nil b
     rw [(hW _).2 ha]
     by_cases hb : IDX b = x
-    · rw [if_pos (Or.inr hb)]
+    · rw [ite_eq_left (Or.inr hb)]
       split
       · rw [fvL_data]; exact bcnt_filter_elim (by rw [hb]; exact hEx) _
       · rename_i hal
         have := DV.hiw a (by rw [fv_vars]; omega)
         rw [fv_watchesOf_hi s3 (by omega)] at this
         rw [this]; exact bcnt_nil b
-    · rw [if_neg (show ¬ (IDX a = x ∨ IDX b = x) by rintro (h | h) <;> contradiction)]
+    · rw [ite_eq_right (show ¬ (IDX a = x ∨ IDX b = x) by rintro (h | h) <;> contradiction)]
       split
       · rename_i hal
         rw [fvL_data, fv_watchesOf_lo s3 hal, fvL_data]
@@ -158,15 +158,15 @@ theorem fdwTail_DI {s3 : Solver} (DV : DI Φ (fun _ => True) s3.propagate true (
     show bcnt ((fvW A4)[a.toNat]!).data.toList b = bcnt ((fvW A4)[b.toNat]!).data.toList a
     rw [hcnt a b, hcnt b a]
     by_cases h1 : IDX a = x ∨ IDX b = x
-    · rw [if_pos h1, if_pos h1.symm]
-    · rw [if_neg h1, if_neg (fun h => h1 h.symm)]
+    · rw [ite_eq_left h1, ite_eq_left h1.symm]
+    · rw [ite_eq_right h1, ite_eq_right (fun h => h1 h.symm)]
       exact DV.bcnt_symm a b
   · intro l hl w hw hnb
     have hl' : l.toNat < 2 * s3.vars.toNat := by rw [tV] at hl; exact hl
     have hw' : w ∈ ((fvW A4)[l.toNat]!).data.toList := hw
     have hlx : IDX l ≠ x := fun e => by
       rw [(hW _).1 e] at hw'; simp [WVec.empty] at hw'
-    rw [(hW _).2 hlx, if_pos hl', fvL_data] at hw'
+    rw [(hW _).2 hlx, ite_eq_left hl', fvL_data] at hw'
     have hwV : w ∈ ((fv s3).watchesOf l).data.toList := by
       rw [fv_watchesOf_lo s3 hl', fvL_data]
       exact List.mem_filter.mpr ⟨(List.mem_filter.mp hw').1, keepW_large hnb⟩
@@ -181,7 +181,7 @@ theorem fdwTail_DI {s3 : Solver} (DV : DI Φ (fun _ => True) s3.propagate true (
     have hl' : 2 * s3.vars.toNat ≤ l.toNat := by rw [tV] at hl; exact hl
     have hlx : IDX l ≠ x := fun e => by have := hxl l e; omega
     show ((fvW A4)[l.toNat]!).data.toList = []
-    rw [(hW _).2 hlx, if_neg (by omega)]
+    rw [(hW _).2 hlx, ite_eq_right (by omega)]
     have := DV.hiw l (by rw [fv_vars]; exact hl')
     rwa [fv_watchesOf_hi s3 hl'] at this
   · intro _ r hr hred y hy
@@ -197,7 +197,7 @@ theorem fdwTail_DI {s3 : Solver} (DV : DI Φ (fun _ => True) s3.propagate true (
       have := DV.hiw y (by rw [fv_vars]; omega)
       rw [this] at hm; simp at hm
     show largeWatch r ∈ ((fvW A4)[y.toNat]!).data.toList
-    rw [(hW _).2 hyx, if_pos hyl, fvL_data]
+    rw [(hW _).2 hyx, ite_eq_left hyl, fvL_data]
     rw [fv_watchesOf_lo s3 hyl, fvL_data] at hm
     exact List.mem_filter.mpr ⟨(List.mem_filter.mp hm).1, keepW_large (largeWatch_not_binary r)⟩
 
@@ -235,7 +235,7 @@ theorem fe_facts {s3 : Solver} (DV : DI Φ (fun _ => True) s3.propagate true (fv
   obtain ⟨DW, kW, gW, aW, xW, eL, eN, gsrc, dbk, hN2⟩ := weakenPF_spec DV hvL
   obtain ⟨Heq, hac, hfx, hwat⟩ := fdwTail_eq hx31 hLt hNt hk hN2
   simp only [EBKey, Prod.mk.injEq] at kW
-  obtain ⟨-, kexp, kil, kib, kasg, kvars, -, -, -, -, -, -, -, -, -⟩ := kW
+  obtain ⟨-, kexp, kil, kib, kasg, kvars, -, -, -, -, -, -, -, -⟩ := kW
   have hIf : (INC! (INC! s3 eliminated) fast_eliminated).flags = s3.flags := rfl
   generalize INC! (INC! s3 eliminated) fast_eliminated = I0 at hac hfx hIf
   have hfs' : x.toNat < I0.flags.size := by rw [hIf]; exact hfs
@@ -267,7 +267,7 @@ theorem fe_facts {s3 : Solver} (DV : DI Φ (fun _ => True) s3.propagate true (fv
   have klv : B4.asg.aLevel = (fv s3).asg.aLevel := by rw [kasg]
   have hA4v : A4.vars = s3.vars := by rw [← fv_vars A4, hZv, hMv, kvars, fv_vars]
   have hW := fdw_w (A := A4) hx31 hwat hA4v hws ⟨hLt, hNt⟩
-  have hEo : ∀ v, v ≠ x.toNat → elimF A4.flags v = elimF s3.flags v := fun v hv => by rw [hE4, if_neg hv]
+  have hEo : ∀ v, v ≠ x.toNat → elimF A4.flags v = elimF s3.flags v := fun v hv => by rw [hE4, ite_eq_right hv]
   have hIx : ∀ l : Lit, IDX l ≠ x → (IDX l).toNat ≠ x.toNat := fun l hl e => hl (UInt32.toNat_inj.mp e)
   have hEO : eOf B4 x = eOf (fv s3) x := by
     show (B4.exportMap.get! x.toNat).toNat = ((fv s3).exportMap.get! x.toNat).toNat; rw [kexp]
@@ -313,7 +313,7 @@ theorem fe_facts {s3 : Solver} (DV : DI Φ (fun _ => True) s3.propagate true (fv
       have hal : a.toNat < 2 * s3.vars.toNat := by have := validLit_lt hva; rwa [fv_vars] at this
       refine ⟨w, ?_, hwb, hwl⟩
       show w ∈ ((fvW A4)[a.toNat]!).data.toList
-      rw [(hW _).2 ha, if_pos hal, fvL_data]
+      rw [(hW _).2 ha, ite_eq_left hal, fvL_data]
       rw [fv_watchesOf_lo s3 hal, fvL_data] at hw
       obtain ⟨hw1, hw2⟩ := List.mem_filter.mp hw
       refine List.mem_filter.mpr ⟨hw1, ?_⟩

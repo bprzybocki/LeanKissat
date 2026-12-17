@@ -167,7 +167,7 @@ theorem fuwL_sim (unit : Lit) (p : UInt32 → Bool) (hp : ∀ w, watchIsBinary w
       by_cases hk : p w = true
       · rw [List.filter_cons_of_pos hk]
         unfold fuwL
-        rw [if_pos hb, if_pos hb]
+        rw [ite_eq_left hb, ite_eq_left hb]
         dsimp only
         have hsV : SchedOnly (if V.value (watchLit w) == 0 then V.updateAfterRemovingVariable (IDX (watchLit w)) else V) V := by
           split
@@ -175,24 +175,24 @@ theorem fuwL_sim (unit : Lit) (p : UInt32 → Bool) (hp : ∀ w, watchIsBinary w
           · exact SchedOnly.refl V
         exact ih (out.push w) (out'.push w) _ _ (h.fv_step hs hsV)
       · rw [List.filter_cons_of_neg hk]
-        rw [fuwL.eq_2, if_pos hb]
+        rw [fuwL.eq_2, ite_eq_left hb]
         dsimp only
         exact ih (out.push w) out' _ V (h.fv_step hs (SchedOnly.refl V))
     · have hk : p w = true := hp w (by simpa using hb)
       rw [List.filter_cons_of_pos hk]
       unfold fuwL
-      rw [if_neg hb, if_neg hb]
+      rw [ite_eq_right hb, ite_eq_right hb]
       dsimp only
       rw [har]
       by_cases hg : (!R.arena.garbage (watchRef w)) = true
-      · rw [if_pos hg, if_pos hg]
+      · rw [ite_eq_left hg, ite_eq_left hg]
         obtain ⟨hp', e⟩ := h
         have h1 := updateAfterRemovingClause_sched (R.markClauseAsGarbage (watchRef w)) (watchRef w) unit
         have h2 := updateAfterRemovingClause_sched (V.markClauseAsGarbage (watchRef w)) (watchRef w) unit
         have h0 : SchedOnly (fv (R.markClauseAsGarbage (watchRef w))) (V.markClauseAsGarbage (watchRef w)) := by
           rw [fv_mcg, e, markClauseAsGarbage_sc]; exact ⟨hp', rfl⟩
         exact ih out out' _ _ (h0.fv_step h1 h2)
-      · rw [if_neg hg, if_neg hg]
+      · rw [ite_eq_right hg, ite_eq_right hg]
         exact ih out out' R V h
 
 theorem fv_modifyWatches_const (s : Solver) (l : Lit) (X : WVec) :
@@ -215,13 +215,13 @@ theorem fv_modifyWatches_const (s : Solver) (l : Lit) (X : WVec) :
     have hj : j < s.watches.size := by rw [← fvW_size]; exact h2'
     by_cases e : l.toNat = j
     · subst e
-      rw [if_pos rfl]
+      rw [ite_eq_left rfl]
       have : (s.watches.modify l.toNat (fun _ => X))[l.toNat]! = X := by
-        rw [getElem!_pos _ _ (by simpa using hj), Array.getElem_modify, if_pos rfl]
+        rw [getElem!_pos _ _ (by simpa using hj), Array.getElem_modify, ite_eq_left rfl]
       rw [this]
-    · rw [if_neg e]
+    · rw [ite_eq_right e]
       have : (s.watches.modify l.toNat (fun _ => X))[j]! = s.watches[j]! := by
-        rw [getElem!_pos _ _ (by simpa using hj), Array.getElem_modify, if_neg e, getElem!_pos s.watches j hj]
+        rw [getElem!_pos _ _ (by simpa using hj), Array.getElem_modify, ite_eq_right e, getElem!_pos s.watches j hj]
       rw [this, e2]
 
 theorem filter_bin_keep (L : List UInt32) (p : UInt32 → Bool) (hp : ∀ w, watchIsBinary w = false → p w = true) :
@@ -242,7 +242,7 @@ theorem ful_sim (e : Nat) (i : Nat) (R V : Solver) (h : SchedOnly (fv R) V) :
     SchedOnly (fv (flushUnitsLoop e i R)) (flushUnitsLoop e i V) := by
   rw [flushUnitsLoop.eq_def e i R, flushUnitsLoop.eq_def e i V]
   by_cases hi : i < e
-  · rw [if_pos hi, if_pos hi]
+  · rw [ite_eq_left hi, ite_eq_left hi]
     dsimp only
     have hasg : V.asg = R.asg := by rw [← h.asg]; rfl
     rw [hasg]
@@ -261,18 +261,18 @@ theorem ful_sim (e : Nat) (i : Nat) (R V : Solver) (h : SchedOnly (fv R) V) :
       show ((fv R).watchesOf unit).data.toList = _
       rw [fv_watchesOf, hPd]
       by_cases hl : unit.toNat < 2 * R.vars.toNat
-      · rw [if_pos hl, if_pos hl, fvL_data]; rfl
-      · rw [if_neg hl, if_neg hl, filter_const_true]; rfl
+      · rw [ite_eq_left hl, ite_eq_left hl, fvL_data]; rfl
+      · rw [ite_eq_right hl, ite_eq_right hl, filter_const_true]; rfl
     generalize hW : R.watchesOf unit = ws at hws
     generalize hWV : V.watchesOf unit = vs at hws
     have hsz : vs.size = (ws.data.toList.filter P).length := by rw [← hws, Array.length_toList]; rfl
     by_cases hv0 : (vs.size == 0) = true
-    · rw [if_pos hv0]
+    · rw [ite_eq_left hv0]
       have hve : ws.data.toList.filter P = [] := by
         apply List.eq_nil_of_length_eq_zero; rw [← hsz]; simpa using hv0
       by_cases hr0 : (ws.size == 0) = true
-      · rw [if_pos hr0]; exact ful_sim e (i + 1) R V h
-      · rw [if_neg hr0]
+      · rw [ite_eq_left hr0]; exact ful_sim e (i + 1) R V h
+      · rw [ite_eq_right hr0]
         rw [fuw_eq]
         have hall : (ws.data.toList.filter watchIsBinary).length = ws.data.toList.length := by
           rw [List.length_filter_eq_length_iff]
@@ -289,15 +289,15 @@ theorem ful_sim (e : Nat) (i : Nat) (R V : Solver) (h : SchedOnly (fv R) V) :
           have := congrArg List.length hout
           simp only [Array.length_toList, List.nil_append] at this
           rw [this, hall]; simp only [Array.length_toList, beq_iff_eq]; rfl
-        rw [if_pos hsz']
+        rw [ite_eq_left hsz']
         exact ful_sim e (i + 1) _ V hS
-    · rw [if_neg hv0]
+    · rw [ite_eq_right hv0]
       have hr0 : ¬ (ws.size == 0) = true := by
         intro h0; apply hv0
         have : ws.size = 0 := by simpa using h0
         have hn : ws.data.toList = [] := List.eq_nil_of_length_eq_zero (by simp only [Array.length_toList]; exact this)
         rw [hsz, hn]; rfl
-      rw [if_neg hr0]
+      rw [ite_eq_right hr0]
       rw [fuw_eq, fuw_eq]
       have hd : vs.data.toList.drop 0 = (ws.data.toList.drop 0).filter P := by
         simp only [List.drop_zero]; exact hws
@@ -335,8 +335,8 @@ theorem ful_sim (e : Nat) (i : Nat) (R V : Solver) (h : SchedOnly (fv R) V) :
           rw [fvv]
           rw [hPd] at ho2
           by_cases hl : unit.toNat < 2 * R.vars.toNat
-          · rw [if_pos hl]
-            rw [if_pos hl] at ho2
+          · rw [ite_eq_left hl]
+            rw [ite_eq_left hl] at ho2
             rw [fvL_congr fe]
             apply congrArg WVec.mk
             apply Array.toList_inj.mp
@@ -344,14 +344,14 @@ theorem ful_sim (e : Nat) (i : Nat) (R V : Solver) (h : SchedOnly (fv R) V) :
             rw [Array.toList_filter, ho1, ho2]
             rw [List.filter_filter, List.filter_filter]
             congr 1; funext w; rw [Bool.and_comm]
-          · rw [if_neg hl]
-            rw [if_neg hl, filter_const_true] at ho2
+          · rw [ite_eq_right hl]
+            rw [ite_eq_right hl, filter_const_true] at ho2
             apply congrArg WVec.mk
             apply Array.toList_inj.mp
             rw [ho1, ho2]
         rw [hX]
         rfl
-  · rw [if_neg hi, if_neg hi]; exact h
+  · rw [ite_eq_right hi, ite_eq_right hi]; exact h
 termination_by e - i
 
 theorem dplG_frame (bound : Nat) (s : Solver) (i : Nat) :

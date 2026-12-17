@@ -251,7 +251,7 @@ theorem fe_keys {s3 : Solver} (DV : DI Φ (fun _ => True) s3.propagate true (fv 
   obtain ⟨-, kW, gW, -, -, -, -, -, -, hN2⟩ := weakenPF_spec DV hvL
   obtain ⟨Heq, -, -, -⟩ := fdwTail_eq hx31 hLt hNt hk hN2
   simp only [EBKey, Prod.mk.injEq] at kW
-  obtain ⟨-, -, -, -, kasg, -, kmarks, kprop, -, koor, -, -, -, -, -⟩ := kW
+  obtain ⟨-, -, -, -, kasg, -, kmarks, kprop, -, koor, -, -, -, -⟩ := kW
   have M1 := markElim_keys (weakenPF (fv s3) (LIT x)) x
   have M2 := markElim_trail (weakenPF (fv s3) (LIT x)) x
   have M3 := markElim_asg_values (weakenPF (fv s3) (LIT x)) x

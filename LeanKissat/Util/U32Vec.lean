@@ -4,7 +4,7 @@ import LeanKissat.Util.BitTac
 Packed growable vectors of `UInt32`, stored little-endian in a `ByteArray`.
 
 Lean has no packed `UInt32` array; `Array UInt32` uses 8-byte slots on a 64-bit
-machine and benchmarked ~2x slower for random access (bench/ArrBench.lean).
+machine and benchmarked ~2x slower for random access.
 Like a C stack, a `U32Vec` has a logical `size` and a capacity (`data.size / 4`), so
 shrinking is O(1) and never reallocates.
 -/

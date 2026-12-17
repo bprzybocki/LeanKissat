@@ -153,15 +153,14 @@ theorem LitPhase.flg {base s : Solver} {P : List (Literal Nat)} (h : LitPhase ba
   have e := h.cfr; rw [e]; rfl
 
 theorem LitPhase.flags {base s : Solver} {P : List (Literal Nat)} (h : LitPhase base s P) :
-    s.flags = base.flags ∧ s.overflowed = base.overflowed ∧ s.outOfResources = base.outOfResources ∧
-    s.notPorted = base.notPorted ∧ s.inconsistent = base.inconsistent := by
-  have e := h.cfr; refine ⟨?_, ?_, ?_, ?_, ?_⟩ <;> (rw [e])
+    s.flags = base.flags ∧ s.overflowed = base.overflowed ∧ s.outOfResources = base.outOfResources ∧ s.inconsistent = base.inconsistent := by
+  have e := h.cfr; refine ⟨?_, ?_, ?_, ?_⟩ <;> (rw [e])
 
 /-- The base state seen through the literal phase is still good. -/
 theorem LitPhase.good {Φ : (Nat → Bool) → Prop} {base s : Solver} {P : List (Literal Nat)} (hb : ImpBase Φ base)
     (h : LitPhase base s P) (c : CNF.Clause Nat) (hc : CovC s c) : BodyGood Φ base s c := by
   have hS := h.same
-  obtain ⟨_, eo, eoor, enp, _⟩ := h.flags
+  obtain ⟨_, eo, eoor, _⟩ := h.flags
   refine ⟨hS.sinv hb.search.inv, fun d hd => ?_, ?_, by rw [hS.level]; exact hb.level,
     fun i b hb' => by unfold abit abits; rw [hS.asg]; exact hb.search.clean i b hb', h.flg, ?_,
     IrrMono.of_eq hS.asg hS.arena hS.watches, hc, by rw [h.cfr], h.act hb.search.act, h.xinv,
@@ -169,7 +168,7 @@ theorem LitPhase.good {Φ : (Nat → Bool) → Prop} {base s : Solver} {P : List
     by rw [hS.analyzed]; exact hb.search.anaEmpty⟩
   · unfold InvS; rw [hS.invSAt, hS.propagate]; exact hb.search.invS d ((hS.inDB d).mp hd)
   · rw [hS.propagate, hb.prop]; simp [trailL, hS.asg]
-  · intro hf; apply hb.flags; unfold Flagged at *; rw [← eo, ← eoor, ← enp]; exact hf
+  · intro hf; apply hb.flags; unfold Flagged at *; rw [← eo, ← eoor]; exact hf
 
 theorem LitPhase.sz {base s : Solver} {P : List (Literal Nat)} (h : LitPhase base s P) : SzMono s base := by
   have e := h.cfr
@@ -199,11 +198,10 @@ theorem LitPhase.implied {F : CNF Nat} {ι : Nat → Nat} {base s : Solver} {c :
   · rw [hns.2] at e'; simp at e'
 
 theorem assign_nf (s : Solver) (p : Bool) (k : UInt32) (bb : Bool) (x : Lit) (rr : UInt32) :
-    (s.assign p k bb x rr).overflowed = s.overflowed ∧ (s.assign p k bb x rr).outOfResources = s.outOfResources ∧
-    (s.assign p k bb x rr).notPorted = s.notPorted := by
+    (s.assign p k bb x rr).overflowed = s.overflowed ∧ (s.assign p k bb x rr).outOfResources = s.outOfResources := by
   have := assign_anaSide s p k bb x rr
   simp only [anaSide, Prod.mk.injEq] at this
-  exact ⟨this.2.2.2.2.2.2.2.2.2.1, this.2.2.2.2.2.2.2.2.2.2.2.2.1, this.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1⟩
+  exact ⟨this.2.2.2.2.2.2.2.2.2.1, this.2.2.2.2.2.2.2.2.2.2.2.2.1⟩
 
 /-- Root-level propagation after adding a unit. -/
 theorem body_propagate {Φ : (Nat → Bool) → Prop} {base s u : Solver} {c : CNF.Clause Nat} (hu : SInv Φ u)
@@ -221,7 +219,7 @@ theorem body_propagate {Φ : (Nat → Bool) → Prop} {base s u : Solver} {c : C
   have hanv := searchPropagate_analyzed hu hinv
   have hliP := searchPropagate_li u
   obtain ⟨q1, q2, q3, q4, q5, q6⟩ := searchPropagate_side hu hinv
-  obtain ⟨n1, n2, n3, n4, n5, -⟩ := searchPropagate_nf hu hinv
+  obtain ⟨n1, n2, n4, n5, -⟩ := searchPropagate_nf hu hinv
   have hib := searchPropagate_importBits hu hinv
   have hex := searchPropagate_exportMap hu hinv
   have hxt := searchPropagate_extend hu hinv
@@ -229,9 +227,9 @@ theorem body_propagate {Φ : (Nat → Bool) → Prop} {base s u : Solver} {c : C
   have hsz' := searchPropagate_sz hu hinv
   have hcov' : CovC u.searchPropagateG.1 c :=
     hcov.mono sp.db.irrMono hu.core sp.inv.core (fun l _ => by rw [cnfLit_congr sp.importLit])
-  generalize hR : u.searchPropagateG = R at sp q1 q2 q3 q4 q5 q6 n1 n2 n3 n4 n5 hib hex hxt hx1 hx2 hx3 hcov' hsz' hliP hlvs hshv hanv
+  generalize hR : u.searchPropagateG = R at sp q1 q2 q3 q4 q5 q6 n1 n2 n4 n5 hib hex hxt hx1 hx2 hx3 hcov' hsz' hliP hlvs hshv hanv
   obtain ⟨w, res⟩ := R
-  simp only at sp q1 q2 q3 q4 q5 q6 n1 n2 n3 n4 n5 hib hex hxt hx1 hx2 hx3 hcov' hsz' hliP hlvs hshv hanv ⊢
+  simp only at sp q1 q2 q3 q4 q5 q6 n1 n2 n4 n5 hib hex hxt hx1 hx2 hx3 hcov' hsz' hliP hlvs hshv hanv ⊢
   refine ⟨by rw [q1, hcl], by rw [n4, hmk], by rw [sp.importLit, hil], by rw [hib, hib0], ?_⟩
   cases res with
   | some cr =>
@@ -248,7 +246,7 @@ theorem body_propagate {Φ : (Nat → Bool) → Prop} {base s u : Solver} {c : C
       hmono.trans sp.db.irrMono, hcov', n5.trans hll, hact'.of_step sp.act sp.vars sp.db hxt sp.importLit hib,
       fun hx => (hxu hx).of_dbrel sp.db hliP, by rw [hlvs]; exact hlvu, by rw [hshv]; exact hshu,
       (congrArg Prod.snd hliP).trans hfrU, by rw [hanv]; exact hanu⟩, hsz'.trans hsz⟩
-    intro hf; apply hnf; unfold Flagged at *; rw [n1, n2, n3] at hf; exact hf
+    intro hf; apply hnf; unfold Flagged at *; rw [n1, n2] at hf; exact hf
 
 theorem body_unit {Φ : (Nat → Bool) → Prop} {base s : Solver} {c : CNF.Clause Nat} (hb : ImpBase Φ base)
     (h : LitPhase base s c.literals.reverse) (himp0 : Implied Φ s.clause.view)
@@ -280,8 +278,8 @@ theorem body_unit {Φ : (Nat → Bool) → Prop} {base s : Solver} {c : CNF.Clau
     unfold InvS; rw [hS.invSAt, hS.propagate]; exact hb.search.invS d ((hS.inDB d).mp hd)
   have hasg : (s.assign s.probing 0 false x UNIT_REASON).asg = s.asg.assign s.probing 0 false x UNIT_REASON := by
     rw [a3.asg]; rfl
-  obtain ⟨nf1, nf2, nf3⟩ := assign_nf s s.probing 0 false x UNIT_REASON
-  obtain ⟨ef, eo, eoor, enp, -⟩ := h.flags
+  obtain ⟨nf1, nf2⟩ := assign_nf s s.probing 0 false x UNIT_REASON
+  obtain ⟨ef, eo, eoor, -⟩ := h.flags
   have hTx : (s.assign s.probing 0 false x UNIT_REASON).IsTrue x := by
     unfold IsTrue; rw [hasg]; exact (assign_isTrue (s := s) (probing := s.probing) (level := 0) (binary := false)
       (reason := UNIT_REASON) hs.core.sizes hxv' x).mpr (Or.inl rfl)
@@ -307,7 +305,7 @@ theorem body_unit {Φ : (Nat → Bool) → Prop} {base s : Solver} {c : CNF.Clau
       (fun i b hb' => by unfold abit abits; rw [hS.asg]; exact hb.search.clean i b hb')
     exact this i b hb'
   · exact hflgA.trans h.flg
-  · intro hf; apply hb.flags; unfold Flagged at *; rw [nf1, nf2, nf3, eo, eoor, enp] at hf; exact hf
+  · intro hf; apply hb.flags; unfold Flagged at *; rw [nf1, nf2, eo, eoor] at hf; exact hf
   · exact (IrrMono.of_eq hS.asg hS.arena hS.watches).trans (assign_irrMono hs.core hxv' hun)
   · exact Or.inr (Or.inl ⟨l, List.mem_reverse.mp hl, by
       rw [cnfLit_congr hilA, cnfLit_congr h.eqs.2.2.1, ← hxl]; exact ⟨hTx, hLx⟩⟩)
@@ -405,7 +403,7 @@ theorem body_main {Φ : (Nat → Bool) → Prop} {base s : Solver} {c : CNF.Clau
     (hactC : ∀ x ∈ s.clause.view, actF base.flags (IDX x).toNat = true) :
     BodyOut Φ base s (bodyTail s) c := by
   have hS := h.same
-  obtain ⟨ef, eo, eoor, enp, ei⟩ := h.flags
+  obtain ⟨ef, eo, eoor, ei⟩ := h.flags
   have hcore := hb.search.inv.core
   unfold bodyTail
   by_cases h0 : s.clause.size = 0
@@ -522,7 +520,7 @@ theorem body_main {Φ : (Nat → Bool) → Prop} {base s : Solver} {c : CNF.Clau
     · intro hf; apply hb.flags
       have e := hq.ana.trans n5; simp only [anaSide, Prod.mk.injEq] at e
       unfold Flagged at *
-      rw [e.2.2.2.2.2.2.2.2.2.1, e.2.2.2.2.2.2.2.2.2.2.2.2.1, e.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1, eo, eoor, enp] at hf
+      rw [e.2.2.2.2.2.2.2.2.2.1, e.2.2.2.2.2.2.2.2.2.2.2.2.1, eo, eoor] at hf
       exact hf
     · exact (hmono0.trans n11).trans (IrrMono.of_eq hTS.asg hTS.arena hTS.watches)
     · refine Or.inr (Or.inr ⟨[a, b], Or.inr ⟨a, b, ?_, rfl⟩, fun x hx => ?_⟩)
@@ -544,7 +542,7 @@ theorem body_main {Φ : (Nat → Bool) → Prop} {base s : Solver} {c : CNF.Clau
       dsimp only
       rw [addTail_unassigned _ _ _ (by unfold value; exact hun _ (hmem 0 (by omega)))
         (by unfold value; exact hun _ (hmem 1 (by omega)))]
-      exact ⟨rfl, rfl, rfl, rfl, Or.inr (Or.inl ⟨Or.inr (Or.inl rfl), by rw [ei, hb.incons]⟩)⟩
+      exact ⟨rfl, rfl, rfl, rfl, Or.inr (Or.inl ⟨Or.inr rfl, by rw [ei, hb.incons]⟩)⟩
     | some res =>
       have hres : (s.newLargeClause true false 0 s.clause).1 = res := by
         rw [newLargeClause_eqG s true false 0 s.clause ab res hal hw]
@@ -597,7 +595,7 @@ theorem body_main {Φ : (Nat → Bool) → Prop} {base s : Solver} {c : CNF.Clau
       · intro hf; apply hb.flags
         have e := g7; simp only [anaSide, Prod.mk.injEq] at e
         unfold Flagged at *
-        rw [e.2.2.2.2.2.2.2.2.2.1, e.2.2.2.2.2.2.2.2.2.2.2.2.1, e.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1, eo, eoor, enp] at hf
+        rw [e.2.2.2.2.2.2.2.2.2.1, e.2.2.2.2.2.2.2.2.2.2.2.2.1, eo, eoor] at hf
         exact hf
       · exact hmono0.trans g13
       · refine Or.inr (Or.inr ⟨s.clause.view, Or.inl ⟨r, g2, g4, g3.symm⟩, fun x hx => ?_⟩)
@@ -610,8 +608,8 @@ theorem addClauseBody_spec {Φ : (Nat → Bool) → Prop} {N : Nat} {base s : So
     (himp : s.clauseSatisfied = false → s.clauseTrivial = false → Implied Φ s.clause.view) :
     BodyOut Φ base s s.addClauseBodyP c := by
   have hS := h.same
-  obtain ⟨_, eo, eoor, enp, ei⟩ := h.flags
-  have hnf : ¬ Flagged s := by intro hf; apply hb.flags; unfold Flagged at *; rw [← eo, ← eoor, ← enp]; exact hf
+  obtain ⟨_, eo, eoor, ei⟩ := h.flags
+  have hnf : ¬ Flagged s := by intro hf; apply hb.flags; unfold Flagged at *; rw [← eo, ← eoor]; exact hf
   have hi : s.inconsistent = false := by rw [ei, hb.incons]
   by_cases hsat : s.clauseSatisfied = true
   · unfold addClauseBodyP
@@ -704,8 +702,8 @@ theorem addClauseEnd_spec {Φ : (Nat → Bool) → Prop} {N : Nat} {base s : Sol
   generalize ht : ({ ({ u with marks := M } : Solver) with clause := u.clause.clear, clauseSatisfied := false, clauseTrivial := false, clauseShrink := false } : Solver) = t
   have hS : Same t u := by rw [← ht]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   have tI : t.inconsistent = u.inconsistent := by rw [← ht]
-  have tFl : (t.overflowed = u.overflowed ∧ t.outOfResources = u.outOfResources ∧ t.notPorted = u.notPorted) := by
-    rw [← ht]; exact ⟨rfl, rfl, rfl⟩
+  have tFl : (t.overflowed = u.overflowed ∧ t.outOfResources = u.outOfResources) := by
+    rw [← ht]; exact ⟨rfl, rfl⟩
   have tFlg : Flg t = Flg u := by rw [← ht]; rfl
   have til : t.importLit = u.importLit := by rw [← ht]
   have tib : t.importBits = u.importBits := by rw [← ht]
@@ -713,7 +711,7 @@ theorem addClauseEnd_spec {Φ : (Nat → Bool) → Prop} {N : Nat} {base s : Sol
   rcases o5 with hi | ⟨hf, hi⟩ | ⟨g, gz⟩
   · exact Or.inl ⟨by rw [tI]; exact hi.1, hi.2⟩
   · refine Or.inr (Or.inl ⟨?_, by rw [tI]; exact hi⟩)
-    unfold Flagged at *; rw [tFl.1, tFl.2.1, tFl.2.2]; exact hf
+    unfold Flagged at *; rw [tFl.1, tFl.2]; exact hf
   · right; right
     have hflg : Flg t = Flg base := tFlg.trans g.flg
     have hmono : IrrMono u t := IrrMono.of_eq hS.asg hS.arena hS.watches
@@ -739,7 +737,7 @@ theorem addClauseEnd_spec {Φ : (Nat → Bool) → Prop} {N : Nat} {base s : Sol
     · rw [tI, Flg.inconsistent g.flg, hb.incons] at e; simp at e
     · rw [Flg.watching hflg]; exact hb.search.watching
     · exact hb.search.imp.flg hflg
-    · intro hf; apply g.notFlagged; unfold Flagged at *; rw [tFl.1, tFl.2.1, tFl.2.2] at hf; exact hf
+    · intro hf; apply g.notFlagged; unfold Flagged at *; rw [tFl.1, tFl.2] at hf; exact hf
 
 /-! ### One clause, for every map agreeing with the final import map -/
 
@@ -816,14 +814,13 @@ theorem addClause_spec {F : CNF Nat} {N : Nat} {s : Solver} {c : CNF.Clause Nat}
 
 /-- Fields untouched by importing literals. -/
 def KF (t s : Solver) : Prop :=
-  t.inconsistent = s.inconsistent ∧ t.overflowed = s.overflowed ∧ t.outOfResources = s.outOfResources ∧
-  t.notPorted = s.notPorted
+  t.inconsistent = s.inconsistent ∧ t.overflowed = s.overflowed ∧ t.outOfResources = s.outOfResources
 
-theorem KF.refl (s : Solver) : KF s s := ⟨rfl, rfl, rfl, rfl⟩
+theorem KF.refl (s : Solver) : KF s s := ⟨rfl, rfl, rfl⟩
 theorem KF.trans {a b c : Solver} (h1 : KF a b) (h2 : KF b c) : KF a c :=
-  ⟨h1.1.trans h2.1, h1.2.1.trans h2.2.1, h1.2.2.1.trans h2.2.2.1, h1.2.2.2.trans h2.2.2.2⟩
+  ⟨h1.1.trans h2.1, h1.2.1.trans h2.2.1, h1.2.2.trans h2.2.2⟩
 
-macro "kf_rfl" : tactic => `(tactic| exact ⟨rfl, rfl, rfl, rfl⟩)
+macro "kf_rfl" : tactic => `(tactic| exact ⟨rfl, rfl, rfl⟩)
 
 theorem increaseSize_kf (s : Solver) (n : UInt32) : KF (s.increaseSize n) s := by
   unfold increaseSize; dsimp only; split
@@ -890,15 +887,15 @@ theorem clearClauseMarks_kf (s : Solver) (i : Nat) : KF (s.clearClauseMarks i) s
 
 theorem KF.bad {s t : Solver} (h : KF t s) (hb : s.inconsistent = true ∨ Flagged s) :
     t.inconsistent = true ∨ Flagged t := by
-  obtain ⟨e1, e2, e3, e4⟩ := h
-  unfold Flagged at *; rw [e1, e2, e3, e4]; exact hb
+  obtain ⟨e1, e2, e3⟩ := h
+  unfold Flagged at *; rw [e1, e2, e3]; exact hb
 
 /-- Bad states stay bad: `inconsistent` is kept and flags are only set. -/
 def KFm (t s : Solver) : Prop := t.inconsistent = s.inconsistent ∧ (Flagged s → Flagged t)
 
 theorem KF.w {s t : Solver} (h : KF t s) : KFm t s := by
-  obtain ⟨e1, e2, e3, e4⟩ := h
-  exact ⟨e1, fun hf => by unfold Flagged at *; rw [e2, e3, e4]; exact hf⟩
+  obtain ⟨e1, e2, e3⟩ := h
+  exact ⟨e1, fun hf => by unfold Flagged at *; rw [e2, e3]; exact hf⟩
 
 theorem KFm.trans {a b c : Solver} (h1 : KFm a b) (h2 : KFm b c) : KFm a c :=
   ⟨h1.1.trans h2.1, fun h => h1.2 (h2.2 h)⟩
@@ -922,7 +919,7 @@ theorem add_bad (s : Solver) (e : Int) (hb : s.inconsistent = true ∨ Flagged s
       · rw [ite_eq_left h]
       · by_cases hi : s.inconsistent = true
         · rw [ite_eq_left hi]
-        · rw [ite_eq_right hi, ite_eq_left (by unfold Flagged at h; rcases h with h | h | h <;> simp [h])]
+        · rw [ite_eq_right hi, ite_eq_left (by unfold Flagged at h; rcases h with h | h <;> simp [h])]
     rw [hbody]
     exact (show KF _ (s.clearClauseMarks 0) by kf_rfl).trans (clearClauseMarks_kf _ _)
   split

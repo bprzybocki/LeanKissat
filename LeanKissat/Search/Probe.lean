@@ -1070,56 +1070,56 @@ def transitiveReduction {K : Solver → Prop} {KS : UInt32 → Solver → Prop} 
 
 /-! ### `probe.c` -/
 
-/-- Run `f` unless the solver already stopped at an unported procedure or a failed check (the
-  search then ends with `unknown`; C has no such state). -/
-@[inline] def unlessNP (f : Solver → Solver) (s : Solver) : Solver := if s.notPorted then s else f s
+/-- Run `f` unless the solver is already out of resources (the search then ends with `unknown`;
+  C has aborted there). -/
+@[inline] def unlessOOR (f : Solver → Solver) (s : Solver) : Solver := if s.outOfResources then s else f s
 
-/-- `unlessNP` for a technique that also returns a flag (`false` when skipped). -/
-@[inline] def unlessNPB (f : Solver → Bool × Solver) (s : Solver) : Bool × Solver :=
-  if s.notPorted then (false, s) else f s
+/-- `unlessOOR` for a technique that also returns a flag (`false` when skipped). -/
+@[inline] def unlessOORB (f : Solver → Bool × Solver) (s : Solver) : Bool × Solver :=
+  if s.outOfResources then (false, s) else f s
 
 /-- The certificate of the backbone computation on `s` unless stopped (erased). -/
 abbrev BBPre (K : Solver → Array Lit → Nat → Array Lit → Prop) (s : Solver) : Prop :=
-  s.notPorted = false → s.inconsistent = false → BBStart K (INC! s backbone_computations)
+  s.outOfResources = false → s.inconsistent = false → BBStart K (INC! s backbone_computations)
 
-/-- `binaryClausesBackbone` unless stopped (`unlessNP`). -/
+/-- `binaryClausesBackbone` unless stopped (`unlessOOR`). -/
 def bbStep {K : Solver → Array Lit → Nat → Array Lit → Prop} (hK : BBHooks K) (s : Solver)
     (h : BBPre K s) : Solver :=
-  if hn : s.notPorted then s else binaryClausesBackbone hK s (h (by simpa using hn))
+  if hn : s.outOfResources then s else binaryClausesBackbone hK s (h (by simpa using hn))
 
-/-- `transitiveReduction` unless stopped (`unlessNP`). -/
+/-- `transitiveReduction` unless stopped (`unlessOOR`). -/
 def trStep {K : Solver → Prop} {KS : UInt32 → Solver → Prop} (hT : TRHooks K KS) (s : Solver)
-    (h : s.notPorted = false → s.inconsistent = false → K s.prioritizeBinaries) : Solver :=
-  if hn : s.notPorted then s else transitiveReduction hT s (h (by simpa using hn))
+    (h : s.outOfResources = false → s.inconsistent = false → K s.prioritizeBinaries) : Solver :=
+  if hn : s.outOfResources then s else transitiveReduction hT s (h (by simpa using hn))
 
-/-- `backtrackPropagateAndFlushTrail` unless stopped (`unlessNP`). -/
-def bpftStep (s : Solver) (h : s.notPorted = false → BpftPre s) : Solver :=
-  if hn : s.notPorted then s else s.backtrackPropagateAndFlushTrail (h (by simpa using hn))
+/-- `backtrackPropagateAndFlushTrail` unless stopped (`unlessOOR`). -/
+def bpftStep (s : Solver) (h : s.outOfResources = false → BpftPre s) : Solver :=
+  if hn : s.outOfResources then s else s.backtrackPropagateAndFlushTrail (h (by simpa using hn))
 
-/-- `substitute complete` unless stopped (`unlessNP`). -/
+/-- `substitute complete` unless stopped (`unlessOOR`). -/
 def substStep {Ks Kr Ke : Solver → Prop} (hk : SubstHooks Ks Kr Ke) (complete : Bool) (s : Solver)
-    (h : s.notPorted = false → Ks s) : Solver :=
-  if hn : s.notPorted then s else substitute hk complete s (h (by simpa using hn))
+    (h : s.outOfResources = false → Ks s) : Solver :=
+  if hn : s.outOfResources then s else substitute hk complete s (h (by simpa using hn))
 
-/-- `vivify` unless stopped (`unlessNP`). -/
+/-- `vivify` unless stopped (`unlessOOR`). -/
 def vivStep {Kv : Solver → Prop} {Kl : Array Ref → Solver → Prop} {Kc : Ref → Solver → Prop}
-    (hk : VivHooks Kv Kl Kc) (s : Solver) (h : s.notPorted = false → Kv s) : Solver :=
-  if hn : s.notPorted then s else vivify hk s (h (by simpa using hn))
+    (hk : VivHooks Kv Kl Kc) (s : Solver) (h : s.outOfResources = false → Kv s) : Solver :=
+  if hn : s.outOfResources then s else vivify hk s (h (by simpa using hn))
 
-/-- `kissat_sweep` unless stopped (`unlessNP`); its result is ignored. -/
-def swStep (s : Solver) (h : s.notPorted = false → SweepPre s) : Solver :=
-  if hn : s.notPorted then s else (s.sweep (h (by simpa using hn))).2
+/-- `kissat_sweep` unless stopped (`unlessOOR`); its result is ignored. -/
+def swStep (s : Solver) (h : s.outOfResources = false → SweepPre s) : Solver :=
+  if hn : s.outOfResources then s else (s.sweep (h (by simpa using hn))).2
 
-/-- `kissat_congruence` unless stopped (`unlessNPB`). -/
-def congStepB (s : Solver) (h : s.notPorted = false → CongPre s) : Bool × Solver :=
-  if hn : s.notPorted then (false, s) else s.congruenceEntry (h (by simpa using hn))
+/-- `kissat_congruence` unless stopped (`unlessOORB`). -/
+def congStepB (s : Solver) (h : s.outOfResources = false → CongPre s) : Bool × Solver :=
+  if hn : s.outOfResources then (false, s) else s.congruenceEntry (h (by simpa using hn))
 
-/-- `kissat_congruence` unless stopped (`unlessNP`); its result is ignored. -/
-def congStep (s : Solver) (h : s.notPorted = false → CongPre s) : Solver := (congStepB s h).2
+/-- `kissat_congruence` unless stopped (`unlessOOR`); its result is ignored. -/
+def congStep (s : Solver) (h : s.outOfResources = false → CongPre s) : Solver := (congStepB s h).2
 
-/-- `kissat_factor` unless stopped (`unlessNP`). -/
-def facStep (s : Solver) (h : s.notPorted = false → FactorPre s) : Solver :=
-  if hn : s.notPorted then s else s.factor (h (by simpa using hn))
+/-- `kissat_factor` unless stopped (`unlessOOR`). -/
+def facStep (s : Solver) (h : s.outOfResources = false → FactorPre s) : Solver :=
+  if hn : s.outOfResources then s else s.factor (h (by simpa using hn))
 
 /-- The invariants of the probing rounds (erased): `J0` at the start of a round, `J` between the
   techniques. They give the invariants of the backtrack (`BpftPre`), of substitution (`Ks`), of
@@ -1128,22 +1128,22 @@ def facStep (s : Solver) (h : s.notPorted = false → FactorPre s) : Solver :=
 structure ProbeHooks (J0 J : Solver → Prop) (Kb : Solver → Array Lit → Nat → Array Lit → Prop)
     (Kt : Solver → Prop) (KSt : UInt32 → Solver → Prop) (Ks Kr Ke : Solver → Prop) (Kv : Solver → Prop)
     (Kl : Array Ref → Solver → Prop) (Kc : Ref → Solver → Prop) : Prop where
-  bpre : ∀ t, J0 t → t.notPorted = false → BpftPre t
+  bpre : ∀ t, J0 t → t.outOfResources = false → BpftPre t
   first : ∀ t (ht : J0 t), J (bpftStep t (bpre t ht))
-  congPre : ∀ t, J t → t.notPorted = false → CongPre t
+  congPre : ∀ t, J t → t.outOfResources = false → CongPre t
   cong : ∀ t (ht : J t), J (congStep t (congPre t ht))
   hsub : SubstHooks Ks Kr Ke
-  subPre : ∀ t, J t → t.notPorted = false → Ks t
+  subPre : ∀ t, J t → t.outOfResources = false → Ks t
   subst : ∀ t (ht : J t), J (substStep hsub false t (subPre t ht))
   hviv : VivHooks Kv Kl Kc
-  vivPre : ∀ t, J t → t.notPorted = false → Kv t
+  vivPre : ∀ t, J t → t.outOfResources = false → Kv t
   viv : ∀ t (ht : J t), J (vivStep hviv t (vivPre t ht))
-  swPre : ∀ t, J t → t.notPorted = false → SweepPre t
+  swPre : ∀ t, J t → t.outOfResources = false → SweepPre t
   sweep : ∀ t (ht : J t), J (swStep t (swPre t ht))
-  facPre : ∀ t, J t → t.notPorted = false → FactorPre t
+  facPre : ∀ t, J t → t.outOfResources = false → FactorPre t
   factor : ∀ t (ht : J t), J (facStep t (facPre t ht))
   htr : TRHooks Kt KSt
-  tr : ∀ t, J t → t.notPorted = false → t.inconsistent = false → Kt t.prioritizeBinaries
+  tr : ∀ t, J t → t.outOfResources = false → t.inconsistent = false → Kt t.prioritizeBinaries
   trKeep : ∀ t (ht : J t), J (trStep htr t (tr t ht))
   hbb : BBHooks Kb
   /-- the backbone computation after substitution -/
@@ -1215,8 +1215,8 @@ def probeFinish (s : Solver) : UInt32 × Solver :=
   let s := s.updateProbeLimit
   let s := { s with last := { s.last with ticksProbe := s.stats.search_ticks } }
   let s := { s with probing := false }
-  -- after an unported procedure or a failed check the result is `unknown`
-  (if s.inconsistent && !s.notPorted then 20 else 0, s)
+  -- when out of resources the result is `unknown`
+  (if s.inconsistent && !s.outOfResources then 20 else 0, s)
 
 /-- Port of `kissat_probe` (probe.c); `h` is the invariant at the start of the first round
   (erased). -/

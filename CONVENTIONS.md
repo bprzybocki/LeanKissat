@@ -65,13 +65,13 @@ Reporting/verbose printing is ported only where needed for user-visible output
   (`Core/Basic.lean`). `INVALID_LIT = UInt32.max`.
 * `UInt32` stacks and the arena: `U32Vec` (`Util/U32Vec.lean`, `ByteArray`-backed). Watch
   lists: `WVec` (`Util/WVec.lean`, `Array UInt32`-backed: sequential scans with in-place
-  write-back are faster than with `U32Vec`, see `bench2/ScanBench.lean`). Per-literal and
-  per-variable byte data (values, marks, phases, flags): `ByteArray` (signed C `char` stored
-  as `UInt8` two's complement). `double` arrays: `FloatArray`.
+  write-back are faster than with `U32Vec`). Per-literal and per-variable byte data (values,
+  marks, phases, flags): `ByteArray` (signed C `char` stored as `UInt8` two's complement).
+  `double` arrays: `FloatArray`.
 * Solver state is a single structure `Solver` updated functionally:
   write `def f (s : Solver) : Solver` / `Solver → α × Solver`, update with
   `{ s with field := s.field.set! i v }` (compiles to in-place update when `s` is
-  unique — verified in `bench/StructBench.lean`). Never keep an old copy of `s` alive
+  unique). Never keep an old copy of `s` alive
   while updating it (this silently makes updates O(n)). Nested arrays (`Array WVec`
   for watches) are updated with `Array.modify`.
 * Arena: one `U32Vec` of 32-bit words; a clause reference `ref` (C: index in 16-byte

@@ -1307,7 +1307,7 @@ theorem analyze_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} (h :
 
 theorem backtrack_level (s : Solver) (n : UInt32) : (s.backtrackWithoutUpdatingPhases n).level = n := by
   by_cases h : s.level = n
-  · unfold backtrackWithoutUpdatingPhases; rw [if_pos (by simp [h])]; exact h
+  · unfold backtrackWithoutUpdatingPhases; rw [ite_eq_left (by simp [h])]; exact h
   · rw [backtrack_eq s n h]; unfold btFinish
     generalize backtrackLoop _ _ _ _ _ _ = r
     obtain ⟨a, b, c⟩ := r; rfl

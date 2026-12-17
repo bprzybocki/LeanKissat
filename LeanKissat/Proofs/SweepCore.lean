@@ -259,7 +259,7 @@ theorem addCoreLoop_rs {S : Solver → Prop} {t0 : Solver} {N : Lit → Prop} {c
     (hc : CoreOK Φ (PV t0) c0) : ∀ (n : Nat) (core : Array Lit) (p q : Nat) (s : Solver), c0.size - p ≤ n →
       core.size = c0.size → q ≤ p → (∀ j, p ≤ j → core[j]! = c0[j]!) →
       (p < c0.size → p ≠ 0 → c0[p - 1]! = INVALID_LIT) → SwRI Φ S t0 N s →
-      SwRS Φ S t0 N (addCoreLoop core p q s).2.2 ∧ (addCoreLoop core p q s).2.2.notPorted = s.notPorted ∧
+      SwRS Φ S t0 N (addCoreLoop core p q s).2.2 ∧ (addCoreLoop core p q s).2.2.outOfResources = s.outOfResources ∧
         (addCoreLoop core p q s).2.2.watches = s.watches ∧ (addCoreLoop core p q s).2.2.arena = s.arena := by
   intro n
   induction n with
@@ -350,7 +350,7 @@ theorem setCore_core_other (sw : Sweeper) (i : Nat) (c : Array Lit) (j : Nat) (h
 /-- `add_core` keeps the round invariant. -/
 theorem addCore_rs {S : Solver → Prop} {t0 : Solver} {N : Lit → Prop} (s : Solver) (sw : Sweeper) (i : Nat)
     (hs : SwRS Φ S t0 N s) (hc : CoreOK Φ (PV t0) (sw.core i)) :
-    SwRS Φ S t0 N (addCore s sw i).1 ∧ (addCore s sw i).1.notPorted = s.notPorted ∧
+    SwRS Φ S t0 N (addCore s sw i).1 ∧ (addCore s sw i).1.outOfResources = s.outOfResources ∧
       (∀ j, (j == 0) = !(i == 0) → (addCore s sw i).2.core j = sw.core j) ∧
       (addCore s sw i).2 = (sw.setCore i ((addCore s sw i).2.core i)) ∧
       (addCore s sw i).1.watches = s.watches ∧ (addCore s sw i).1.arena = s.arena ∧

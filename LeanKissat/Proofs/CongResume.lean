@@ -731,7 +731,6 @@ theorem resumeR_spec {Φ : (Nat → Bool) → Prop} {u v : Solver} {irr : U32Vec
         v.largeClausesWatchedAfterBinaryClauses ∧
       (v.resumeSparseMode irr h).options = v.options ∧
       (v.resumeSparseMode irr h).outOfResources = v.outOfResources ∧
-      (v.resumeSparseMode irr h).notPorted = v.notPorted ∧
       (∀ p ∈ pairsOf irr, (v.resumeSparseMode irr h).BinWatched p.1 p.2 ∧
         (v.resumeSparseMode irr h).BinWatched p.2 p.1) := by
   have vinc : v.inconsistent = false := by
@@ -749,19 +748,17 @@ theorem resumeR_spec {Φ : (Nat → Bool) → Prop} {u v : Solver} {irr : U32Vec
     have := congrArg Solver.options R5; exact this
   have Toor : T.outOfResources = v.outOfResources := by
     have := congrArg Solver.outOfResources R5; exact this
-  have Tnp : T.notPorted = v.notPorted := by
-    have := congrArg Solver.notPorted R5; exact this
   have Tvars : T.vars = v.vars := by
     have := congrArg Solver.vars R5; exact this
   have Tinc : T.inconsistent = v.inconsistent := by
     have := congrArg Solver.inconsistent R5; exact this
   have hTu : ∀ l, T.IsTrue l ↔ u.IsTrue l := fun l => by unfold IsTrue; rw [R3]
   obtain ⟨N1, N2, N3, N4, N5, N6, N7, N8, N9, N10⟩ := RR.propRoot_noop R1 R4 hS.inv.core R8 hTu R7
-  obtain ⟨-, P2, P3, -, P5, P6⟩ := propRoot_spec R1 R4
+  obtain ⟨-, P2, P3, -, P5⟩ := propRoot_spec R1 R4
   have hinc : (propRoot T).inconsistent = false := N1.trans (Tinc.trans vinc)
   obtain ⟨Q1, Q2, Q3⟩ := P2 hinc
   refine ⟨Q1, R2.trans Q3, hinc, P3, Q2, fun _ => N4, N5.trans (Tvars.trans vvars), fun l => ?_, N3.trans R6, ?_,
-    N8.trans Ttf, N7.trans Tlcw, N9.trans Topt, P5.trans Toor, P6.trans Tnp,
+    N8.trans Ttf, N7.trans Tlcw, N9.trans Topt, P5.trans Toor,
     fun pr hpr => ⟨(N10 _ _).mpr (R9 pr hpr).1, (N10 _ _).mpr (R9 pr hpr).2⟩⟩
   · show (propRoot T).asg.values.get! l.toNat = u.asg.values.get! l.toNat
     rw [N2 l, R3]

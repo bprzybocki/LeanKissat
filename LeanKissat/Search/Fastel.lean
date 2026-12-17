@@ -830,8 +830,8 @@ abbrev FastelPre (s : Solver) : Prop :=
 
   DEVIATION: when the arena is exhausted while a resolvent or a strengthened clause is allocated, C
   aborts (`kissat_fatal` in `kissat_allocate_clause`). Here the allocation sets `outOfResources`
-  and fast elimination finishes; the solver then stops with `unknown` (`notPorted`), since the
-  clauses of an eliminated variable may have been deleted without all their resolvents. -/
+  and fast elimination finishes; the solver then stops with `unknown`, since the clauses of an
+  eliminated variable may have been deleted without all their resolvents. -/
 def fastVariableElimination (s : Solver) (h : FastelPre s) : Solver :=
   if hi : s.inconsistent then s
   else if hf : s.options.fastel == 0 then s
@@ -839,8 +839,7 @@ def fastVariableElimination (s : Solver) (h : FastelPre s) : Solver :=
     have h0 : FLoopOK s.fastelStart := h (bool_false_of_not hi) (by simpa using hf)
     let t := fastelRounds s.options.fastelrounds 0 s.fastelStart h0
     have ht : FEndOK t := fastelRounds_ok _ _ _ _
-    let s := t.fastelEnd.resumeSparseModeElim ht.resume
-    if s.outOfResources then { s with notPorted := true } else s
+    t.fastelEnd.resumeSparseModeElim ht.resume
 
 end Solver
 end LeanKissat

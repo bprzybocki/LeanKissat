@@ -82,7 +82,7 @@ structure VR (s t : Solver) : Prop where
   marks : t.marks = s.marks
   clause : t.clause = s.clause
   analyzed : t.analyzed = s.analyzed
-  notPorted : t.notPorted = s.notPorted
+  outOfResources : t.outOfResources = s.outOfResources
   flg : Flg t = Flg s
   clean : ∀ v b, AnaBit b → t.abit v b = false
   db : DBS s t
@@ -94,11 +94,11 @@ theorem VR.refl (s : Solver) (hc : ∀ v b, AnaBit b → s.abit v b = false) : V
 
 theorem VR.congr {s t u : Solver} (h : VR s t) (ha : u.asg = t.asg) (har : u.arena = t.arena)
     (hw : u.watches = t.watches) (hm : u.marks = t.marks) (hc : u.clause = t.clause)
-    (han : u.analyzed = t.analyzed) (hn : u.notPorted = t.notPorted) (hf : Flg u = Flg t) : VR s u := by
+    (han : u.analyzed = t.analyzed) (hn : u.outOfResources = t.outOfResources) (hf : Flg u = Flg t) : VR s u := by
   have eT : u.IsTrue = t.IsTrue := by funext l; simp [IsTrue, ha]
   have eF : u.IsFalse = t.IsFalse := by funext l; simp [IsFalse, ha]
   have eL : u.lvl = t.lvl := by funext l; simp [lvl, ha]
-  refine ⟨hm.trans h.marks, hc.trans h.clause, han.trans h.analyzed, hn.trans h.notPorted, hf.trans h.flg,
+  refine ⟨hm.trans h.marks, hc.trans h.clause, han.trans h.analyzed, hn.trans h.outOfResources, hf.trans h.flg,
     fun v b hb => by unfold abit abits; rw [ha]; exact h.clean v b hb, h.db.trans (DBS.of_eq har hw),
     fun l a b => by rw [eF, eL]; exact h.rootF l a b, fun l a b => by rw [eT] at a; rw [eL] at b; exact h.rootT l a b⟩
 
@@ -116,7 +116,7 @@ theorem VR.backtrack {s t : Solver} (h : VR s t) (hc : t.Core) {L : UInt32}
   refine ⟨hB.marks.trans h.marks, ba.1.trans h.clause, ba.2.1.trans h.analyzed, ?_, ?_,
     fun v b hb => by unfold abit abits; rw [hB.bits]; exact h.clean v b hb, h.db.trans (DBS.of_eq hB.arena hB.watches),
     fun l a b => ?_, fun l a b => ?_⟩
-  · have := ba.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1; rw [this]; exact h.notPorted
+  · have := ba.2.2.2.2.2.2.2.2.2.2.2.2.1; rw [this]; exact h.outOfResources
   · exact (flg_of_anaSide (by simp only [anaSide, Prod.mk.injEq]; exact ba)).trans h.flg
   · obtain ⟨a1, a2⟩ := h.rootF l a b
     have hk := hB.keep (NOT l) (not_true_of_false hc a1) (by rw [hc.lvlVar, a2]; exact Nat.zero_le _)
@@ -126,7 +126,7 @@ theorem VR.backtrack {s t : Solver} (h : VR s t) (hc : t.Core) {L : UInt32}
 theorem VR.assume {s t u : Solver} (h : VR s t) (hc : t.Core) (hcu : u.Core) {lit : Lit} (hA : AR t u lit) :
     VR s u := by
   refine ⟨hA.marks.trans h.marks, hA.clause.trans h.clause, hA.analyzed.trans h.analyzed,
-    hA.notPorted.trans h.notPorted, hA.flg.trans h.flg, clean_of_bits hA.bits h.clean,
+    hA.outOfResources.trans h.outOfResources, hA.flg.trans h.flg, clean_of_bits hA.bits h.clean,
     h.db.trans (DBS.of_eq hA.arena hA.watches), fun l a b => ?_, fun l a b => ?_⟩
   · obtain ⟨a1, a2⟩ := h.rootF l a b
     have ht := not_true_of_false hc a1
@@ -140,7 +140,7 @@ theorem VR.assume {s t u : Solver} (h : VR s t) (hc : t.Core) (hcu : u.Core) {li
 theorem VR.propagate {s t u : Solver} {cand : Ref} {c : Option CRef} (h : VR s t) (hc : t.Core) (hcu : u.Core)
     (hP : PR t u cand c) (hl : t.level ≠ 0) : VR s u := by
   refine ⟨hP.marks.trans h.marks, hP.clause.trans h.clause, hP.analyzed.trans h.analyzed,
-    hP.notPorted.trans h.notPorted, hP.flg.trans h.flg, clean_of_bits hP.bits h.clean,
+    hP.outOfResources.trans h.outOfResources, hP.flg.trans h.flg, clean_of_bits hP.bits h.clean,
     h.db.trans (DBS.of_dbrel hP.db), fun l a b => ?_, fun l a b => ?_⟩
   · obtain ⟨a1, a2⟩ := h.rootF l a b
     have ht := not_true_of_false hc a1

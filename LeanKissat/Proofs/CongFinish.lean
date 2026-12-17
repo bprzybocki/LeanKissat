@@ -301,7 +301,7 @@ theorem finish_spec {s0 u v : Solver} {c : Closure} (h : EO Φ u c v) (hc : Cont
     obtain ⟨S', M', D', I', L', P', V', -, A'⟩ := virt_spec E
     obtain ⟨hpre, H⟩ := resumeR_spec S' I' L' P' D'
     refine ⟨hpre, fun hr => ?_⟩
-    obtain ⟨R1, R2, R3, R4, R5, -, R7, -, R9, R10, R11, -, -, -, -, R16⟩ := H hr
+    obtain ⟨R1, R2, R3, R4, R5, -, R7, -, R9, R10, R11, -, -, -, R16⟩ := H hr
     exact wob_of E hc M' V' A' R1 R2 R3 R4 R5 R7 R9 R10 R11 R16
 
 end Closure

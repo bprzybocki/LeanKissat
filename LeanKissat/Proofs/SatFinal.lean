@@ -34,7 +34,7 @@ def DBLen (s : Solver) : Prop := ∀ c, s.InDB c → 2 ≤ c.length
 /-- The watch invariant for every database clause. -/
 def WatchInv (s : Solver) : Prop := ∀ c, s.InDB c → s.InvS c
 
-/-- Coverage of the input clauses (see `PROOF_PLAN.md`, invariant 3). -/
+/-- Coverage of the input clauses (see `Proofs/README.md`, invariant 3). -/
 def Covered (s : Solver) (F : CNF Nat) : Prop :=
   ∀ c ∈ F.clauses,
     (∃ v, (v, true) ∈ c.literals ∧ (v, false) ∈ c.literals) ∨

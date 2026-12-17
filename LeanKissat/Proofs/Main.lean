@@ -240,8 +240,8 @@ theorem reserved_impBase {Φ : (Nat → Bool) → Prop} {opts : Options} {n : Na
         fun a b hab => absurd (Or.inr ⟨a, b, hab, rfl⟩) (hf.not_inDB _),
         fun r hr => absurd (Or.inl ⟨r, hr, rfl⟩) (hf.not_inDB _)⟩, hf.levels, hf.shrinkable, hf.analyzed, hcap⟩, hf.level,
     by rw [hf.propagate, hf.trailL]; rfl, hr.marks, hr.cs, hr.ct, hr.csh, hr.inconsistent, ?_, hr.ll, hr.fr⟩
-  obtain ⟨n1, n2, n3⟩ := hr.notFlagged
-  intro h; unfold Flagged at h; rw [n1, n2, n3] at h; simp at h
+  obtain ⟨n1, n2⟩ := hr.notFlagged
+  intro h; unfold Flagged at h; rw [n1, n2] at h; simp at h
 
 theorem countP_interval (k : Nat) : ∀ N, k ≤ N →
     (List.range (N + 1)).countP (fun e => Decidable.decide (1 ≤ e ∧ e ≤ k)) = k := by

@@ -1351,18 +1351,18 @@ theorem CollOut.xinv (hC : CollOut u start P Q N f) (h : ColPre Φ u start P Q) 
 
 end Final
 
-theorem watchBlocking_np (t : Solver) (a b : Lit) (r : Ref) : (t.watchBlocking a b r).notPorted = t.notPorted := rfl
+theorem watchBlocking_oor (t : Solver) (a b : Lit) (r : Ref) : (t.watchBlocking a b r).outOfResources = t.outOfResources := rfl
 
-theorem rewatchClause_np (s : Solver) (ref : Ref) : (s.rewatchClause ref).notPorted = s.notPorted := by
-  rw [rewatchClause_eq, watchBlocking_np, watchBlocking_np]
+theorem rewatchClause_oor (s : Solver) (ref : Ref) : (s.rewatchClause ref).outOfResources = s.outOfResources := by
+  rw [rewatchClause_eq, watchBlocking_oor, watchBlocking_oor]
   dsimp only [rwS]
 
-theorem rewatchClauses_np (t : Solver) (start : Ref) : (t.rewatchClauses start).notPorted = t.notPorted := by
+theorem rewatchClauses_oor (t : Solver) (start : Ref) : (t.rewatchClauses start).outOfResources = t.outOfResources := by
   rw [rewatchClauses_list]
   generalize (t.arena.clauseRefsFrom start).toList = L
   induction L generalizing t with
   | nil => rfl
-  | cons x L ih => simp only [List.foldl_cons]; rw [ih, rewatchClause_np]
+  | cons x L ih => simp only [List.foldl_cons]; rw [ih, rewatchClause_oor]
 
 theorem sparseSweep_lastLearned (s : Solver) (start : Ref) (m : Lit → Lit) :
     (s.sparseSweepGarbageClauses start m).2.lastLearned = #[INVALID_REF, INVALID_REF, INVALID_REF, INVALID_REF] := by
@@ -1372,14 +1372,14 @@ theorem move_lastLearned (s : Solver) (ref : Ref) :
     (s.moveRedundantClausesToTheEnd ref).lastLearned = #[INVALID_REF, INVALID_REF, INVALID_REF, INVALID_REF] := by
   unfold moveRedundantClausesToTheEnd; rfl
 
-theorem move_np (s : Solver) (ref : Ref) (h : s.notPorted = true) :
-    (s.moveRedundantClausesToTheEnd ref).notPorted = true := by
+theorem move_oor (s : Solver) (ref : Ref) (h : s.outOfResources = true) :
+    (s.moveRedundantClausesToTheEnd ref).outOfResources = true := by
   unfold moveRedundantClausesToTheEnd
   dsimp only
   generalize hm : s.markReasonClauses ref true = m
-  have hmn : m.notPorted = true := by
+  have hmn : m.outOfResources = true := by
     rw [← hm]; unfold markReasonClauses
-    have : ∀ n (t : Solver) i, t.notPorted = true → (markReasonLoop ref true n t i).notPorted = true := by
+    have : ∀ n (t : Solver) i, t.outOfResources = true → (markReasonLoop ref true n t i).outOfResources = true := by
       intro n t i
       induction t, i using markReasonLoop.induct ref true n with
       | case1 t i hi idx r t' ih =>
@@ -1397,7 +1397,7 @@ theorem move_np (s : Solver) (ref : Ref) (h : s.notPorted = true) :
       (if m.lastIrredundant == INVALID_REF then none else some m.lastIrredundant) #[] ref.toNat ref.toNat
       m.arena.sizeWards).1 none _ _).1 (UInt32.ofNat _) _ _
   rw [f4]
-  exact moveRedLoop_np _ _ _ _ _ (moveIrrLoop_np _ _ _ _ _ _ _ _ hmn)
+  exact moveRedLoop_oor _ _ _ _ _ (moveIrrLoop_oor _ _ _ _ _ _ _ _ hmn)
 
 theorem sweepFinal_incons (r1 : Solver) (dst : Ref) (fr li : Option Ref) :
     (((r1.updateFirstReducibleEnd dst fr).updateLastIrredundantEnd dst li).resetLastLearned).inconsistent =
@@ -1452,7 +1452,7 @@ theorem move_incons (s : Solver) (ref : Ref) :
 /-- The non-compacting garbage collection. -/
 theorem sparseCollect_spec {Φ : (Nat → Bool) → Prop} {u : Solver} {start : Ref} {P Q : List Ref}
     (h : ColPre Φ u start P Q) (hli : LIOK u) :
-    (u.sparseCollectP false start).notPorted = true ∨ ∃ N, CollOut u start P Q N (u.sparseCollectP false start) := by
+    (u.sparseCollectP false start).outOfResources = true ∨ ∃ N, CollOut u start P Q N (u.sparseCollectP false start) := by
   have hp := swPre_of h
   have hW := h.sinv.ws
   obtain ⟨f1, f2, f3, f4⟩ := flush_entries u start hW.varsBound hW.words
@@ -1466,7 +1466,7 @@ theorem sparseCollect_spec {Φ : (Nat → Bool) → Prop} {u : Solver} {start : 
   obtain ⟨res, t0⟩ := R
   dsimp only at hsw hll ⊢
   -- the move (if any)
-  have hmv : (if (res != INVALID_REF) = true then t0.moveRedundantClausesToTheEnd res else t0).notPorted = true ∨
+  have hmv : (if (res != INVALID_REF) = true then t0.moveRedundantClausesToTheEnd res else t0).outOfResources = true ∨
       ∃ N, (SwOut (u.flushAllWatchedClauses start) start Q
         (if (res != INVALID_REF) = true then t0.moveRedundantClausesToTheEnd res else t0) N ∧
         SwOK (u.flushAllWatchedClauses start) start
@@ -1476,7 +1476,7 @@ theorem sparseCollect_spec {Φ : (Nat → Bool) → Prop} {u : Solver} {start : 
     by_cases hres : (res != INVALID_REF) = true
     · rw [ite_eq_left hres]
       rcases hsw with hf | ⟨N, ⟨hO, hK⟩, hr⟩
-      · exact Or.inl (move_np _ _ hf)
+      · exact Or.inl (move_oor _ _ hf)
       · obtain ⟨hrN, hrf⟩ : res ∈ N ∧ res = t0.firstReducible := by
           rcases hr with e | e
           · rw [e] at hres; simp at hres
@@ -1490,7 +1490,7 @@ theorem sparseCollect_spec {Φ : (Nat → Bool) → Prop} {u : Solver} {start : 
       · exact Or.inr ⟨N, hO, hll⟩
   generalize (if (res != INVALID_REF) = true then t0.moveRedundantClausesToTheEnd res else t0) = t at hmv ⊢
   rcases hmv with hf | ⟨N, ⟨hO, hK⟩, hll'⟩
-  · left; rw [rewatchClauses_np]; exact hf
+  · left; rw [rewatchClauses_oor]; exact hf
   right
   refine ⟨N, collOut_of h hO hK (rewatch_spec hO.lnew ?_ ?_ hO.lay hO.words) hll'⟩
   · intro n hn x hx

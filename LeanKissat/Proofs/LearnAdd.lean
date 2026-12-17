@@ -417,8 +417,6 @@ theorem markAddedLiteral_importLit (s : Solver) (lit : Lit) : (s.markAddedLitera
   rfl
 theorem markAddedLiteral_importBits (s : Solver) (lit : Lit) : (s.markAddedLiteral lit).importBits = s.importBits := by
   rfl
-theorem markAddedLiteral_notPorted (s : Solver) (lit : Lit) : (s.markAddedLiteral lit).notPorted = s.notPorted := by
-  rfl
 theorem markAddedLiteral_exportMap (s : Solver) (lit : Lit) : (s.markAddedLiteral lit).exportMap = s.exportMap := by
   rfl
 theorem markAddedLiteral_units (s : Solver) (lit : Lit) : (s.markAddedLiteral lit).units = s.units := by
@@ -438,10 +436,10 @@ theorem markAddedLiteral_lkey (s : Solver) (lit : Lit) : LKey (s.markAddedLitera
   rfl
 theorem markAddedLiteral_ana (s : Solver) (lit : Lit) : anaSide (s.markAddedLiteral lit) = anaSide s := by
   simp only [anaSide, markAddedLiteral_exportMap, markAddedLiteral_importLit, markAddedLiteral_importBits, markAddedLiteral_vars,
-    markAddedLiteral_notPorted, markAddedLiteral_clause, markAddedLiteral_analyzed, markAddedLiteral_removable,
+    markAddedLiteral_outOfResources, markAddedLiteral_clause, markAddedLiteral_analyzed, markAddedLiteral_removable,
     markAddedLiteral_poisoned, markAddedLiteral_shrinkable, markAddedLiteral_minimize, markAddedLiteral_levels,
     markAddedLiteral_options, markAddedLiteral_inconsistent, markAddedLiteral_overflowed,
-    markAddedLiteral_watching, markAddedLiteral_probing, markAddedLiteral_outOfResources,
+    markAddedLiteral_watching, markAddedLiteral_probing,
     markAddedLiteral_conflictLit0, markAddedLiteral_conflictLit1, markAddedLiteral_extend,
     markAddedLiteral_extended, markAddedLiteral_eliminated, markAddedLiteral_etrail, markAddedLiteral_lkey]
 

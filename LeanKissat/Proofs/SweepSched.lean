@@ -329,7 +329,7 @@ theorem scheduleInner_sched {V : Nat} {sw : Sweeper} {L : List UInt32} (h : Sche
       have hrhs : (if p = INVALID_IDX then sw.next[x.toNat]! else if p = x then b else sw.next[x.toNat]!) =
           sw.next[x.toNat]! := by
         repeat' split
-        all_goals first | rfl | exact absurd ‹p = x› hxp'
+        all_goals rfl
       rw [hrhs, hsx]
       by_cases hxA : x ∈ A
       · have hgl : A.getLast? ≠ some x := fun e' => hxp' ((getLast?_headD e').symm.trans hp |>.symm)
@@ -1614,7 +1614,7 @@ theorem remove_ok {sw : Sweeper} {cs0 : List (List Lit)} {pre : List Lit} {lit o
     have hy' : y ∈ Blocks cs0 ++ (pre ++ [other]) := by
       split at hy
       · simp only [List.append_nil] at hy; exact List.mem_append_left _ hy
-      · first | exact blocks_snoc_mem hy hi | exact blocks_snoc_mem (by simpa using hy) hi
+      · exact blocks_snoc_mem hy hi
     have hyl : y ≠ x := by
       intro e
       rw [e] at hy'
@@ -2522,7 +2522,7 @@ theorem markClauseAsGarbage_ak (s : Solver) (c : Ref) : ActKey (s.markClauseAsGa
   have e := mcg_fkey s c
   unfold FKey at e
   simp only [Prod.mk.injEq] at e
-  unfold ActKey; rw [actF_markClauseAsGarbage, e.2.2.2.2.2.2.2.1, e.2.2.2.1]
+  unfold ActKey; rw [actF_markClauseAsGarbage, e.2.2.2.2.2.2.1, e.2.2.2.1]
 
 theorem connectClause_ak (s : Solver) (ref : Ref) : ActKey (s.connectClause ref) = ActKey s := by
   have H := forIn_range_all (β := Solver) (fun _ t => ActKey t = ActKey s) (s.arena.size ref).toNat
@@ -2882,7 +2882,7 @@ theorem sweeperLimits_dlim (t : Solver) (sw : Sweeper) (ho : t.options.sweepmaxd
 
 /-- The depths of a fresh sweeper are zero. -/
 theorem replicate_zero_get (V i : Nat) : (Array.replicate V (0 : UInt32))[i]! = 0 := by
-  by_cases hi : i < V <;> simp [hi] <;> rfl
+  by_cases hi : i < V <;> simp [hi]; rfl
 
 /-! ### The start -/
 

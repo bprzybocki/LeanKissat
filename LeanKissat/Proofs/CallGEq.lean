@@ -213,7 +213,7 @@ theorem vivifyDeduce_eqG (s : Solver) (cand : Ref) (conflict : Option CRef) (imp
     (h : VDPre s cand conflict implied) :
     s.vivifyDeduce cand conflict implied h = s.vivifyDeduceG cand conflict implied := by
   unfold vivifyDeduceG
-  rw [dif_pos h]
+  rw [dite_eq_left h]
 
 theorem vivifyClauseEnd_eqG (s : Solver) (cand : Ref) (sorted : Array Lit) (implied : Lit) (conflict : Option CRef)
     (levelAfter : UInt32) (subsuming : Option CRef) (redundant : Bool)
@@ -306,7 +306,7 @@ theorem vivifyRounds3_eqG {Kv : Solver → Prop} {Kl : Array Ref → Solver → 
     (h : Kv r.1) :
     vivifyRounds3 hk r total sum tier3Budget irrBudget h = vivifyRounds3G r total sum tier3Budget irrBudget := by
   unfold vivifyRounds3 vivifyRounds3G
-  simp only [vivifyRoundsIrr_eqG, vivifyBudgetRound_eqG, dite_eq_ite]
+  simp only [vivifyRoundsIrr_eqG, vivifyBudgetRound_eqG]
 
 theorem vivifyRounds2_eqG {Kv : Solver → Prop} {Kl : Array Ref → Solver → Prop} {Kc : Ref → Solver → Prop}
     (hk : VivHooks Kv Kl Kc) (r : Solver × Vivifier × UInt64) (total : UInt64)
@@ -314,7 +314,7 @@ theorem vivifyRounds2_eqG {Kv : Solver → Prop} {Kl : Array Ref → Solver → 
     vivifyRounds2 hk r total sum tier2Budget tier3Budget irrBudget h =
       vivifyRounds2G r total sum tier2Budget tier3Budget irrBudget := by
   unfold vivifyRounds2 vivifyRounds2G
-  simp only [vivifyRounds3_eqG, vivifyBudgetRound_eqG, dite_eq_ite]
+  simp only [vivifyRounds3_eqG, vivifyBudgetRound_eqG]
 
 theorem vivifyRounds_eqG {Kv : Solver → Prop} {Kl : Array Ref → Solver → Prop} {Kc : Ref → Solver → Prop}
     (hk : VivHooks Kv Kl Kc) (s : Solver) (total limit : UInt64)
@@ -498,25 +498,25 @@ theorem transitiveReduction_eqG {K : Solver → Prop} {KS : UInt32 → Solver �
   simp only [transitiveProbeLoop_eqG hT hTG]
 
 theorem trStep_eqG {K : Solver → Prop} {KS : UInt32 → Solver → Prop} (hT : TRHooks K KS)
-    (hTG : TRHooksG K KS) (s : Solver) (h : s.notPorted = false → s.inconsistent = false → K s.prioritizeBinaries) :
+    (hTG : TRHooksG K KS) (s : Solver) (h : s.outOfResources = false → s.inconsistent = false → K s.prioritizeBinaries) :
     trStep hT s h = trStepG hTG s h := by
   unfold trStep trStepG
   simp only [transitiveReduction_eqG hT hTG]
 
-theorem bpftStep_eqG (s : Solver) (h : s.notPorted = false → BpftPre s) :
-    bpftStep s h = unlessNP backtrackPropagateAndFlushTrailG s := by
-  unfold bpftStep unlessNP
+theorem bpftStep_eqG (s : Solver) (h : s.outOfResources = false → BpftPre s) :
+    bpftStep s h = unlessOOR backtrackPropagateAndFlushTrailG s := by
+  unfold bpftStep unlessOOR
   simp only [backtrackPropagateAndFlushTrail_eqG, dite_eq_ite]
 
 theorem substStep_eqG {Ks Kr Ke : Solver → Prop} (hk : SubstHooks Ks Kr Ke) (complete : Bool) (s : Solver)
-    (h : s.notPorted = false → Ks s) : substStep hk complete s h = unlessNP (substituteG complete) s := by
-  unfold substStep unlessNP
+    (h : s.outOfResources = false → Ks s) : substStep hk complete s h = unlessOOR (substituteG complete) s := by
+  unfold substStep unlessOOR
   simp only [substitute_eqG, dite_eq_ite]
 
 theorem vivStep_eqG {Kv : Solver → Prop} {Kl : Array Ref → Solver → Prop} {Kc : Ref → Solver → Prop}
-    (hk : VivHooks Kv Kl Kc) (s : Solver) (h : s.notPorted = false → Kv s) :
-    vivStep hk s h = unlessNP vivifyG s := by
-  unfold vivStep unlessNP
+    (hk : VivHooks Kv Kl Kc) (s : Solver) (h : s.outOfResources = false → Kv s) :
+    vivStep hk s h = unlessOOR vivifyG s := by
+  unfold vivStep unlessOOR
   simp only [vivify_eqG, dite_eq_ite]
 
 variable {J0 J : Solver → Prop} {Kb : Solver → Array Lit → Nat → Array Lit → Prop} {Kt : Solver → Prop}

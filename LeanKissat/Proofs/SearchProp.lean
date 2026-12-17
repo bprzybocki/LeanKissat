@@ -754,7 +754,7 @@ theorem searchPropagate_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : S
   have hdbT : DBRel s ({ s with ticks := 0 } : Solver) :=
     ⟨fun _ => Iff.rfl, fun _ _ => List.Perm.refl _, fun _ _ => rfl, fun _ _ => Iff.rfl,
      fun _ h => ⟨h, rfl⟩, rfl⟩
-  have hfrT : Frame ({ s with ticks := 0 } : Solver) s := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  have hfrT : Frame ({ s with ticks := 0 } : Solver) s := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   have hlenT : ({ s with ticks := 0 } : Solver).trailL = s.trailL := rfl
   generalize searchPropagateLoopG s.vars.toNat { s with ticks := 0 } s.propagate = r at L ⊢
   obtain ⟨s2, conflict, i⟩ := r
@@ -1232,17 +1232,15 @@ namespace LeanKissat
 namespace Solver
 
 theorem spTail_nf (saved : Nat) (c : Option CRef) (u : Solver) :
-    (spTail saved c u).1.overflowed = u.overflowed ∧ (spTail saved c u).1.outOfResources = u.outOfResources ∧
-    (spTail saved c u).1.notPorted = u.notPorted ∧ (spTail saved c u).1.marks = u.marks ∧
+    (spTail saved c u).1.overflowed = u.overflowed ∧ (spTail saved c u).1.outOfResources = u.outOfResources ∧ (spTail saved c u).1.marks = u.marks ∧
     (spTail saved c u).1.flags = u.flags ∧ (spTail saved c u).1.lastLearned = u.lastLearned ∧
     (spTail saved c u).1.arena = u.arena := by
   unfold spTail updateConflictsAndTrail; cases c <;> dsimp only <;> repeat' split
-  all_goals exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  all_goals exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 theorem searchPropagate_nf {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInv Φ s)
     (hinv : ∀ c, s.InDB c → s.InvS c) :
-    s.searchPropagateG.1.overflowed = s.overflowed ∧ s.searchPropagateG.1.outOfResources = s.outOfResources ∧
-    s.searchPropagateG.1.notPorted = s.notPorted ∧ s.searchPropagateG.1.marks = s.marks ∧
+    s.searchPropagateG.1.overflowed = s.overflowed ∧ s.searchPropagateG.1.outOfResources = s.outOfResources ∧ s.searchPropagateG.1.marks = s.marks ∧
     s.searchPropagateG.1.lastLearned = s.lastLearned ∧ s.searchPropagateG.1.refsL = s.refsL := by
   rw [searchPropagate_eq]
   have L := searchPropagateLoop_spec (Φ := Φ) s.vars.toNat { s with ticks := 0 } s.propagate
@@ -1252,9 +1250,9 @@ theorem searchPropagate_nf {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SIn
   obtain ⟨s2, conflict, i⟩ := r
   obtain ⟨-, hfr, -, -, hdb, -⟩ := L
   rw [searchPropFinish_eq]
-  obtain ⟨f1, f2, f3, f4, -, f6, f7⟩ := spTail_nf s.propagate conflict { s2 with propagate := i }
-  rw [f1, f2, f3, f4, f6]
-  refine ⟨hfr.overflowed, hfr.outOfResources, hfr.notPorted, hfr.marks, hfr.lastLearned, ?_⟩
+  obtain ⟨f1, f2, f4, -, f6, f7⟩ := spTail_nf s.propagate conflict { s2 with propagate := i }
+  rw [f1, f2, f4, f6]
+  refine ⟨hfr.overflowed, hfr.outOfResources, hfr.marks, hfr.lastLearned, ?_⟩
   unfold refsL; rw [f7]; exact hdb.refs
 
 end Solver

@@ -600,7 +600,7 @@ theorem dupFold_out {S : Solver → Prop} {P : Nat} {s0 : Solver} (D0 : DI Φ S 
   rw [hp] at D1 K1 B1 N1 U1
   dsimp only at D1 K1 B1 N1 U1
   have hv : t.vars = s0.vars := by
-    have := K1; simp only [FKey, Prod.mk.injEq] at this; exact this.2.2.2.2.2.2.2.1
+    have := K1; simp only [FKey, Prod.mk.injEq] at this; exact this.2.2.2.2.2.2.1
   have hU : ∀ u ∈ units.toList, Implied Φ [u] ∧ t.ValidLit u ∧ nvF t.flags t.asg (IDX u).toNat = false := by
     intro u hu
     obtain ⟨ha, y, hy1, hy2⟩ := U1 u hu

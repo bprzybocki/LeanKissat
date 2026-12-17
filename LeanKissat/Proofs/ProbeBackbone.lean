@@ -82,8 +82,8 @@ theorem BBI.vars (h : BBI Φ S x) : x.vars = S.vars := by
 theorem BBI.frame {y : Solver} (hx : BBI Φ S x) (hy : BBI Φ S y) : WFrame x y :=
   ⟨hy.watches.trans hx.watches.symm, hy.vars.trans hx.vars.symm, hy.vsize.trans hx.vsize.symm⟩
 
-theorem BBI.notPorted (h : BBI Φ S x) : x.notPorted = S.notPorted := by
-  have := congrArg Solver.notPorted h.strip; unfold stripBB at this; exact this
+theorem BBI.outOfResources (h : BBI Φ S x) : x.outOfResources = S.outOfResources := by
+  have := congrArg Solver.outOfResources h.strip; unfold stripBB at this; exact this
 theorem BBI.inconsistent (h : BBI Φ S x) : x.inconsistent = S.inconsistent := by
   have := congrArg Solver.inconsistent h.strip; unfold stripBB at this; exact this
 

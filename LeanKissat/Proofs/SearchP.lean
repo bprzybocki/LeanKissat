@@ -55,8 +55,8 @@ theorem activateLiteral_eqP (s : Solver) (lit : Lit) (h : ActPre s) (hl : (IDX l
   unfold activateLiteral activateLiteralP
   dsimp only
   by_cases ha : s.isActive (IDX lit) = true
-  · rw [dif_pos ha, if_pos ha]
-  · rw [dif_neg ha, if_neg ha, activateCore_eqP]
+  · rw [dite_eq_left ha, ite_eq_left ha]
+  · rw [dite_eq_right ha, ite_eq_right ha, activateCore_eqP]
 
 /-- `activate_literals` with `activateLiteralP`. -/
 noncomputable def activateLiteralsP (s : Solver) (lits : Array Lit) : Solver :=
@@ -68,9 +68,9 @@ theorem activateLits_eqP (lits : Array Lit) (i : Nat) (s : Solver) (h : ActPre s
   rw [activateLits]
   by_cases hi : i < lits.size
   · conv => rhs; rw [List.drop_eq_getElem_cons (by simpa using hi)]
-    rw [dif_pos hi, activateLits_eqP, activateLiteral_eqP]
+    rw [dite_eq_left hi, activateLits_eqP, activateLiteral_eqP]
     simp
-  · rw [dif_neg hi, List.drop_of_length_le (by simp; omega)]; rfl
+  · rw [dite_eq_right hi, List.drop_of_length_le (by simp; omega)]; rfl
 termination_by lits.size - i
 
 theorem activateLiterals_eqP (s : Solver) (lits : Array Lit) (h : ActPre s)
@@ -88,8 +88,8 @@ theorem reserveActivate_eqP (s : Solver) (idx n : Nat) (h : ActPre s) (hn : n �
     s.reserveActivate idx n h hn = s.reserveActivateP idx n := by
   rw [reserveActivate, reserveActivateP]
   by_cases hi : idx < n
-  · rw [dif_pos hi, if_pos hi, reserveActivate_eqP, activateLiteral_eqP]
-  · rw [dif_neg hi, if_neg hi]
+  · rw [dite_eq_left hi, ite_eq_left hi, reserveActivate_eqP, activateLiteral_eqP]
+  · rw [dite_eq_right hi, ite_eq_right hi]
 termination_by n - idx
 
 /-- `kissat_reserve` with `reserveActivateP`. -/
@@ -102,19 +102,19 @@ theorem reserve_eqP (s : Solver) (maxVar : Nat) (h : ReservePre s maxVar) :
     s.reserve maxVar h = s.reserveP maxVar := by
   unfold reserve reserveP
   by_cases hm : maxVar > EXTERNAL_MAX_VAR
-  · rw [dif_pos hm, if_pos hm]
-  · rw [dif_neg hm, if_neg hm]
+  · rw [dite_eq_left hm, ite_eq_left hm]
+  · rw [dite_eq_right hm, ite_eq_right hm]
     dsimp only
     by_cases ht : ((s.increaseSize (UInt32.ofNat maxVar)).options.tumble == 0) = true
-    · rw [dif_pos ht, if_pos ht, reserveActivate_eqP]
-    · rw [dif_neg ht, if_neg ht]
+    · rw [dite_eq_left ht, ite_eq_left ht, reserveActivate_eqP]
+    · rw [dite_eq_right ht, ite_eq_right ht]
 
 /-! ### Clause addition (`internal.c`) -/
 
 /-- The clause-end part of `kissat_add` with `activateLiteralsP`. -/
 noncomputable def addClauseBodyP (s : Solver) : Solver :=
   if s.inconsistent then s
-  else if s.overflowed || s.outOfResources || s.notPorted then s
+  else if s.overflowed || s.outOfResources then s
   else if s.clauseSatisfied then s
   else if s.clauseTrivial then s
   else
@@ -132,17 +132,17 @@ noncomputable def addClauseBodyP (s : Solver) : Solver :=
 theorem addClauseBody_eqP (s : Solver) (h : BodyPre s) : s.addClauseBody h = s.addClauseBodyP := by
   unfold addClauseBody addClauseBodyP
   by_cases h1 : s.inconsistent = true
-  · rw [dif_pos h1, if_pos h1]
-  rw [dif_neg h1, if_neg h1]
-  by_cases h2 : (s.overflowed || s.outOfResources || s.notPorted) = true
-  · rw [dif_pos h2, if_pos h2]
-  rw [dif_neg h2, if_neg h2]
+  · rw [dite_eq_left h1, ite_eq_left h1]
+  rw [dite_eq_right h1, ite_eq_right h1]
+  by_cases h2 : (s.overflowed || s.outOfResources) = true
+  · rw [dite_eq_left h2, ite_eq_left h2]
+  rw [dite_eq_right h2, ite_eq_right h2]
   by_cases h3 : s.clauseSatisfied = true
-  · rw [dif_pos h3, if_pos h3]
-  rw [dif_neg h3, if_neg h3]
+  · rw [dite_eq_left h3, ite_eq_left h3]
+  rw [dite_eq_right h3, ite_eq_right h3]
   by_cases h4 : s.clauseTrivial = true
-  · rw [dif_pos h4, if_pos h4]
-  rw [dif_neg h4, if_neg h4]
+  · rw [dite_eq_left h4, ite_eq_left h4]
+  rw [dite_eq_right h4, ite_eq_right h4]
   dsimp only
   simp only [activateLiterals_eqP, searchPropagate_eqG, dite_eq_ite]
 
@@ -176,11 +176,11 @@ theorem add_eqP (s : Solver) (elit : Int) (h : elit = 0 → s.nSearches = 0 → 
     s.add elit h = s.addP elit := by
   unfold add addP
   by_cases hs : (s.nSearches != 0) = true
-  · rw [dif_pos hs, if_pos hs]
-  rw [dif_neg hs, if_neg hs]
+  · rw [dite_eq_left hs, ite_eq_left hs]
+  rw [dite_eq_right hs, ite_eq_right hs]
   by_cases he : (elit == 0) = true
-  · rw [dif_pos he, if_pos he, addClauseEnd_eqP]
-  · rw [dif_neg he, if_neg he]
+  · rw [dite_eq_left he, ite_eq_left he, addClauseEnd_eqP]
+  · rw [dite_eq_right he, ite_eq_right he]
 
 /-! ### The bump (`bump.c`) -/
 
@@ -202,12 +202,12 @@ theorem mtfLoop_eqP (s : Solver) (hb : ∀ v, ((s.flags.get! v &&& VarFlags.acti
   rw [mtfLoop]
   by_cases hi : i < sorted.size
   · conv => rhs; rw [List.drop_eq_getElem_cons (by simpa using hi)]
-    rw [dif_pos hi]
+    rw [dite_eq_left hi]
     dsimp only
     by_cases ha : s.isActive sorted[i].1 = true
-    · rw [dif_pos ha, mtfLoop_eqP, Queue.moveToFront_eqP]; simp [ha]
-    · rw [dif_neg ha, mtfLoop_eqP]; simp [ha]
-  · rw [dif_neg hi, List.drop_of_length_le (by simp; omega)]; rfl
+    · rw [dite_eq_left ha, mtfLoop_eqP, Queue.moveToFront_eqP]; simp [ha]
+    · rw [dite_eq_right ha, mtfLoop_eqP]; simp [ha]
+  · rw [dite_eq_right hi, List.drop_of_length_le (by simp; omega)]; rfl
 termination_by sorted.size - i
 
 theorem moveAnalyzedToFront_eqP (s : Solver) (h : QueueOK s) :
@@ -224,8 +224,8 @@ theorem bumpAnalyzed_eqP (s : Solver) (h : (!s.stable) = true → QueueOK s) :
     s.bumpAnalyzed h = s.bumpAnalyzedP := by
   unfold bumpAnalyzed bumpAnalyzedP
   by_cases hs : (!s.stable) = true
-  · rw [dif_pos hs, if_pos hs, moveAnalyzedToFront_eqP]
-  · rw [dif_neg hs, if_neg hs]
+  · rw [dite_eq_left hs, ite_eq_left hs, moveAnalyzedToFront_eqP]
+  · rw [dite_eq_right hs, ite_eq_right hs]
 
 /-! ### Reordering (`reorder.c`) -/
 
@@ -242,10 +242,10 @@ theorem reorderMoves_eqP (s : Solver) (hb) (sorted : U32Vec) (hs) (i : Nat) (q :
     s.reorderMoves hb sorted hs i q hq = s.reorderMovesP sorted i q := by
   rw [reorderMoves, reorderMovesP]
   by_cases hi : i < sorted.size
-  · rw [dif_pos hi, if_pos hi]
+  · rw [dite_eq_left hi, ite_eq_left hi]
     dsimp only
     rw [reorderMoves_eqP, Queue.moveToFront_eqP]
-  · rw [dif_neg hi, if_neg hi]
+  · rw [dite_eq_right hi, ite_eq_right hi]
 termination_by sorted.size - i
 
 /-- `reorder_focused` with `reorderMovesP`. -/
@@ -274,8 +274,8 @@ theorem reorder_eqP (s : Solver) (h : ReorderAt s) : s.reorder h = s.reorderP :=
   unfold reorder reorderP
   dsimp only
   by_cases hs : (INC! s reordered).stable = true
-  · rw [dif_pos hs, if_pos hs]
-  · rw [dif_neg hs, if_neg hs, reorderFocused_eqP]
+  · rw [dite_eq_left hs, ite_eq_left hs]
+  · rw [dite_eq_right hs, ite_eq_right hs, reorderFocused_eqP]
 
 /-! ### Analysis (`analyze.c`) -/
 
@@ -289,12 +289,12 @@ noncomputable def finishAnalysisP (s : Solver) : Solver :=
 theorem finishAnalysis_eqP (s : Solver) (h : FinPre s) : s.finishAnalysis h = s.finishAnalysisP := by
   unfold finishAnalysis finishAnalysisP
   by_cases h1 : (s.analyzed.size != 0) = true
-  · rw [dif_pos h1, if_pos h1]
+  · rw [dite_eq_left h1, ite_eq_left h1]
     dsimp only
     by_cases h2 : (!s.probing && s.options.bump != 0) = true
-    · rw [dif_pos h2, if_pos h2, bumpAnalyzed_eqP]
-    · rw [dif_neg h2, if_neg h2]
-  · rw [dif_neg h1, if_neg h1]
+    · rw [dite_eq_left h2, ite_eq_left h2, bumpAnalyzed_eqP]
+    · rw [dite_eq_right h2, ite_eq_right h2]
+  · rw [dite_eq_right h1, ite_eq_right h1]
 
 /-- One analysis round with `finishAnalysisP`. -/
 noncomputable def analyzeStepP (s : Solver) (conflict : CRef) : (Int ⊕ CRef) × Solver :=
@@ -364,8 +364,8 @@ theorem analyzeLoop_eqP_aux : ∀ (m : Nat) (s : Solver) (c : CRef)
       conv => rhs; rw [← analyzeStep_eqP s c (h s c (.here s c)).1 ((h s c (.here s c)).2 _), he]
       dsimp only
       by_cases hw : s'.nConflicts ≤ s.nConflicts
-      · rw [dif_pos hw, dif_pos hw]
-      · rw [dif_neg hw, dif_neg hw]
+      · rw [dite_eq_left hw, dite_eq_left hw]
+      · rw [dite_eq_right hw, dite_eq_right hw]
         have hlt : s.nConflicts.toNat < s'.nConflicts.toNat := by
           simp only [UInt64.le_iff_toNat_le, Nat.not_le] at hw; exact hw
         exact ih _ (by have := UInt64.toNat_lt s'.nConflicts; omega) s' c' _ rfl
@@ -383,8 +383,8 @@ noncomputable def analyzeP (s : Solver) (conflict : CRef) : UInt32 × Solver :=
 theorem analyze_eqP (s : Solver) (c : CRef) (h : AnaPre s c) : s.analyze c h = s.analyzeP c := by
   unfold analyze analyzeP
   by_cases hi : s.inconsistent = true
-  · rw [dif_pos hi, if_pos hi]
-  · rw [dif_neg hi, if_neg hi]
+  · rw [dite_eq_left hi, ite_eq_left hi]
+  · rw [dite_eq_right hi, ite_eq_right hi]
     dsimp only
     rw [analyzeLoop_eqP]
     rfl
@@ -437,8 +437,8 @@ theorem luckyConflict_eqP (s : Solver) (first : Lit) (c : CRef) (h : LuckyConfli
     s.luckyConflict first c h = s.luckyConflictP first c := by
   unfold luckyConflict luckyConflictP
   by_cases hl : s.level > 1
-  · rw [dif_pos hl, if_pos hl, luckyFlip_eqP]
-  · rw [dif_neg hl, if_neg hl, luckyFailed_eqP]
+  · rw [dite_eq_left hl, ite_eq_left hl, luckyFlip_eqP]
+  · rw [dite_eq_right hl, ite_eq_right hl, luckyFailed_eqP]
 
 /-- `luckyStep` with `luckyConflictP`. -/
 noncomputable def luckyStepP (s : Solver) (eidx : Nat) (firstPositive : Bool) : Option UInt32 × Solver :=
@@ -462,17 +462,17 @@ theorem luckyStep_eqP (s : Solver) (eidx : Nat) (fp : Bool) (h : LuckyStepPre s 
   unfold luckyStep luckyStepP
   dsimp only
   by_cases h1 : (s.importBits.get! eidx &&& ImportBits.imported == 0) = true
-  · rw [dif_pos h1, if_pos h1]
-  rw [dif_neg h1, if_neg h1]
+  · rw [dite_eq_left h1, ite_eq_left h1]
+  rw [dite_eq_right h1, ite_eq_right h1]
   by_cases h2 : (s.importBits.get! eidx &&& ImportBits.eliminated != 0) = true
-  · rw [dif_pos h2, if_pos h2]
-  rw [dif_neg h2, if_neg h2]
+  · rw [dite_eq_left h2, ite_eq_left h2]
+  rw [dite_eq_right h2, ite_eq_right h2]
   by_cases h3 : (!s.isActive (IDX (s.importLit.get! eidx))) = true
-  · rw [dif_pos h3, if_pos h3]
-  rw [dif_neg h3, if_neg h3]
+  · rw [dite_eq_left h3, ite_eq_left h3]
+  rw [dite_eq_right h3, ite_eq_right h3]
   by_cases h4 : (s.value (s.importLit.get! eidx) != 0) = true
-  · rw [dif_pos h4, if_pos h4]
-  rw [dif_neg h4, if_neg h4]
+  · rw [dite_eq_left h4, ite_eq_left h4]
+  rw [dite_eq_right h4, ite_eq_right h4]
   conv => rhs; rw [← probingPropagate_eqG _ none true (h (by simpa using h1) (by simpa using h2) (by simpa using h3)
     (by simpa using h4)).1]
   split
@@ -496,7 +496,7 @@ theorem luckySatLoop_eqP (fw fp : Bool) (n : Nat) (s : Solver) (k : Nat) (h : Sa
     luckySatLoop fw fp n s k h = luckySatLoopP fw fp n s k := by
   rw [luckySatLoop, luckySatLoopP]
   by_cases hk : k < n
-  · rw [dif_pos hk, if_pos hk]
+  · rw [dite_eq_left hk, ite_eq_left hk]
     dsimp only
     split
     · rename_i r t he
@@ -505,7 +505,7 @@ theorem luckySatLoop_eqP (fw fp : Bool) (n : Nat) (s : Solver) (k : Nat) (h : Sa
       conv => rhs; rw [← luckyStep_eqP _ _ _ (h s k (.here s k) hk), he]
       dsimp only
       rw [luckySatLoop_eqP]
-  · rw [dif_neg hk, if_neg hk]
+  · rw [dite_eq_right hk, ite_eq_right hk]
 termination_by n - k
 
 /-- `luckySatisfiable` with `luckySatLoopP`. -/
@@ -577,16 +577,16 @@ theorem luckyAssignLoop_eqP (positive : Bool) (n : Nat) (s : Solver) (i : Nat) (
     luckyAssignLoop positive n s i h = luckyAssignLoopP positive n s i := by
   rw [luckyAssignLoop, luckyAssignLoopP]
   by_cases hi : i < n
-  · rw [dif_pos hi, if_pos hi]
+  · rw [dite_eq_left hi, ite_eq_left hi]
     dsimp only
     by_cases ha : (!s.isActive (UInt32.ofNat i)) = true
-    · rw [dif_pos ha, if_pos ha, luckyAssignLoop_eqP]
-    rw [dif_neg ha, if_neg ha]
+    · rw [dite_eq_left ha, ite_eq_left ha, luckyAssignLoop_eqP]
+    rw [dite_eq_right ha, ite_eq_right ha]
     by_cases hv : (s.value (LIT (UInt32.ofNat i)) != 0) = true
-    · rw [dif_pos hv, if_pos hv, luckyAssignLoop_eqP]
-    rw [dif_neg hv, if_neg hv, luckyAssignLoop_eqP, probingPropagate_eqG]
+    · rw [dite_eq_left hv, ite_eq_left hv, luckyAssignLoop_eqP]
+    rw [dite_eq_right hv, ite_eq_right hv, luckyAssignLoop_eqP, probingPropagate_eqG]
     rfl
-  · rw [dif_neg hi, if_neg hi]
+  · rw [dite_eq_right hi, ite_eq_right hi]
 termination_by n - i
 
 /-- `luckyAssignAll` with `luckyAssignLoopP`. -/
@@ -606,16 +606,16 @@ def luckyAssignPhaseP (s : Solver) : UInt32 × Solver :=
 theorem luckyAssignPhase_eqP (s : Solver) (h : AssignPhasePre s) : s.luckyAssignPhase h = s.luckyAssignPhaseP := by
   unfold luckyAssignPhase luckyAssignPhaseP
   by_cases hn : s.noAllNegativeClauses = true
-  · rw [dif_pos hn, if_pos hn, luckyAssignAll_eqP]
-  rw [dif_neg hn, if_neg hn]
+  · rw [dite_eq_left hn, ite_eq_left hn, luckyAssignAll_eqP]
+  rw [dite_eq_right hn, ite_eq_right hn]
   by_cases hp : s.noAllPositiveClauses = true
-  · rw [dif_pos hp, if_pos hp, luckyAssignAll_eqP]
-  · rw [dif_neg hp, if_neg hp]
+  · rw [dite_eq_left hp, ite_eq_left hp, luckyAssignAll_eqP]
+  · rw [dite_eq_right hp, ite_eq_right hp]
 
 /-- `kissat_lucky` with `luckySatPhasesP`. -/
 noncomputable def luckyP (s : Solver) : UInt32 × Solver :=
   if s.inconsistent then (0, s)
-  else if s.overflowed || s.outOfResources || s.notPorted then (0, s)
+  else if s.overflowed || s.outOfResources then (0, s)
   else if s.options.lucky == 0 then (0, s)
   else
   let s := { s with probing := true }
@@ -627,19 +627,19 @@ noncomputable def luckyP (s : Solver) : UInt32 × Solver :=
 theorem lucky_eqP (s : Solver) (h : LuckyPre s) : s.lucky h = s.luckyP := by
   unfold lucky luckyP
   by_cases h1 : s.inconsistent = true
-  · rw [dif_pos h1, if_pos h1]
-  rw [dif_neg h1, if_neg h1]
-  by_cases h2 : (s.overflowed || s.outOfResources || s.notPorted) = true
-  · rw [dif_pos h2, if_pos h2]
-  rw [dif_neg h2, if_neg h2]
+  · rw [dite_eq_left h1, ite_eq_left h1]
+  rw [dite_eq_right h1, ite_eq_right h1]
+  by_cases h2 : (s.overflowed || s.outOfResources) = true
+  · rw [dite_eq_left h2, ite_eq_left h2]
+  rw [dite_eq_right h2, ite_eq_right h2]
   by_cases h3 : (s.options.lucky == 0) = true
-  · rw [dif_pos h3, if_pos h3]
-  rw [dif_neg h3, if_neg h3]
+  · rw [dite_eq_left h3, ite_eq_left h3]
+  rw [dite_eq_right h3, ite_eq_right h3]
   dsimp only
   simp only [luckyAssignPhase_eqP]
   by_cases hr : (({ s with probing := true } : Solver).luckyAssignPhaseP.1 == 0) = true
-  · rw [dif_pos hr, if_pos hr, luckySatPhases_eqP]
-  · rw [dif_neg hr, if_neg hr]
+  · rw [dite_eq_left hr, ite_eq_left hr, luckySatPhases_eqP]
+  · rw [dite_eq_right hr, ite_eq_right hr]
 
 end Solver
 end LeanKissat

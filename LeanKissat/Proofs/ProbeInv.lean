@@ -5,7 +5,7 @@ import LeanKissat.Search.Probe
 # The invariant during probing
 
 `PGood`: during probing the state is at the root, propagated and flushed (or refuting); every
-probing technique keeps it or stops at an unported procedure or a failed check (`PStepOK`).
+probing technique keeps it or runs out of resources (`PStepOK`).
 -/
 
 namespace LeanKissat
@@ -35,16 +35,16 @@ def PGood (Φ : (Nat → Bool) → Prop) (s0 t : Solver) : Prop :=
     t.propagate = t.trailL.length ∧ t.asg.unflushed = 0)
 
 /-- `PGood` or stopped. -/
-def PRes (Φ : (Nat → Bool) → Prop) (s0 t : Solver) : Prop := t.notPorted = true ∨ PGood Φ s0 t
+def PRes (Φ : (Nat → Bool) → Prop) (s0 t : Solver) : Prop := t.outOfResources = true ∨ PGood Φ s0 t
 
 /-- A probing step keeps `PGood` or stops. -/
 def PStepOK (Φ : (Nat → Bool) → Prop) (s0 : Solver) (f : Solver → Solver) : Prop :=
-  ∀ t, t.notPorted = false → PGood Φ s0 t → PRes Φ s0 (f t)
+  ∀ t, t.outOfResources = false → PGood Φ s0 t → PRes Φ s0 (f t)
 
-theorem unlessNP_res {Φ : (Nat → Bool) → Prop} {s0 : Solver} {f : Solver → Solver} (hf : PStepOK Φ s0 f)
-    {t : Solver} (h : PRes Φ s0 t) : PRes Φ s0 (unlessNP f t) := by
-  unfold unlessNP
-  cases hn : t.notPorted
+theorem unlessOOR_res {Φ : (Nat → Bool) → Prop} {s0 : Solver} {f : Solver → Solver} (hf : PStepOK Φ s0 f)
+    {t : Solver} (h : PRes Φ s0 t) : PRes Φ s0 (unlessOOR f t) := by
+  unfold unlessOOR
+  cases hn : t.outOfResources
   · rcases h with h | h
     · rw [hn] at h; exact absurd h (by simp)
     · exact hf t hn h
@@ -53,7 +53,7 @@ theorem unlessNP_res {Φ : (Nat → Bool) → Prop} {s0 : Solver} {f : Solver �
 /-- A step that leaves an inconsistent state unchanged, and otherwise keeps the invariants. -/
 theorem PStepOK.mk' {Φ : (Nat → Bool) → Prop} {s0 : Solver} {f : Solver → Solver}
     (hi : ∀ t, t.inconsistent = true → f t = t)
-    (hc : ∀ t, t.notPorted = false → t.inconsistent = false → SearchInv Φ t → Cont Φ s0 Φ t → t.level = 0 →
+    (hc : ∀ t, t.outOfResources = false → t.inconsistent = false → SearchInv Φ t → Cont Φ s0 Φ t → t.level = 0 →
       t.propagate = t.trailL.length → t.asg.unflushed = 0 → PRes Φ s0 (f t)) :
     PStepOK Φ s0 f := by
   intro t hn h
@@ -64,7 +64,7 @@ theorem PStepOK.mk' {Φ : (Nat → Bool) → Prop} {s0 : Solver} {f : Solver →
 
 /-- A frame step that keeps the invariants. -/
 theorem PStepOK.of_sfr {Φ : (Nat → Bool) → Prop} {s0 : Solver} {f : Solver → Solver}
-    (hf : ∀ t, SFr (f t) t ∨ (f t).notPorted = true) : PStepOK Φ s0 f := by
+    (hf : ∀ t, SFr (f t) t ∨ (f t).outOfResources = true) : PStepOK Φ s0 f := by
   intro t _ h
   rcases hf t with hs | hn
   · right
@@ -91,7 +91,7 @@ def PGoodX (Φ0 : (Nat → Bool) → Prop) (s0 t : Solver) : Prop :=
     t.propagate = t.trailL.length ∧ t.asg.unflushed = 0)
 
 /-- `PGoodX` or stopped. -/
-def PResX (Φ0 : (Nat → Bool) → Prop) (s0 t : Solver) : Prop := t.notPorted = true ∨ PGoodX Φ0 s0 t
+def PResX (Φ0 : (Nat → Bool) → Prop) (s0 t : Solver) : Prop := t.outOfResources = true ∨ PGoodX Φ0 s0 t
 
 theorem PGood.x {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (h : PGood Φ s0 t) : PGoodX Φ s0 t :=
   ⟨h.1, fun e => ⟨Φ, h.2 e⟩⟩
@@ -135,9 +135,9 @@ theorem PResX.ex {Φ0 : (Nat → Bool) → Prop} {s0 t : Solver} (h : PResX Φ0 
   · obtain ⟨Φ, s, hP, -⟩ := hg.split
     exact ⟨Φ, s, Or.inr hP⟩
 
-theorem unlessNP_resX {Φ0 : (Nat → Bool) → Prop} {s0 : Solver} {f : Solver → Solver}
-    (hf : ∀ Φ s, PStepOK Φ s f) {t : Solver} (h : PResX Φ0 s0 t) : PResX Φ0 s0 (unlessNP f t) :=
-  h.lift fun Φ s q => unlessNP_res (hf Φ s) q
+theorem unlessOOR_resX {Φ0 : (Nat → Bool) → Prop} {s0 : Solver} {f : Solver → Solver}
+    (hf : ∀ Φ s, PStepOK Φ s f) {t : Solver} (h : PResX Φ0 s0 t) : PResX Φ0 s0 (unlessOOR f t) :=
+  h.lift fun Φ s q => unlessOOR_res (hf Φ s) q
 
 /-! ### The binary watches of the invariant (`BinOK`) -/
 

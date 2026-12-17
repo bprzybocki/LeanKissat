@@ -967,7 +967,7 @@ theorem learnUnits_spec {Φ : (Nat → Bool) → Prop} (n : Nat) :
         unfold IsTrue at ht' ⊢; rw [a3.asg]; exact ht'
       · have hl' := assign_lvl (s := s) (probing := s.probing) (level := 0) (binary := false)
           (reason := UNIT_REASON) hs.core.sizes hi2 lit
-        rw [if_pos rfl] at hl'
+        rw [ite_eq_left rfl] at hl'
         show (s.assign s.probing 0 false lit UNIT_REASON).lvl lit = 0
         unfold lvl at hl' ⊢; rw [a3.asg]; exact hl'
     obtain ⟨h', hRT', hact'⟩ := ih a1 hinv' (by rw [hlev, hl0]) (fun j hj1 hj2 => by
@@ -1225,7 +1225,7 @@ theorem failedFinish_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {c : CRef
     have hRf : (s4.learnUnits 0 s4.clause.size).RootTrue (NOT failed) := by
       have hsz : s4.clause.size = s.clause.size + 1 := by rw [hcl4]; simp
       have e : s4.clause.get! s.clause.size = NOT failed := by
-        rw [hcl4, U32Vec.get!_push, if_neg (Nat.lt_irrefl _), if_pos rfl]
+        rw [hcl4, U32Vec.get!_push, ite_eq_right (Nat.lt_irrefl _), ite_eq_left rfl]
       have := hUr s.clause.size (Nat.zero_le _) (by omega)
       rw [e] at this; exact this
     generalize s4.learnUnits 0 s4.clause.size = s5 at hU hUa lx lw hst5 hRf ⊢

@@ -150,7 +150,7 @@ structure S1Pre (Φ : (Nat → Bool) → Prop) (s1 : Solver) (A : Arena) : Prop 
 /-- The result of the steps of a round after `determine_representatives`. -/
 def RAOut (Φ : (Nat → Bool) → Prop) (s1 t : Solver) : Prop :=
   (t.inconsistent = true ∧ (¬ ∃ β, Φ β) ∧ t.level = 0) ∨
-  (t.inconsistent = false ∧ t.notPorted = false ∧ BSt Φ t ∧ NoFF t ∧ CovRel s1 t)
+  (t.inconsistent = false ∧ t.outOfResources = false ∧ BSt Φ t ∧ NoFF t ∧ CovRel s1 t)
 
 /-- The steps of a round after `determine_representatives`. -/
 def roundTail (s1 : Solver) (repr : Array UInt32) : Solver :=
@@ -169,7 +169,7 @@ theorem round_after {s s1 : Solver} {repr : Array UInt32} {A : Arena} (hP : S1Pr
     (hD : DRes s (2 * s.vars.toNat) (rpA repr)) (hv : s1.vars = s.vars)
     (hdb : ∀ a b, s.BinWatched a b → Implied Φ [a, b]) (hsym : ∀ a b, s.BinWatched a b → s.BinWatched b a)
     (hbins : ∀ a b, s1.BinWatched a b ↔ s.BinWatched a b) (hN : NSame s.flags s.asg s1.flags s1.asg s.vars.toNat)
-    (hinc : s1.inconsistent = false) (hnp : s1.notPorted = false) :
+    (hinc : s1.inconsistent = false) (hoor : s1.outOfResources = false) :
     RAOut Φ s1 (roundTail s1 repr) := by
   have hY := hP.shd
   have hc1 : s1.Core := core_congr (t := s1) (v := { s1 with arena := A }) rfl rfl hY.inv.core
@@ -334,7 +334,7 @@ theorem round_after {s s1 : Solver} {repr : Array UInt32} {A : Arena} (hP : S1Pr
   obtain ⟨L1, L2⟩ := L
   obtain ⟨Fa, Fw, Fv, -, -, Fval, Ftr, -, -, -, -⟩ := stR_fields L1.fr
   have hi4 : s4.inconsistent = s3.inconsistent := by have := congrArg Solver.inconsistent L1.fr; exact this
-  have hnp4 : s4.notPorted = s3.notPorted := by have := congrArg Solver.notPorted L1.fr; exact this
+  have hoor4 : s4.outOfResources = s3.outOfResources := by have := congrArg Solver.outOfResources L1.fr; exact this
   have hRF : RoundF Φ s1 s2 s3 s4 repr e := by
     refine ⟨hR, fun l hl hne => ?_, hesz, hun1, fun j hj he => (hej1 j hj he).1, hA1, hc1, hL1, hP.level, hU1, hI1,
       hv30, fun r hr x hx => validLit_lt ((hP.large.live r hr).2.2 x hx), hbin1,
@@ -374,7 +374,7 @@ theorem round_after {s s1 : Solver} {repr : Array UInt32} {A : Arena} (hP : S1Pr
       rw [hej _ hk, UInt32.ofNat_toNat, isActive_actF, ha]
       simpa using hLl
   right
-  refine ⟨by rw [hi4, hi3], by rw [hnp4, hSC.np, b4, hnp], L1.bst, fun r hr y hy hf => ?_, fun F hF => ?_⟩
+  refine ⟨by rw [hi4, hi3], by rw [hoor4, hSC.oor, b4, hoor], L1.bst, fun r hr y hy hf => ?_, fun F hF => ?_⟩
   · unfold LiveRef refsL at hr; unfold clauseL at hy; unfold IsFalse at hf
     rw [Fa] at hr hy; rw [Fval] at hf
     have := asgExt_false hc3 hX23 (y := y) hf ((hSC.live r hr).2 y hy).2.1
@@ -391,7 +391,7 @@ variable {Φ : (Nat → Bool) → Prop}
   keeps the coverage of `S`. -/
 def RoundOut (Φ : (Nat → Bool) → Prop) (S : Solver) (R : Bool × Solver) : Prop :=
   (R.2.inconsistent = true ∧ (¬ ∃ β, Φ β) ∧ R.2.level = 0) ∨
-  (R.2.inconsistent = false ∧ R.2.notPorted = false ∧ BSt Φ R.2 ∧ NoFF R.2 ∧ CovRel S R.2)
+  (R.2.inconsistent = false ∧ R.2.outOfResources = false ∧ BSt Φ R.2 ∧ NoFF R.2 ∧ CovRel S R.2)
 
 theorem substituteRound_eq (S : Solver) :
     S.substituteRoundG =
@@ -434,7 +434,7 @@ theorem searchInv_hi {s : Solver} (hS : SearchInv Φ s) :
 
 /-- The first round, with large watches. -/
 theorem round_W {S : Solver} (hS : SearchInv Φ S) (hl : S.level = 0) (hp : S.propagate = S.trailL.length)
-    (hnp : S.notPorted = false) : RoundOut Φ S S.substituteRoundG := by
+    (hoor : S.outOfResources = false) : RoundOut Φ S S.substituteRoundG := by
   have D := dr_W hS hl hp
   have hdb : ∀ a b, S.BinWatched a b → Implied Φ [a, b] := fun a b h => hS.inv.db [a, b] (Or.inr ⟨a, b, h, rfl⟩)
   have hsym : ∀ a b, S.BinWatched a b → S.BinWatched b a := fun a b h => (hS.inv.ws.bin a b h).1
@@ -446,12 +446,12 @@ theorem round_W {S : Solver} (hS : SearchInv Φ S) (hl : S.level = 0) (hp : S.pr
   · rw [roundTail_incons _ _ d1]; exact Or.inl ⟨d1, d2, d3⟩
   · have hP : S1Pre Φ s1 s1.arena :=
       ⟨by rw [upd_arena_self rfl]; exact d4, rfl, d4.inv.layout, d5, d6, searchInv_hi d4, LargeOK.of_searchInv d4⟩
-    rcases round_after hP d3 d8 hdb hsym d10 d9 d1 (by rw [d2, hnp]) with h | ⟨h1, h2, h3, h4, h5⟩
+    rcases round_after hP d3 d8 hdb hsym d10 d9 d1 (by rw [d2, hoor]) with h | ⟨h1, h2, h3, h4, h5⟩
     · exact Or.inl h
     · exact Or.inr ⟨h1, h2, h3, h4, (d7.cov d4.inv.core).trans h5⟩
 
 /-- The later rounds, with binary watches only. -/
-theorem round_B {S : Solver} (hB : BSt Φ S) (hnp : S.notPorted = false) : RoundOut Φ S S.substituteRoundG := by
+theorem round_B {S : Solver} (hB : BSt Φ S) (hoor : S.outOfResources = false) : RoundOut Φ S S.substituteRoundG := by
   have D := dr_B hB
   have hdb : ∀ a b, S.BinWatched a b → Implied Φ [a, b] := fun a b h => hB.shd.inv.db [a, b] (Or.inr ⟨a, b, h, rfl⟩)
   have hsym : ∀ a b, S.BinWatched a b → S.BinWatched b a := fun a b h => (hB.shd.inv.ws.bin a b h).1
@@ -463,14 +463,14 @@ theorem round_B {S : Solver} (hB : BSt Φ S) (hnp : S.notPorted = false) : Round
   · rw [roundTail_incons _ _ d1]; exact Or.inl ⟨d1, d2, d3⟩
   · have hP : S1Pre Φ s1 (gAll s1.arena) :=
       ⟨d4.shd, sh_refsL d4.lay, d4.lay, d4.level, d4.prop, fun l b r hm _ => d4.large l b r hm, LargeOK.of_bst d4⟩
-    rcases round_after hP d3 d7 hdb hsym d9 d8 d1 (by rw [d2, hnp]) with h | ⟨h1, h2, h3, h4, h5⟩
+    rcases round_after hP d3 d7 hdb hsym d9 d8 d1 (by rw [d2, hoor]) with h | ⟨h1, h2, h3, h4, h5⟩
     · exact Or.inl h
     · exact Or.inr ⟨h1, h2, h3, h4, (cov_of_sh d4.lay d5 d6).trans h5⟩
 
 /-- The state after the rounds. -/
 def SLOut (Φ : (Nat → Bool) → Prop) (S0 t : Solver) : Prop :=
   (t.inconsistent = true ∧ (¬ ∃ β, Φ β) ∧ t.level = 0) ∨
-  (t.inconsistent = false ∧ t.notPorted = false ∧ BSt Φ t ∧ NoFF t ∧ CovRel S0 t)
+  (t.inconsistent = false ∧ t.outOfResources = false ∧ BSt Φ t ∧ NoFF t ∧ CovRel S0 t)
 
 theorem RoundOut.lout {S0 S : Solver} {R : Bool × Solver} (h : RoundOut Φ S R) (hc : CovRel S0 S) : SLOut Φ S0 R.2 := by
   rcases h with h | ⟨h1, h2, h3, h4, h5⟩
@@ -480,7 +480,7 @@ theorem RoundOut.lout {S0 S : Solver} {R : Bool × Solver} (h : RoundOut Φ S R)
 /-- A step of the rounds loop. -/
 theorem loop_step {S0 s : Solver} {complete : Bool} {round maxRounds : Nat} (hr : round ≤ maxRounds)
     (hc : CovRel S0 s) (RO : RoundOut Φ s s.substituteRoundG)
-    (ih : ∀ t, t.inconsistent = false → t.notPorted = false → BSt Φ t → NoFF t → CovRel S0 t →
+    (ih : ∀ t, t.inconsistent = false → t.outOfResources = false → BSt Φ t → NoFF t → CovRel S0 t →
       SLOut Φ S0 (substituteRoundsLoopG complete (round + 1) maxRounds t)) :
     SLOut Φ S0 (substituteRoundsLoopG complete round maxRounds s) := by
   have hmore := substituteRound_more s
@@ -499,7 +499,7 @@ theorem loop_step {S0 s : Solver} {complete : Bool} {round maxRounds : Nat} (hr 
       · exact ih s' h1 h2 h3 h4 (hc.trans h5)
 
 theorem roundsLoop_spec {S0 : Solver} (complete : Bool) (maxRounds : Nat) :
-    ∀ k round s, maxRounds + 1 - round = k → s.inconsistent = false → s.notPorted = false → BSt Φ s → NoFF s →
+    ∀ k round s, maxRounds + 1 - round = k → s.inconsistent = false → s.outOfResources = false → BSt Φ s → NoFF s →
       CovRel S0 s → SLOut Φ S0 (substituteRoundsLoopG complete round maxRounds s) := by
   intro k
   induction k with
@@ -516,9 +516,9 @@ theorem roundsLoop_spec {S0 : Solver} (complete : Bool) (maxRounds : Nat) :
 
 /-- The rounds from a search state. -/
 theorem roundsTop {S : Solver} (complete : Bool) (hS : SearchInv Φ S) (hl : S.level = 0)
-    (hp : S.propagate = S.trailL.length) (hnp : S.notPorted = false) (h1 : 1 ≤ S.options.substituterounds) :
+    (hp : S.propagate = S.trailL.length) (hoor : S.outOfResources = false) (h1 : 1 ≤ S.options.substituterounds) :
     SLOut Φ S (substituteRoundsLoopG complete 1 S.options.substituterounds S) :=
-  loop_step h1 (CovRel.refl S) (round_W hS hl hp hnp)
+  loop_step h1 (CovRel.refl S) (round_W hS hl hp hoor)
     (fun t t1 t2 t3 t4 t5 => roundsLoop_spec complete _ _ 2 t rfl t1 t2 t3 t4 t5)
 
 end Rounds
@@ -559,7 +559,7 @@ theorem substitute_ok' (Φ : (Nat → Bool) → Prop) (s0 : Solver) (complete : 
   · exact hu
   obtain ⟨hS, hC, hl, hp, -⟩ := h.2 hinc
   have hfr : SFr { t with largeClausesWatchedAfterBinaryClauses := false } t := by sf_rfl
-  have hnu : ({ t with largeClausesWatchedAfterBinaryClauses := false } : Solver).notPorted = false := hn
+  have hnu : ({ t with largeClausesWatchedAfterBinaryClauses := false } : Solver).outOfResources = false := hn
   generalize { t with largeClausesWatchedAfterBinaryClauses := false } = u at hu hfr hnu ⊢
   have hSu := hfr.searchInv hS
   have hlu : u.level = 0 := by rw [hfr.same.level]; exact hl

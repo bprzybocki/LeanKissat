@@ -116,7 +116,7 @@ theorem owc_of_owb {t : Solver} {r : Ref} {B P : Nat} (ho : Ordered t) (hc : t.C
 /-- The pointer form gives the level form when the positions from the pointer on are not below
   `B`. -/
 theorem owb_of_owc {Φ : (Nat → Bool) → Prop} {t : Solver} {r : Ref} {B q : Nat} (hs : SInv Φ t)
-    (hu : t.asg.unflushed = 0) (ho : Ordered t) (h : t.OWC q (t.clauseL r))
+    (_hu : t.asg.unflushed = 0) (ho : Ordered t) (h : t.OWC q (t.clauseL r))
     (hq : ∀ p, q ≤ p → p < t.trailL.length → B ≤ t.pushLevel p) : t.OWB r B := by
   have hc := hs.core
   intro w0 w1 rest hcl w hw hf hl

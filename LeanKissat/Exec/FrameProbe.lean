@@ -252,7 +252,7 @@ theorem binaryClausesBackbone_sk {K : Solver → Array Lit → Nat → Array Lit
   · exact computeBackbone_sk hK _ _
 
 theorem bbStep_sk {K : Solver → Array Lit → Nat → Array Lit → Prop} (hK : BBHooksG K) (s : Solver)
-    (h : s.notPorted = false → s.inconsistent = false → BBStart K (INC! s backbone_computations)) :
+    (h : s.outOfResources = false → s.inconsistent = false → BBStart K (INC! s backbone_computations)) :
     SKey (bbStepG hK s h) = SKey s := by
   unfold bbStepG
   split
@@ -401,7 +401,7 @@ theorem transitiveReduction_sk {K : Solver → Prop} {KS : UInt32 → Solver →
     intro a b hb; exact hb
 
 theorem trStep_sk {K : Solver → Prop} {KS : UInt32 → Solver → Prop} (hT : TRHooksG K KS) (s : Solver)
-    (h : s.notPorted = false → s.inconsistent = false → K s.prioritizeBinaries) :
+    (h : s.outOfResources = false → s.inconsistent = false → K s.prioritizeBinaries) :
     SKey (trStepG hT s h) = SKey s := by
   unfold trStepG
   split
@@ -410,19 +410,19 @@ theorem trStep_sk {K : Solver → Prop} {KS : UInt32 → Solver → Prop} (hT : 
 
 /-! ### Entries and rounds -/
 
-theorem swStep_sk (s : Solver) (h : s.notPorted = false → SweepPre s) : SKey (swStep s h) = SKey s := by
+theorem swStep_sk (s : Solver) (h : s.outOfResources = false → SweepPre s) : SKey (swStep s h) = SKey s := by
   unfold swStep; split
   · rfl
   · exact sweep_sk _ _
 
-theorem facStep_sk (s : Solver) (h : s.notPorted = false → FactorPre s) : SKey (facStep s h) = SKey s := by
+theorem facStep_sk (s : Solver) (h : s.outOfResources = false → FactorPre s) : SKey (facStep s h) = SKey s := by
   unfold facStep; split
   · rfl
   · exact factor_sk _ _
 
-theorem unlessNP_sk {f : Solver → Solver} (hf : ∀ t, SKey (f t) = SKey t) (s : Solver) :
-    SKey (unlessNP f s) = SKey s := by
-  unfold unlessNP; split
+theorem unlessOOR_sk {f : Solver → Solver} (hf : ∀ t, SKey (f t) = SKey t) (s : Solver) :
+    SKey (unlessOOR f s) = SKey s := by
+  unfold unlessOOR; split
   · rfl
   · exact hf s
 
@@ -432,8 +432,8 @@ variable {J0 J : Solver → Prop} {Kb : Solver → Array Lit → Nat → Array L
 theorem probeRound_sk (H : ProbeHooksG J0 J Kb Kt KSt) (s : Solver) (h : J0 s) :
     SKey (probeRoundG H s h) = SKey s := by
   unfold probeRoundG
-  simp only [unlessNP_sk (fun t => congrArg Prod.fst (bpft_tk t)), congStep_sk,
-    unlessNP_sk (substitute_sk false), bbStep_sk, unlessNP_sk vivify_sk,
+  simp only [unlessOOR_sk (fun t => congrArg Prod.fst (bpft_tk t)), congStep_sk,
+    unlessOOR_sk (substitute_sk false), bbStep_sk, unlessOOR_sk vivify_sk,
     swStep_sk, trStep_sk, facStep_sk]
 
 theorem probeRounds_sk (H : ProbeHooksG J0 J Kb Kt KSt) (mr : Nat) (s : Solver) (h : J0 s) (round : Nat) :

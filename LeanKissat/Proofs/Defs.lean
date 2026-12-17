@@ -4,7 +4,7 @@ import LeanKissat.Proofs.Vec
 /-!
 # Semantic view of a concrete solver state
 
-Definitions used by the invariants (see `PROOF_PLAN.md`). All of them read the
+Definitions used by the invariants (see `Proofs/README.md`). All of them read the
 concrete fields through the total accessors used by the code (`get!`), so that
 lemmas about the executable functions can be stated directly.
 -/

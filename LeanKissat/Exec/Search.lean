@@ -219,7 +219,7 @@ theorem search_flagged {P : Procedures StepInv} (hP : ∀ Φ, ProcsOK Φ P) (hG 
   · have hfl := ((startSearch_fm s2.classify).trans (classify_fm s2)).flagged hf2
     generalize hl : searchLoopN P hP hG s2.classify.startSearch _ = R
     unfold searchLoopN at hl
-    rw [dite_eq_left (by rcases hfl with e | e | e <;> simp [e])] at hl
+    rw [dite_eq_left (by rcases hfl with e | e <;> simp [e])] at hl
     subst hl; rfl
   · rfl
 
@@ -345,7 +345,7 @@ theorem kissatSearch_spec {Φ : (Nat → Bool) → Prop} {P : Procedures StepInv
     obtain ⟨r, t⟩ := R
     rcases G3 with hf | ⟨h1', cv, un, hc, hst3⟩
     · unfold searchLoopN at hl
-      rw [dite_eq_left (by rcases hfm.flagged hf with e | e | e <;> simp [e])] at hl
+      rw [dite_eq_left (by rcases hfm.flagged hf with e | e <;> simp [e])] at hl
       cases hl
       exact ⟨fun e => by simp at e, fun e => by simp at e⟩
     · have hsf := (startSearch_sf s3.classify (by rw [(classify_sf s3).same.vars]; exact h1'.inv.ws.varsBound)

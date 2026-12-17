@@ -10,7 +10,6 @@ namespace Solver
 /-! ### Shared helpers -/
 
 theorem SKey.arena_eq (t : Solver) (a : Arena) : SKey { t with arena := a } = SKey t := rfl
-theorem SKey.notPorted_eq (t : Solver) (b : Bool) : SKey { t with notPorted := b } = SKey t := rfl
 theorem SKey.iterating_eq (t : Solver) (b : Bool) : SKey { t with iterating := b } = SKey t := rfl
 theorem SKey.stats_eq (t : Solver) (x : Counters) : SKey { t with stats := x } = SKey t := rfl
 theorem SKey.clause_eq (t : Solver) (x : U32Vec) : SKey { t with clause := x } = SKey t := rfl

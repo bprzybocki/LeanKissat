@@ -708,7 +708,7 @@ theorem addLit_inv (sw : Sweeper) (d : UInt32) (l : Lit) (hd : d.toNat < 2 ^ 31)
         · subst hx'; simp only [hl, and_self, ite_true]; exact hd1
         · have : ¬ ((IDX l).toNat = x.toNat ∧ (IDX l).toNat < sw.depths.size) := fun ⟨e, _⟩ =>
             hx' (UInt32.toNat_inj.mp e).symm
-          rw [if_neg this]
+          rw [ite_eq_right this]
           rcases hx with hx | hx
           · exact hdep x hx
           · exact absurd hx hx'

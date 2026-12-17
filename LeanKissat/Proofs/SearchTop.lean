@@ -92,22 +92,21 @@ namespace Solver
 
 /-- The stop flags only become set. -/
 def FlagM (t s : Solver) : Prop :=
-  (s.overflowed = true → t.overflowed = true) ∧ t.outOfResources = s.outOfResources ∧ t.notPorted = s.notPorted
+  (s.overflowed = true → t.overflowed = true) ∧ t.outOfResources = s.outOfResources
 
-theorem FlagM.refl (s : Solver) : FlagM s s := ⟨id, rfl, rfl⟩
+theorem FlagM.refl (s : Solver) : FlagM s s := ⟨id, rfl⟩
 theorem FlagM.trans {a b c : Solver} (h1 : FlagM a b) (h2 : FlagM b c) : FlagM a c :=
-  ⟨fun h => h1.1 (h2.1 h), h1.2.1.trans h2.2.1, h1.2.2.trans h2.2.2⟩
+  ⟨fun h => h1.1 (h2.1 h), h1.2.trans h2.2⟩
 theorem FlagM.flagged {s t : Solver} (h : FlagM t s) (hf : Flagged s) : Flagged t := by
-  rcases hf with e | e | e
+  rcases hf with e | e
   · exact Or.inl (h.1 e)
-  · exact Or.inr (Or.inl (by rw [h.2.1]; exact e))
-  · exact Or.inr (Or.inr (by rw [h.2.2]; exact e))
+  · exact Or.inr (by rw [h.2]; exact e)
 
-macro "fm_rfl" : tactic => `(tactic| exact ⟨id, rfl, rfl⟩)
+macro "fm_rfl" : tactic => `(tactic| exact ⟨id, rfl⟩)
 
 theorem conflictsPlus_fm (s : Solver) (d : UInt64) : FlagM (s.conflictsPlus d).2 s := by
   unfold conflictsPlus; dsimp only; split
-  · exact ⟨fun _ => rfl, rfl, rfl⟩
+  · exact ⟨fun _ => rfl, rfl⟩
   · fm_rfl
 
 theorem initLimitWith_fm (s : Solver) (e : Bool) (n : Nat) (b : Bool) (set : UInt64 → Solver → Solver)
@@ -175,7 +174,7 @@ theorem lucky_flagged (u : Solver) (h : Flagged u) : u.luckyP = (0, u) := by
   unfold luckyP
   split
   · rfl
-  · rw [ite_eq_left (by rcases h with e | e | e <;> simp [e])]
+  · rw [ite_eq_left (by rcases h with e | e <;> simp [e])]
 
 theorem SATState.sfr {Φ : (Nat → Bool) → Prop} {s0 t u : Solver} (h : SATState Φ s0 t) (hu : SFr u t) :
     SATState Φ s0 u :=

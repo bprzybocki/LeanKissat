@@ -324,7 +324,7 @@ theorem resume_res (r : Solver × Heap × Factoring) (hJ : FJ Φ0 E r.1 r.2.1 r.
     RunRes Φ0 E ((r.1.adjustFresh r.2.2.fresh ha).resumeSparseMode .empty hr) := by
   obtain ⟨Φ, hI, hm, -, -, -, hF⟩ := hJ
   have hI' := adjust_fi hI hF ha
-  obtain ⟨a, b, c, d, -⟩ := factor_resume hI' hm hr
+  obtain ⟨a, b, c, d⟩ := factor_resume hI' hm hr
   refine ⟨fun e => hI'.unsat (a e), fun e => ?_, c⟩
   obtain ⟨b1, b2, b3, b4, b5⟩ := b e
   exact ⟨Φ, b1, hI'.unsat, fun ho => (hI'.cov (by rw [← d]; exact ho)).trans b4, b2, b3, b5⟩
@@ -354,28 +354,23 @@ theorem factorStart_K {s0 t : Solver} (h : PGood Φ s0 t) (hc : t.inconsistent =
   exact ⟨Φ, a, b⟩
 
 /-- The certificate of `kissat_factor` from the invariant of probing. -/
-theorem factorPre_of {s0 t : Solver} (h : PGood Φ s0 t) (_hn : t.notPorted = false) : FactorPre t :=
+theorem factorPre_of {s0 t : Solver} (h : PGood Φ s0 t) (_hn : t.outOfResources = false) : FactorPre t :=
   fun hc _ _ => ⟨FK Φ t, FJ Φ t, factorHooks Φ t, factorStart_K h hc⟩
 
 theorem factor_end {s0 t v : Solver} (h : PGood Φ s0 t) (hc : t.inconsistent = false) (R : RunRes Φ t v) :
-    PResX Φ s0 (if v.outOfResources then { v with notPorted := true } else v) := by
-  split
-  · exact Or.inl rfl
-  · rename_i ho
-    have ho' : v.outOfResources = false := by simpa using ho
-    obtain ⟨-, hC, -⟩ := h.2 hc
+    PResX Φ s0 v := by
+  cases ho : v.outOfResources
+  · obtain ⟨-, hC, -⟩ := h.2 hc
     refine Or.inr ⟨fun e => ⟨R.unsat e, R.level⟩, fun e => ?_⟩
     obtain ⟨Φ', a, b, c, d, g, -⟩ := R.good e
-    exact ⟨Φ', a, ⟨fun x => hC.unsat (b x), hC.cov.trans (c ho')⟩, R.level, d, g⟩
+    exact ⟨Φ', a, ⟨fun x => hC.unsat (b x), hC.cov.trans (c ho)⟩, R.level, d, g⟩
+  · exact Or.inl ho
 
 theorem factor_endLcw {Φ0 : (Nat → Bool) → Prop} {E v : Solver} (R : RunRes Φ0 E v) :
-    (if v.outOfResources then { v with notPorted := true } else v).inconsistent = false →
-      LcwOK (if v.outOfResources then { v with notPorted := true } else v) := by
+    v.inconsistent = false → LcwOK v := by
   have k : v.inconsistent = false → AllBF (2 * v.vars.toNat) v.watches := fun e => by
     obtain ⟨_, -, -, -, -, -, g⟩ := R.good e; exact g
-  split
-  · exact fun e _ => k e
-  · exact fun e _ => k e
+  exact fun e _ => k e
 
 /-- The state after `run_factorization` in `kissat_factor`. -/
 theorem factor_run {s0 t : Solver} (h : PGood Φ s0 t) (hc : FactorPre t) (hi : t.inconsistent = false)
@@ -384,7 +379,7 @@ theorem factor_run {s0 t : Solver} (h : PGood Φ s0 t) (hc : FactorPre t) (hi : 
   runFactorization_res _ _ (factorStart_K h hi)
 
 /-- Factorization keeps the invariant of probing. -/
-theorem factor_res {s0 t : Solver} (h : PGood Φ s0 t) (_hn : t.notPorted = false) (hc : FactorPre t) :
+theorem factor_res {s0 t : Solver} (h : PGood Φ s0 t) (_hn : t.outOfResources = false) (hc : FactorPre t) :
     PResX Φ s0 (t.factor hc) := by
   unfold factor
   split
@@ -410,7 +405,7 @@ theorem factor_res {s0 t : Solver} (h : PGood Φ s0 t) (_hn : t.notPorted = fals
   · exact R
 
 /-- Factorization keeps binaries-first watch lists. -/
-theorem factor_lcw {s0 t : Solver} (h : PGood Φ s0 t) (_hn : t.notPorted = false) (hc : FactorPre t)
+theorem factor_lcw {s0 t : Solver} (h : PGood Φ s0 t) (_hn : t.outOfResources = false) (hc : FactorPre t)
     (hl : t.inconsistent = false → LcwOK t) : (t.factor hc).inconsistent = false → LcwOK (t.factor hc) := by
   unfold factor
   split
@@ -435,14 +430,14 @@ theorem factor_lcw {s0 t : Solver} (h : PGood Φ s0 t) (_hn : t.notPorted = fals
   · exact R.limits _
   · exact R
 
-theorem facStep_resX {s0 t : Solver} (h : PResX Φ s0 t) (hc : t.notPorted = false → FactorPre t) :
+theorem facStep_resX {s0 t : Solver} (h : PResX Φ s0 t) (hc : t.outOfResources = false → FactorPre t) :
     PResX Φ s0 (facStep t hc) := by
   refine h.bind fun Φ' s q => ?_
   unfold facStep
   split
   · exact Or.inl (by assumption)
   · rename_i hn
-    have hn' : t.notPorted = false := by simpa using hn
+    have hn' : t.outOfResources = false := by simpa using hn
     rcases q with q | q
     · rw [hn'] at q; exact absurd q (by decide)
     · exact factor_res q hn' _

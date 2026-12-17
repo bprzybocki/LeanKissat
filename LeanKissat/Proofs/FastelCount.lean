@@ -161,26 +161,26 @@ theorem cfrBB_eq (t : Solver) (clit dlit : Lit) :
   unfold canFastResolveBinaryBinary doFastResolveBinaryBinary
   dsimp only
   by_cases h1 : (clit == NOT dlit) = true
-  · rw [if_pos h1, if_pos h1]; exact Or.inl rfl
-  rw [if_neg h1, if_neg h1]
+  · rw [ite_eq_left h1, ite_eq_left h1]; exact Or.inl rfl
+  rw [ite_eq_right h1, ite_eq_right h1]
   by_cases h2 : vPos (t.value clit) = true
-  · rw [if_pos h2, if_pos h2]; exact Or.inl rfl
-  rw [if_neg h2, if_neg h2]
+  · rw [ite_eq_left h2, ite_eq_left h2]; exact Or.inl rfl
+  rw [ite_eq_right h2, ite_eq_right h2]
   by_cases h3 : vPos (t.value dlit) = true
-  · rw [if_pos h3, if_pos h3]; exact Or.inl rfl
-  rw [if_neg h3, if_neg h3]
+  · rw [ite_eq_left h3, ite_eq_left h3]; exact Or.inl rfl
+  rw [ite_eq_right h3, ite_eq_right h3]
   by_cases h4 : (vNeg (t.value clit) && vNeg (t.value dlit)) = true
-  · rw [if_pos h4, if_pos h4]; exact Or.inl rfl
-  rw [if_neg h4, if_neg h4]
+  · rw [ite_eq_left h4, ite_eq_left h4]; exact Or.inl rfl
+  rw [ite_eq_right h4, ite_eq_right h4]
   by_cases h5 : vNeg (t.value clit) = true
-  · rw [if_pos h5, if_pos h5]; exact Or.inl rfl
-  rw [if_neg h5, if_neg h5]
+  · rw [ite_eq_left h5, ite_eq_left h5]; exact Or.inl rfl
+  rw [ite_eq_right h5, ite_eq_right h5]
   by_cases h6 : vNeg (t.value dlit) = true
-  · rw [if_pos h6, if_pos h6]; exact Or.inl rfl
-  rw [if_neg h6, if_neg h6]
+  · rw [ite_eq_left h6, ite_eq_left h6]; exact Or.inl rfl
+  rw [ite_eq_right h6, ite_eq_right h6]
   by_cases h7 : (clit == dlit) = true
-  · rw [if_pos h7, if_pos h7]; exact Or.inl rfl
-  rw [if_neg h7]
+  · rw [ite_eq_left h7, ite_eq_left h7]; exact Or.inl rfl
+  rw [ite_eq_right h7]
   exact Or.inr rfl
 
 theorem cfrBB_spec {E t : Solver} {T0 : List Lit} (h : FA Φ E T0 t) {x : UInt32} {L clit dlit : Lit}
@@ -204,7 +204,7 @@ theorem cfrScan_loop (s0 : Solver) (hc : s0.Core) (lit : Lit) (c : Ref) :
   induction k with
   | zero =>
     intro i f hk
-    rw [cfrBinLargeScan, if_neg (by omega)]
+    rw [cfrBinLargeScan, ite_eq_right (by omega)]
     have hQ : (s0.clauseL c).drop i = [] := List.drop_eq_nil_of_le (by rw [clauseL_length]; omega)
     rw [hQ]
     exact Or.inr ⟨f, rfl, fun e => Or.inl e, by simp⟩
@@ -214,7 +214,7 @@ theorem cfrScan_loop (s0 : Solver) (hc : s0.Core) (lit : Lit) (c : Ref) :
     have hQ : (s0.clauseL c).drop i = s0.arena.lit c i :: (s0.clauseL c).drop (i + 1) := by
       rw [List.drop_eq_getElem_cons (by rw [clauseL_length]; exact hi), clauseL_getElem]
     have IH := fun f' => ih (i + 1) f' (by omega)
-    rw [hQ, cfrBinLargeScan, if_pos hi]
+    rw [hQ, cfrBinLargeScan, ite_eq_left hi]
     generalize s0.arena.lit c i = o
     generalize (s0.clauseL c).drop (i + 1) = Q at IH
     dsimp only
@@ -248,7 +248,7 @@ theorem cfrStr_loop (s0 : Solver) (pivot : UInt32) (c : Ref) :
   induction k with
   | zero =>
     intro i clause hk
-    rw [cfrStrengthenLoop, if_neg (by omega), List.drop_eq_nil_of_le (by rw [clauseL_length]; omega)]
+    rw [cfrStrengthenLoop, ite_eq_right (by omega), List.drop_eq_nil_of_le (by rw [clauseL_length]; omega)]
     simp
   | succ k ih =>
     intro i clause hk
@@ -256,7 +256,7 @@ theorem cfrStr_loop (s0 : Solver) (pivot : UInt32) (c : Ref) :
     have hQ : (s0.clauseL c).drop i = s0.arena.lit c i :: (s0.clauseL c).drop (i + 1) := by
       rw [List.drop_eq_getElem_cons (by rw [clauseL_length]; exact hi), clauseL_getElem]
     have IH := fun cl => ih (i + 1) cl (by omega)
-    rw [cfrStrengthenLoop, if_pos hi, hQ]
+    rw [cfrStrengthenLoop, ite_eq_left hi, hQ]
     generalize s0.arena.lit c i = o at IH ⊢
     dsimp only
     split
@@ -288,16 +288,16 @@ def blMid (s : Solver) : Solver :=
 
 theorem cfrBL_garbage {t : Solver} {pivot : UInt32} {lit : Lit} {c : Ref} (hg : t.arena.garbage c = true) :
     (t.canFastResolveBinaryLarge pivot lit c).2 = t := by
-  unfold canFastResolveBinaryLarge; rw [if_pos hg]
+  unfold canFastResolveBinaryLarge; rw [ite_eq_left hg]
 
 theorem cfrBL_vpos {t : Solver} {pivot : UInt32} {lit : Lit} {c : Ref} (hg : t.arena.garbage c = false)
     (hv : vPos (t.value lit) = true) : (t.canFastResolveBinaryLarge pivot lit c).2 = t := by
-  unfold canFastResolveBinaryLarge; rw [if_neg (by simp [hg]), if_pos hv]
+  unfold canFastResolveBinaryLarge; rw [ite_eq_right (by simp [hg]), ite_eq_left hv]
 
 theorem cfrBL_none {t : Solver} {pivot : UInt32} {lit : Lit} {c : Ref} (hg : t.arena.garbage c = false)
     (hv : vPos (t.value lit) = false) (hs : (cfrBinLargeScan lit c (t.arena.size c).toNat 0 false t).1 = none) :
     (t.canFastResolveBinaryLarge pivot lit c).2 = (cfrBinLargeScan lit c (t.arena.size c).toNat 0 false t).2 := by
-  unfold canFastResolveBinaryLarge; rw [if_neg (by simp [hg]), if_neg (by simp [hv])]
+  unfold canFastResolveBinaryLarge; rw [ite_eq_right (by simp [hg]), ite_eq_right (by simp [hv])]
   generalize cfrBinLargeScan lit c (t.arena.size c).toNat 0 false t = r at hs ⊢
   obtain ⟨r1, r2⟩ := r
   dsimp only at hs
@@ -307,7 +307,7 @@ theorem cfrBL_none {t : Solver} {pivot : UInt32} {lit : Lit} {c : Ref} (hg : t.a
 theorem cfrBL_false {t : Solver} {pivot : UInt32} {lit : Lit} {c : Ref} (hg : t.arena.garbage c = false)
     (hv : vPos (t.value lit) = false) (hs : cfrBinLargeScan lit c (t.arena.size c).toNat 0 false t = (some false, t)) :
     (t.canFastResolveBinaryLarge pivot lit c).2 = t := by
-  unfold canFastResolveBinaryLarge; rw [if_neg (by simp [hg]), if_neg (by simp [hv]), hs]
+  unfold canFastResolveBinaryLarge; rw [ite_eq_right (by simp [hg]), ite_eq_right (by simp [hv]), hs]
 
 /-- `blMid`, then the clause is cleared and `c` is garbage. -/
 def blFin (s : Solver) (c : Ref) : Solver :=
@@ -319,18 +319,18 @@ theorem cfrBL_true {t : Solver} {pivot : UInt32} {lit : Lit} {c : Ref} (hg : t.a
     ∃ st, (t.canFastResolveBinaryLarge pivot lit c).2 =
       blFin { t with clause := (({ t with clause := U32Vec.empty } : Solver).cfrStrengthenLoop pivot c
             (({ t with clause := U32Vec.empty } : Solver).arena.size c).toNat 0 t.clause), stats := st } c := by
-  unfold canFastResolveBinaryLarge; rw [if_neg (by simp [hg]), if_neg (by simp [hv]), hs]
+  unfold canFastResolveBinaryLarge; rw [ite_eq_right (by simp [hg]), ite_eq_right (by simp [hv]), hs]
   exact ⟨_, rfl⟩
 
 theorem blMid_0 {s : Solver} (h : s.clause.size = 0) : blMid s = { s with inconsistent := true } := by
-  unfold blMid; rw [if_pos (by simp [h])]
+  unfold blMid; rw [ite_eq_left (by simp [h])]
 
 theorem blMid_1 {s : Solver} (h : s.clause.size = 1) : blMid s = s.learnedUnit (s.clause.get! 0) := by
-  unfold blMid; rw [if_neg (by simp [h]), if_pos (by simp [h])]
+  unfold blMid; rw [ite_eq_right (by simp [h]), ite_eq_left (by simp [h])]
 
 theorem blMid_2 {s : Solver} (h0 : s.clause.size ≠ 0) (h1 : s.clause.size ≠ 1) :
     blMid s = (s.newIrredundantClause).2 := by
-  unfold blMid; rw [if_neg (by simp [h0]), if_neg (by simp [h1])]
+  unfold blMid; rw [ite_eq_right (by simp [h0]), ite_eq_right (by simp [h1])]
 
 /-- `can_fast_resolve_binary_large` on the binary clause `(P ∨ lit)` and the large clause `c` of
   `NOT P`. -/

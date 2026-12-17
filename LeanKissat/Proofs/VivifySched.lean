@@ -83,9 +83,9 @@ theorem NW.garbage {Φ : (Nat → Bool) → Prop} {S t : Solver} (h : NW Φ S t)
     (hcov : t.arena.redundant c = true ∨ (∃ x ∈ t.clauseL c, t.RootTrue x) ∨
       ∃ a b, t.BinWatched a b ∧ ∀ x ∈ [a, b], x ∈ t.clauseL c) :
     NW Φ S (t.markClauseAsGarbage c) ∧ (t.markClauseAsGarbage c).refsL = t.refsL ∧
-    (t.markClauseAsGarbage c).notPorted = t.notPorted := by
+    (t.markClauseAsGarbage c).outOfResources = t.outOfResources := by
   have G := garbage_facts h.layout hc.1
-  refine ⟨?_, G.refs, markClauseAsGarbage_np t c⟩
+  refine ⟨?_, G.refs, markClauseAsGarbage_oor t c⟩
   have hz := markClauseAsGarbage_sz t c
   generalize t.markClauseAsGarbage c = u at G hz ⊢
   have hE := entries_of_watches G.watches
@@ -136,10 +136,10 @@ theorem count_ite_bin (P : Prop) [Decidable P] (y z : Lit) :
     (if P then [WEntry.bin z] else []).count (.bin y) = if P ∧ z = y then 1 else 0 := by
   by_cases hP : P <;> by_cases e : z = y <;> simp [hP, e]
 
-theorem newBinaryClause_np (s : Solver) (a b : Lit) : (s.newBinaryClause a b).notPorted = s.notPorted := by
+theorem newBinaryClause_oor (s : Solver) (a b : Lit) : (s.newBinaryClause a b).outOfResources = s.outOfResources := by
   unfold newBinaryClause newBinaryClauseAux
   simp only [ite_true]
-  show ((s.watchBinary a b).markAddedLiteral a |>.markAddedLiteral b |>.incClause false false true).notPorted = _
+  show ((s.watchBinary a b).markAddedLiteral a |>.markAddedLiteral b |>.incClause false false true).outOfResources = _
   unfold incClause markAddedLiteral
   dsimp only
   rfl
@@ -152,7 +152,7 @@ theorem NW.addBin {Φ : (Nat → Bool) → Prop} {S t : Solver} (h : NW Φ S t) 
     (hda : ∃ c, t.InDB c ∧ a ∈ c) (hdb : ∃ c, t.InDB c ∧ b ∈ c) (hnt : b ≠ NOT a) :
     NW Φ S (t.newBinaryClause a b) ∧ (t.newBinaryClause a b).BinWatched a b ∧
     (t.newBinaryClause a b).arena = t.arena ∧ (t.newBinaryClause a b).asg = t.asg ∧
-    (t.newBinaryClause a b).notPorted = t.notPorted := by
+    (t.newBinaryClause a b).outOfResources = t.outOfResources := by
   have hq := newBinary_quiet t false a b
   obtain ⟨F1, F2, F3, F4⟩ := newBinaryClause_frame t a b
   have hlf := newBinaryClause_lf t a b
@@ -164,7 +164,7 @@ theorem NW.addBin {Φ : (Nat → Bool) → Prop} {S t : Solver} (h : NW Φ S t) 
   have hE : ∀ l, (t.newBinaryClause a b).entries l =
       t.entries l ++ (if l = a then [WEntry.bin b] else []) ++ (if l = b then [WEntry.bin a] else []) := by
     intro l; rw [entries_of_watches F2]; exact W2 l
-  refine ⟨?_, ?_, F1, hasg, newBinaryClause_np t a b⟩
+  refine ⟨?_, ?_, F1, hasg, newBinaryClause_oor t a b⟩
   rotate_left
   · show WEntry.bin b ∈ _; rw [hE]; simp
   have hz : SzMono (t.newBinaryClause a b) t := newBinaryClauseAux_szA t false true a b
@@ -297,7 +297,7 @@ theorem NW.shrink {Φ : (Nat → Bool) → Prop} {S t : Solver} (h : NW Φ S t) 
     {kept : Array Lit} (hk : ∀ x, x ∈ kept.toList ↔ x ∈ t.clauseL c ∧ ¬ t.IsFalse x) (hknd : kept.toList.Nodup)
     (h3 : 3 ≤ kept.size) (hlt : kept.size < (t.arena.size c).toNat) :
     NW Φ S (scArena t c kept (t.arena.size c).toNat) ∧ (scArena t c kept (t.arena.size c).toNat).refsL = t.refsL ∧
-    (scArena t c kept (t.arena.size c).toNat).notPorted = t.notPorted := by
+    (scArena t c kept (t.arena.size c).toNat).outOfResources = t.outOfResources := by
   have hlv := h.live c hc
   have hvalid : ∀ k, k < (t.arena.size c).toNat → t.arena.lit c k ≠ INVALID_LIT := fun k hk' =>
     h.lit_valid (hlv.2.2 _ (by rw [clauseL_eq_litsL]; exact lit_mem_litsL _ _ _ hk'))
@@ -399,29 +399,29 @@ theorem NW.shrink {Φ : (Nat → Bool) → Prop} {S t : Solver} (h : NW Φ S t) 
           (hCl r hr.1 e).symm⟩, fun x hx => hx⟩
     · exact Or.inr ⟨[a, b], Or.inr ⟨a, b, hab, rfl⟩, fun x hx => hx⟩
 
-theorem scProm_np (s : Solver) (c : Ref) (n : Nat) : (scProm s c n).notPorted = s.notPorted := by
+theorem scProm_oor (s : Solver) (c : Ref) (n : Nat) : (scProm s c n).outOfResources = s.outOfResources := by
   unfold scProm promoteClause
   split
   · split <;> rfl
   · rfl
 
-theorem scArena_np (s : Solver) (c : Ref) (kept : Array Lit) (n : Nat) :
-    (scArena s c kept n).notPorted = s.notPorted := by
+theorem scArena_oor (s : Solver) (c : Ref) (kept : Array Lit) (n : Nat) :
+    (scArena s c kept n).outOfResources = s.outOfResources := by
   unfold scArena
-  rw [show ∀ x : Solver, (lgS6 x c n).notPorted = x.notPorted from fun x => by unfold lgS6; split <;> rfl,
-    scProm_np]
+  rw [show ∀ x : Solver, (lgS6 x c n).outOfResources = x.outOfResources from fun x => by unfold lgS6; split <;> rfl,
+    scProm_oor]
   simp only [vlS8, vlS6]
 
-theorem simplify_np (s : Solver) (c : Ref) (h : s.notPorted = true) :
-    (s.simplifyVivificationCandidate c).2.notPorted = true := by
+theorem simplify_oor (s : Solver) (c : Ref) (h : s.outOfResources = true) :
+    (s.simplifyVivificationCandidate c).2.outOfResources = true := by
   rw [simplify_eq]
   split
-  · rw [markClauseAsGarbage_np]; exact h
+  · rw [markClauseAsGarbage_oor]; exact h
   split
   · exact h
   split
-  · rw [markClauseAsGarbage_np, newBinaryClause_np]; exact h
-  · rw [scArena_np]; exact h
+  · rw [markClauseAsGarbage_oor, newBinaryClause_oor]; exact h
+  · rw [scArena_oor]; exact h
 
 /-- The literals of a clause that are unassigned, when none is true. -/
 theorem kept_mem {t : Solver} (hcore : t.Core) (c : Ref) (hnt : ∀ x ∈ t.clauseL c, ¬ t.IsTrue x) (x : Lit) :
@@ -451,9 +451,9 @@ theorem toList_two (K : Array Lit) (h : K.size = 2) : K.toList = [K[0]!, K[1]!] 
   that a shrunken candidate keeps at least three literals: a clause that is not satisfied has two
   non-false literals (`NW.nonFalse`). -/
 theorem simplify_spec {Φ : (Nat → Bool) → Prop} {S t : Solver} (h : NW Φ S t) {c : Ref} (hc : t.LiveRef c)
-    (hnp : t.notPorted = false) :
+    (hoor : t.outOfResources = false) :
     NW Φ S (t.simplifyVivificationCandidate c).2 ∧
-      (t.simplifyVivificationCandidate c).2.refsL = t.refsL ∧ (t.simplifyVivificationCandidate c).2.notPorted = false ∧
+      (t.simplifyVivificationCandidate c).2.refsL = t.refsL ∧ (t.simplifyVivificationCandidate c).2.outOfResources = false ∧
       (∀ d ∈ t.refsL, d ≠ c → (t.simplifyVivificationCandidate c).2.arena.word0 d = t.arena.word0 d) ∧
       ((t.simplifyVivificationCandidate c).1 = false → (t.simplifyVivificationCandidate c).2.arena.garbage c = false ∧
         (t.simplifyVivificationCandidate c).2.arena.vivify c = t.arena.vivify c) := by
@@ -476,7 +476,7 @@ theorem simplify_spec {Φ : (Nat → Bool) → Prop} {S t : Solver} (h : NW Φ S
     have ht := (vPos_value h.core x).mp hp
     have hl0 : t.lvl x = 0 := by have := h.levelOK.trueLe x ht; rw [h.level] at this; simpa using this
     obtain ⟨N, -, P⟩ := h.garbage hc (Or.inr (Or.inl ⟨x, hx, ht, hl0⟩))
-    exact ⟨N, (garbage_facts h.layout hc.1).refs, by rw [P]; exact hnp,
+    exact ⟨N, (garbage_facts h.layout hc.1).refs, by rw [P]; exact hoor,
       fun d hd hne => (garbage_facts h.layout hc.1).word0 d hd hne, fun e => by simp at e⟩
   rename_i h1
   have hnt : ∀ x ∈ t.clauseL c, ¬ t.IsTrue x := by
@@ -492,7 +492,7 @@ theorem simplify_spec {Φ : (Nat → Bool) → Prop} {S t : Solver} (h : NW Φ S
     · rw [← Array.length_toList]
       exact two_le_length_of_ne ((hk x).mpr ⟨hx, hfx⟩) ((hk y).mpr ⟨hy, hfy⟩) hxy
   split
-  · exact ⟨h, rfl, hnp, fun _ _ _ => rfl, fun _ => ⟨hc.2, rfl⟩⟩
+  · exact ⟨h, rfl, hoor, fun _ _ _ => rfl, fun _ => ⟨hc.2, rfl⟩⟩
   rename_i h2
   split
   · rename_i h3
@@ -514,7 +514,7 @@ theorem simplify_spec {Φ : (Nat → Bool) → Prop} {S t : Solver} (h : NW Φ S
       · exact ha.1
       · exact hb.1⟩))
     have G2 := garbage_facts N1.layout hc1.1
-    exact ⟨N2, by rw [R2]; unfold refsL; rw [Ar], by rw [P2, Np]; exact hnp,
+    exact ⟨N2, by rw [R2]; unfold refsL; rw [Ar], by rw [P2, Np]; exact hoor,
       fun d hd hne => by rw [G2.word0 d (by unfold refsL; rw [Ar]; exact hd) hne, Ar], fun e => by simp at e⟩
   rename_i h3
   have hne : K.size ≠ (t.arena.lits c).size := fun e => h2 (beq_iff_eq.mpr e)
@@ -524,7 +524,7 @@ theorem simplify_spec {Φ : (Nat → Bool) → Prop} {S t : Solver} (h : NW Φ S
   have hvalid : ∀ k, k < (t.arena.size c).toNat → t.arena.lit c k ≠ INVALID_LIT := fun k hk' =>
     h.lit_valid (hlv.2.2 _ (by rw [clauseL_eq_litsL]; exact lit_mem_litsL _ _ _ hk'))
   obtain ⟨_, _, _, L3, L4, _, _, _, L8, _⟩ := scArena_spec h.layout hc.1 hvalid (kept := K) (by omega) rfl
-  exact ⟨N, R, by rw [P]; exact hnp, fun d hd hne => (L3 d hd hne).1, fun _ => ⟨by rw [L4]; exact hc.2, L8⟩⟩
+  exact ⟨N, R, by rw [P]; exact hoor, fun d hd hne => (L3 d hd hne).1, fun _ => ⟨by rw [L4]; exact hc.2, L8⟩⟩
 
 theorem NW.setVivify {Φ : (Nat → Bool) → Prop} {S t : Solver} (h : NW Φ S t) {r : Ref} (hr : r ∈ t.refsL) (b : Bool) :
     NW Φ S { t with arena := t.arena.setVivify r b } ∧
@@ -576,7 +576,7 @@ def SchedN (s : Solver) (L : List Ref) : Prop := L.Nodup ∧ ∀ c ∈ L, s.Live
 /-- The scheduling invariant: a round state without large watches on the same clauses whose
   scheduled candidates are distinct live clauses. -/
 def SchedI (Φ : (Nat → Bool) → Prop) (S : Solver) (R0 : List Ref) (s : Solver) (sched : Array Ref) : Prop :=
-  NW Φ S s ∧ s.refsL = R0 ∧ s.notPorted = false ∧ (∀ c ∈ sched.toList, c ∈ R0) ∧ SchedN s sched.toList
+  NW Φ S s ∧ s.refsL = R0 ∧ s.outOfResources = false ∧ (∀ c ∈ sched.toList, c ∈ R0) ∧ SchedN s sched.toList
 
 /-- The invariant of the passes `P` done: nothing is scheduled before the first pass, and after the
   first pass the scheduled candidates do not have the vivification flag. -/
@@ -594,9 +594,9 @@ def SchedJ (Φ : (Nat → Bool) → Prop) (S : Solver) (R0 : List Ref) (p : Nat)
   (∀ c ∈ sched.toList, c ∈ suf → p = 1 ∧ s.arena.vivify c = false) ∧
   (p = 0 → ∀ c ∈ sched.toList, s.arena.vivify c = false)
 
-theorem SchedO.init {Φ : (Nat → Bool) → Prop} {S u : Solver} (h : NW Φ S u) (hnp : u.notPorted = false) :
+theorem SchedO.init {Φ : (Nat → Bool) → Prop} {S u : Solver} (h : NW Φ S u) (hoor : u.outOfResources = false) :
     SchedO Φ S u.refsL u #[] [] :=
-  ⟨⟨h, rfl, hnp, by simp, by simp [SchedN]⟩, fun _ => rfl, fun _ => by simp⟩
+  ⟨⟨h, rfl, hoor, by simp, by simp [SchedN]⟩, fun _ => rfl, fun _ => by simp⟩
 
 theorem SchedO.toJ {Φ : (Nat → Bool) → Prop} {S : Solver} {R0 : List Ref} {s : Solver} {sched : Array Ref}
     {pref suff : List Nat} {cur : Nat} (h : SchedO Φ S R0 s sched pref) (hr : [:2].toList = pref ++ cur :: suff) :
@@ -680,7 +680,7 @@ theorem SchedJ.simp {Φ : (Nat → Bool) → Prop} {S : Solver} {R0 : List Ref} 
 
 /-- The invariant of the loop marking the candidates. -/
 def SchedK (Φ : (Nat → Bool) → Prop) (S : Solver) (R0 : List Ref) (s : Solver) (L : List Ref) : Prop :=
-  NW Φ S s ∧ s.refsL = R0 ∧ s.notPorted = false ∧ (∀ c ∈ L, c ∈ R0) ∧ SchedN s L
+  NW Φ S s ∧ s.refsL = R0 ∧ s.outOfResources = false ∧ (∀ c ∈ L, c ∈ R0) ∧ SchedN s L
 
 theorem SchedO.toI {Φ : (Nat → Bool) → Prop} {S : Solver} {R0 : List Ref} {s : Solver} {sched : Array Ref}
     {P : List Nat} (h : SchedO Φ S R0 s sched P) : SchedI Φ S R0 s sched := h.1
@@ -706,7 +706,7 @@ theorem SchedK.toI {Φ : (Nat → Bool) → Prop} {S : Solver} {R0 : List Ref} {
   exact ⟨N, R, P, fun c hc => hL c (by simpa using hc), by rw [List.append_nil] at hN; exact hN⟩
 
 set_option linter.deprecated.syntax false in
-theorem schedule_spec {Φ : (Nat → Bool) → Prop} {S u : Solver} (h : NW Φ S u) (hnp : u.notPorted = false)
+theorem schedule_spec {Φ : (Nat → Bool) → Prop} {S u : Solver} (h : NW Φ S u) (hoor : u.outOfResources = false)
     (v : Vivifier) :
     SchedI Φ S u.refsL (u.scheduleVivificationCandidates v).1 (u.scheduleVivificationCandidates v).2.schedule := by
   generalize hr : u.scheduleVivificationCandidates v = r
@@ -726,7 +726,7 @@ theorem schedule_spec {Φ : (Nat → Bool) → Prop} {S u : Solver} (h : NW Φ S
     | exact SchedK.toI ‹_›
     | exact SchedO.toK ‹_›
     | exact SchedO.toI ‹_›
-    | exact SchedO.init h hnp
+    | exact SchedO.init h hoor
 
 theorem NW.rewatch_refs {Φ : (Nat → Bool) → Prop} {S t : Solver} (h : NW Φ S t) :
     t.watchLargeClauses.refsL = t.refsL := by
@@ -801,7 +801,7 @@ theorem sort_sched {Φ : (Nat → Bool) → Prop} {S s : Solver} (h : NW Φ S s)
     rw [Array.toList_map]
     exact ⟨hp.nodup_iff.mpr hnd, fun c hc => hlv c (hp.subset hc)⟩
 
-theorem sort_np (s : Solver) (v : Vivifier) : (s.sortVivificationCandidates v).1.notPorted = s.notPorted := by
+theorem sort_oor (s : Solver) (v : Vivifier) : (s.sortVivificationCandidates v).1.outOfResources = s.outOfResources := by
   unfold sortVivificationCandidates
   split <;> rfl
 
@@ -821,12 +821,12 @@ theorem watchLargeClauses_level (s : Solver) : s.watchLargeClauses.level = s.lev
 /-- The setup of a round from a probing state: the scheduled candidates are distinct live clauses
   with the one-watch property (at the root). -/
 theorem roundSetup_spec {Φ : (Nat → Bool) → Prop} {S t : Solver} (hP : PGood Φ S t) (hc : t.inconsistent = false)
-    (hnp : t.notPorted = false) (v : Vivifier) :
-    VC Φ S (roundSetup t v).1 ∧ (roundSetup t v).1.notPorted = false ∧
+    (hoor : t.outOfResources = false) (v : Vivifier) :
+    VC Φ S (roundSetup t v).1 ∧ (roundSetup t v).1.outOfResources = false ∧
       (roundSetup t v).2.schedule.toList.Nodup ∧ (∀ c ∈ (roundSetup t v).2.schedule.toList, (roundSetup t v).1.LiveRef c) ∧
       ∀ c ∈ (roundSetup t v).2.schedule.toList, (roundSetup t v).1.OW c := by
   obtain ⟨N0, _, P0⟩ := flush_nw hP hc
-  have hS := schedule_spec N0 (by rw [P0]; exact hnp) v
+  have hS := schedule_spec N0 (by rw [P0]; exact hoor) v
   unfold roundSetup
   generalize t.flushLargeWatches = u at N0 P0 hS ⊢
   dsimp only
@@ -849,7 +849,7 @@ theorem roundSetup_spec {Φ : (Nat → Bool) → Prop} {S t : Solver} (hP : PGoo
           s1.sortVivificationCandidates v1 else (s1, v1) else (s1, v1)) = r2 at hS2 ⊢
   obtain ⟨s2, v2⟩ := r2
   obtain ⟨N, R, P, hs, hnd, hlv⟩ := hS2
-  exact ⟨N.rewatch, by show s2.watchLargeClauses.notPorted = false; rw [watchLargeClauses_np]; exact P,
+  exact ⟨N.rewatch, by show s2.watchLargeClauses.outOfResources = false; rw [watchLargeClauses_oor]; exact P,
     hnd, fun c hc => (N.rewatch_live c).mpr (hlv c hc),
     fun c hc => VB.ow0 N.rewatch.vb (by show s2.watchLargeClauses.level = 0; rw [watchLargeClauses_level]; exact N.level)
       ((N.rewatch_live c).mpr (hlv c hc))⟩

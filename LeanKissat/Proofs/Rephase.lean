@@ -35,19 +35,17 @@ theorem irrMono_phase (s : Solver) (p : ByteArray) : IrrMono s { s with asg := {
 
 /-- The flags of a stopped search are never cleared. -/
 def FlagUp (t s : Solver) : Prop :=
-  (s.overflowed = true → t.overflowed = true) ∧ (s.outOfResources = true → t.outOfResources = true) ∧
-    (s.notPorted = true → t.notPorted = true)
+  (s.overflowed = true → t.overflowed = true) ∧ (s.outOfResources = true → t.outOfResources = true)
 
-theorem FlagUp.refl (s : Solver) : FlagUp s s := ⟨id, id, id⟩
+theorem FlagUp.refl (s : Solver) : FlagUp s s := ⟨id, id⟩
 theorem FlagUp.trans {a b c : Solver} (h1 : FlagUp a b) (h2 : FlagUp b c) : FlagUp a c :=
-  ⟨fun h => h1.1 (h2.1 h), fun h => h1.2.1 (h2.2.1 h), fun h => h1.2.2 (h2.2.2 h)⟩
+  ⟨fun h => h1.1 (h2.1 h), fun h => h1.2 (h2.2 h)⟩
 theorem FlagUp.flagged {s t : Solver} (h : FlagUp t s) (hf : Flagged s) : Flagged t := by
-  rcases hf with e | e | e
+  rcases hf with e | e
   · exact Or.inl (h.1 e)
-  · exact Or.inr (Or.inl (h.2.1 e))
-  · exact Or.inr (Or.inr (h.2.2 e))
+  · exact Or.inr (h.2 e)
 
-macro "fu_rfl" : tactic => `(tactic| exact ⟨id, id, id⟩)
+macro "fu_rfl" : tactic => `(tactic| exact ⟨id, id⟩)
 
 theorem rephaseBest_eq (s : Solver) : ∃ p, s.rephaseBest = { s with asg := { s.asg with phaseSaved := p } } :=
   ⟨_, rfl⟩
@@ -93,7 +91,7 @@ theorem resetPhases_eq {K W : Solver → Prop} (hk : WarmHooks K W) (s : Solver)
       · simp only [h3, ↓reduceIte, Bool.false_eq_true]
 
 theorem FlagM.up {s t : Solver} (h : FlagM t s) : FlagUp t s :=
-  ⟨h.1, fun e => by rw [h.2.1]; exact e, fun e => by rw [h.2.2]; exact e⟩
+  ⟨h.1, fun e => by rw [h.2]; exact e⟩
 
 theorem rpTail_spec (u : Solver) (b : Bool) : SFr (rpTail u b) u ∧ FlagUp (rpTail u b) u := by
   unfold rpTail
@@ -108,11 +106,11 @@ theorem rpTail_spec (u : Solver) (b : Bool) : SFr (rpTail u b) u ∧ FlagUp (rpT
     · refine ⟨by sf_fields, ?_⟩
       have := hfm (({ u with phaseTarget := T }).updateConflictLimitDelta u.options.rephaseint u.stats.rephased
         (fun x => kNlogpown x 3) false (UInt64.ofNat u.options.rephaseint))
-      exact ⟨this.1, this.2.1, this.2.2⟩
+      exact ⟨this.1, this.2⟩
     · refine ⟨by sf_fields, ?_⟩
       have := hfm (({ u with phaseTarget := T }).updateConflictLimitDelta u.options.rephaseint u.stats.rephased
         (fun x => kNlogpown x 3) false (UInt64.ofNat u.options.rephaseint))
-      exact ⟨this.1, this.2.1, this.2.2⟩
+      exact ⟨this.1, this.2⟩
   · split
     · exact ⟨by sf_rfl, by fu_rfl⟩
     · exact ⟨by sf_rfl, by fu_rfl⟩

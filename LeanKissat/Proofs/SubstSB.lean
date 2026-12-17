@@ -60,14 +60,14 @@ theorem dbFold_sh (L : List (Lit × Lit)) (s : Solver) : dbFold L (sh s) = sh (d
   unfold sh
   rw [dbFold_arena, (dbFold_sfr L s).same.arena]
 
-theorem dbFold_np : ∀ (L : List (Lit × Lit)) (s : Solver), (dbFold L s).notPorted = s.notPorted := by
+theorem dbFold_oor : ∀ (L : List (Lit × Lit)) (s : Solver), (dbFold L s).outOfResources = s.outOfResources := by
   intro L
   induction L with
   | nil => intro s; rfl
   | cons p L ih =>
     intro s
-    show (dbFold L (s.deleteBinary p.1 p.2)).notPorted = _
-    rw [ih]; have := congrArg Solver.notPorted (strip_deleteBinary s p.1 p.2); exact this
+    show (dbFold L (s.deleteBinary p.1 p.2)).outOfResources = _
+    rw [ih]; have := congrArg Solver.outOfResources (strip_deleteBinary s p.1 p.2); exact this
 
 theorem dbFold_eq (deleted : Array (Lit × Lit)) (s : Solver) :
     deleted.foldl (fun s (lit, other) => s.deleteBinary lit other) s = dbFold deleted.toList s := by
@@ -163,7 +163,7 @@ theorem sb_spec {s1 : Solver} {A : Arena} {repr : Array UInt32}
     ((s1.substituteBinariesG repr).inconsistent = true → (¬ ∃ β, Φ β) ∧ (s1.substituteBinariesG repr).level = 0) ∧
     ((s1.substituteBinariesG repr).inconsistent = false →
       BSt Φ (s1.substituteBinariesG repr) ∧ (s1.substituteBinariesG repr).arena = s1.arena ∧
-      (s1.substituteBinariesG repr).vars = s1.vars ∧ (s1.substituteBinariesG repr).notPorted = s1.notPorted ∧
+      (s1.substituteBinariesG repr).vars = s1.vars ∧ (s1.substituteBinariesG repr).outOfResources = s1.outOfResources ∧
       (∀ a b, (s1.substituteBinariesG repr).BinWatched a b ↔ a.toNat < 2 * s1.vars.toNat ∧
         ∃ l o, s1.BinWatched l o ∧ rpA repr l = a ∧ keepO repr l o = some b) ∧
       (∀ l o, s1.BinWatched l o → rpA repr o = rpA repr l → (s1.substituteBinariesG repr).RootTrue (rpA repr l)) ∧
@@ -240,11 +240,11 @@ theorem sb_spec {s1 : Solver} {A : Arena} {repr : Array UInt32}
   rw [dbFold_eq]
   generalize hX2 : substituteUnitsLoopG units units.size { s1 with watches := W } = X2 at A1 A2 A3 A4 A5 A6 hT
   have hF := dbFold_sfr deleted.toList X2
-  have hnp3 := dbFold_np deleted.toList X2
+  have hoor3 := dbFold_oor deleted.toList X2
   have hshF : sh (dbFold deleted.toList X2) = dbFold deleted.toList (sh X2) := by
     exact (dbFold_sh _ _).symm
   have hFs : SFr (sh (dbFold deleted.toList X2)) (sh X2) := by rw [hshF]; exact dbFold_sfr _ _
-  generalize dbFold deleted.toList X2 = X3 at hF hshF hFs hnp3
+  generalize dbFold deleted.toList X2 = X3 at hF hshF hFs hoor3
   have hinc3 : X3.inconsistent = X2.inconsistent := Flg.inconsistent hF.flg
   refine ⟨fun hi => ?_, fun hi => ?_⟩
   · rw [hinc3] at hi
@@ -267,7 +267,7 @@ theorem sb_spec {s1 : Solver} {A : Arena} {repr : Array UInt32}
     unfold RootTrue IsTrue lvl at h ⊢; rw [eas]; exact h
   refine ⟨⟨hFs.searchInv w1, by rw [ea]; exact hlay, by rw [hF.same.level]; exact w4,
     by rw [hF.same.propagate, w2]; unfold trailL; rw [eas], ?_, fun l b r hm => ?_, ?_, ?_, ?_, ?_⟩,
-    ea, ev, by rw [hnp3, w6], fun a b => (hbins a b).trans (sb_binWatched hSBW hn31 hW hB hR.lt a b),
+    ea, ev, by rw [hoor3, w6], fun a b => (hbins a b).trans (sb_binWatched hSBW hn31 hW hB hR.lt a b),
     fun l o hlo he => ?_, fun x hx => hroot x (w3.mono.roots x hx), by rw [eas]; exact t2, hN3,
     ⟨by rw [Flg.importLit hF.flg]; exact w3.imap.1, by rw [Flg.importBits hF.flg]; exact w3.imap.2.1,
       by rw [Flg.extend hF.flg]; exact w3.imap.2.2⟩, by rw [Flg.exportMap hF.flg, w10]⟩

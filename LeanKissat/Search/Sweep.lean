@@ -392,8 +392,8 @@ theorem sweepBackboneLoop_pre : ∀ (n : Nat) (s : Solver) (sw : Sweeper) (k : S
 
 /-- The loop `while (!EMPTY_STACK (sweeper->partition))` of `sweep_variable` (sweep.c). -/
 def sweepPartitionLoop (s : Solver) (sw : Sweeper) (k : SKit) (hp : PartPre sw k) : Solver × Sweeper × SKit :=
-  if he : sw.partition.isEmpty then (s, sw, k) else
-  if hc : s.inconsistent || s.terminationFlagged || kittenTicksLimitHit sw k then (s, sw, k) else
+  if _he : sw.partition.isEmpty then (s, sw, k) else
+  if _hc : s.inconsistent || s.terminationFlagged || kittenTicksLimitHit sw k then (s, sw, k) else
   let f := flipPartitionLiterals s sw k
   have hf := flipPartitionLiterals_pre s sw k hp
   let sw1 := f.1
@@ -411,8 +411,8 @@ def sweepPartitionLoop (s : Solver) (sw : Sweeper) (k : SKit) (hp : PartPre sw k
   else sweepPartitionLoop s { sw1 with partition := #[] } k1 (hf.1.lfr PartOK.empty rfl (Kitten.LFr.refl _))
 termination_by partMeasure s sw k
 decreasing_by
-  · exact partMeasure_sec hc hf.2 hr.2
-  · exact partMeasure_clear hc he
+  · exact partMeasure_sec _hc hf.2 hr.2
+  · exact partMeasure_clear _hc _he
 
 /-! ### `sweep_variable` -/
 
@@ -806,13 +806,13 @@ def sweepEliminated (s t : Solver) : UInt64 :=
 
   DEVIATION: when kitten ran out of resources (C's watch references overflow, see
   `kittenTicksLimitHit`), `release_sweeper` sets `outOfResources`, and sweeping finishes; the solver
-  then stops with `unknown` (`notPorted`), as for fast elimination and factorization. -/
+  then stops with `unknown`, as for fast elimination and factorization. -/
 def sweepEnd (s : Solver) (r : Solver × Sweeper × SKit × Nat) (h : SweepFin r.1 r.2.1 r.2.2.1) :
     Bool × Solver :=
   let t := sweepFinish (unscheduleSweeping r.1 r.2.1 h.chain) r.2.2.1 h.fin
   let eliminated := sweepEliminated s.incSweep t
   let u := sweepDelay t eliminated.toNat r.2.2.2
-  (eliminated != 0, if u.outOfResources then { u with notPorted := true } else u)
+  (eliminated != 0, u)
 
 /-- `kissat_sweep` (sweep.c) after the entry checks: the main loop, `unschedule_sweeping`,
   `release_sweeper`, the final propagation and the delay update. The numbers of equivalences and

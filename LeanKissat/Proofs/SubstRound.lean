@@ -91,7 +91,7 @@ theorem determineRepresentativesG_eq (s : Solver) (hA : DRAct s) : s.determineRe
 /-- `determine_representatives` with large watches. -/
 theorem dr_W {s : Solver} (hS : SearchInv Φ s) (hl : s.level = 0) (hp : s.propagate = s.trailL.length) :
     (s.determineRepresentativesG.2.inconsistent = true ∧ (¬ ∃ β, Φ β) ∧ s.determineRepresentativesG.2.level = 0) ∨
-    (s.determineRepresentativesG.2.inconsistent = false ∧ s.determineRepresentativesG.2.notPorted = s.notPorted ∧
+    (s.determineRepresentativesG.2.inconsistent = false ∧ s.determineRepresentativesG.2.outOfResources = s.outOfResources ∧
       DRes s (2 * s.vars.toNat) (rpA s.determineRepresentativesG.1) ∧
       SearchInv Φ s.determineRepresentativesG.2 ∧ s.determineRepresentativesG.2.level = 0 ∧
       s.determineRepresentativesG.2.propagate = s.determineRepresentativesG.2.trailL.length ∧
@@ -138,7 +138,7 @@ theorem units_B {s : Solver} (hY : SearchInv Φ (sh s)) (hb : AllBin s (2 * s.va
     ((substituteUnitsLoopG units k s).inconsistent = false → SearchInv Φ (sh (substituteUnitsLoopG units k s)) ∧
       (substituteUnitsLoopG units k s).propagate = (substituteUnitsLoopG units k s).trailL.length ∧
       IMono (sh s) (sh (substituteUnitsLoopG units k s)) ∧ (substituteUnitsLoopG units k s).level = 0 ∧
-      (substituteUnitsLoopG units k s).vars = s.vars ∧ (substituteUnitsLoopG units k s).notPorted = s.notPorted ∧
+      (substituteUnitsLoopG units k s).vars = s.vars ∧ (substituteUnitsLoopG units k s).outOfResources = s.outOfResources ∧
       NSame s.flags s.asg (substituteUnitsLoopG units k s).flags (substituteUnitsLoopG units k s).asg s.vars.toNat ∧
       (∀ a b, (substituteUnitsLoopG units k s).BinWatched a b ↔ s.BinWatched a b) ∧
       (∀ j < k, (substituteUnitsLoopG units k s).RootTrue units[j]!) ∧
@@ -248,7 +248,7 @@ theorem BSt.mono {s t : Solver} (h : BSt Φ s) (hsh : SearchInv Φ (sh t)) (ha :
 /-- `determine_representatives` with binary watches only. -/
 theorem dr_B {s : Solver} (hB : BSt Φ s) :
     (s.determineRepresentativesG.2.inconsistent = true ∧ (¬ ∃ β, Φ β) ∧ s.determineRepresentativesG.2.level = 0) ∨
-    (s.determineRepresentativesG.2.inconsistent = false ∧ s.determineRepresentativesG.2.notPorted = s.notPorted ∧
+    (s.determineRepresentativesG.2.inconsistent = false ∧ s.determineRepresentativesG.2.outOfResources = s.outOfResources ∧
       DRes s (2 * s.vars.toNat) (rpA s.determineRepresentativesG.1) ∧ BSt Φ s.determineRepresentativesG.2 ∧
       s.determineRepresentativesG.2.arena = s.arena ∧
       IMono (sh s) (sh s.determineRepresentativesG.2) ∧ s.determineRepresentativesG.2.vars = s.vars ∧

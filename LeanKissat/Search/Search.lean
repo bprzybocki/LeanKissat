@@ -3,9 +3,9 @@ import LeanKissat.Search.Init
 /-
 Search loop (`search.c`), limits initialization (`kimits.c`), restarts
 (`restart.c`), mode switching (`mode.c`), classification (`classify.c`).
-The scheduled procedures and the initial preprocessing (`Preprocess.lean`) are ported; the
-techniques inside them that are not ported yet set `notPorted` when they would run and stop the
-search with `unknown`.
+The scheduled procedures and the initial preprocessing are in their own files. When the solver
+runs out of resources (`outOfResources`, where C aborts), the remaining procedures are skipped and
+the search stops with `unknown`.
 -/
 namespace LeanKissat
 namespace Solver

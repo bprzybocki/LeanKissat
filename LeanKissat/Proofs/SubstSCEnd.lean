@@ -107,7 +107,7 @@ theorem BSt.gc {s : Solver} (h : BSt Φ s) (L : List Ref) (hL : ∀ c ∈ L, c �
 structure SCRes (Φ : (Nat → Bool) → Prop) (u0 : Solver) (repr : Array UInt32) (t : Solver) : Prop where
   bst : BSt Φ t
   vars : t.vars = u0.vars
-  np : t.notPorted = u0.notPorted
+  oor : t.outOfResources = u0.outOfResources
   imap : IMap t u0
   refs : t.refsL = u0.refsL
   asg : AsgExt (fun x => x.toNat < 2 * u0.vars.toNat ∧ rpA repr x = x) u0.asg t.asg
@@ -160,7 +160,7 @@ theorem sC_spec {u0 : Solver} {repr : Array UInt32} (hB : BSt Φ u0) (hRB : RepB
     have hfr := frame_of_stF hI.frame
     have ha : t.asg = u0.asg := by have := congrArg Solver.asg hI.frame; exact this
     have hv : t.vars = u0.vars := by have := congrArg Solver.vars hI.frame; exact this
-    have hnp : t.notPorted = u0.notPorted := by have := congrArg Solver.notPorted hI.frame; exact this
+    have hoor : t.outOfResources = u0.outOfResources := by have := congrArg Solver.outOfResources hI.frame; exact this
     have hU : UnitsOK' Φ (sh t) units units.size := by
       intro j hj
       have hm : units[j]! ∈ units.toList := by rw [getElem!_pos units j hj]; exact Array.getElem_mem_toList hj
@@ -225,8 +225,8 @@ theorem sC_spec {u0 : Solver} {repr : Array UInt32} (hB : BSt Φ u0) (hRB : RepB
           · have := (G6.flags hrc).2.2 e; rw [hr.2] at this; simp at this
         refine ⟨⟨by unfold refsL; rw [← A1]; exact hrc, by rw [← A1]; exact hg2⟩, hng, ?_⟩
         rw [clauseL_eq_litsL, clauseL_eq_litsL, (G6.size hlay2 hrc).2.2, A1]
-      refine ⟨hB3, by rw [e3v, w5, hv], by rw [show (gcFold gl.toList t2).notPorted = t2.notPorted by
-          have := congrArg Solver.notPorted G1; exact this, w6, hnp], ?_, ?_, ?_, ?_,
+      refine ⟨hB3, by rw [e3v, w5, hv], by rw [show (gcFold gl.toList t2).outOfResources = t2.outOfResources by
+          have := congrArg Solver.outOfResources G1; exact this, w6, hoor], ?_, ?_, ?_, ?_,
         fun x hx => hRT x (hRT0 x hx), ?_, fun a b hab => (hB32 a b).mpr ((w8 a b).mpr (hI.mono a b hab)),
         fun a b hab => hI.newb a b ((w8 a b).mp ((hB32 a b).mp hab)), fun r hr => ?_, fun r hr hg => ?_⟩
       · have i1 : (gcFold gl.toList t2).importLit = t2.importLit := by have := congrArg Solver.importLit G1; exact this

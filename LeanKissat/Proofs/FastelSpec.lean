@@ -89,9 +89,9 @@ theorem resumeSparseModeElimG_bf (s : Solver) (hc : s.inconsistent = false) :
   · obtain ⟨c1, c2⟩ := searchPropagateG_bfv T b3
     rw [c2, v3]; exact c1
 
-theorem fastelIf_lcw (t : Solver) (hc : t.notPorted = false → FastelPre t)
-    (h : t.notPorted = false → t.inconsistent = false → LcwOK t) :
-    (fastelIf t hc).notPorted = false → (fastelIf t hc).inconsistent = false → LcwOK (fastelIf t hc) := by
+theorem fastelIf_lcw (t : Solver) (hc : t.outOfResources = false → FastelPre t)
+    (h : t.outOfResources = false → t.inconsistent = false → LcwOK t) :
+    (fastelIf t hc).outOfResources = false → (fastelIf t hc).inconsistent = false → LcwOK (fastelIf t hc) := by
   unfold fastelIf
   split
   · split
@@ -104,15 +104,13 @@ theorem fastelIf_lcw (t : Solver) (hc : t.notPorted = false → FastelPre t)
       dsimp only
       rw [resumeSparseModeElim_eqG]
       generalize Solver.fastelEnd _ = U
-      split
-      · intro e; exact absurd e (by simp)
-      · intro _ hi _
-        have hU : U.inconsistent = false := by
-          cases hu : U.inconsistent
-          · rfl
-          · have e : U.resumeSparseModeElimG = U := by unfold resumeSparseModeElimG; rw [ite_eq_left hu]
-            rw [e, hu] at hi; exact absurd hi (by simp)
-        exact resumeSparseModeElimG_bf U hU
+      intro _ hi _
+      have hU : U.inconsistent = false := by
+        cases hu : U.inconsistent
+        · rfl
+        · have e : U.resumeSparseModeElimG = U := by unfold resumeSparseModeElimG; rw [ite_eq_left hu]
+          rw [e, hu] at hi; exact absurd hi (by simp)
+      exact resumeSparseModeElimG_bf U hU
   · exact h
 
 end Solver

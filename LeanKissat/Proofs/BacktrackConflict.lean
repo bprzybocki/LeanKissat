@@ -10,7 +10,7 @@ namespace Solver
 /-- The analysis-side fields untouched by backtracking. -/
 def anaSide (s : Solver) := (s.clause, s.analyzed, s.removable, s.poisoned, s.shrinkable, s.minimize,
   s.levels, s.options, s.inconsistent, s.overflowed, s.watching, s.probing, s.outOfResources,
-  s.conflictLit0, s.conflictLit1, s.importLit, s.importBits, s.vars, s.notPorted, s.exportMap, s.extend, s.extended,
+  s.conflictLit0, s.conflictLit1, s.importLit, s.importBits, s.vars, s.exportMap, s.extend, s.extended,
   s.eliminated, s.etrail, LKey s)
 
 theorem anaSide_levels {s t : Solver} (h : anaSide t = anaSide s) : t.levels = s.levels :=
@@ -21,7 +21,7 @@ theorem anaSide_shrinkable {s t : Solver} (h : anaSide t = anaSide s) : t.shrink
   congrArg (fun x => x.2.2.2.2.1) h
 
 theorem anaSide_li {s t : Solver} (h : anaSide t = anaSide s) : LKey t = LKey s :=
-  congrArg (fun x => x.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2) h
+  congrArg (fun x => x.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2) h
 
 theorem backtrackLoop_anaSide (a : Asg) (newLevel : UInt32) (stop : Nat) :
     ∀ (s : Solver) (p q : Nat), anaSide (backtrackLoop a s newLevel p q stop).2.1 = anaSide s := by
@@ -134,7 +134,7 @@ theorem ukey_of_ana {s t : Solver} (ha : anaSide t = anaSide s) (hu : t.units = 
     unitsKey t = unitsKey s := by
   simp only [anaSide, Prod.mk.injEq] at ha
   exact unitsKey_eq hu ha.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ha.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
-    ha.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ha.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+    ha.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ha.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
 
 theorem ukey_of_sides {s t : Solver} (ha : anaSide t = anaSide s) (hx : auxSide t = auxSide s) :
     unitsKey t = unitsKey s := ukey_of_ana ha (auxSide_units hx)

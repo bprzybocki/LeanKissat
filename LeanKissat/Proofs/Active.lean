@@ -16,7 +16,7 @@ The invariant `ActF` (on the flags and the assignment):
 * `count`: `unassigned` plus the assigned and the never-activated variables is `vars`;
 * `shape`: variables assigned above the root level are active;
 * `fixd`: the `fixed` flag holds exactly for the variables assigned at the root level;
-* `elim`: no variable is eliminated (elimination is not ported).
+* `elim`: eliminated variables are inactive, unfixed and unassigned.
 -/
 
 namespace LeanKissat

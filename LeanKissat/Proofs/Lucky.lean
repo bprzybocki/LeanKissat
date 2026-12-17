@@ -102,20 +102,20 @@ theorem IrrMonoI.of_eq' {s t : Solver} (m : IMono s t) (e : t.inconsistent = s.i
 
 /-- None of the flags that stop the solver with `unknown` is set (`kissat_lucky` checks it on
   entry). -/
-def Unflagged (s : Solver) : Prop := stopFlags s = (false, false, false, s.largeClausesWatchedAfterBinaryClauses)
+def Unflagged (s : Solver) : Prop := stopFlags s = (false, false, s.largeClausesWatchedAfterBinaryClauses)
 
 theorem not_flagged_of {s : Solver} (h : Unflagged s) : ¬ Flagged s := by
   unfold Unflagged stopFlags at h; simp only [Prod.mk.injEq] at h
-  rintro (e | e | e) <;> simp [h] at e
+  rintro (e | e) <;> simp [h] at e
 
-theorem unflagged_of {s : Solver} (h : ¬ (s.overflowed || s.outOfResources || s.notPorted) = true) :
+theorem unflagged_of {s : Solver} (h : ¬ (s.overflowed || s.outOfResources) = true) :
     Unflagged s := by
   unfold Unflagged stopFlags
-  cases a : s.overflowed <;> cases b : s.outOfResources <;> cases c : s.notPorted <;> simp_all
+  cases a : s.overflowed <;> cases b : s.outOfResources <;> simp_all
 
 theorem stopFlags_lcw {s t : Solver} (h : stopFlags t = stopFlags s) :
     t.largeClausesWatchedAfterBinaryClauses = s.largeClausesWatchedAfterBinaryClauses :=
-  congrArg (fun x => x.2.2.2) h
+  congrArg (fun x => x.2.2) h
 
 theorem Unflagged.of_stop {s t : Solver} (h : stopFlags t = stopFlags s) (hu : Unflagged s) : Unflagged t := by
   unfold Unflagged at *; rw [h, hu, stopFlags_lcw h]
@@ -332,8 +332,6 @@ theorem LStepOut.trans_left {Φ : (Nat → Bool) → Prop} {s t : Solver} {r : O
   ⟨fun e => by obtain ⟨x, z, y⟩ := h.1 e; exact ⟨x, m.trans z, y⟩, h.2.1, h.2.2.1, fun e => by
     obtain ⟨x, y, z⟩ := h.2.2.2 e; exact ⟨x, m.trans y, z⟩⟩
 
-theorem notPorted_flagged (s : Solver) : Flagged { s with notPorted := true } := Or.inr (Or.inr rfl)
-
 end Solver
 end LeanKissat
 
@@ -419,7 +417,7 @@ theorem level_succ_pos {Φ : (Nat → Bool) → Prop} {t : Solver} (h : SInv Φ 
 theorem spTail_trailL (saved : Nat) (c : Option CRef) (s : Solver) (h0 : s.level ≠ 0) :
     (spTail saved c s).1.trailL = s.trailL := by
   unfold spTail updateConflictsAndTrail
-  cases c <;> dsimp only <;> (repeat' split) <;> simp_all [flushTrail, trailL, updateSearchPropagationStatistics]
+  cases c <;> dsimp only <;> (repeat' split) <;> simp_all [trailL, updateSearchPropagationStatistics]
 
 /-- Search propagation above the root level extends the trail. -/
 theorem searchPropagate_trailExt {Φ : (Nat → Bool) → Prop} {s : Solver} (hs : SInv Φ s)
@@ -747,7 +745,7 @@ theorem luckyFailed_spec {Φ : (Nat → Bool) → Prop} {s : Solver} {c : CRef} 
   have co : CleanOut Φ s w := by
     rcases a0.2.2 rfl with e | e | e
     · exact absurd (Or.inl e) (not_flagged_of hwu)
-    · exact absurd (Or.inr (Or.inl e)) (not_flagged_of hwu)
+    · exact absurd (Or.inr e) (not_flagged_of hwu)
     · exact e
   have wv : w.vars = s.vars := Flg.vars co.incons
   have wI : IrrMonoI s w := ⟨w2, fun _ => w3, Flg.options co.incons, co.stable, (aL rfl).2, hS⟩
@@ -1232,7 +1230,7 @@ theorem lucky_spec {Φ : (Nat → Bool) → Prop} {s : Solver} (h : SearchInv Φ
   · rw [ite_eq_left hi]
     exact ⟨fun e => by simp at e, fun e => by simp at e, fun _ => Or.inr ⟨h, IMono.refl _, id, rfl, rfl, h0, hp, rfl, rfl⟩⟩
   rw [ite_eq_right hi]
-  by_cases hf : (s.overflowed || s.outOfResources || s.notPorted) = true
+  by_cases hf : (s.overflowed || s.outOfResources) = true
   · rw [ite_eq_left hf]
     exact ⟨fun e => by simp at e, fun e => by simp at e, fun _ => Or.inr ⟨h, IMono.refl _, id, rfl, rfl, h0, hp, rfl, rfl⟩⟩
   rw [ite_eq_right hf]

@@ -379,7 +379,7 @@ theorem count_bin_dd (R : List WEntry) (y : Lit) :
 /-- At the root (false literals have level 0), the root part of the watch invariant makes a
 clause of at least three distinct literals satisfied or with two distinct non-false literals. -/
 theorem nonFalse2_of_invS {u : Solver} {Φ : (Nat → Bool) → Prop} (hs : SInv Φ u)
-    (hprop : u.propagate = u.trailL.length) (hlf : ∀ x, u.IsFalse x → u.lvl x = 0)
+    (hprop : u.propagate = u.trailL.length) (_hlf : ∀ x, u.IsFalse x → u.lvl x = 0)
     {c : List Lit} (hinv : u.InvS c) (hnd : c.Nodup) (hlen : 3 ≤ c.length) :
     (∃ x ∈ c, u.IsTrue x) ∨ ∃ x ∈ c, ∃ y ∈ c, x ≠ y ∧ ¬ u.IsFalse x ∧ ¬ u.IsFalse y := by
   match c, hlen, hinv, hnd with
@@ -399,7 +399,7 @@ theorem nonFalse2_of_invS {u : Solver} {Φ : (Nat → Bool) → Prop} (hs : SInv
 /-- Flushing the large watches of a probing state gives a round state without large watches. -/
 theorem flush_nw {Φ : (Nat → Bool) → Prop} {S t : Solver} (hP : PGood Φ S t) (hc : t.inconsistent = false) :
     NW Φ S t.flushLargeWatches ∧ t.flushLargeWatches.refsL = t.refsL ∧
-    t.flushLargeWatches.notPorted = t.notPorted := by
+    t.flushLargeWatches.outOfResources = t.outOfResources := by
   obtain ⟨hS, hcont, hl0, hp, hu⟩ := hP.2 hc
   have hs := hS.inv
   have hW := hs.ws

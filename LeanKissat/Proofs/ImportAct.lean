@@ -98,7 +98,7 @@ theorem ImpBase.of_afr {Φ : (Nat → Bool) → Prop} {s t : Solver} (hb : ImpBa
   · unfold InvS; rw [hS.invSAt, hS.propagate]
     exact hb.search.invS c ((hS.inDB c).mp hc)
   · unfold abit abits; rw [hA.aBits]; exact hb.search.clean i b hb'
-  · unfold Flagged at *; rw [← hA.overflowed, ← hA.outOfResources, ← hA.notPorted]; exact hf
+  · unfold Flagged at *; rw [← hA.overflowed, ← hA.outOfResources]; exact hf
 
 theorem ImpStruct.of_afr {N : Nat} {s t : Solver} (hs : ImpStruct N s) (hA : AFr t s) (hsz : SzMono t s) :
     ImpStruct N t := by

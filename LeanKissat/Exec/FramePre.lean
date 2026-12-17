@@ -469,7 +469,7 @@ theorem binaryClausesBackbone_lk {K : Solver → Array Lit → Nat → Array Lit
   · exact computeBackbone_lk hK _ _
 
 theorem bbStep_lk {K : Solver → Array Lit → Nat → Array Lit → Prop} (hK : BBHooksG K) (s : Solver)
-    (h : s.notPorted = false → s.inconsistent = false → BBStart K (INC! s backbone_computations)) :
+    (h : s.outOfResources = false → s.inconsistent = false → BBStart K (INC! s backbone_computations)) :
     LKey (bbStepG hK s h) = LKey s := by
   unfold bbStepG
   split
@@ -495,22 +495,22 @@ theorem PreKey.stable {s t : Solver} (h : PreKey t = PreKey s) : t.stable = s.st
 theorem PreKey.fr {s t : Solver} (h : PreKey t = PreKey s) : t.firstReducible = s.firstReducible := by
   simp only [PreKey, Prod.mk.injEq] at h; exact h.2
 
-theorem unlessNP_prk {f : Solver → Solver} (hf : ∀ t, PreKey (f t) = PreKey t) (s : Solver) :
-    PreKey (Solver.unlessNP f s) = PreKey s := by
-  unfold Solver.unlessNP; split
+theorem unlessOOR_prk {f : Solver → Solver} (hf : ∀ t, PreKey (f t) = PreKey t) (s : Solver) :
+    PreKey (Solver.unlessOOR f s) = PreKey s := by
+  unfold Solver.unlessOOR; split
   · rfl
   · exact hf s
 
 variable {J0 J : Solver → Prop} {Kb : Solver → Array Lit → Nat → Array Lit → Prop} {Ks Kr Ke : Solver → Prop}
 
-theorem congIf_prk (t : Solver) (hc : t.notPorted = false → CongPre t) :
+theorem congIf_prk (t : Solver) (hc : t.outOfResources = false → CongPre t) :
     PreKey (congIf t hc).2 = PreKey t := by
   unfold congIf
   split
   · rw [congStepB_snd]; exact PreKey.mk' (congStep_sk t hc) (congStep_lk t hc)
   · rfl
 
-theorem sweepIf_prk (t : Solver) (hc : t.notPorted = false → SweepPre t) :
+theorem sweepIf_prk (t : Solver) (hc : t.outOfResources = false → SweepPre t) :
     PreKey (sweepIf t hc).2 = PreKey t := by
   unfold sweepIf
   split
@@ -519,7 +519,7 @@ theorem sweepIf_prk (t : Solver) (hc : t.notPorted = false → SweepPre t) :
     · exact PreKey.mk' (sweep_sk _ _) (sweep_lk _ _)
   · rfl
 
-theorem factorIf_prk (t : Solver) (hc : t.notPorted = false → FactorPre t) :
+theorem factorIf_prk (t : Solver) (hc : t.outOfResources = false → FactorPre t) :
     PreKey (factorIf t hc) = PreKey t := by
   unfold factorIf
   split
@@ -528,7 +528,7 @@ theorem factorIf_prk (t : Solver) (hc : t.notPorted = false → FactorPre t) :
     · unfold PreKey; rw [factor_sk, factor_fr]
   · rfl
 
-theorem fastelIf_prk (t : Solver) (hc : t.notPorted = false → FastelPre t) :
+theorem fastelIf_prk (t : Solver) (hc : t.outOfResources = false → FastelPre t) :
     PreKey (fastelIf t hc) = PreKey t := by
   unfold PreKey; rw [fastelIf_sk, fastelIf_fr]
 
@@ -537,7 +537,7 @@ theorem substIf_prk (H : PreHooks J0 J Kb Ks Kr Ke) (b complete : Bool) (t : Sol
   unfold substIf
   split
   · rw [substStep_eqG]
-    exact unlessNP_prk (fun u => PreKey.mk' (substitute_sk complete u) (substitute_lk complete u)) t
+    exact unlessOOR_prk (fun u => PreKey.mk' (substitute_sk complete u) (substitute_lk complete u)) t
   · rfl
 
 theorem bbIf_prk (H : PreHooks J0 J KbI Ks Kr Ke) (t : Solver) (ht : J t) : PreKey (bbIf H t ht) = PreKey t := by
@@ -565,7 +565,7 @@ theorem preprocessRounds_prk (H : PreHooks J0 J KbI Ks Kr Ke) (t : Solver) (ht :
   the initial propagation with the formula `Φ'`. -/
 theorem preprocessFinish_at {Φ Φ' : (Nat → Bool) → Prop} {s t1 R : Solver}
     (hlink : (¬ ∃ β, Φ' β) → ¬ ∃ β, Φ β) (hcov : CovRel s t1) (hQ : PResX Φ' t1 R)
-    (hk : R.notPorted = false → R.firstReducible = INVALID_REF ∧ R.options = s.options ∧ R.stable = s.stable) :
+    (hk : R.outOfResources = false → R.firstReducible = INVALID_REF ∧ R.options = s.options ∧ R.stable = s.stable) :
     (R.preprocessFinish.1 = 20 → ¬ ∃ β, Φ β) ∧ (R.preprocessFinish.1 = 0 ∨ R.preprocessFinish.1 = 20) ∧
     (R.preprocessFinish.1 = 0 → Flagged R.preprocessFinish.2 ∨ ∃ Φ'', SearchInv Φ'' R.preprocessFinish.2 ∧
       Cont Φ s Φ'' R.preprocessFinish.2 ∧ R.preprocessFinish.2.inconsistent = false ∧
@@ -573,16 +573,16 @@ theorem preprocessFinish_at {Φ Φ' : (Nat → Bool) → Prop} {s t1 R : Solver}
       R.preprocessFinish.2.level = 0 ∧ R.preprocessFinish.2.propagate = R.preprocessFinish.2.trailL.length ∧
       R.preprocessFinish.2.firstReducible = INVALID_REF) := by
   have e : R.preprocessFinish =
-      (if R.inconsistent && !R.notPorted then 20 else 0, ({ R with preprocessing := false } : Solver)) := rfl
+      (if R.inconsistent && !R.outOfResources then 20 else 0, ({ R with preprocessing := false } : Solver)) := rfl
   rw [e]
   have hsf : SFr ({ R with preprocessing := false } : Solver) R := by sf_rfl
-  have f1 : ({ R with preprocessing := false } : Solver).notPorted = R.notPorted := rfl
+  have f1 : ({ R with preprocessing := false } : Solver).outOfResources = R.outOfResources := rfl
   have f2 : ({ R with preprocessing := false } : Solver).stable = R.stable := rfl
   have f3 : ({ R with preprocessing := false } : Solver).firstReducible = R.firstReducible := rfl
   have f4 : ({ R with preprocessing := false } : Solver).trailL = R.trailL := rfl
   generalize ({ R with preprocessing := false } : Solver) = R' at hsf f1 f2 f3 f4
   dsimp only
-  cases hn : R.notPorted
+  cases hn : R.outOfResources
   · rcases hQ with hQ | hQ
     · rw [hn] at hQ; exact absurd hQ (by simp)
     obtain ⟨k1, k2, k3⟩ := hk hn
@@ -594,12 +594,12 @@ theorem preprocessFinish_at {Φ Φ' : (Nat → Bool) → Prop} {s t1 R : Solver}
         by rw [hsf.same.options, k2], by rw [f2, k3], by rw [hsf.same.level, l],
         by rw [hsf.same.propagate, f4, p], by rw [f3, k1]⟩⟩
     · exact ⟨fun _ => hlink (hQ.1 hi).1, Or.inr rfl, fun e => by simp at e⟩
-  · exact ⟨fun e => by simp at e, Or.inl (by simp), fun _ => Or.inl (Or.inr (Or.inr (f1.trans hn)))⟩
+  · exact ⟨fun e => by simp at e, Or.inl (by simp), fun _ => Or.inl (Or.inr (f1.trans hn))⟩
 
 theorem preprocess_flagged (H : PreHooks J0 J Kb Ks Kr Ke) (s : Solver) (h : J0 s) (hf : Flagged s) :
     s.preprocess H h = (0, s) := by
   unfold preprocess
-  rw [dite_eq_left (by rcases hf with e | e | e <;> simp [e])]
+  rw [dite_eq_left (by rcases hf with e | e <;> simp [e])]
 
 /-- `kissat_preprocess` meets the specification needed by `kissat_search`. -/
 theorem preprocess_spec (H : PreHooks PreState PJC KbI Ks Kr Ke) (Φ : (Nat → Bool) → Prop) (s : Solver)
@@ -608,12 +608,11 @@ theorem preprocess_spec (H : PreHooks PreState PJC KbI Ks Kr Ke) (Φ : (Nat → 
   by_cases hf : Flagged s
   · rw [preprocess_flagged H s h hf]
     exact ⟨fun e => by simp at e, Or.inl rfl, fun _ => Or.inl hf⟩
-  have hb : ¬ (s.overflowed || s.outOfResources || s.notPorted) = true := by
+  have hb : ¬ (s.overflowed || s.outOfResources) = true := by
     intro e; apply hf; unfold Flagged; simp only [Bool.or_eq_true] at e
-    rcases e with (e | e) | e
+    rcases e with e | e
     · exact Or.inl e
-    · exact Or.inr (Or.inl e)
-    · exact Or.inr (Or.inr e)
+    · exact Or.inr e
   unfold preprocess
   rw [dite_eq_right hb]
   dsimp (config := { etaStruct := .none }) only
@@ -630,8 +629,8 @@ theorem preprocess_spec (H : PreHooks PreState PJC KbI Ks Kr Ke) (Φ : (Nat → 
   have hcov : CovRel s { (s.initialPropagation he.prop).1 with preprocessing := true } :=
     (g2.trans hsf.imono).cov (hsf.searchInv g3).inv.core
   rcases g5 H.hk (he.coll (s.initialPropagation he.prop).1 e) with hs | ⟨Φ', q1, q2, q3, q4, q5⟩
-  · exact preprocessFinish_at (Φ' := Φ) id hcov (Or.inl (preprocessRounds_np H _ _ _ _ _ hs))
-      (fun e => by rw [preprocessRounds_np H _ _ _ _ _ hs] at e; cases e)
+  · exact preprocessFinish_at (Φ' := Φ) id hcov (Or.inl (preprocessRounds_oor H _ _ _ _ _ hs))
+      (fun e => by rw [preprocessRounds_oor H _ _ _ _ _ hs] at e; cases e)
   · have hR := preprocessRounds_prk H _ (he.start (s.initialPropagation he.prop).1 e H.hk
       (he.coll (s.initialPropagation he.prop).1 e)) 1 _ (he.rounds (s.initialPropagation he.prop).1 e)
     exact preprocessFinish_at q1 hcov (q2.x.preprocessRounds H _ _ _ _ _).1

@@ -274,7 +274,7 @@ theorem probePreStep (s : Solver) (h : StepInv s) : J0I s.probeStart := by
 /-! ### The warm-up hooks
 
 The warm-up runs on the state after `kissat_backtrack_propagate_and_flush_trail`. The hooks are
-stated for every such state, including one where it found a conflict (the `notPorted` path),
+stated for every such state, including one where it found a conflict (the `outOfResources` path),
 although `rephase` skips the warm-up there. Its states keep `SInv` with the watch
 invariant at pointer `0` (`WarmW`). After a decision taken with the propagation pointer behind
 the end of the trail, `SInv` holds for the state with the pointer at the end of the trail
@@ -578,9 +578,9 @@ theorem elimPreStep (s : Solver) (h : StepInv s) : PE s := by
 
 /-- The invariant at the start of a probing round of the code: the one of the model and the
   certificate of `kissat_backtrack_propagate_and_flush_trail`. -/
-def J0C (t : Solver) : Prop := J0I t ∧ (t.notPorted = false → BpftPre t)
+def J0C (t : Solver) : Prop := J0I t ∧ (t.outOfResources = false → BpftPre t)
 
-theorem bpftPre_of_JI {t : Solver} (h : JI t) (hn : t.notPorted = false) : BpftPre t := by
+theorem bpftPre_of_JI {t : Solver} (h : JI t) (hn : t.outOfResources = false) : BpftPre t := by
   obtain ⟨Φ, s0, h | ⟨h1, h2⟩⟩ := h
   · rw [hn] at h; exact absurd h (by decide)
   · cases hi : t.inconsistent

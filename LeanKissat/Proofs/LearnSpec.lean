@@ -157,10 +157,10 @@ theorem Quiet.setLk {a b : Solver} (h : Quiet a b) (x y : Ref) :
   refine ⟨⟨h.same.asg, h.same.arena, h.same.watches, h.same.delayed, h.same.vars, h.same.level, h.same.frameTrail,
     h.same.propagate, h.same.options, h.same.frameDecision, h.same.frameUsed, h.same.levels, h.same.shrinkable, h.same.analyzed⟩, ?_, h.marks, h.ll, h.act, h.units, h.hq⟩
   obtain ⟨e1, e2, e3, e4, e5, e6, e7, e8, e9, e10, e11, e12, e13, e14, e15, e16, e17, e18, e19, e20, e21, e22, e23,
-    e24, -, -⟩ := e
+    -, -⟩ := e
   simp only [anaSide, Prod.mk.injEq]
   exact ⟨e1, e2, e3, e4, e5, e6, e7, e8, e9, e10, e11, e12, e13, e14, e15, e16, e17, e18, e19, e20, e21, e22, e23,
-    e24, trivial⟩
+    trivial⟩
 
 theorem Quiet.setLi {a b : Solver} (h : Quiet a b) (x : Ref) :
     Quiet { a with lastIrredundant := x } { b with lastIrredundant := x } := by

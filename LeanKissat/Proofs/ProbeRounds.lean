@@ -260,10 +260,10 @@ theorem learnedUnit_unas (hc : s.Core) {x : Lit} (hx : s.ValidLit x) {u : Lit} (
   exact ⟨fun h => h.elim h1 (fun h => hu.1 h.2), fun h => h.elim h2 (fun h => hu.2 h.2)⟩
 
 theorem learnedUnit_frame (x : Lit) : (s.learnedUnit x).level = s.level ∧ (s.learnedUnit x).vars = s.vars ∧
-    (s.learnedUnit x).notPorted = s.notPorted ∧ (s.learnedUnit x).inconsistent = s.inconsistent := by
+    (s.learnedUnit x).outOfResources = s.outOfResources ∧ (s.learnedUnit x).inconsistent = s.inconsistent := by
   have hana := assign_anaSide s s.probing 0 false x UNIT_REASON
   simp only [anaSide, Prod.mk.injEq] at hana
-  refine ⟨?_, assign_vars _ _ _ _ _ _, hana.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1, hana.2.2.2.2.2.2.2.2.1⟩
+  refine ⟨?_, assign_vars _ _ _ _ _ _, hana.2.2.2.2.2.2.2.2.2.2.2.2.1, hana.2.2.2.2.2.2.2.2.1⟩
   show (s.assign s.probing 0 false x UNIT_REASON).level = _
   rw [assign_eq]; split
   · exact (markFixedLiteral_same s x).level
@@ -288,7 +288,7 @@ def LUnits (Φ : (Nat → Bool) → Prop) (s : Solver) (units : Array Lit) (i n 
 theorem learnBB_spec (units : Array Lit) (n : Nat) : ∀ (s : Solver) (i : Nat),
     SearchInv Φ s → s.level = 0 → LUnits Φ s units i n →
     SearchInv Φ (learnBackboneUnits units s i n) ∧ IMono s (learnBackboneUnits units s i n) ∧
-    (learnBackboneUnits units s i n).level = 0 ∧ (learnBackboneUnits units s i n).notPorted = s.notPorted ∧
+    (learnBackboneUnits units s i n).level = 0 ∧ (learnBackboneUnits units s i n).outOfResources = s.outOfResources ∧
     (learnBackboneUnits units s i n).inconsistent = s.inconsistent ∧ (learnBackboneUnits units s i n).vars = s.vars ∧
     NSame s.flags s.asg (learnBackboneUnits units s i n).flags (learnBackboneUnits units s i n).asg s.vars.toNat := by
   intro s i

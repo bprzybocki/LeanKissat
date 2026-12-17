@@ -22,7 +22,6 @@ theorem fk_stats (t : Solver) (st : Counters) : FacKey { t with stats := st } = 
 theorem fk_clause (t : Solver) (c : U32Vec) : FacKey { t with clause := c } = FacKey t := rfl
 theorem fk_marks (t : Solver) (m : ByteArray) : FacKey { t with marks := m } = FacKey t := rfl
 theorem fk_incons (t : Solver) (b : Bool) : FacKey { t with inconsistent := b } = FacKey t := rfl
-theorem fk_np (t : Solver) (b : Bool) : FacKey { t with notPorted := b } = FacKey t := rfl
 theorem fk_modifyWatches (t : Solver) (l : Lit) (f : WVec → WVec) : FacKey (t.modifyWatches l f) = FacKey t := rfl
 theorem fk_setVarFlag (t : Solver) (i b : UInt32) (on : Bool) : FacKey (t.setVarFlag i b on) = FacKey t := rfl
 theorem fk_watchBlocking (t : Solver) (l b : Lit) (r : Ref) : FacKey (t.watchBlocking l b r) = FacKey t := rfl
@@ -762,12 +761,9 @@ theorem fastVariableElimination_fk (s : Solver) (h : FastelPre s) :
   split
   · rfl
   dsimp only
-  rw [resumeSparseModeElim_eqG]
-  split
-  · rw [fk_np, resumeSparseModeElimG_fk, fastelEnd_fk, fastelRounds_fk, fastelStart_fk]
-  · rw [resumeSparseModeElimG_fk, fastelEnd_fk, fastelRounds_fk, fastelStart_fk]
+  rw [resumeSparseModeElim_eqG, resumeSparseModeElimG_fk, fastelEnd_fk, fastelRounds_fk, fastelStart_fk]
 
-theorem fastelIf_fk (t : Solver) (hc : t.notPorted = false → FastelPre t) : FacKey (fastelIf t hc) = FacKey t := by
+theorem fastelIf_fk (t : Solver) (hc : t.outOfResources = false → FastelPre t) : FacKey (fastelIf t hc) = FacKey t := by
   unfold fastelIf
   split
   · split
@@ -775,10 +771,10 @@ theorem fastelIf_fk (t : Solver) (hc : t.notPorted = false → FastelPre t) : Fa
     · exact fastVariableElimination_fk _ _
   · rfl
 
-theorem fastelIf_sk (t : Solver) (hc : t.notPorted = false → FastelPre t) : SKey (fastelIf t hc) = SKey t :=
+theorem fastelIf_sk (t : Solver) (hc : t.outOfResources = false → FastelPre t) : SKey (fastelIf t hc) = SKey t :=
   congrArg Prod.fst (fastelIf_fk t hc)
 
-theorem fastelIf_fr (t : Solver) (hc : t.notPorted = false → FastelPre t) :
+theorem fastelIf_fr (t : Solver) (hc : t.outOfResources = false → FastelPre t) :
     (fastelIf t hc).firstReducible = t.firstReducible :=
   congrArg Prod.snd (fastelIf_fk t hc)
 

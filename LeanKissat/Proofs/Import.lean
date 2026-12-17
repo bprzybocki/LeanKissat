@@ -189,7 +189,6 @@ structure IFr (t s : Solver) : Prop where
   csh : t.clauseShrink = s.clauseShrink
   overflowed : t.overflowed = s.overflowed
   outOfResources : t.outOfResources = s.outOfResources
-  notPorted : t.notPorted = s.notPorted
   ll : t.lastLearned = s.lastLearned
   queue : t.queue = s.queue
   scores : t.scores = s.scores
@@ -212,7 +211,7 @@ theorem IFr.trans {a b c : Solver} (h1 : IFr a b) (h2 : IFr b c) : IFr a c :=
    h1.inconsistent.trans h2.inconsistent, h1.watching.trans h2.watching, h1.flags.trans h2.flags,
    h1.size.trans h2.size, h1.probing.trans h2.probing, h1.stable.trans h2.stable, h1.cs.trans h2.cs,
    h1.ct.trans h2.ct, h1.csh.trans h2.csh, h1.overflowed.trans h2.overflowed,
-   h1.outOfResources.trans h2.outOfResources, h1.notPorted.trans h2.notPorted, h1.ll.trans h2.ll,
+   h1.outOfResources.trans h2.outOfResources, h1.ll.trans h2.ll,
    h1.queue.trans h2.queue, h1.scores.trans h2.scores, h1.extend.trans h2.extend, h1.extended.trans h2.extended,
  h1.eliminated.trans h2.eliminated, h1.etrail.trans h2.etrail, h1.fr.trans h2.fr,
  h1.frameUsed.trans h2.frameUsed, h1.levels.trans h2.levels, h1.shrinkable.trans h2.shrinkable, h1.analyzed.trans h2.analyzed⟩
@@ -403,7 +402,6 @@ structure AFr (t s : Solver) : Prop where
   csh : t.clauseShrink = s.clauseShrink
   overflowed : t.overflowed = s.overflowed
   outOfResources : t.outOfResources = s.outOfResources
-  notPorted : t.notPorted = s.notPorted
   probing : t.probing = s.probing
   ll : t.lastLearned = s.lastLearned
   unflushed : t.asg.unflushed = s.asg.unflushed
@@ -429,7 +427,7 @@ theorem AFr.trans {a b c : Solver} (h1 : AFr a b) (h2 : AFr b c) : AFr a c :=
    h1.marks.trans h2.marks, h1.inconsistent.trans h2.inconsistent, h1.watching.trans h2.watching,
    h1.importLit.trans h2.importLit, h1.importBits.trans h2.importBits, h1.stable.trans h2.stable,
    h1.cs.trans h2.cs, h1.ct.trans h2.ct, h1.csh.trans h2.csh, h1.overflowed.trans h2.overflowed,
-   h1.outOfResources.trans h2.outOfResources, h1.notPorted.trans h2.notPorted, h1.probing.trans h2.probing,
+   h1.outOfResources.trans h2.outOfResources, h1.probing.trans h2.probing,
    h1.ll.trans h2.ll, h1.unflushed.trans h2.unflushed, h1.exportMap.trans h2.exportMap, h1.extend.trans h2.extend,
    h1.extended.trans h2.extended, h1.eliminated.trans h2.eliminated, h1.etrail.trans h2.etrail, h1.li.trans h2.li,
    h1.frameUsed.trans h2.frameUsed, h1.levels.trans h2.levels, h1.aTrail.trans h2.aTrail, h1.shrinkable.trans h2.shrinkable, h1.analyzed.trans h2.analyzed⟩
@@ -834,7 +832,7 @@ structure Reserved (s : Solver) (opts : Options) (n : Nat) : Prop where
   cs : s.clauseSatisfied = false
   ct : s.clauseTrivial = false
   csh : s.clauseShrink = false
-  notFlagged : s.overflowed = false ∧ s.outOfResources = false ∧ s.notPorted = false
+  notFlagged : s.overflowed = false ∧ s.outOfResources = false
   ll : ∀ i, i < s.lastLearned.size → s.lastLearned[i]! = INVALID_REF
   fr : s.firstReducible = INVALID_REF
   dec : DecF s.flags s.asg s.vars.toNat s.queue s.scores s.stable
@@ -925,7 +923,7 @@ theorem init_reserve_spec (opts : Options) (n : Nat) (hn : n < 2 ^ 30) (ht : opt
   have i21 : s0.queue = ({} : Queue).init := by rw [← hs0]; rfl
   have i22 : s0.scores = {} := by rw [← hs0]; rfl
   have i19 : s0.clauseSatisfied = false ∧ s0.clauseTrivial = false ∧ s0.clauseShrink = false := by rw [← hs0]; exact ⟨rfl, rfl, rfl⟩
-  have i20 : s0.overflowed = false ∧ s0.outOfResources = false ∧ s0.notPorted = false := by rw [← hs0]; exact ⟨rfl, rfl, rfl⟩
+  have i20 : s0.overflowed = false ∧ s0.outOfResources = false := by rw [← hs0]; exact ⟨rfl, rfl⟩
   dsimp only
   have G := increaseSize_empty s0 n hn i6 i7 i8 i9 i2 i21 i22
   have hEM1 : (s0.increaseSize (UInt32.ofNat n)).exportMap = s0.exportMap := by
@@ -983,8 +981,8 @@ theorem init_reserve_spec (opts : Options) (n : Nat) (hn : n < 2 ^ 30) (ht : opt
   have f9 : s1.stable = s0.stable := G.ifr.stable
   have f10 : s1.clauseSatisfied = s0.clauseSatisfied ∧ s1.clauseTrivial = s0.clauseTrivial ∧
       s1.clauseShrink = s0.clauseShrink := ⟨G.ifr.cs, G.ifr.ct, G.ifr.csh⟩
-  have f11 : s1.overflowed = s0.overflowed ∧ s1.outOfResources = s0.outOfResources ∧ s1.notPorted = s0.notPorted :=
-    ⟨G.ifr.overflowed, G.ifr.outOfResources, G.ifr.notPorted⟩
+  have f11 : s1.overflowed = s0.overflowed ∧ s1.outOfResources = s0.outOfResources :=
+    ⟨G.ifr.overflowed, G.ifr.outOfResources⟩
   have hllI : ∀ i, i < s3.lastLearned.size → s3.lastLearned[i]! = INVALID_REF := by
     have hll : s3.lastLearned = s0.lastLearned := by rw [a1.ll, m3.ll, G.ifr.ll]
     rw [hll, ← hs0]
@@ -1088,8 +1086,7 @@ theorem init_reserve_spec (opts : Options) (n : Nat) (hn : n < 2 ^ 30) (ht : opt
     by rw [a1.stable, m3.stable, f9]; exact i18, by rw [a1.cs, m3.cs, f10.1]; exact i19.1,
     by rw [a1.ct, m3.ct, f10.2.1]; exact i19.2.1, by rw [a1.csh, m3.csh, f10.2.2]; exact i19.2.2,
     ⟨by rw [a1.overflowed, m3.overflowed, f11.1]; exact i20.1,
-      by rw [a1.outOfResources, m3.outOfResources, f11.2.1]; exact i20.2.1,
-      by rw [a1.notPorted, m3.notPorted, f11.2.2]; exact i20.2.2⟩, hllI,
+      by rw [a1.outOfResources, m3.outOfResources, f11.2]; exact i20.2⟩, hllI,
     by rw [LKey.fr a1.li, m3.fr, G.ifr.fr, ← hs0]; rfl, by rw [hv3]; exact d1,
     fun v hv => by rw [hv3]; exact d2 v hv,
     fun v => by
@@ -1133,7 +1130,7 @@ theorem init_reserve_lazy (opts : Options) (n : Nat) (hn : n < 2 ^ 30) (ht : opt
   have i21 : s0.queue = ({} : Queue).init := by rw [← hs0]; rfl
   have i22 : s0.scores = {} := by rw [← hs0]; rfl
   have i19 : s0.clauseSatisfied = false ∧ s0.clauseTrivial = false ∧ s0.clauseShrink = false := by rw [← hs0]; exact ⟨rfl, rfl, rfl⟩
-  have i20 : s0.overflowed = false ∧ s0.outOfResources = false ∧ s0.notPorted = false := by rw [← hs0]; exact ⟨rfl, rfl, rfl⟩
+  have i20 : s0.overflowed = false ∧ s0.outOfResources = false := by rw [← hs0]; exact ⟨rfl, rfl⟩
   have i23 : ∀ i, i < s0.lastLearned.size → s0.lastLearned[i]! = INVALID_REF := by
     rw [← hs0]
     intro i hi
@@ -1179,8 +1176,8 @@ theorem init_reserve_lazy (opts : Options) (n : Nat) (hn : n < 2 ^ 30) (ht : opt
     by rw [G.ifr.clause]; exact i15, G.marks, by omega, by rw [G.ifr.inconsistent]; exact i16,
     by rw [G.ifr.watching]; exact i17, hst1, by rw [G.ifr.cs]; exact i19.1, by rw [G.ifr.ct]; exact i19.2.1,
     by rw [G.ifr.csh]; exact i19.2.2,
-    ⟨by rw [G.ifr.overflowed]; exact i20.1, by rw [G.ifr.outOfResources]; exact i20.2.1,
-      by rw [G.ifr.notPorted]; exact i20.2.2⟩, by rw [G.ifr.ll]; exact i23, by rw [G.ifr.fr, ← hs0]; rfl, hD,
+    ⟨by rw [G.ifr.overflowed]; exact i20.1, by rw [G.ifr.outOfResources]; exact i20.2⟩,
+    by rw [G.ifr.ll]; exact i23, by rw [G.ifr.fr, ← hs0]; rfl, hD,
     fun v hv => by unfold actF at hv; rw [G.flags] at hv; simp at hv,
     fun v => by unfold fixF elimF; rw [G.flags]; decide, by rw [hv1]; omega,
     by rw [G.importBits, G.importLit, i3, i4], fun e he => absurd he (hnI e), fun e _ => hIB e,

@@ -89,7 +89,7 @@ theorem pairsAux_app (L : List Lit) : ∀ (c : List Lit) (r : Nat), (∀ x ∈ c
     have hx : x ≠ INVALID_LIT := h x (List.mem_cons_self ..)
     have ih := pairsAux_app L c (r + 1) (fun y hy => h y (List.mem_cons_of_mem _ hy))
     have e1 : pairsAux (x :: (c ++ L)) r = r + pairsAux (c ++ L) (r + 1) := by
-      simp only [pairsAux, hx, if_false]
+      simp only [pairsAux, hx, ite_false]
     rw [List.cons_append, e1, List.length_cons, show r + (c.length + 1) = r + 1 + c.length by omega]
     rw [tri_succ] at ih
     omega
@@ -101,7 +101,7 @@ theorem pairsAux_blocks : ∀ (cs : List (List Lit)), (∀ c ∈ cs, ∀ x ∈ c
     have e := pairsAux_app (INVALID_LIT :: Blocks cs) c 0 (h c (List.mem_cons_self ..))
     have ih := pairsAux_blocks cs (fun d hd => h d (List.mem_cons_of_mem _ hd))
     have e2 : pairsAux (INVALID_LIT :: Blocks cs) (0 + c.length) = pairsAux (Blocks cs) 0 := by
-      simp only [pairsAux, if_true]
+      simp only [pairsAux, ite_true]
     rw [e2, ih] at e
     rw [Blocks, psum_cons]
     have : tri 0 = 0 := rfl
@@ -545,7 +545,7 @@ theorem flipPartitionRound_cons (part : Array Lit) (src dst flipped : Nat) (k : 
         (flipClass part (classEnd part src) src dst (classEnd part src - src) flipped k hs).2.2.2.1
         (flipClass part (classEnd part src) src dst (classEnd part src - src) flipped k hs).2.2.2.2.1
         (flipClass part (classEnd part src) src dst (classEnd part src - src) flipped k hs).2.2.2.2.2 := by
-  rw [flipPartitionRound, if_pos h]
+  rw [flipPartitionRound, ite_eq_left h]
 
 /-- One round of `flip_partition_literals`: the classes from `src` are compacted to `dst`; the
   classes left have at least two literals, each a sublist of its old class. -/
@@ -586,7 +586,7 @@ theorem flipPartitionRound_spec : ∀ (rest ks : List (List Lit)) (part : Array 
     by_cases h1 : 1 < fsize
     · obtain ⟨K', hK1, hK2, hK3⟩ := f6 h1
       have hK1' : K'.Sublist c := by simpa using hK1
-      simp only [gt_iff_lt, h1, if_true]
+      simp only [gt_iff_lt, h1, ite_true]
       obtain ⟨ks', i1, i2, i3, i4, i5⟩ := flipPartitionRound_spec rest (ks ++ [K']) (fp.set! fq INVALID_LIT)
         (src + c.length + 1) (fq + 1) fflipped fk.1 fk.2
         (by rw [set_drop (by omega)]; exact hd2)
@@ -599,7 +599,7 @@ theorem flipPartitionRound_spec : ∀ (rest ks : List (List Lit)) (part : Array 
         · exact i2 d hd
       · simp only [List.flatten_cons]; exact hK1'.append i3
       · simp only [psum_cons]; have := tri_le hK1'.length_le; omega
-    · simp only [gt_iff_lt, h1, if_false]
+    · simp only [gt_iff_lt, h1, ite_false]
       obtain ⟨ks', i1, i2, i3, i4, i5⟩ := flipPartitionRound_spec rest ks fp (src + c.length + 1) dst fflipped
         fk.1 fk.2 hd2 (by rw [← hA]; exact f3) (by omega) hr
       refine ⟨ks', i1, i2, ?_, ?_, f7.trans i5⟩
@@ -634,9 +634,7 @@ theorem flipPartitionRounds_spec (s : Solver) (maxRounds : Nat) : ∀ (n round :
     · exact ⟨_, ks, rfl, hP, r2, r3, r4, r5⟩
     · split
       · exact ⟨_, ks, rfl, hP, r2, r3, r4, r5⟩
-      · first
-          | exact ⟨_, ks, rfl, hP, r2, r3, r4, r5⟩
-          | (rw [if_neg hnr]; exact ⟨_, ks, rfl, hP, r2, r3, r4, r5⟩)
+      · exact ⟨_, ks, rfl, hP, r2, r3, r4, r5⟩
   | succ n ih =>
     intro round hn sw k hs cs hp hc
     rw [flipPartitionRounds]
@@ -735,7 +733,6 @@ theorem part_shape {part : Array Lit} {cs0 : List (List Lit)} {pre : List Lit} {
     rw [h, blocks_last]; simp
   refine ⟨e, ?_⟩
   rw [← Array.length_toList, e]; simp only [List.length_append, List.length_cons, List.length_nil]
-  all_goals omega
 
 theorem part_lit {part : Array Lit} {L : List Lit} {a b : Lit}
     (e : part.toList = L ++ [a, b, INVALID_LIT]) (hs : part.size = L.length + 3) :
@@ -759,7 +756,7 @@ theorem third_nil {part : Array Lit} {cs0 : List (List Lit)} {a b : Lit}
     rw [eM] at e hs
     simp only [List.length_append, List.length_singleton] at hs
     have h3 : (part.size == 3) = false := by simp; omega
-    rw [h3, if_neg (by simp), show part.size - 4 = M.length by omega]
+    rw [h3, ite_eq_right (by simp), show part.size - 4 = M.length by omega]
     exact get!_mid (R := [a, b, INVALID_LIT]) (by rw [e]; simp)
 
 theorem third_cons {part : Array Lit} {cs0 : List (List Lit)} {pre : List Lit} {a b : Lit}
@@ -772,7 +769,7 @@ theorem third_cons {part : Array Lit} {cs0 : List (List Lit)} {pre : List Lit} {
   · subst e1
     simp only [List.length_append, List.length_singleton] at hs
     have h3 : (part.size == 3) = false := by simp; omega
-    rw [h3, if_neg (by simp), show part.size - 4 = (Blocks cs0 ++ pre0).length by simp; omega]
+    rw [h3, ite_eq_right (by simp), show part.size - 4 = (Blocks cs0 ++ pre0).length by simp; omega]
     rw [get!_mid (L := Blocks cs0 ++ pre0) (R := [a, b, INVALID_LIT]) (x := y) (by rw [e]; simp)]
     exact hl y (by simp)
 
@@ -841,27 +838,27 @@ theorem classBegin_spec {part : Array Lit} {M : List Lit} (hM : M = [] ∨ ∃ M
     intro R h _
     rcases hM with e | ⟨M', e⟩
     · subst e; rw [List.length_nil, classBegin]; simp
-    · rw [List.length_nil, Nat.add_zero, classBegin, if_pos (by rw [e]; simp)]
+    · rw [List.length_nil, Nat.add_zero, classBegin, ite_eq_left (by rw [e]; simp)]
       have hg : part[M.length - 1]! = INVALID_LIT := by
         rw [show M.length - 1 = M'.length by rw [e]; simp]
         exact get!_mid (R := R) (by rw [h, e]; simp)
-      rw [if_neg (by simp [hg])]
+      rw [ite_eq_right (by simp [hg])]
   | h1 P y ih =>
     intro R h hP
     have hy : y ≠ INVALID_LIT := hP y (by simp)
-    rw [List.length_append, List.length_singleton, ← Nat.add_assoc, classBegin, if_pos (by omega),
+    rw [List.length_append, List.length_singleton, ← Nat.add_assoc, classBegin, ite_eq_left (by omega),
       Nat.add_sub_cancel]
     have hg : part[M.length + P.length]! = y := by
       rw [show M.length + P.length = (M ++ P).length by simp]
       exact get!_mid (R := R) (by rw [h]; simp)
-    rw [if_pos (by simp [hg, hy])]
+    rw [ite_eq_left (by simp [hg, hy])]
     exact ih (y :: R) (by rw [h]; simp) (fun z hz => hP z (by simp [hz]))
 
 theorem extract_zero (a : Array Lit) (n : Nat) : (a.extract 0 n).toList = a.toList.take n := by
-  rw [Array.toList_extract, List.extract_eq_drop_take]; simp
+  rw [Array.toList_extract, List.extract_eq_take_drop]; simp
 
 theorem extract_end (a : Array Lit) (n : Nat) : (a.extract n a.size).toList = a.toList.drop n := by
-  rw [Array.toList_extract, List.extract_eq_drop_take]
+  rw [Array.toList_extract, List.extract_eq_take_drop]
   exact List.take_of_length_le (by simp)
 
 /-- `sweep_remove` of the first occurrence `x` of the partition: `x` is removed from its class,
@@ -897,7 +894,7 @@ theorem sweepRemove_spec (sw : Sweeper) {A B : List (List Lit)} {P Q : List Lit}
     omega
   rw [hsz]
   by_cases h2 : P.length + 1 + Q.length = 2
-  · rw [if_pos (by simp [h2]), if_pos h2, Array.toList_append, extract_zero, extract_end, h1, blocks_append]
+  · rw [ite_eq_left (by simp [h2]), ite_eq_left h2, Array.toList_append, extract_zero, extract_end, h1, blocks_append]
     have e1 : (Blocks A ++ P) ++ x :: (Q ++ INVALID_LIT :: Blocks B) =
         Blocks A ++ ((P ++ x :: Q ++ [INVALID_LIT]) ++ Blocks B) := by simp
     have e2 : Blocks A ++ (P ++ x :: Q ++ [INVALID_LIT] ++ Blocks B) =
@@ -906,7 +903,7 @@ theorem sweepRemove_spec (sw : Sweeper) {A B : List (List Lit)} {P Q : List Lit}
     rw [show (Blocks A).length + P.length + (Q.length + 1) + 1 =
         (Blocks A ++ (P ++ x :: Q ++ [INVALID_LIT])).length by
           simp only [List.length_append, List.length_cons, List.length_nil]; omega, List.drop_left]
-  · rw [if_neg (by simp [h2]), if_neg h2, Array.toList_append, extract_zero, extract_end, h1,
+  · rw [ite_eq_right (by simp [h2]), ite_eq_right h2, Array.toList_append, extract_zero, extract_end, h1,
       show (Blocks A).length + P.length = (Blocks A ++ P).length by simp, List.take_left,
       ← List.drop_drop, List.drop_left]
     simp [blocks_append, Blocks]
@@ -1412,24 +1409,24 @@ theorem secFlipped_ok (s : Solver) (sw : Sweeper) (k : SKit) (lit other : Lit)
   dsimp only
   by_cases hn1 : (n == 1) = true
   · -- `lit` flipped
-    rw [if_pos hn1]
+    rw [ite_eq_left hn1]
     refine hsh other _ (Or.inr rfl) ?_
     by_cases hpn : pre = []
-    · rw [hnil hpn, if_pos (beq_self_eq_true _)]
+    · rw [hnil hpn, ite_eq_left (beq_self_eq_true _)]
       left; rw [shrink3 e hsz, hpn, List.append_nil]
-    · rw [if_neg (hcons hpn)]
+    · rw [ite_eq_right (hcons hpn)]
       right; exact ⟨hpn, by rw [flip1_part e hsz, blocks_last]; simp⟩
-  rw [if_neg hn1]
+  rw [ite_eq_right hn1]
   by_cases hn2 : (n == 2) = true
   · -- `other` flipped
-    rw [if_pos hn2]
+    rw [ite_eq_left hn2]
     refine hsh lit _ (Or.inl rfl) ?_
     by_cases hpn : pre = []
-    · rw [hnil hpn, if_pos (beq_self_eq_true _)]
+    · rw [hnil hpn, ite_eq_left (beq_self_eq_true _)]
       left; rw [shrink3 e hsz, hpn, List.append_nil]
-    · rw [if_neg (hcons hpn)]
+    · rw [ite_eq_right (hcons hpn)]
       right; exact ⟨hpn, by rw [flip2_part e hsz, blocks_last]; simp⟩
-  rw [if_neg hn2]
+  rw [ite_eq_right hn2]
   -- the two solver calls
   exact secSolved1_ok sw lit other hl ho' hv _ h
     (hPf.lfr hPf.part rfl (sweepSolve2_ltk s kf (NOT lit) other hl' ho))

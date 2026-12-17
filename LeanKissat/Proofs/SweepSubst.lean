@@ -1017,7 +1017,7 @@ structure SubFin (Φ : (Nat → Bool) → Prop) (S : Solver → Prop) (N : Lit �
   dbin : ∀ a b, a ≠ lit → b ≠ lit → DBin s a b → DBin V a b
   b1 : DBin V lit (NOT repr)
   refs : V.refsL = s.refsL
-  np : V.notPorted = s.notPorted
+  oor : V.outOfResources = s.outOfResources
   kit : V.kitten = s.kitten
 
 section Loop0
@@ -1075,8 +1075,8 @@ theorem SubFin.unit {V : Solver} (H : SubFin Φ S N s lit repr V) {x : Lit}
     rw [g4]; exact H.incons
   · show (V.learnedUnit x).arena.chain 0 (V.learnedUnit x).arena.sizeWards = s.refsL
     rw [f1]; exact H.refs
-  · show (V.learnedUnit x).notPorted = s.notPorted
-    rw [g3]; exact H.np
+  · show (V.learnedUnit x).outOfResources = s.outOfResources
+    rw [g3]; exact H.oor
   · show (V.learnedUnit x).kitten = s.kitten
     rw [ss_learnedUnit_kitten]; exact H.kit
 
@@ -1572,7 +1572,7 @@ theorem ss_case_bunit (C : SubSC Φ S N s lit repr) {p : Nat} {out dl : Array UI
   have hln := (G.di.dbin G.b1).2.2.2.2.1
   have i3 : Implied Φ [lit] :=
     (Implied.resolve2 (x := lit) (o := repr) (r := lit) hlr
-      (hln.perm (fun z hz => by simp at hz ⊢; rcases hz with rfl | rfl <;> simp))).perm (fun z hz => by simp at hz ⊢; rcases hz with rfl | rfl <;> rfl)
+      (hln.perm (fun z hz => by simp at hz ⊢; rcases hz with rfl | rfl <;> simp))).perm (fun z hz => by simp at hz ⊢; rcases hz with rfl | rfl; rfl)
   obtain ⟨A, W, F, St, rfl, -⟩ := H.sh
   exact ss_fin_unit F0 C.pvl C.zl i3
 
@@ -2737,11 +2737,11 @@ theorem ss_fin_concl {V : Solver} (H : SubFin Φ S N s lit repr V) :
       Stale V (fun l => N l ∨ l = lit) ∧ Uniq V (fun l => N l ∨ l = lit) ∧
       (∀ a b, a ≠ lit → b ≠ lit → DBin s a b → DBin V a b) ∧ DBin V lit (NOT repr)) ∧
     V.propagate = s.propagate ∧ (∃ L, V.trailL = s.trailL ++ L) ∧
-    NSame s.flags s.asg V.flags V.asg s.vars.toNat ∧ V.vars = s.vars ∧ V.notPorted = s.notPorted ∧
+    NSame s.flags s.asg V.flags V.asg s.vars.toNat ∧ V.vars = s.vars ∧ V.outOfResources = s.outOfResources ∧
     V.kitten = s.kitten ∧ (∀ x, V.IsTrue x → s.IsTrue x ∨ x ∈ V.trailL) ∧ (∀ x, s.IsTrue x → V.IsTrue x) ∧
     V.refsL = s.refsL :=
   ⟨H.incons, ⟨H.ri.di, H.ri.env, H.ri.nv, H.ri.marks, H.ri.stale, H.ri.uniq, H.dbin, H.b1⟩, H.ri.prop, H.ri.trail,
-    H.ri.nsame, H.ri.vars, H.np, H.kit, H.ri.tnew, H.ri.tmono, H.refs⟩
+    H.ri.nsame, H.ri.vars, H.oor, H.kit, H.ri.tnew, H.ri.tmono, H.refs⟩
 
 end Final
 
@@ -2765,7 +2765,7 @@ theorem substituteConnectedClauses_spec {S : Solver → Prop} {s : Solver} {N : 
     NSame s.flags s.asg (substituteConnectedClauses s lit repr).flags (substituteConnectedClauses s lit repr).asg
       s.vars.toNat ∧
     (substituteConnectedClauses s lit repr).vars = s.vars ∧
-    (substituteConnectedClauses s lit repr).notPorted = s.notPorted ∧
+    (substituteConnectedClauses s lit repr).outOfResources = s.outOfResources ∧
     (substituteConnectedClauses s lit repr).kitten = s.kitten ∧
     (∀ x, (substituteConnectedClauses s lit repr).IsTrue x → s.IsTrue x ∨
       x ∈ (substituteConnectedClauses s lit repr).trailL) ∧

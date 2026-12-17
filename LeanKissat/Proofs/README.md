@@ -114,8 +114,8 @@ The theorems follow:
   search-loop measure reads) and its extensions `SwKey`, `PreKey`, `FacKey`, as well as `PKey`,
   `QKey` and `Flg`. `ProcsProg` (`Exec/Loop.lean`) states that each procedure moves its own limit
   past `CONFLICTS`.
-* **Stops.** `Flagged s` (`overflowed`, `outOfResources` or `notPorted`) ends the run with 0
-  (unknown). The specifications have a flagged case that claims nothing.
+* **Stops.** `Flagged s` (`overflowed` or `outOfResources`) ends the run with 0 (unknown). The
+  specifications have a flagged case that claims nothing.
 
 ## Where each technique is proved
 

@@ -94,13 +94,13 @@ theorem rlInner_spec {E s3 : Solver} {T0 : List Lit} {x : UInt32} (W : XW s3 x) 
           else resolventsLimitedInner x limit cw (s3.watchesOf (NOT (LIT x))) (j + 1) r' s).2.inconsistent = false) := by
       intro c r'
       cases c
-      · rw [if_neg (by simp)]
+      · rw [ite_eq_right (by simp)]
         by_cases hi : s.inconsistent = true
-        · rw [if_pos hi]; exact ⟨S, fun e => absurd rfl e⟩
-        · rw [if_neg hi]
+        · rw [ite_eq_left hi]; exact ⟨S, fun e => absurd rfl e⟩
+        · rw [ite_eq_right hi]
           obtain ⟨F, X⟩ := S.2 (by simpa using hi)
           exact rlInner_spec W hv hcw limit (j + 1) r' s F X
-      · rw [if_pos rfl]; exact ⟨S, fun e => absurd rfl e⟩
+      · rw [ite_eq_left rfl]; exact ⟨S, fun e => absurd rfl e⟩
     exact key _ _
   · exact ⟨CntOut.of hF hX, fun _ => hF.incons⟩
 termination_by (s3.watchesOf (NOT (LIT x))).size - j

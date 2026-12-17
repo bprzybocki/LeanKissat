@@ -67,7 +67,7 @@ theorem denseHooks : DenseHooks KD where
     have := dwl_fkey (NOT lit) (s.watchesOf (NOT lit)) 0 s
     unfold densePropagateLiteral
     simp only [FKey, Prod.mk.injEq] at this
-    exact this.2.2.2.2.2.2.2.1
+    exact this.2.2.2.2.2.2.1
 
 /-! ### Frames of the `inconsistent` flag -/
 

@@ -39,7 +39,7 @@ theorem TR.hasTrueLitN {A B : Solver} (hT : TR A B) (c : Ref) : ∀ n i, (B.aren
   | zero =>
     intro i hi
     have h : ¬ i < (B.arena.size c).toNat := by omega
-    rw [hasTrueLit.eq_1 A c i, hasTrueLit.eq_1 B c i, hT.arena, if_neg h, if_neg h]
+    rw [hasTrueLit.eq_1 A c i, hasTrueLit.eq_1 B c i, hT.arena, ite_eq_right h, ite_eq_right h]
   | succ n ih =>
     intro i hi
     rw [hasTrueLit.eq_1 A c i, hasTrueLit.eq_1 B c i, hT.arena, hT.value, ih (i + 1) (by omega)]
@@ -223,8 +223,8 @@ theorem fdw_sim (lit : Lit) (ws : WVec) : ∀ m p (A B : Solver), ws.size - p = 
     dsimp only
     simp only [Bool.false_and, Bool.false_eq_true, ite_false]
     by_cases hb : watchIsBinary ws[p] = true
-    · rw [if_pos hb, if_pos hb, if_pos hb, hT.value]
-      have hecl : ecl B lit ws[p] = pcI B (watchLit ws[p]) := by unfold ecl; rw [if_pos hb]
+    · rw [ite_eq_left hb, ite_eq_left hb, ite_eq_left hb, hT.value]
+      have hecl : ecl B lit ws[p] = pcI B (watchLit ws[p]) := by unfold ecl; rw [ite_eq_left hb]
       generalize watchLit ws[p] = o at hecl ⊢
       have hA1 : AFS (if (!vPos (B.value o)) = true then A.weakenBinary lit o else A) A ∧
           (if (!vPos (B.value o)) = true then A.weakenBinary lit o else A).arena = A.arena ∧
@@ -232,9 +232,9 @@ theorem fdw_sim (lit : Lit) (ws : WVec) : ∀ m p (A B : Solver), ws.size - p = 
             A.extend.toList ++ ((if (!vPos (B.value o)) = true then [ecl B lit ws[p]] else []).map
               (eblock (B.exportLiteral lit))).flatten := by
         by_cases hc : (!vPos (B.value o)) = true
-        · rw [if_pos hc, if_pos hc, weakenBinary_eq, hecl, hT.expLit, hT.pcIeq]
+        · rw [ite_eq_left hc, ite_eq_left hc, weakenBinary_eq, hecl, hT.expLit, hT.pcIeq]
           exact ⟨AFS.setE _ _, rfl, by simp [setE]⟩
-        · rw [if_neg hc, if_neg hc]
+        · rw [ite_eq_right hc, ite_eq_right hc]
           exact ⟨AFS.refl A, rfl, by simp⟩
       generalize (if (!vPos (B.value o)) = true then A.weakenBinary lit o else A) = A1 at hA1
       obtain ⟨hA1a, hA1r, hA1e⟩ := hA1
@@ -248,14 +248,14 @@ theorem fdw_sim (lit : Lit) (ws : WVec) : ∀ m p (A B : Solver), ws.size - p = 
         obtain ⟨f, st, e, -, -⟩ := deleteBinary_fs A1 lit o; rw [e]
       rw [this, hA1e, List.map_append, List.flatten_append, List.append_assoc]
     · have hb' : watchIsBinary ws[p] = false := by simpa using hb
-      rw [if_neg hb, if_neg hb, if_neg hb, hT.arena]
+      rw [ite_eq_right hb, ite_eq_right hb, ite_eq_right hb, hT.arena]
       by_cases hg : B.arena.garbage (watchRef ws[p]) = true
-      · rw [if_pos hg, if_pos hg, if_pos hg]
+      · rw [ite_eq_left hg, ite_eq_left hg, ite_eq_left hg]
         exact ih (p + 1) A B (by omega) hT
-      · rw [if_neg hg, if_neg hg, if_neg hg, hT.hasTrueLit]
+      · rw [ite_eq_right hg, ite_eq_right hg, ite_eq_right hg, hT.hasTrueLit]
         have hecl : ecl B lit ws[p] =
             ((B.arena.lits (watchRef ws[p])).toList.filter (fun o => lit != o)).flatMap (pcI B) := by
-          unfold ecl; rw [if_neg hb]
+          unfold ecl; rw [ite_eq_right hb]
         generalize watchRef ws[p] = c at hecl ⊢
         have hA1 : AFS (if (!B.hasTrueLit c 0) = true then A.weakenClause lit c else A) A ∧
             (if (!B.hasTrueLit c 0) = true then A.weakenClause lit c else A).arena = A.arena ∧
@@ -263,11 +263,11 @@ theorem fdw_sim (lit : Lit) (ws : WVec) : ∀ m p (A B : Solver), ws.size - p = 
               A.extend.toList ++ ((if (!B.hasTrueLit c 0) = true then [ecl B lit ws[p]] else []).map
                 (eblock (B.exportLiteral lit))).flatten := by
           by_cases hc : (!B.hasTrueLit c 0) = true
-          · rw [if_pos hc, if_pos hc, weakenClause_eq]
+          · rw [ite_eq_left hc, ite_eq_left hc, weakenClause_eq]
             refine ⟨AFS.setE _ _, rfl, ?_⟩
             rw [hecl, hT.expLit, hT.arena, show pcI A = pcI B from funext hT.pcIeq]
             simp [setE]
-          · rw [if_neg hc, if_neg hc]
+          · rw [ite_eq_right hc, ite_eq_right hc]
             exact ⟨AFS.refl A, rfl, by simp⟩
         generalize (if (!B.hasTrueLit c 0) = true then A.weakenClause lit c else A) = A1 at hA1
         obtain ⟨hA1a, hA1r, hA1e⟩ := hA1
@@ -506,7 +506,7 @@ theorem gset_live {V B : Solver} (hl : V.arena.Layout) (g : GSet V.arena B.arena
 
 theorem modify_get_self (A : Array WVec) (i : Nat) (f : WVec → WVec) (h : i < A.size) :
     (A.modify i f)[i]! = f (A[i]!) := by
-  rw [getElem!_pos (A.modify i f) i (by simpa using h), Array.getElem_modify, if_pos rfl, getElem!_pos A i h]
+  rw [getElem!_pos (A.modify i f) i (by simpa using h), Array.getElem_modify, ite_eq_left rfl, getElem!_pos A i h]
 
 /-- The watch lists of the view after `do_fast_eliminate`. -/
 theorem fdw_w {s3 A : Solver} {x : UInt32} (hx31 : x.toNat < 2 ^ 31)
@@ -523,8 +523,8 @@ theorem fdw_w {s3 A : Solver} {x : UInt32} (hx31 : x.toNat < 2 ^ 31)
   constructor
   · intro hl
     rcases (IDX_eq_iff l (LIT x)).mp (by rw [hl, hIL]) with rfl | rfl
-    · rw [if_pos hLv.1, hwat, modify_get_ne _ _ _ _ (Ne.symm hLN), modify_get_self _ _ _ (by omega)]; rfl
-    · rw [if_pos hLv.2, hwat, modify_get_self _ _ _ (by simp; omega)]; rfl
+    · rw [ite_eq_left hLv.1, hwat, modify_get_ne _ _ _ _ (Ne.symm hLN), modify_get_self _ _ _ (by omega)]; rfl
+    · rw [ite_eq_left hLv.2, hwat, modify_get_self _ _ _ (by simp; omega)]; rfl
   · intro hl
     have h1 : l.toNat ≠ (LIT x).toNat := fun e => hl (by rw [UInt32.toNat_inj.mp e, hIL])
     have h2 : l.toNat ≠ (NOT (LIT x)).toNat := fun e => hl (by rw [UInt32.toNat_inj.mp e, IDX_NOT, hIL])
@@ -558,7 +558,7 @@ theorem bcnt_filter_congr {f g : U32Vec} {b : Lit} (h : elimF f (IDX b).toNat = 
       · rw [bcnt_cons, bcnt_cons, ih]
       · exact ih
     · rw [List.filter_cons, List.filter_cons]
-      split <;> split <;> simp only [bcnt_cons, if_neg hc, Nat.add_zero, ih]
+      split <;> split <;> simp only [bcnt_cons, ite_eq_right hc, Nat.add_zero, ih]
 
 theorem bcnt_filter_elim {f : U32Vec} {b : Lit} (h : elimF f (IDX b).toNat = true) :
     ∀ L : List UInt32, bcnt (L.filter (keepW f)) b = 0
@@ -568,7 +568,7 @@ theorem bcnt_filter_elim {f : U32Vec} {b : Lit} (h : elimF f (IDX b).toNat = tru
     rw [List.filter_cons]
     split
     · rename_i hk
-      rw [bcnt_cons, ih, if_neg]
+      rw [bcnt_cons, ih, ite_eq_right]
       rintro ⟨hb, hw⟩
       unfold keepW at hk; rw [hb, hw, h] at hk; simp at hk
     · exact ih
@@ -613,7 +613,7 @@ theorem fe_pushes_cases {S : Solver → Prop} {P : Nat} {V : Solver} (DV : DI Φ
 
 /-- The entries pushed by the deletion loops are valid once the pivot is eliminated. -/
 theorem fe_pushOK {V : Solver} (DV : DI Φ (fun _ => True) V.propagate true V) {L : Lit} (hvL : V.ValidLit L)
-    (hun : asgF V.asg (IDX L).toNat = false) (hact : actF V.flags (IDX L).toNat = true) :
+    (_hun : asgF V.asg (IDX L).toNat = false) (hact : actF V.flags (IDX L).toNat = true) :
     ∀ e ∈ fePushes V L, PushOK ((V.weakenPF L).markEliminatedVariable (IDX L)) e := by
   obtain ⟨DW, kW, -, aW, -⟩ := weakenPF_spec DV hvL
   simp only [EBKey, Prod.mk.injEq] at kW

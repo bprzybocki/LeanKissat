@@ -148,9 +148,7 @@ theorem flipBackboneRounds_shape (s : Solver) (maxRounds : Nat) : ∀ (n round :
     · exact ⟨_, rfl⟩
     · split
       · exact ⟨_, rfl⟩
-      · first
-          | exact ⟨_, rfl⟩
-          | (rw [if_neg hnr]; exact ⟨_, rfl⟩)
+      · exact ⟨_, rfl⟩
   | succ n ih =>
     intro round hn sw k hs
     rw [flipBackboneRounds]
@@ -195,9 +193,7 @@ theorem flipPartitionRounds_shape (s : Solver) (maxRounds : Nat) : ∀ (n round 
     · exact ⟨_, rfl⟩
     · split
       · exact ⟨_, rfl⟩
-      · first
-          | exact ⟨_, rfl⟩
-          | (rw [ite_eq_right hnr]; exact ⟨_, rfl⟩)
+      · exact ⟨_, rfl⟩
   | succ n ih =>
     intro round hn sw k hs
     rw [flipPartitionRounds]

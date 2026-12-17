@@ -27,7 +27,7 @@ theorem cong_root {s0 t : Solver} (h : PGood Φ s0 t) (hi : t.inconsistent = fal
   exact ⟨⟨q1, hi, q3, q4, q5, ht⟩, q2⟩
 
 /-- The certificate of `kissat_congruence` from the invariant of probing. -/
-theorem congPre_of {s0 t : Solver} (h : PGood Φ s0 t) (_hn : t.notPorted = false) : CongPre t := by
+theorem congPre_of {s0 t : Solver} (h : PGood Φ s0 t) (_hn : t.outOfResources = false) : CongPre t := by
   intro h1 _ _ _ h5 _
   obtain ⟨r1, r2⟩ := cong_root h (by simpa using h1) (by simpa using h5)
   exact (Closure.run_top r1 r2).1
@@ -43,7 +43,6 @@ def congFinish (r : Closure × Solver) : Bool × Solver :=
   let d := if kissatAverage equivalent.toFloat s.active.toFloat < 0.001 then bumpDelay d
     else reduceDelay d
   let s := { s with delays := { s.delays with congruence := d } }
-  let s := if s.outOfResources then { s with notPorted := true } else s
   (equivalent != 0, s)
 
 theorem congruence_eq_finish (s : Solver) (h : CongPre s) (h1 : ¬ s.inconsistent = true)
@@ -68,11 +67,7 @@ theorem congFinish_spec {s0 : Solver} (r : Closure × Solver) (h : Closure.FinOK
   generalize UInt32.ofNat (c.resetRepr s) = e
   generalize (if kissatAverage e.toFloat _ < 0.001 then _ else _) = d
   obtain ⟨hg, hl⟩ := h
-  split <;> split
-  · exact ⟨Or.inl rfl, fun hi => hl hi⟩
-  · exact ⟨Or.inr (hg.of_sfr (by sf_rfl)), fun hi => hl hi⟩
-  · exact ⟨Or.inl rfl, fun hi => hl hi⟩
-  · exact ⟨Or.inr (hg.of_sfr (by sf_rfl)), fun hi => hl hi⟩
+  split <;> exact ⟨Or.inr (hg.of_sfr (by sf_rfl)), fun hi => hl hi⟩
 
 /-- Congruence closure keeps the invariant of probing or stops, and keeps binaries-first watch
   lists. -/
@@ -105,50 +100,50 @@ theorem congruence_spec {s0 t : Solver} (h : PGood Φ s0 t) (hc : CongPre t) :
   exact ⟨q1, fun _ => q2⟩
 
 /-- Congruence closure keeps the invariant of probing or stops. -/
-theorem congruence_res {s0 t : Solver} (h : PGood Φ s0 t) (_hn : t.notPorted = false) (hc : CongPre t) :
+theorem congruence_res {s0 t : Solver} (h : PGood Φ s0 t) (_hn : t.outOfResources = false) (hc : CongPre t) :
     PRes Φ s0 (t.congruenceEntry hc).2 :=
   (congruence_spec h hc).1
 
 /-- Congruence closure keeps binaries-first watch lists. -/
-theorem congruence_lcw {s0 t : Solver} (h : PGood Φ s0 t) (_hn : t.notPorted = false) (hc : CongPre t)
+theorem congruence_lcw {s0 t : Solver} (h : PGood Φ s0 t) (_hn : t.outOfResources = false) (hc : CongPre t)
     (hl : t.inconsistent = false → LcwOK t) :
     (t.congruenceEntry hc).2.inconsistent = false → LcwOK (t.congruenceEntry hc).2 :=
   (congruence_spec h hc).2 hl
 
 /-! ### The steps of probing and preprocessing -/
 
-theorem congStepB_snd (t : Solver) (hc : t.notPorted = false → CongPre t) :
+theorem congStepB_snd (t : Solver) (hc : t.outOfResources = false → CongPre t) :
     (congStepB t hc).2 = congStep t hc := rfl
 
-theorem congStep_np {t : Solver} (hc : t.notPorted = false → CongPre t) (hn : t.notPorted = true) :
+theorem congStep_oor {t : Solver} (hc : t.outOfResources = false → CongPre t) (hn : t.outOfResources = true) :
     congStep t hc = t := by
   unfold congStep congStepB; rw [dite_eq_left_of_eq_true (by simpa using hn)]
 
-theorem congStep_res {s0 t : Solver} (h : PRes Φ s0 t) (hc : t.notPorted = false → CongPre t) :
+theorem congStep_res {s0 t : Solver} (h : PRes Φ s0 t) (hc : t.outOfResources = false → CongPre t) :
     PRes Φ s0 (congStep t hc) := by
   unfold congStep congStepB
   split
   · exact h
   · rename_i hn
-    have hn' : t.notPorted = false := by simpa using hn
+    have hn' : t.outOfResources = false := by simpa using hn
     rcases h with q | q
     · rw [hn'] at q; exact absurd q (by decide)
     · exact congruence_res q hn' _
 
-theorem congStep_lcw {s0 t : Solver} (h : PRes Φ s0 t) (hc : t.notPorted = false → CongPre t)
-    (hl : t.notPorted = false → t.inconsistent = false → LcwOK t) :
-    (congStep t hc).notPorted = false → (congStep t hc).inconsistent = false → LcwOK (congStep t hc) := by
+theorem congStep_lcw {s0 t : Solver} (h : PRes Φ s0 t) (hc : t.outOfResources = false → CongPre t)
+    (hl : t.outOfResources = false → t.inconsistent = false → LcwOK t) :
+    (congStep t hc).outOfResources = false → (congStep t hc).inconsistent = false → LcwOK (congStep t hc) := by
   unfold congStep congStepB
   split
   · exact fun e => hl e
   · rename_i hn
-    have hn' : t.notPorted = false := by simpa using hn
+    have hn' : t.outOfResources = false := by simpa using hn
     rcases h with q | q
     · rw [hn'] at q; exact absurd q (by decide)
     · exact fun _ => congruence_lcw q hn' _ (hl hn')
 
 /-- The certificate of a congruence step from the invariant of probing. -/
-theorem congPre_of_res {s0 t : Solver} (h : PRes Φ s0 t) (hn : t.notPorted = false) : CongPre t := by
+theorem congPre_of_res {s0 t : Solver} (h : PRes Φ s0 t) (hn : t.outOfResources = false) : CongPre t := by
   rcases h with q | q
   · rw [hn] at q; exact absurd q (by decide)
   · exact congPre_of q hn

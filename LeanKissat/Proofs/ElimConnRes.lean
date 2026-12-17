@@ -132,11 +132,10 @@ structure XFr (x : UInt32) (s0 s : Solver) : Prop where
   ext : s.extend = s0.extend
   oor : s0.outOfResources = true → s.outOfResources = true
   marks : s.marks = s0.marks
-  np : s.notPorted = s0.notPorted
 
 theorem XFr.refl (x : UInt32) (s : Solver) : XFr x s s :=
   ⟨fun _ h => ⟨h, rfl, rfl⟩, fun _ _ h => h, fun _ h => h, fun _ _ h => h, fun _ h => h, fun _ _ => Iff.rfl,
-    fun _ _ h => h, rfl, rfl, fun _ _ _ => Iff.rfl, rfl, rfl, rfl, rfl, rfl, rfl, id, rfl, rfl⟩
+    fun _ _ h => h, rfl, rfl, fun _ _ _ => Iff.rfl, rfl, rfl, rfl, rfl, rfl, rfl, id, rfl⟩
 
 theorem XFr.trans {x : UInt32} {a b c : Solver} (h1 : XFr x a b) (h2 : XFr x b c) : XFr x a c := by
   refine ⟨fun y hy => ?_, fun y hy hc => h1.liveb y hy (h2.liveb y (h1.refs y hy) hc), fun y hy => h2.refs y (h1.refs y hy),
@@ -144,7 +143,7 @@ theorem XFr.trans {x : UInt32} {a b c : Solver} (h1 : XFr x a b) (h2 : XFr x b c
     fun v hv h => h2.nv v (by rw [h1.vars]; exact hv) (h1.nv v hv h), h2.actx.trans h1.actx, h2.elimx.trans h1.elimx,
     fun l hl w => (h2.wx l hl w).trans (h1.wx l hl w), h2.vars.trans h1.vars, h2.opts.trans h1.opts,
     h2.il.trans h1.il, h2.ib.trans h1.ib, h2.em.trans h1.em, h2.ext.trans h1.ext, fun h => h2.oor (h1.oor h),
-    h2.marks.trans h1.marks, h2.np.trans h1.np⟩
+    h2.marks.trans h1.marks⟩
   obtain ⟨k1, k2, k3⟩ := h1.live y hy
   obtain ⟨m1, m2, m3⟩ := h2.live y k1
   exact ⟨m1, m2.trans k2, m3.trans k3⟩
@@ -152,15 +151,15 @@ theorem XFr.trans {x : UInt32} {a b c : Solver} (h1 : XFr x a b) (h2 : XFr x b c
 theorem XFr.sched {x : UInt32} {s0 s s' : Solver} (h : XFr x s0 s) (hs : SchedOnly s' s) : XFr x s0 s' := by
   obtain ⟨hp, rfl⟩ := hs
   exact ⟨h.live, h.liveb, h.refs, h.bin, h.tru, h.ux, h.nv, h.actx, h.elimx, h.wx, h.vars, h.opts, h.il, h.ib, h.em,
-    h.ext, h.oor, h.marks, h.np⟩
+    h.ext, h.oor, h.marks⟩
 
 theorem XFr.setClause {x : UInt32} {s0 s : Solver} (h : XFr x s0 s) (c : U32Vec) : XFr x s0 { s with clause := c } :=
   ⟨h.live, h.liveb, h.refs, h.bin, h.tru, h.ux, h.nv, h.actx, h.elimx, h.wx, h.vars, h.opts, h.il, h.ib, h.em,
-    h.ext, h.oor, h.marks, h.np⟩
+    h.ext, h.oor, h.marks⟩
 
 theorem XFr.setOOR {x : UInt32} {s0 s : Solver} (h : XFr x s0 s) : XFr x s0 { s with outOfResources := true } :=
   ⟨h.live, h.liveb, h.refs, h.bin, h.tru, h.ux, h.nv, h.actx, h.elimx, h.wx, h.vars, h.opts, h.il, h.ib, h.em, h.ext,
-    fun _ => rfl, h.marks, h.np⟩
+    fun _ => rfl, h.marks⟩
 
 /-- The resolvent `R` is satisfied by a true literal or contains an irredundant clause. -/
 def Sub (s : Solver) (R : List Lit) : Prop :=
@@ -197,11 +196,11 @@ theorem learnedUnit_side (t : Solver) (y : Lit) :
     (t.learnedUnit y).options = t.options ∧ (t.learnedUnit y).outOfResources = t.outOfResources ∧
     (t.learnedUnit y).importLit = t.importLit ∧ (t.learnedUnit y).importBits = t.importBits ∧
     (t.learnedUnit y).exportMap = t.exportMap ∧ (t.learnedUnit y).extend = t.extend ∧
-    (t.learnedUnit y).notPorted = t.notPorted ∧ (t.learnedUnit y).vars = t.vars := by
+    (t.learnedUnit y).vars = t.vars := by
   have hana := assign_anaSide t t.probing 0 false y UNIT_REASON
   simp only [anaSide, Prod.mk.injEq] at hana
-  obtain ⟨-, -, -, -, -, -, -, h8, -, -, -, -, h13, -, -, h16, h17, h18, h19, h20, h21, -, -, -⟩ := hana
-  exact ⟨h8, h13, h16, h17, h20, h21, h19, h18⟩
+  obtain ⟨-, -, -, -, -, -, -, h8, -, -, -, -, h13, -, -, h16, h17, h18, h19, h20, -, -, -, -⟩ := hana
+  exact ⟨h8, h13, h16, h17, h19, h20, h18⟩
 
 theorem cr_unit {S : Solver → Prop} {P : Nat} {conn : Bool} {t : Solver} (h : DI Φ S P conn t) {y : Lit}
     {x : UInt32} (hx : IDX y ≠ x) (hv : t.ValidLit y) (hun : ¬ t.IsTrue y ∧ ¬ t.IsFalse y)
@@ -215,7 +214,7 @@ theorem cr_unit {S : Solver → Prop} {P : Nat} {conn : Bool} {t : Solver} (h : 
     show (t.assign t.probing 0 false y UNIT_REASON).flags = _
     rw [assign_flags_eq]; rfl
   obtain ⟨f1, f2, -, -⟩ := learnedUnit_fields t y
-  obtain ⟨g1, g2, g3, g4, g5, g6, g7, g8⟩ := learnedUnit_side t y
+  obtain ⟨g1, g2, g3, g4, g5, g6, g8⟩ := learnedUnit_side t y
   have hN' : NSame t.flags t.asg (t.learnedUnit y).flags (t.learnedUnit y).asg t.vars.toNat := hN
   have eL : ∀ z, (t.learnedUnit y).LiveRef z ↔ t.LiveRef z := fun z => by unfold LiveRef refsL; rw [f1]
   have eC : ∀ z, (t.learnedUnit y).clauseL z = t.clauseL z := fun z => by unfold clauseL; rw [f1]
@@ -225,7 +224,7 @@ theorem cr_unit {S : Solver → Prop} {P : Nat} {conn : Bool} {t : Solver} (h : 
     fun z hz => by unfold refsL; rw [f1]; exact hz, fun p q hpq => by unfold DBin; rw [eW]; exact hpq,
     fun z hz => (hT z).mpr (Or.inr ⟨fun en => ?_, hz⟩), fun l hl => ?_, fun v hv' hn => ?_, ?_,
     by rw [learnedUnit_elimF t y _ hxn], fun l _ w => by rw [eW], g8, g1, g3, g4, g5, g6, fun o => by rw [g2]; exact o,
-    learnedUnit_marksEq t y, g7⟩
+    learnedUnit_marksEq t y⟩
   · subst en
     exact hun.2 ((hc.valCons (NOT y)).1.mp hz |> fun h' => by rw [NOT_NOT] at h'; exact h')
   · rw [hT l]
@@ -261,7 +260,7 @@ theorem cr_bin {S : Solver → Prop} {P : Nat} {conn : Bool} {t : Solver} (h : D
   subst e
   refine ⟨fun z hz => ⟨hz, rfl, rfl⟩, fun z _ hz => hz, fun z hz => hz, fun p q hpq => (hB p q).mpr (Or.inl hpq),
     fun z hz => hz, fun l _ => Iff.rfl, fun v _ hn => by rw [nvF_of_actF fa]; exact hn, by rw [fa],
-    elimF_of_fxS fx _, fun l hl w => ?_, rfl, rfl, rfl, rfl, rfl, rfl, id, rfl, rfl⟩
+    elimF_of_fxS fx _, fun l hl w => ?_, rfl, rfl, rfl, rfl, rfl, rfl, id, rfl⟩
   have e1 : l ≠ a := fun en => hxa (by rw [← en]; exact hl)
   have e2 : l ≠ b := fun en => hxb (by rw [← en]; exact hl)
   rw [hO l e1 e2]
@@ -288,7 +287,7 @@ theorem cr_large {S : Solver → Prop} {P : Nat} {conn : Bool} {t : Solver} (h :
       by show b.litsL z = t.arena.litsL z; exact (hold z hz.1).1, (hold z hz.1).2.1⟩,
     fun z hz h' => ⟨hz, by rw [← (hold z hz).2.2]; exact h'.2⟩, hrefs, fun p q hpq => ?_,
     fun z hz => hz, fun l _ => Iff.rfl, fun v _ hn => by rw [nvF_of_actF fa]; exact hn, by rw [fa],
-    elimF_of_fxS fx _, fun l hl w => ?_, rfl, rfl, rfl, rfl, rfl, rfl, id, rfl, rfl⟩
+    elimF_of_fxS fx _, fun l hl w => ?_, rfl, rfl, rfl, rfl, rfl, rfl, id, rfl⟩
   · obtain ⟨w, hw, hwb, hwl⟩ := hpq
     exact ⟨w, (hm p w).mpr (Or.inl hw), hwb, hwl⟩
   · rw [hm l w]

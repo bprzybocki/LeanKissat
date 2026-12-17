@@ -77,12 +77,12 @@ theorem elimDense_spec {E : Solver} (hS : SearchInv Φ E) (hl : E.level = 0) (hp
     rw [e]
     exact ⟨R.unsat, fun h => by rw [hti] at h; exact absurd h (by simp)⟩
   have htc : t.inconsistent = false := by simpa using hti
-  obtain ⟨r1, r2, -, -, r5, -⟩ := resumeSparseModeElim_spec (R.di htc) (R.prop htc) (R.bin htc) (R.clean htc)
+  obtain ⟨r1, r2, -, -, r5⟩ := resumeSparseModeElim_spec (R.di htc) (R.prop htc) (R.bin htc) (R.clean htc)
   refine ⟨r1, fun hi => ?_⟩
   obtain ⟨g1, -, g3⟩ := r2 hi
   cases ho : t.outOfResources
   · exact Or.inr ⟨g1, (R.cov htc ho).trans g3⟩
-  · exact Or.inl (Or.inr (Or.inl (by rw [r5, ho])))
+  · exact Or.inl (Or.inr (by rw [r5, ho]))
 
 
 /-! ### The end of `kissat_eliminate` -/
@@ -113,13 +113,13 @@ theorem updateEliminateLimit_sf (s : Solver) : SFr s.updateEliminateLimit s ∧ 
       (show FlagM { u with limits := { u.limits with eliminateConflicts := lim } } u by fm_rfl).trans hf⟩
 
 theorem elimFinish_res {s0 X : Solver} (hX : EEnd Φ s0 X) :
-    ((if (X.inconsistent && !X.notPorted) = true then (20 : UInt32) else 0) = 20 → ¬ ∃ β, Φ β) ∧
-    ((if (X.inconsistent && !X.notPorted) = true then (20 : UInt32) else 0) = 0 ∨
-      (if (X.inconsistent && !X.notPorted) = true then (20 : UInt32) else 0) = 20) ∧
-    ((if (X.inconsistent && !X.notPorted) = true then (20 : UInt32) else 0) = 0 →
+    ((if (X.inconsistent && !X.outOfResources) = true then (20 : UInt32) else 0) = 20 → ¬ ∃ β, Φ β) ∧
+    ((if (X.inconsistent && !X.outOfResources) = true then (20 : UInt32) else 0) = 0 ∨
+      (if (X.inconsistent && !X.outOfResources) = true then (20 : UInt32) else 0) = 20) ∧
+    ((if (X.inconsistent && !X.outOfResources) = true then (20 : UInt32) else 0) = 0 →
       Flagged X ∨ ∃ Φ', SearchInv Φ' X ∧ Cont Φ s0 Φ' X ∧ X.inconsistent = false) := by
   refine ⟨fun e => ?_, ?_, fun e => ?_⟩
-  · have hb : (X.inconsistent && !X.notPorted) = true := by
+  · have hb : (X.inconsistent && !X.outOfResources) = true := by
       apply Classical.byContradiction; intro hb
       rw [ite_eq_right (by simpa using hb)] at e; simp at e
     simp only [Bool.and_eq_true, Bool.not_eq_true'] at hb
@@ -131,9 +131,9 @@ theorem elimFinish_res {s0 X : Solver} (hX : EEnd Φ s0 X) :
     · rcases hX.2 hi with g | ⟨g1, g2⟩
       · exact Or.inl g
       · exact Or.inr ⟨Φ, g1, g2, rfl⟩
-    · cases hn : X.notPorted
+    · cases hn : X.outOfResources
       · rw [hi, hn] at e; simp at e
-      · exact Or.inl (Or.inr (Or.inr hn))
+      · exact Or.inl (Or.inr hn)
 
 end ElimSpec
 
@@ -142,7 +142,7 @@ def elimTail (s2 : Solver) : UInt32 × Solver :=
   let s := s2.classify
   let s := s.updateEliminateLimit
   let s := { s with last := { s.last with ticksEliminate := s.stats.search_ticks } }
-  (if s.inconsistent && !s.notPorted then 20 else 0, s)
+  (if s.inconsistent && !s.outOfResources then 20 else 0, s)
 
 theorem eliminate_eq (s : Solver) : Solver.eliminateG s = elimTail (INC! s eliminations).eliminateCoreG := by
   unfold eliminateG; rfl
@@ -169,7 +169,7 @@ theorem EEnd.reset {Φ : (Nat → Bool) → Prop} {s0 X : Solver} (h : EEnd Φ s
   unfold resetMapAndKitten
   dsimp only
   split
-  · exact ⟨fun e => h.1 e, fun _ => Or.inl (Or.inr (Or.inl rfl))⟩
+  · exact ⟨fun e => h.1 e, fun _ => Or.inl (Or.inr rfl)⟩
   · exact h.of_sfr (by sf_rfl) (by fm_rfl)
 
 /-- The state after `eliminateCoreG`. -/

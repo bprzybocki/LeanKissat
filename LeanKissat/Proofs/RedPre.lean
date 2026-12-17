@@ -46,13 +46,13 @@ theorem RF.af {t s : Solver} (h : RF t s) : AF0 t s := by
     UsedIn.congr (e (fun x => x.frameUsed) (fun _ => rfl)) (e (fun x => x.levels) (fun _ => rfl)),
     e (fun x => x.asg.aTrail) (fun _ => rfl), e (fun x => x.size) (fun _ => rfl)⟩
 
-theorem RF.fields {t s : Solver} (h : RF t s) : t.asg = s.asg ∧ t.clause = s.clause ∧ t.notPorted = s.notPorted ∧
+theorem RF.fields {t s : Solver} (h : RF t s) : t.asg = s.asg ∧ t.clause = s.clause ∧
     t.overflowed = s.overflowed ∧ t.outOfResources = s.outOfResources ∧ t.watches = s.watches ∧
     t.level = s.level ∧ t.propagate = s.propagate ∧ t.vars = s.vars := by
   have e : ∀ {α : Type} (g : Solver → α), (∀ x, g (stripRF x) = g x) → g t = g s := by
     intro α g hg; rw [← hg t, ← hg s, h.strip]
   exact ⟨e (fun x => x.asg) (fun _ => rfl), e (fun x => x.clause) (fun _ => rfl),
-    e (fun x => x.notPorted) (fun _ => rfl), e (fun x => x.overflowed) (fun _ => rfl),
+    e (fun x => x.overflowed) (fun _ => rfl),
     e (fun x => x.outOfResources) (fun _ => rfl), e (fun x => x.watches) (fun _ => rfl),
     e (fun x => x.level) (fun _ => rfl), e (fun x => x.propagate) (fun _ => rfl), e (fun x => x.vars) (fun _ => rfl)⟩
 
@@ -64,7 +64,7 @@ theorem RF.cap {t s : Solver} (h : RF t s) (hc : CapS s) : CapS t := by
 theorem RF.searchInvW {Φ : (Nat → Bool) → Prop} {t s : Solver} (h : RF t s) (hs : SearchInvW Φ s) :
     SearchInvW Φ t := by
   have hA := h.af
-  obtain ⟨f1, f2, _, _, _, _, _, f8, _⟩ := h.fields
+  obtain ⟨f1, f2, _, _, _, _, f8, _⟩ := h.fields
   have hflg := hA.flg
   refine ⟨hA.sinv hs.inv, fun c hc => ?_, fun i b hb => ?_, by rw [f2]; exact hs.clauseEmpty,
     fun e => hs.incons (by rw [← Flg.inconsistent hflg]; exact e), by rw [Flg.watching hflg]; exact hs.watching,
@@ -97,53 +97,19 @@ theorem SFr.searchInvW {Φ : (Nat → Bool) → Prop} {s t : Solver} (h : SFr t 
   · unfold abit abits; rw [h.bits]; exact hs.clean i b hb
 
 theorem RF.flagged {t s : Solver} (h : RF t s) (hf : Flagged s) : Flagged t := by
-  obtain ⟨_, _, f3, f4, f5, _⟩ := h.fields
-  unfold Flagged at *; rw [f3, f4, f5]; exact hf
+  obtain ⟨_, _, f3, f4, _⟩ := h.fields
+  unfold Flagged at *; rw [f3, f4]; exact hf
 
-/-- `RF` up to `notPorted`. -/
-def stripRFN (s : Solver) : Solver := { s with arena := default, stats := default, notPorted := false }
+theorem flg_stripRF (t : Solver) : Flg (stripRF t) = Flg t := rfl
 
-structure RFN (t s : Solver) : Prop where
-  strip : stripRFN t = stripRFN s
-  arena : Arena.Same s.arena t.arena
-
-theorem RFN.refl (s : Solver) : RFN s s := ⟨rfl, Arena.Same.refl _⟩
-
-theorem flg_stripRFN (t : Solver) : Flg (stripRFN t) = Flg t := rfl
-
-theorem RFN.trans {a b c : Solver} (h1 : RFN a b) (h2 : RFN b c) : RFN a c :=
-  ⟨h1.strip.trans h2.strip, h2.arena.trans h1.arena⟩
-
-theorem RF.rfn {t s : Solver} (h : RF t s) : RFN t s := by
-  refine ⟨?_, h.arena⟩
-  have := congrArg (fun x : Solver => { x with notPorted := false }) h.strip
-  exact this
-
-/-- Clearing `notPorted` turns `RFN` into `RF`. -/
-theorem RFN.rf {t s : Solver} (h : RFN t s) : RF { t with notPorted := s.notPorted } s := by
-  refine ⟨?_, h.arena⟩
-  have := congrArg (fun x : Solver => { x with notPorted := s.notPorted }) h.strip
-  exact this
-
-theorem sfr_notPorted (t : Solver) (b : Bool) : SFr t { t with notPorted := b } := by sf_rfl
-
-theorem RFN.searchInvW {Φ : (Nat → Bool) → Prop} {t s : Solver} (h : RFN t s) (hs : SearchInvW Φ s) :
-    SearchInvW Φ t :=
-  (sfr_notPorted t s.notPorted).searchInvW (h.rf.searchInvW hs)
-
-theorem RFN.irrMono {t s : Solver} (h : RFN t s) : IrrMono s t :=
-  h.rf.af.irrMono.trans (sfr_notPorted t s.notPorted).irrMono
+theorem RF.irrMono {t s : Solver} (h : RF t s) : IrrMono s t :=
+  h.af.irrMono
 
 theorem RF.imono {t s : Solver} (h : RF t s) : IMono s t := by
   refine IMono.of h.af.irrMono ?_
-  have e : ∀ x : Solver, Flg (stripRF x) = Flg x := fun _ => rfl
-  rw [← e t, ← e s, h.strip]
+  rw [← flg_stripRF t, ← flg_stripRF s, h.strip]
 
-theorem RFN.imono {t s : Solver} (h : RFN t s) : IMono s t := by
-  refine IMono.of h.irrMono ?_
-  rw [← flg_stripRFN t, ← flg_stripRFN s, h.strip]
-
-theorem RFN.asg {t s : Solver} (h : RFN t s) : t.asg = s.asg := by
+theorem RF.asg {t s : Solver} (h : RF t s) : t.asg = s.asg := by
   have := congrArg Solver.asg h.strip; exact this
 
 /-! ### Marking reasons -/
@@ -154,11 +120,11 @@ theorem markedR_chain {s0 : Solver} {Φ : (Nat → Bool) → Prop} (hs : SInv Φ
 
 theorem markReasonLoop_spec {Φ : (Nat → Bool) → Prop} (start : Ref) (mark : Bool) (n : Nat) (s0 : Solver)
     (hs : SInv Φ s0) (hn : n ≤ s0.asg.trail.size) (hpos : ∀ l ∈ s0.trailL, 0 < s0.lvl l) :
-    ∀ s i, RFN s s0 → (∀ j l, j < i → s0.trailL[j]? = some l → MarkedR s0 start l →
+    ∀ s i, RF s s0 → (∀ j l, j < i → s0.trailL[j]? = some l → MarkedR s0 start l →
       s.arena.reason (s0.reasonOf l) = mark) →
     (∀ x ∈ s0.arena.chain 0 s0.arena.sizeWards, s.arena.reason x = s0.arena.reason x ∨
       ∃ (j : Nat) (l : Lit), s0.trailL[j]? = some l ∧ MarkedR s0 start l ∧ s0.reasonOf l = x) →
-    RFN (markReasonLoop start mark n s i) s0 ∧
+    RF (markReasonLoop start mark n s i) s0 ∧
     (∀ j l, j < n → s0.trailL[j]? = some l → MarkedR s0 start l →
       (markReasonLoop start mark n s i).arena.reason (s0.reasonOf l) = mark) ∧
     (∀ x ∈ s0.arena.chain 0 s0.arena.sizeWards, (markReasonLoop start mark n s i).arena.reason x = s0.arena.reason x ∨
@@ -182,7 +148,7 @@ theorem markReasonLoop_spec {Φ : (Nat → Bool) → Prop} (start : Ref) (mark :
       rw [ha]
     -- the state after the step
     have hQw := hQ
-    have hstep : RFN s' s0 ∧ (∀ j l, j < i + 1 → s0.trailL[j]? = some l → MarkedR s0 start l →
+    have hstep : RF s' s0 ∧ (∀ j l, j < i + 1 → s0.trailL[j]? = some l → MarkedR s0 start l →
         s'.arena.reason (s0.reasonOf l) = mark) ∧
         (∀ x ∈ s0.arena.chain 0 s0.arena.sizeWards, s'.arena.reason x = s0.arena.reason x ∨
           ∃ (j : Nat) (l : Lit), s0.trailL[j]? = some l ∧ MarkedR s0 start l ∧ s0.reasonOf l = x) := by
@@ -241,12 +207,12 @@ theorem markReasonLoop_spec {Φ : (Nat → Bool) → Prop} (start : Ref) (mark :
 
 theorem markReasonClauses_spec {Φ : (Nat → Bool) → Prop} (s : Solver) (start : Ref) (mark : Bool)
     (hs : SInv Φ s) (huf : s.asg.unflushed = 0) :
-    RFN (s.markReasonClauses start mark) s ∧
+    RF (s.markReasonClauses start mark) s ∧
     (∀ l, s.IsTrue l → MarkedR s start l → (s.markReasonClauses start mark).arena.reason (s.reasonOf l) = mark) ∧
     (∀ x ∈ s.arena.chain 0 s.arena.sizeWards, (s.markReasonClauses start mark).arena.reason x = s.arena.reason x ∨
       ∃ l, s.IsTrue l ∧ MarkedR s start l ∧ s.reasonOf l = x) := by
   obtain ⟨h1, h2, h3⟩ := markReasonLoop_spec start mark s.asg.trail.size s hs (Nat.le_refl _)
-    (flushed_lvl_pos hs.rsizes huf) s 0 (RFN.refl s)
+    (flushed_lvl_pos hs.rsizes huf) s 0 (RF.refl s)
     (fun j l hj => absurd hj (by omega)) (fun x _ => Or.inl rfl)
   refine ⟨h1, fun l ht hm => ?_, fun x hx => ?_⟩
   rotate_left
@@ -581,7 +547,7 @@ theorem setGarbage_gsame (hl : a.Layout) {r : Ref} (hr : r ∈ a.chain 0 a.sizeW
 end G
 
 theorem markClauseAsGarbage_red (s : Solver) (r : Ref) (hred : s.arena.redundant r = true) :
-    stripRFN (s.markClauseAsGarbage r) = stripRFN s ∧ (s.markClauseAsGarbage r).arena = s.arena.setGarbage r true := by
+    stripRF (s.markClauseAsGarbage r) = stripRF s ∧ (s.markClauseAsGarbage r).arena = s.arena.setGarbage r true := by
   unfold markClauseAsGarbage decClause
   rw [hred]
   exact ⟨rfl, rfl⟩
@@ -591,8 +557,8 @@ theorem markClauseAsGarbage_red (s : Solver) (r : Ref) (hred : s.arena.redundant
 theorem markGarbageLoop_spec (start : Ref) (reds : Array Reducible) (n : Nat) (s0 : Solver) (hl : s0.arena.Layout)
     (hreds : ∀ i : Nat, i < n → start ≤ (reds[i]!).ref ∧ (reds[i]!).ref ∈ s0.arena.chain 0 s0.arena.sizeWards ∧
       s0.arena.redundant (reds[i]!).ref = true ∧ s0.arena.reason (reds[i]!).ref = false) :
-    ∀ s i, stripRFN s = stripRFN s0 → GSame s0.arena s.arena start →
-    stripRFN (markGarbageLoop reds n s i) = stripRFN s0 ∧
+    ∀ s i, stripRF s = stripRF s0 → GSame s0.arena s.arena start →
+    stripRF (markGarbageLoop reds n s i) = stripRF s0 ∧
       GSame s0.arena (markGarbageLoop reds n s i).arena start := by
   intro s i
   induction s, i using markGarbageLoop.induct reds n with
@@ -652,10 +618,10 @@ theorem _root_.LeanKissat.Arena.LayoutTo.congr_ss {a b : Arena} : ∀ {r : Ref} 
 
 /-- Marking redundant non-reason clauses as garbage keeps the collection precondition. -/
 theorem gsame_colPre {Φ : (Nat → Bool) → Prop} {u v : Solver} {start : Ref} {P Q : List Ref}
-    (h : ColPre Φ u start P Q) (h1 : stripRFN v = stripRFN u) (h2 : GSame u.arena v.arena start) :
+    (h : ColPre Φ u start P Q) (h1 : stripRF v = stripRF u) (h2 : GSame u.arena v.arena start) :
     ColPre Φ v start P Q ∧ IrrMono u v ∧ (∀ i b, AnaBit b → v.abit i b = u.abit i b) ∧ v.clause = u.clause ∧
       Flg v = Flg u ∧ (∀ c, v.InDB c → u.InDB c) := by
-  have e : ∀ {α : Type} (g : Solver → α), (∀ x, g (stripRFN x) = g x) → g v = g u := by
+  have e : ∀ {α : Type} (g : Solver → α), (∀ x, g (stripRF x) = g x) → g v = g u := by
     intro α g hg; rw [← hg v, ← hg u, h1]
   have ea : v.asg = u.asg := e (fun x => x.asg) (fun _ => rfl)
   have ew : v.watches = u.watches := e (fun x => x.watches) (fun _ => rfl)
@@ -663,7 +629,7 @@ theorem gsame_colPre {Φ : (Nat → Bool) → Prop} {u v : Solver} {start : Ref}
   have hs := h.sinv
   have hl := hs.layout
   have hch := h2.chain hl
-  have hflg : Flg v = Flg u := by rw [← flg_stripRFN v, ← flg_stripRFN u, h1]
+  have hflg : Flg v = Flg u := by rw [← flg_stripRF v, ← flg_stripRF u, h1]
   have eFT : v.frameTrail = u.frameTrail := e (fun x => x.frameTrail) (fun _ => rfl)
   have eFD : v.frameDecision = u.frameDecision := e (fun x => x.frameDecision) (fun _ => rfl)
   have eFU : v.frameUsed = u.frameUsed := e (fun x => x.frameUsed) (fun _ => rfl)

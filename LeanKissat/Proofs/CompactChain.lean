@@ -779,18 +779,18 @@ theorem sparseCollectCompact_eq (s : Solver) (start : Ref) :
             (s.compactLiterals.2.2.flushAllWatchedClausesMap start).mapLiteral).2.finalizeCompactingP
             s.compactLiterals.1 s.compactLiterals.2.1)).rewatchClauses start) := rfl
 
-theorem finalize_np (X : Solver) (v : UInt32) (m : Lit) : (X.finalizeCompactingP v m).notPorted = X.notPorted := by
+theorem finalize_oor (X : Solver) (v : UInt32) (m : Lit) : (X.finalizeCompactingP v m).outOfResources = X.outOfResources := by
   by_cases hne : v = X.vars
   · rw [hne, finalize_eq_self]
   · rw [finalize_eq _ _ _ hne]
-    have := congrArg Solver.notPorted (finTail_fields { X with exportMap := clearExport X } v m).2.2.2.2.2.2
+    have := congrArg Solver.outOfResources (finTail_fields { X with exportMap := clearExport X } v m).2.2.2.2.2.2
     exact this
 
 theorem collect_ren {Φ : (Nat → Bool) → Prop} {u : Solver} {Q : List Ref} (h : CmpPre Φ u)
     (hC : ColPre Φ u 0 [] Q)
     (hfu : ∀ j < u.vars.toNat, keepV u.flags j = true → fixF u.flags j = false →
       ∀ i < u.units.size, (u32ToInt (u.units.get! i)).natAbs ≠ (u.exportMap.get! j).toNat) :
-    (u.sparseCollectP true 0).notPorted = true ∨
+    (u.sparseCollectP true 0).outOfResources = true ∨
     ∃ M : Lit → Lit, (∀ x, (IDX x).toNat < u.vars.toNat →
         M x = if keepV u.flags (IDX x).toNat then newLit u.flags x else INVALID_LIT) ∧
       Ren (compactRen u.flags u.vars.toNat h.sinv.ws.varsBound M) (u.sparseCollectP false 0) (u.sparseCollectP true 0) := by
@@ -827,22 +827,22 @@ theorem collect_ren {Φ : (Nat → Bool) → Prop} {u : Solver} {Q : List Ref} (
   generalize u2.sparseSweepGarbageClauses 0 (cu1 u st).mapLiteral = rb at hcp hiK ⊢
   obtain ⟨res, a2⟩ := ra
   obtain ⟨resb, u3⟩ := rb
-  have hnpL : ∀ t : Solver, t.notPorted = true →
-      ((if (res != INVALID_REF) = true then t.moveRedundantClausesToTheEnd res else t).rewatchClauses 0).notPorted
+  have hoorL : ∀ t : Solver, t.outOfResources = true →
+      ((if (res != INVALID_REF) = true then t.moveRedundantClausesToTheEnd res else t).rewatchClauses 0).outOfResources
         = true := by
-    intro t ht; rw [rewatchClauses_np]; split
-    · exact move_np _ _ ht
+    intro t ht; rw [rewatchClauses_oor]; split
+    · exact move_oor _ _ ht
     · exact ht
-  have hnpLb : ∀ X : Solver, X.notPorted = true → ((if (resb != INVALID_REF) = true then
+  have hoorLb : ∀ X : Solver, X.outOfResources = true → ((if (resb != INVALID_REF) = true then
       (X.finalizeCompactingP st.2.2.2.2 st.2.2.2.1).moveRedundantClausesToTheEnd resb
-      else X.finalizeCompactingP st.2.2.2.2 st.2.2.2.1).rewatchClauses 0).notPorted = true := by
-    intro X hX; rw [rewatchClauses_np]; split
-    · exact move_np _ _ (by rw [finalize_np]; exact hX)
-    · rw [finalize_np]; exact hX
-  rcases hcp with ⟨_, hnpb⟩ | ⟨hres, hPost⟩
-  · left; exact hnpLb u3 hnpb
-  rcases hsw with hnpa | ⟨N, ⟨hO, hK⟩, hrN⟩
-  · left; exact hnpLb u3 (by rw [stripC_np hPost.strip]; exact hnpa)
+      else X.finalizeCompactingP st.2.2.2.2 st.2.2.2.1).rewatchClauses 0).outOfResources = true := by
+    intro X hX; rw [rewatchClauses_oor]; split
+    · exact move_oor _ _ (by rw [finalize_oor]; exact hX)
+    · rw [finalize_oor]; exact hX
+  rcases hcp with ⟨_, hoorb⟩ | ⟨hres, hPost⟩
+  · left; exact hoorLb u3 hoorb
+  rcases hsw with hoora | ⟨N, ⟨hO, hK⟩, hrN⟩
+  · left; exact hoorLb u3 (by rw [stripC_oor hPost.strip]; exact hoora)
   simp only at hres hPost hO hrN hiK ⊢
   subst hres
   obtain ⟨sV, sA, sX, sCh, sTr, sNd, sOn, sSz, sWs, sV0, sTs⟩ := h.swout hO id
@@ -879,10 +879,10 @@ theorem collect_ren {Φ : (Nat → Bool) → Prop} {u : Solver} {Q : List Ref} (
       rcases hrN with e | e
       · rw [e] at hmv; simp at hmv
       · exact e
-    rcases move_ren hp hO hrN'.1 hRen4 with hnp | hRen5
-    · left; rw [rewatchClauses_np]; exact hnp.2
-    rcases move_spec hp hO hrN'.1 hK hrN'.2 with hnp | ⟨N', hO', -⟩
-    · left; rw [rewatchClauses_np, hRen5.toX.np_eq]; exact hnp
+    rcases move_ren hp hO hrN'.1 hRen4 with hoor | hRen5
+    · left; rw [rewatchClauses_oor]; exact hoor.2
+    rcases move_spec hp hO hrN'.1 hK hrN'.2 with hoor | ⟨N', hO', -⟩
+    · left; rw [rewatchClauses_oor, hRen5.toX.oor_eq]; exact hoor
     obtain ⟨r1, r2, r3⟩ := h.swout_rw hO'
     exact Or.inr ⟨_, hMc, rewatch_ren hRen5 hO'.lay r1 r2 hO'.words r3⟩
   · rw [ite_eq_right hmv, ite_eq_right hmv]

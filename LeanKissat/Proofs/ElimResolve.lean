@@ -317,7 +317,7 @@ structure GROut (Φ : (Nat → Bool) → Prop) (S : Solver → Prop) (P : Nat) (
   clean : ∀ j, r.2.marks.get! j = 0
   vars : r.2.vars = s0.vars
   nv : ∀ v, v < s0.vars.toNat → nvF r.2.flags r.2.asg v = nvF s0.flags s0.asg v
-  oor : r.2.outOfResources = s0.outOfResources
+  oor : s0.outOfResources = true → r.2.outOfResources = true
   opts : r.2.options = s0.options
   ok : ∀ L res, r.1 = some (L, res) → r.2.inconsistent = false ∧ (L = LIT idx ∨ L = NOT (LIT idx)) ∧
     ¬ r.2.IsTrue L ∧ ¬ r.2.IsFalse L ∧ ∃ Rs, ResList res Rs ∧ (∀ R ∈ Rs, ResV Φ r.2 L R) ∧
@@ -440,7 +440,7 @@ theorem generateResolvents_spec {S : Solver → Prop} {P : Nat} {conn : Bool} {s
   split
   · exact ⟨fun h => by rw [G1.incons] at h; simp at h, fun _ => G1, h03, G2.vars.trans F02.vars,
       fun v hv => (G2.nvv (by rw [F02.vars]; exact hv30) v (by rw [F02.vars]; exact hv)).trans (F02.nvv v),
-      G2.oor.trans F02.oor, G2.opts.trans F02.opts, fun _ _ h => absurd h (by simp)⟩
+      fun h => G2.oor.trans (F02.oor h), G2.opts.trans F02.opts, fun _ _ h => absurd h (by simp)⟩
   rename_i hval
   have hunL3 : ¬ s3.IsTrue L ∧ ¬ s3.IsFalse L :=
     (value_zero G1.core L).mp (by simpa using hval)
@@ -463,7 +463,7 @@ theorem generateResolvents_spec {S : Solver → Prop} {P : Nat} {conn : Bool} {s
   cases failed
   · simp only [Bool.false_eq_true, ite_false]
     obtain ⟨hc4, Rs, k1, k2, k3⟩ := R5 rfl
-    refine ⟨fun h => by rw [hc4] at h; simp at h, R2, h04, hv4, hnv4, R3.oor.trans (G2.oor.trans F02.oor),
+    refine ⟨fun h => by rw [hc4] at h; simp at h, R2, h04, hv4, hnv4, fun h => R3.oor.trans (G2.oor.trans (F02.oor h)),
       R3.opts.trans (G2.opts.trans F02.opts), fun L' res' h => ?_⟩
     simp only [Option.some.injEq, Prod.mk.injEq] at h
     obtain ⟨rfl, rfl⟩ := h
@@ -475,7 +475,7 @@ theorem generateResolvents_spec {S : Solver → Prop} {P : Nat} {conn : Bool} {s
       · exact SchedOnly.refl s4
     obtain ⟨hp, hpe⟩ := hsc
     rw [hpe]
-    exact ⟨R1, fun h => (R2 h).schedule hp, h04, hv4, hnv4, R3.oor.trans (G2.oor.trans F02.oor),
+    exact ⟨R1, fun h => (R2 h).schedule hp, h04, hv4, hnv4, fun h => R3.oor.trans (G2.oor.trans (F02.oor h)),
       R3.opts.trans (G2.opts.trans F02.opts), fun _ _ h => absurd h (by simp)⟩
 
 /-! ### The certificate of `kissat_find_definition` -/

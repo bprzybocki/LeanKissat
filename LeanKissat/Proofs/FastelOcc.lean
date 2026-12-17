@@ -101,7 +101,7 @@ theorem flushOccSatLoop_nop (c : Ref) (n : Nat) (s : Solver)
   split
   · rename_i hi
     dsimp only
-    rw [if_neg (by rw [h i hi]; simp)]
+    rw [ite_eq_right (by rw [h i hi]; simp)]
     exact flushOccSatLoop_nop c n s h (i + 1) q
   · rfl
 termination_by n - i
@@ -218,7 +218,7 @@ theorem occ_drop_get {L M : List UInt32} {p : Nat} (h : L.drop p = M.drop p) (hL
 theorem modify_get_ne (A : Array WVec) (i j : Nat) (f : WVec → WVec) (h : j ≠ i) :
     (A.modify i f)[j]! = A[j]! := by
   by_cases hj : j < A.size
-  · rw [getElem!_pos (A.modify i f) j (by simpa using hj), Array.getElem_modify, if_neg (Ne.symm h),
+  · rw [getElem!_pos (A.modify i f) j (by simpa using hj), Array.getElem_modify, ite_eq_right (Ne.symm h),
       getElem!_pos A j hj]
   · rw [getElem!_neg (A.modify i f) j (by simpa using hj), getElem!_neg A j hj]
 
@@ -242,7 +242,7 @@ theorem OccI.next {E s0 X : Solver} {lit : Lit} {p q : Nat} (I : OccI Φ E s0 li
   have hlt' : lit.toNat < X.watches.size := by rw [I.wsz]; exact hlt
   have hZl : (Z.watchesOf lit).data.toList = (X.watchesOf lit).data.toList.set q w := by
     show (Z.watches[lit.toNat]!).data.toList = _
-    rw [hZw, getElem!_pos _ _ (by simpa using hlt'), Array.getElem_modify, if_pos rfl]
+    rw [hZw, getElem!_pos _ _ (by simpa using hlt'), Array.getElem_modify, ite_eq_left rfl]
     show (((X.watches[lit.toNat]'hlt').data.set! q w)).toList = _
     rw [Array.set!, Array.toList_setIfInBounds]
     rw [show X.watchesOf lit = X.watches[lit.toNat]! from rfl, getElem!_pos X.watches lit.toNat hlt']
@@ -554,7 +554,7 @@ theorem OccI.final {E s0 X : Solver} {lit : Lit} {p q : Nat} (I : OccI Φ E s0 l
       ((X.watchesOf lit).data.toList.take q ++ (s0.watchesOf lit).data.toList.drop p).filter (keepW X.flags) := by
     rw [fvW_get]
     show ((if lit.toNat < 2 * X.vars.toNat then fvL X.flags W'[lit.toNat]! else W'[lit.toNat]!)).data.toList = _
-    rw [if_pos (by rw [hv]; exact hl2), fvL_data, hl]
+    rw [ite_eq_left (by rw [hv]; exact hl2), fvL_data, hl]
   have hOl : ((fv (setW X s0.watches)).watches[lit.toNat]!).data.toList =
       (s0.watchesOf lit).data.toList.filter (keepW X.flags) := by
     show ((fv (setW X s0.watches)).watchesOf lit).data.toList = _
@@ -645,9 +645,9 @@ theorem flushOcc_spec {E s0 : Solver} (h : FH Φ E s0) (lit : Lit) :
   unfold flushOccurrences
   dsimp only
   by_cases he : (s0.watchesOf lit).size = 0
-  · rw [he, flushOccLoop, if_neg (Nat.lt_irrefl 0)]
+  · rw [he, flushOccLoop, ite_eq_right (Nat.lt_irrefl 0)]
     dsimp only
-    rw [if_neg (Nat.lt_irrefl 0)]
+    rw [ite_eq_right (Nat.lt_irrefl 0)]
     refine ⟨h, rfl, fun _ _ => rfl, fun _ => rfl, rfl, rfl, rfl, fun _ w hw => ?_, fun _ => rfl⟩
     have : (s0.watchesOf lit).data.toList = [] :=
       List.eq_nil_of_length_eq_zero (by rw [Array.length_toList]; exact he)
@@ -677,7 +677,7 @@ theorem flushOcc_spec {E s0 : Solver} (h : FH Φ E s0) (lit : Lit) :
     · refine ⟨X.watches.modify lit.toNat (fun ws =>
           let (ws, q') := moveWatchesDown ws (s0.watchesOf lit).size p q; ws.shrink q'), rfl,
         Array.size_modify .., fun i hi => modify_get_ne _ _ _ _ hi, ?_⟩
-      rw [getElem!_pos _ _ (by simpa using hXlt), Array.getElem_modify, if_pos rfl, hXl]
+      rw [getElem!_pos _ _ (by simpa using hXlt), Array.getElem_modify, ite_eq_left rfl, hXl]
       dsimp only
       have he' : (s0.watchesOf lit).size = (X.watchesOf lit).size := by
         have := I.len; rw [Array.length_toList, Array.length_toList] at this; exact this.symm

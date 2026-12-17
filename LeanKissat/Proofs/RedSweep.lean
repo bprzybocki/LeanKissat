@@ -71,7 +71,7 @@ theorem RSm_id {w : Solver} {start : Ref} {s : Solver} {rest N : List Ref} {l : 
 
 /-- The solver without the fields changed by the sweep loop. -/
 def stripS (s : Solver) : Solver :=
-  { s with arena := default, asg := default, watches := #[], stats := default, notPorted := false }
+  { s with arena := default, asg := default, watches := #[], stats := default }
 
 /-- The invariant of the clause loop of the sweep. -/
 structure SwI (w : Solver) (start : Ref) (Q : List Ref) (m : Lit → Lit) (s : Solver) (st : SweepState) (src : Ref)
@@ -917,7 +917,7 @@ theorem sweep_large_inv {w : Solver} {start : Ref} {Q : List Ref} {m : Lit → L
 theorem stripS_watchBinary (t : Solver) (a b : Lit) : stripS (t.watchBinary a b) = stripS t := rfl
 theorem watchBinary_fields (t : Solver) (a b : Lit) : (t.watchBinary a b).arena = t.arena ∧
     (t.watchBinary a b).asg = t.asg ∧ (t.watchBinary a b).vars = t.vars ∧
-    (t.watchBinary a b).notPorted = t.notPorted := ⟨rfl, rfl, rfl, rfl⟩
+    (t.watchBinary a b).outOfResources = t.outOfResources := ⟨rfl, rfl, rfl, rfl⟩
 theorem watchBinary_watches {t u : Solver} (h : t.watches = u.watches) (a b : Lit) :
     (t.watchBinary a b).watches = (u.watchBinary a b).watches := by
   simp only [watchBinary, watchOther, modifyWatches, h]
@@ -934,13 +934,13 @@ theorem sweepLarge_words (s : Solver) (dst src : Ref) (newSize : Nat) (L : Sweep
 
 theorem sweepBinary_shape (s : Solver) (dst src : Ref) (L : SweepLits) :
     ∃ sc : Solver, stripS sc = stripS s ∧ sc.arena = s.arena ∧ sc.asg = s.asg ∧ sc.vars = s.vars ∧
-      sc.watches = (s.watchBinary L.mfirst L.msecond).watches ∧ sc.notPorted = s.notPorted ∧
+      sc.watches = (s.watchBinary L.mfirst L.msecond).watches ∧ sc.outOfResources = s.outOfResources ∧
       ((s.arena.reason dst = false ∧ s.sweepBinary dst src L = sc) ∨
        (s.arena.reason dst = true ∧
          s.sweepBinary dst src L = { sc with asg := moveAsg sc L.forced L.other true })) := by
   unfold sweepBinary
   obtain ⟨s1, h1, e1⟩ : ∃ s1 : Solver, (stripS s1 = stripS s ∧ s1.arena = s.arena ∧ s1.asg = s.asg ∧
-      s1.watches = s.watches ∧ s1.vars = s.vars ∧ s1.notPorted = s.notPorted) ∧
+      s1.watches = s.watches ∧ s1.vars = s.vars ∧ s1.outOfResources = s.outOfResources) ∧
       (if (INC! s clauses_binary).arena.redundant dst then DEC! (INC! s clauses_binary) clauses_redundant
         else DEC! (INC! s clauses_binary) clauses_irredundant) = s1 :=
     ⟨_, by split <;> exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl⟩
@@ -1201,7 +1201,7 @@ theorem swk_of_large {w : Solver} {start : Ref} {Q : List Ref} {m : Lit → Lit}
 theorem sweepClause_spec {w : Solver} {start : Ref} {Q : List Ref} {m : Lit → Lit} {s : Solver} {st : SweepState} {src : Ref}
     {rest D N : List Ref} (hp : SwPre w start Q) (hm : MapOK w Q m) (hI : SwI w start Q m s st src (src :: rest) D N)
     (hKs : SwK w start s st N) :
-    (s.sweepClause m start st src).1.notPorted = true ∨
+    (s.sweepClause m start st src).1.outOfResources = true ∨
     ∃ N', (N' = N ∨ N' = N ++ [st.dst]) ∧
       SwI w start Q m (s.sweepClause m start st src).1 (s.sweepClause m start st src).2 (w.arena.nextClause src)
       rest (D ++ [src]) N' ∧ SwK w start (s.sweepClause m start st src).1 (s.sweepClause m start st src).2 N' := by
@@ -1514,8 +1514,8 @@ theorem sweepClause_spec {w : Solver} {start : Ref} {Q : List Ref} {m : Lit → 
 
 /-! ### The clause loop -/
 
-theorem sweepClause_np (s : Solver) (m : Lit → Lit) (first : Ref) (st : SweepState) (src : Ref) (h : s.notPorted = true) :
-    (s.sweepClause m first st src).1.notPorted = true := by
+theorem sweepClause_oor (s : Solver) (m : Lit → Lit) (first : Ref) (st : SweepState) (src : Ref) (h : s.outOfResources = true) :
+    (s.sweepClause m first st src).1.outOfResources = true := by
   unfold sweepClause
   split
   · exact h
@@ -1554,16 +1554,16 @@ theorem sweepLoop_gen (P : Solver → Prop) (m : Lit → Lit) (first endRef : Re
     | exact hP _ _ _ h
     | (rename_i ih; exact ih (hP _ _ _ h))
 
-theorem sweepLoop_np (m : Lit → Lit) (first endRef : Ref) (s : Solver) (st : SweepState) (src : Ref)
-    (h : s.notPorted = true) : (s.sweepLoop m first endRef st src).1.notPorted = true :=
-  sweepLoop_gen (fun t => t.notPorted = true) m first endRef (fun t st src h => sweepClause_np t m first st src h)
+theorem sweepLoop_oor (m : Lit → Lit) (first endRef : Ref) (s : Solver) (st : SweepState) (src : Ref)
+    (h : s.outOfResources = true) : (s.sweepLoop m first endRef st src).1.outOfResources = true :=
+  sweepLoop_gen (fun t => t.outOfResources = true) m first endRef (fun t st src h => sweepClause_oor t m first st src h)
     s st src h
 
 theorem sweepLoop_spec {w : Solver} {start : Ref} {Q : List Ref} {m : Lit → Lit} (hp : SwPre w start Q)
     (hm : MapOK w Q m) :
     ∀ (rest : List Ref) (s : Solver) (st : SweepState) (src : Ref) (D N : List Ref),
     SwI w start Q m s st src rest D N → SwK w start s st N →
-    (s.sweepLoop m start (UInt32.ofNat w.arena.sizeWards) st src).1.notPorted = true ∨
+    (s.sweepLoop m start (UInt32.ofNat w.arena.sizeWards) st src).1.outOfResources = true ∨
     ∃ src' N', SwI w start Q m (s.sweepLoop m start (UInt32.ofNat w.arena.sizeWards) st src).1
       (s.sweepLoop m start (UInt32.ofNat w.arena.sizeWards) st src).2 src' [] Q N' ∧
       SwK w start (s.sweepLoop m start (UInt32.ofNat w.arena.sizeWards) st src).1
@@ -1590,7 +1590,7 @@ theorem sweepLoop_spec {w : Solver} {start : Ref} {Q : List Ref} {m : Lit → Li
     rw [dite_eq_left_iff.mpr (fun h => absurd (by rw [UInt32.lt_iff_toNat_lt, en, hnx]; omega) h)]
     rw [en]
     rcases sweepClause_spec hp hm hI hK with h | ⟨N', _, h, hk⟩
-    · left; exact sweepLoop_np _ _ _ _ _ _ h
+    · left; exact sweepLoop_oor _ _ _ _ _ _ h
     · exact ih _ _ _ (D ++ [x]) N' h hk
 
 /-! ### The whole sweep -/
@@ -1697,20 +1697,20 @@ theorem sweep_init {w : Solver} {start : Ref} {Q : List Ref} {m : Lit → Lit} (
 
 theorem sweepFinal_fields (r1 : Solver) (dst : Ref) (fr li : Option Ref) :
     let s3 := ((r1.updateFirstReducibleEnd dst fr).updateLastIrredundantEnd dst li).resetLastLearned
-    s3.arena = r1.arena ∧ s3.asg = r1.asg ∧ s3.watches = r1.watches ∧ s3.notPorted = r1.notPorted ∧
+    s3.arena = r1.arena ∧ s3.asg = r1.asg ∧ s3.watches = r1.watches ∧ s3.outOfResources = r1.outOfResources ∧
       stripT s3 = stripT r1 := by
   intro s3
   have h1 : ∀ t : Solver, stripT (t.updateFirstReducibleEnd dst fr) = stripT t ∧
       (t.updateFirstReducibleEnd dst fr).arena = t.arena ∧ (t.updateFirstReducibleEnd dst fr).asg = t.asg ∧
       (t.updateFirstReducibleEnd dst fr).watches = t.watches ∧
-      (t.updateFirstReducibleEnd dst fr).notPorted = t.notPorted := by
+      (t.updateFirstReducibleEnd dst fr).outOfResources = t.outOfResources := by
     intro t; unfold updateFirstReducibleEnd; split
     · exact ⟨rfl, rfl, rfl, rfl, rfl⟩
     · split <;> exact ⟨rfl, rfl, rfl, rfl, rfl⟩
   have h2 : ∀ t : Solver, stripT (t.updateLastIrredundantEnd dst li) = stripT t ∧
       (t.updateLastIrredundantEnd dst li).arena = t.arena ∧ (t.updateLastIrredundantEnd dst li).asg = t.asg ∧
       (t.updateLastIrredundantEnd dst li).watches = t.watches ∧
-      (t.updateLastIrredundantEnd dst li).notPorted = t.notPorted := by
+      (t.updateLastIrredundantEnd dst li).outOfResources = t.outOfResources := by
     intro t; unfold updateLastIrredundantEnd; split
     · exact ⟨rfl, rfl, rfl, rfl, rfl⟩
     · split <;> exact ⟨rfl, rfl, rfl, rfl, rfl⟩
@@ -1785,7 +1785,7 @@ theorem sweepFinal_lk (r1 : Solver) (dst : Ref) (fr li : Option Ref) :
 
 theorem sweep_specm {w : Solver} {start : Ref} {Q : List Ref} {m : Lit → Lit} (hp : SwPre w start Q)
     (hm : MapOK w Q m) (hli : start = 0 ∨ LIOK w) :
-    (w.sparseSweepGarbageClauses start m).2.notPorted = true ∨
+    (w.sparseSweepGarbageClauses start m).2.outOfResources = true ∨
     ∃ N, (SwOutm w start Q m (w.sparseSweepGarbageClauses start m).2 N ∧
       SwOK w start (w.sparseSweepGarbageClauses start m).2 N) ∧
       ((w.sparseSweepGarbageClauses start m).1 = INVALID_REF ∨ ((w.sparseSweepGarbageClauses start m).1 ∈ N ∧
@@ -1810,7 +1810,7 @@ theorem sweep_specm {w : Solver} {start : Ref} {Q : List Ref} {m : Lit → Lit} 
   generalize ((r1.updateFirstReducibleEnd st.dst st.firstReducible).updateLastIrredundantEnd st.dst
     st.lastIrredundant).resetLastLearned = s3 at f1 f2 f3 f4 f5 k1 k2 ⊢
   rcases L with h | ⟨src', N, hI, hK⟩
-  · left; show s3.notPorted = true; rw [f4]; exact h
+  · left; show s3.outOfResources = true; rw [f4]; exact h
   right
   refine ⟨N, ?_, ?_⟩
   rotate_left
@@ -1929,7 +1929,7 @@ theorem sweep_specm {w : Solver} {start : Ref} {Q : List Ref} {m : Lit → Lit} 
     · exact Or.inr ⟨(eB b a).mpr hba, o, ho, h'⟩
 
 theorem sweep_spec {w : Solver} {start : Ref} {Q : List Ref} (hp : SwPre w start Q) (hli : start = 0 ∨ LIOK w) :
-    (w.sparseSweepGarbageClauses start mapLiteralNoCompact).2.notPorted = true ∨
+    (w.sparseSweepGarbageClauses start mapLiteralNoCompact).2.outOfResources = true ∨
     ∃ N, (SwOut w start Q (w.sparseSweepGarbageClauses start mapLiteralNoCompact).2 N ∧
       SwOK w start (w.sparseSweepGarbageClauses start mapLiteralNoCompact).2 N) ∧
       ((w.sparseSweepGarbageClauses start mapLiteralNoCompact).1 = INVALID_REF ∨
@@ -1943,7 +1943,7 @@ theorem sweep_spec {w : Solver} {start : Ref} {Q : List Ref} (hp : SwPre w start
 /-- `first_reducible` after the sweep is invalid or a kept redundant clause. -/
 theorem sweep_frr {w : Solver} {start : Ref} {Q : List Ref} {m : Lit → Lit} (hp : SwPre w start Q)
     (hm : MapOK w Q m) (hli : start = 0 ∨ LIOK w) :
-    (w.sparseSweepGarbageClauses start m).2.notPorted = true ∨
+    (w.sparseSweepGarbageClauses start m).2.outOfResources = true ∨
     (w.sparseSweepGarbageClauses start m).2.firstReducible = INVALID_REF ∨
     (w.sparseSweepGarbageClauses start m).2.arena.redundant
       (w.sparseSweepGarbageClauses start m).2.firstReducible = true := by
@@ -1966,7 +1966,7 @@ theorem sweep_frr {w : Solver} {start : Ref} {Q : List Ref} {m : Lit → Lit} (h
   generalize ((r1.updateFirstReducibleEnd st.dst st.firstReducible).updateLastIrredundantEnd st.dst
     st.lastIrredundant).resetLastLearned = s3 at f1 f4 k2 ⊢
   rcases L with h | ⟨src', N, hI, hK⟩
-  · left; show s3.notPorted = true; rw [f4]; exact h
+  · left; show s3.outOfResources = true; rw [f4]; exact h
   right
   show s3.firstReducible = INVALID_REF ∨
     Arena.redundant { words := s3.arena.words.shrink (4 * st.dst.toNat) } s3.firstReducible = true

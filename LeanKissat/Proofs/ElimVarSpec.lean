@@ -56,19 +56,19 @@ theorem DI.clearEliminate {S : Solver → Prop} {P : Nat} {conn : Bool} {t : Sol
 /-! ### The fields kept by flushing the units -/
 
 /-- The fields not changed by the propagation and the flush of the units. -/
-def FKey (s : Solver) := (s.exportMap, s.importLit, s.importBits, s.options, s.marks, s.outOfResources, s.notPorted,
+def FKey (s : Solver) := (s.exportMap, s.importLit, s.importBits, s.options, s.marks, s.outOfResources,
   s.vars, s.extend)
 
 theorem fkey_of_ebkey {s t : Solver} (h : EBKey t = EBKey s) : FKey t = FKey s := by
   simp only [EBKey, Prod.mk.injEq] at h
-  obtain ⟨a1, a2, a3, a4, -, a6, a7, -, -, a10, a11, -, -, -, a15⟩ := h
-  unfold FKey; rw [a1, a2, a3, a4, a6, a7, a10, a11, a15]
+  obtain ⟨a1, a2, a3, a4, -, a6, a7, -, -, a10, -, -, -, a14⟩ := h
+  unfold FKey; rw [a1, a2, a3, a4, a6, a7, a10, a14]
 
 theorem assign_fkey (s : Solver) (p : Bool) (k : UInt32) (b : Bool) (u : Lit) (r : UInt32) :
     FKey (s.assign p k b u r) = FKey s := by
   have hana := assign_anaSide s p k b u r
   simp only [anaSide, Prod.mk.injEq] at hana
-  obtain ⟨-, -, -, -, -, -, -, h8, -, -, -, -, h13, -, -, h16, h17, h18, h19, h20, h21, -, -, -⟩ := hana
+  obtain ⟨-, -, -, -, -, -, -, h8, -, -, -, -, h13, -, -, h16, h17, h18, h19, h20, -, -, -, -⟩ := hana
   have hmf : (s.markFixedLiteral u).marks = s.marks := by
     have e := markFixed_aww s u s.arena s.watches s.watching s.propagate s.marks
     have := congrArg Solver.marks e
@@ -78,7 +78,7 @@ theorem assign_fkey (s : Solver) (p : Bool) (k : UInt32) (b : Bool) (u : Lit) (r
     split
     · exact hmf
     · rfl
-  unfold FKey; rw [h8, h13, h16, h17, h18, h19, h20, h21, hm]
+  unfold FKey; rw [h8, h13, h16, h17, h18, h19, h20, hm]
 
 theorem mcg_fkey (t : Solver) (r : Ref) : FKey (t.markClauseAsGarbage r) = FKey t := by
   have hsh := markClauseAsGarbage_shape t r
@@ -251,7 +251,7 @@ theorem ev_weakDI {s3 : Solver} (D3 : DI Φ (fun _ => True) s3.propagate true s3
   have hv30 : s3.vars.toNat < 2 ^ 30 := D3.shd.inv.ws.varsBound
   have hx31 : (IDX L).toNat < 2 ^ 31 := by have := hvL; unfold ValidLit at this; omega
   simp only [EBKey, Prod.mk.injEq] at kW
-  obtain ⟨-, -, -, -, kasg, kvars, -, kprop, -, -, -, -, -, -, -⟩ := kW
+  obtain ⟨-, -, -, -, kasg, kvars, -, kprop, -, -, -, -, -, -⟩ := kW
   have hnvW : ∀ v, nvF W.flags W.asg v = nvF s3.flags s3.asg v := fun v => by unfold nvF asgF; rw [aW, kasg]
   have DW' : DI Φ (TRel (bv W)) W.propagate true W := by
     have := DW.recov (S' := TRel (bv W)) (CovP.of (TRel.refl _)); rw [← kprop] at this; exact this
@@ -272,7 +272,7 @@ theorem ev_weakDI {s3 : Solver} (D3 : DI Φ (fun _ => True) s3.propagate true s3
   have hFk := flush_fkey W
   rw [hF] at hFk
   simp only [FKey, Prod.mk.injEq] at hFk
-  obtain ⟨-, -, -, -, -, -, -, fvars, -⟩ := hFk
+  obtain ⟨-, -, -, -, -, -, fvars, -⟩ := hFk
   have eLF : (F.watchesOf L).data.toList = [] := by rw [nx2 L rfl]; exact eL
   have eNF : (F.watchesOf (NOT L)).data.toList = [] := by rw [nx2 (NOT L) (IDX_NOT L)]; exact eN
   obtain ⟨hxcF, hxbF⟩ := noX_of_empty DF eLF eNF
@@ -419,7 +419,7 @@ theorem ev_pushOK {s3 : Solver} (D3 : DI Φ (fun _ => True) s3.propagate true s3
   have hk := ev_keys D3 hvL
   generalize (s3.weakenPF L).flushUnitsWhileConnectedG = F at DF hunF hnvF hk
   simp only [FKey, Prod.mk.injEq] at hk
-  obtain ⟨kx, -, -, -, -, -, -, kv, -⟩ := hk
+  obtain ⟨kx, -, -, -, -, -, kv, -⟩ := hk
   have hv30 : s3.vars.toNat < 2 ^ 30 := D3.shd.inv.ws.varsBound
   have hx31 : (IDX L).toNat < 2 ^ 31 := by have := hvL; unfold ValidLit at this; omega
   generalize hY : (INC! F eliminated) = Y
@@ -484,9 +484,9 @@ theorem ev_cov {s2 s3 : Solver} (D2 : DI Φ (fun _ => True) s2.propagate true s2
   have hlay := D3.lay
   have hnE3 : elimF s3.flags (IDX L).toNat = false := hA3.elim_of_nv hvL hnv3
   simp only [EBKey, Prod.mk.injEq] at kW
-  obtain ⟨kopt, kexp, kil, kib, kasg, kvars, -, -, -, -, -, -, -, -, kext⟩ := kW
+  obtain ⟨kopt, kexp, kil, kib, kasg, kvars, -, -, -, -, -, -, -, kext⟩ := kW
   simp only [FKey, Prod.mk.injEq] at hkF
-  obtain ⟨fexp, fil, fib, fopt, -, -, -, fvars, fext⟩ := hkF
+  obtain ⟨fexp, fil, fib, fopt, -, -, fvars, fext⟩ := hkF
   -- the state before marking the pivot
   generalize hY : (INC! F eliminated) = Y at DM DZ hPO
   have DY : DI Φ (TRel (bv W)) F.propagate true Y := by rw [← hY]; exact DF.stats _
@@ -811,8 +811,11 @@ theorem eliminateVariable_spec {S0 : Solver} {s : Solver}
   | none =>
     dsimp only
     refine ⟨GR.incons, fun h => hP2 _ (GR.di h), fun h ho => ?_, fun _ => GR.clean, fun _ => GR.vars.trans hv1, ?_,
-      fun _ h => by rw [GR.oor, hr1]; exact h⟩
-    · have hs : s.outOfResources = false := by rw [← hr1, ← GR.oor]; exact ho
+      fun _ h => GR.oor (by rw [hr1]; exact h)⟩
+    · have hs : s.outOfResources = false := by
+        cases e : s.outOfResources
+        · rfl
+        · rw [GR.oor (by rw [hr1]; exact e)] at ho; simp at ho
       exact ((GRc hs).di h).cov.covRel
     · exact fun _ => GR.opts.trans ho1
   | some p =>
@@ -859,7 +862,7 @@ theorem eliminateVariable_spec {S0 : Solver} {s : Solver}
       generalize hF : (s3.weakenPF L).flushUnitsWhileConnectedG = F at EW1 EW2 hk hPO hcovE ⊢
       have hFk := hk
       simp only [FKey, Prod.mk.injEq] at hFk
-      obtain ⟨-, -, -, fopt, fmarks, foor, -, fvars, fext⟩ := hFk
+      obtain ⟨-, -, -, fopt, fmarks, foor, fvars, fext⟩ := hFk
       have hMsh := markElim_shape (INC! F eliminated) (IDX L)
       generalize hM : (INC! F eliminated).markEliminatedVariable (IDX L) = M at hMsh hPO hcovE EW2 ⊢
       have hMi : M.inconsistent = F.inconsistent := by rw [hMsh]
@@ -879,12 +882,12 @@ theorem eliminateVariable_spec {S0 : Solver} {s : Solver}
           fun _ => by show ∀ j, M.marks.get! j = 0; rw [hMm, hX.marks]; exact GR.clean,
           fun _ => by show M.vars = _; rw [hMv, hX.vars, GR.vars, hv1],
           fun _ => by show M.options = _; rw [hMo, hX.opts, GR.opts, ho1],
-          fun _ h => by show M.outOfResources = true; rw [hMr]; exact hX.oor (by rw [GR.oor, hr1]; exact h)⟩
+          fun _ h => by show M.outOfResources = true; rw [hMr]; exact hX.oor (GR.oor (by rw [hr1]; exact h))⟩
         have ho3 : s3.outOfResources = false := by rw [← hMr]; exact ho
         have hs : s.outOfResources = false := by
           cases e : s.outOfResources
           · rfl
-          · rw [hX.oor (by rw [GR.oor, hr1]; exact e)] at ho3; simp at ho3
+          · rw [hX.oor (GR.oor (by rw [hr1]; exact e))] at ho3; simp at ho3
         exact (CRc hs hc3).cov.covRel.trans (hcovE ho3 hFc)
       · exact ⟨fun _ => EW1 hFc, fun h => by rw [hZi, hFc] at h; simp at h, fun h => by rw [hZi, hFc] at h; simp at h,
           fun h => by rw [hZi, hFc] at h; simp at h, fun h => by rw [hZi, hFc] at h; simp at h,

@@ -25,8 +25,8 @@ theorem tryToFastEliminate_spec {E s : Solver} (h : FH Φ E s) (p : UInt32) :
     fun t F => ⟨fun e => absurd (F.incons.symm.trans e) (by simp), fun _ => F⟩
   unfold tryToFastEliminate
   by_cases ha : (!s.isActive p) = true
-  · rw [if_pos ha]; exact keep s h
-  rw [if_neg ha]
+  · rw [ite_eq_left ha]; exact keep s h
+  rw [ite_eq_right ha]
   have hact : actF s.flags p.toNat = true := by
     have : s.isActive p = true := by simpa using ha
     exact this
@@ -80,9 +80,9 @@ theorem tryToFastEliminate_spec {E s : Solver} (h : FH Φ E s) (p : UInt32) :
   obtain ⟨lim, s3⟩ := r3
   dsimp only at R ⊢
   cases lim
-  · rw [if_neg (by simp)]
+  · rw [ite_eq_right (by simp)]
     exact ⟨R.1.1, fun e => (R.1.2 e).1⟩
-  · rw [if_pos rfl]
+  · rw [ite_eq_left rfl]
     obtain ⟨F3, X3⟩ := R.1.2 (R.2 rfl)
     exact doFastEliminate_spec F3 (W.crf X3) (by rw [X3.act]; exact hact2)
 

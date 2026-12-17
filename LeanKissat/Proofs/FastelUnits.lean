@@ -497,7 +497,7 @@ theorem flush_FA {E t : Solver} {T0 : List Lit} (h : FA Φ E T0 t) : FeOut Φ E 
   obtain ⟨hp, eV⟩ := hS.symm
   subst eV
   simp only [FKey, Prod.mk.injEq] at hk
-  obtain ⟨-, -, -, -, hmk, hoor, -, -, -⟩ := hk
+  obtain ⟨-, -, -, -, hmk, hoor, -, -⟩ := hk
   refine ⟨fl.trans D.level, fun hi => U.2 hi, fun hc => ?_⟩
   obtain ⟨⟨P', D2, -⟩, hp2, -⟩ := U.1 hc
   have D3 : DI Φ S' P' true (fv u) := D2.sched hS

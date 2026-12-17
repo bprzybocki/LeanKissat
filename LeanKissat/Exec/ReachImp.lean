@@ -233,8 +233,8 @@ theorem addClauseBody_specG {Φ : (Nat → Bool) → Prop} {base s : Solver} {c 
     (himp : s.clauseSatisfied = false → s.clauseTrivial = false → Implied Φ s.clause.view) :
     BodyOut Φ base s s.addClauseBodyP c := by
   have hS := h.same
-  obtain ⟨_, eo, eoor, enp, ei⟩ := h.flags
-  have hnf : ¬ Flagged s := by intro hf; apply hb.flags; unfold Flagged at *; rw [← eo, ← eoor, ← enp]; exact hf
+  obtain ⟨_, eo, eoor, ei⟩ := h.flags
+  have hnf : ¬ Flagged s := by intro hf; apply hb.flags; unfold Flagged at *; rw [← eo, ← eoor]; exact hf
   have hi : s.inconsistent = false := by rw [ei, hb.incons]
   by_cases hsat : s.clauseSatisfied = true
   · unfold addClauseBodyP
@@ -382,8 +382,8 @@ theorem addClauseEnd_specG {Φ : (Nat → Bool) → Prop} {base s : Solver} {c :
   generalize ht : ({ ({ u with marks := M } : Solver) with clause := u.clause.clear, clauseSatisfied := false, clauseTrivial := false, clauseShrink := false } : Solver) = t
   have hS : Same t u := by rw [← ht]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   have tI : t.inconsistent = u.inconsistent := by rw [← ht]
-  have tFl : (t.overflowed = u.overflowed ∧ t.outOfResources = u.outOfResources ∧ t.notPorted = u.notPorted) := by
-    rw [← ht]; exact ⟨rfl, rfl, rfl⟩
+  have tFl : (t.overflowed = u.overflowed ∧ t.outOfResources = u.outOfResources) := by
+    rw [← ht]; exact ⟨rfl, rfl⟩
   have tFlg : Flg t = Flg u := by rw [← ht]; rfl
   have til : t.importLit = u.importLit := by rw [← ht]
   have tib : t.importBits = u.importBits := by rw [← ht]
@@ -391,7 +391,7 @@ theorem addClauseEnd_specG {Φ : (Nat → Bool) → Prop} {base s : Solver} {c :
   rcases o5 with hi | ⟨hf, hi⟩ | ⟨g, gz⟩
   · exact Or.inl ⟨by rw [tI]; exact hi.1, hi.2⟩
   · refine Or.inr (Or.inl ⟨?_, by rw [tI]; exact hi⟩)
-    unfold Flagged at *; rw [tFl.1, tFl.2.1, tFl.2.2]; exact hf
+    unfold Flagged at *; rw [tFl.1, tFl.2]; exact hf
   · right; right
     have hflg : Flg t = Flg base := tFlg.trans g.flg
     have hmono : IrrMono u t := IrrMono.of_eq hS.asg hS.arena hS.watches
@@ -417,7 +417,7 @@ theorem addClauseEnd_specG {Φ : (Nat → Bool) → Prop} {base s : Solver} {c :
     · rw [tI, Flg.inconsistent g.flg, hb.incons] at e; simp at e
     · rw [Flg.watching hflg]; exact hb.search.watching
     · exact hb.search.imp.flg hflg
-    · intro hf; apply g.notFlagged; unfold Flagged at *; rw [tFl.1, tFl.2.1, tFl.2.2] at hf; exact hf
+    · intro hf; apply g.notFlagged; unfold Flagged at *; rw [tFl.1, tFl.2] at hf; exact hf
 
 
 end Solver

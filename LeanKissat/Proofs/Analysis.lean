@@ -106,7 +106,7 @@ theorem minimizeDown_spec {Φ : (Nat → Bool) → Prop} {s0 : Solver} {L : Nat}
     | 0, _, _, _ => exact ⟨h, rfl, fun _ h => h, fun _ => Or.inl rfl⟩
     | 1, _, _, _ => exact ⟨h, rfl, fun _ h => h, fun _ => Or.inl rfl⟩
     | k + 2, ih, hi, hpre =>
-      rw [minimizeDownP]
+      rw [minimizeDownP]; dsimp only
       have hne := hpre (k + 1) (by omega)
       obtain ⟨t1, t2, t3⟩ := minimizeLit_block hb h (p := k + 1) (by omega) hne true
       generalize s.minimizeLiteralP true s.options.minimizedepth (s.clause.get! (k + 1)) 0 = R at t1 t2 t3 ⊢

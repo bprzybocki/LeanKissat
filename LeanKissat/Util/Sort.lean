@@ -179,7 +179,7 @@ theorem partitionLoop_range (less : α → α → Bool) (pivot : α) (lp bound :
     (h : lp ≤ i + 1 ∧ lp < j) (hib : i + 1 ≤ bound) (hjb : j ≤ bound + 1) :
     i + 1 ≤ (partitionLoop less pivot lp bound b i j h).2 ∧
       (partitionLoop less pivot lp bound b i j h).2 ≤ bound := by
-  rw [partitionLoop]
+  rw [partitionLoop]; dsimp only
   have h1 := (scanUp less b pivot bound (i + 1)).2
   have h2 := (scanDown less b pivot lp (j - 1) (by omega)).2
   have h3 := scanUp_le less b pivot bound (i + 1) hib
@@ -314,7 +314,7 @@ theorem greaterSwap_perm (b : β) (p q : Nat) : (L (greaterSwap less b p q)).Per
 
 theorem partitionLoop_perm (pivot : α) (lp bound : Nat) (b : β) (i j : Nat) (h : lp ≤ i + 1 ∧ lp < j) :
     (L (partitionLoop less pivot lp bound b i j h).1).Perm (L b) := by
-  rw [partitionLoop]
+  rw [partitionLoop]; dsimp only
   split
   · exact .refl _
   · rename_i hr

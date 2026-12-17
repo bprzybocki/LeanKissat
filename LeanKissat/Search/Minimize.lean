@@ -579,9 +579,9 @@ def findShrinkable (s : Solver) (t : Nat) : Lit × Nat :=
 termination_by t
 
 theorem findShrinkable_le (s : Solver) : ∀ t, (s.findShrinkable t).2 ≤ t
-  | 0 => by rw [findShrinkable]; split <;> simp
+  | 0 => by rw [findShrinkable]; dsimp only; split <;> simp
   | t + 1 => by
-    rw [findShrinkable]
+    rw [findShrinkable]; dsimp only
     split
     · simp
     · rw [dite_eq_right (by omega)]

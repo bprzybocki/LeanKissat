@@ -1,4 +1,4 @@
-# Porting conventions (Kissat 4.0.5 → Lean 4.36)
+# Porting conventions (Kissat 4.0.5 → Lean 4.37)
 
 Reference C sources: `src/` of Kissat 4.0.5 (https://github.com/arminbiere/kissat, tag `rel-4.0.5`). Target = default release build
 (`./configure && make`: `-DNDEBUG`, no `LOGGING`, not `QUIET`, no `EMBEDDED`,

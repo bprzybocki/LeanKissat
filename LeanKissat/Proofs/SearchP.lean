@@ -356,7 +356,7 @@ theorem analyzeLoop_eqP_aux : ∀ (m : Nat) (s : Solver) (c : CRef)
   induction m using Nat.strongRecOn with
   | _ m ih =>
     intro s c h hm
-    rw [analyzeLoop, analyzeLoopP]
+    rw [analyzeLoop, analyzeLoopP]; dsimp only
     split
     · rename_i r s' he
       conv => rhs; rw [← analyzeStep_eqP s c (h s c (.here s c)).1 ((h s c (.here s c)).2 _), he]

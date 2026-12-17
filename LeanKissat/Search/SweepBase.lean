@@ -324,7 +324,7 @@ def sweepRepr (r : Reprs) (lit : UInt32) : UInt32 × Reprs :=
 theorem sweepRepr_self (r : Reprs) (lit : UInt32) (h : r.1[lit.toNat]! = lit) :
     sweepRepr r lit = (lit, r) := by
   have e : (reprRoot r.1 r.2 lit).1 = lit := by
-    rw [reprRoot]; split
+    rw [reprRoot]; dsimp only; split
     · exact h
     · contradiction
   unfold sweepRepr

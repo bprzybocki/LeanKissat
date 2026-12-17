@@ -596,7 +596,7 @@ theorem xorCount_cgk (last : Ref) (sizeLimit : Nat) : ∀ (ds : List Ref) (s : S
     (cands : Array Ref), CgKey (xorCount last sizeLimit ds s counts cands).1 = CgKey s
   | [], _, _, _ => rfl
   | d :: ds, s, counts, cands => by
-    rw [xorCount]
+    rw [xorCount]; dsimp only
     split
     · exact xorCount_cgk last sizeLimit ds _ _ _
     split
@@ -686,7 +686,7 @@ theorem iteCount_cgk (last : Ref) : ∀ (ds : List Ref) (s : Solver) (counts : A
     (ternary : Array Ref), CgKey (iteCount last ds s counts ternary).1 = CgKey s
   | [], _, _, _ => rfl
   | d :: ds, s, counts, ternary => by
-    rw [iteCount]
+    rw [iteCount]; dsimp only
     split
     · exact iteCount_cgk last ds _ _ _
     split

@@ -58,7 +58,7 @@ or `bv_decide`.
 ## Building
 
 You need [elan](https://github.com/leanprover/elan). The Lean version is pinned in
-`lean-toolchain` (4.36.0), and the only dependency,
+`lean-toolchain` (4.37.0), and the only dependency,
 [Batteries](https://github.com/leanprover-community/batteries), is fetched by Lake.
 
 ```sh

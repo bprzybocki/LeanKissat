@@ -254,7 +254,7 @@ decreasing_by obtain ⟨j, h1, h2, _⟩ := h; omega
 theorem probeSlot_spec (t : Array Nat) (p : Nat → Bool) (start k : Nat)
     (h : ∃ j, k ≤ j ∧ j < t.size ∧ p t[(start + j) % t.size]! = true) :
     p t[probeSlot t p start k h]! = true ∧ probeSlot t p start k h < t.size := by
-  rw [probeSlot]
+  rw [probeSlot]; dsimp only
   split
   · next hp => exact ⟨hp, Nat.mod_lt _ (by obtain ⟨j, _, h2, _⟩ := h; omega)⟩
   · exact probeSlot_spec t p start (k + 1) _

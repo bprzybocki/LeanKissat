@@ -43,7 +43,7 @@ theorem greaterSwap_pres (hQ : SwapClosed Q L R) {b : β} {p q : Nat} (hp : L �
 theorem partitionLoop_pres (hQ : SwapClosed Q L R) (pivot : α) (lp bound : Nat) (b : β) (i j : Nat)
     (h : lp ≤ i + 1 ∧ lp < j) (hi : L ≤ i + 1) (hj : j ≤ R + 1) (hb : Q b) :
     Q (partitionLoop less pivot lp bound b i j h).1 := by
-  rw [partitionLoop]
+  rw [partitionLoop]; dsimp only
   have h1 := (scanUp less b pivot bound (i + 1)).2
   have h2 := (scanDown less b pivot lp (j - 1) (by omega)).2
   split

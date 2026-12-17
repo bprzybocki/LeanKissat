@@ -9,7 +9,7 @@ package "LeanKissat" where
   moreLeancArgs := #["-O3"]
 
 require batteries from git
-  "https://github.com/leanprover-community/batteries.git" @ "v4.36.0"
+  "https://github.com/leanprover-community/batteries.git" @ "v4.37.0"
 
 @[default_target]
 lean_lib «LeanKissat» where

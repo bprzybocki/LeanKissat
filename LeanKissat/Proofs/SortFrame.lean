@@ -61,7 +61,7 @@ theorem greaterSwap_frame (b : U32Vec) {lo hi p q : Nat} (hp1 : lo ≤ p) (hp2 :
 theorem partitionLoop_frame {lo hi : Nat} (pivot : UInt32) (lp bound : Nat) (b : U32Vec) (i j : Nat)
     (h : lp ≤ i + 1 ∧ lp < j) (hlo : lo ≤ i + 1) (hj : j ≤ hi) (hib : i + 1 ≤ bound) (hjb : j ≤ bound + 1) :
     SFrame lo hi b (partitionLoop (β := U32Vec) less pivot lp bound b i j h).1 := by
-  rw [partitionLoop]
+  rw [partitionLoop]; dsimp only
   have h1 := (scanUp (β := U32Vec) less b pivot bound (i + 1)).2
   have h2 := (scanDown (β := U32Vec) less b pivot lp (j - 1) (by omega)).2
   have h3 := scanUp_le (β := U32Vec) less b pivot bound (i + 1) hib

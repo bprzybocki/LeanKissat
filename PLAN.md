@@ -9,13 +9,13 @@
 * Benchmarks: download a sample of the SAT Anniversary Track.
 * Counters/limits: `UInt64` (faster than `Nat`: unboxed fields, no bignum checks);
   return `unknown` when a scheduling-relevant counter or limit would overflow.
-* Floats: Lean 4.36 models `+ - * / sqrt`, comparisons and conversions, but `log10` and
+* Floats: Lean 4.37 models `+ - * / sqrt`, comparisons and conversions, but `log10` and
   `floor` are opaque. Float-computed scheduling deltas are clamped with provable integer
   lower bounds that do not change behaviour. No custom IEEE implementation.
 * Resource exhaustion (arena capacity, fresh variables) is an explicit result, separate
   from SAT/UNSAT/unknown.
 
-Target: Kissat 4.0.5 (~39K lines C, 206 files) → Lean 4.36.0, no `unsafe`,
+Target: Kissat 4.0.5 (~39K lines C, 206 files) → Lean 4.37.0, no `unsafe`,
 no `partial`, no `implemented_by`/`@[extern]`, with soundness proofs against `Std.Sat.CNF`.
 
 ## 1. What Kissat is (as relevant to the port)

@@ -620,7 +620,7 @@ theorem xorCount_spec {u v : Solver} (hR : Root Φ u) (last : Ref) (sl : Nat) :
     have hd := hds d List.mem_cons_self
     have hds' : ∀ d' ∈ ds, d' ∈ u.arena.chain 0 u.arena.sizeWards :=
       fun d' h => hds d' (List.mem_cons_of_mem _ h)
-    rw [xorCount]
+    rw [xorCount]; dsimp only
     split
     · exact xorCount_spec hR last sl ds s counts cands hds' hs hc
     · rename_i hg

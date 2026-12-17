@@ -262,7 +262,7 @@ theorem findShrinkable_spec (s0 s : Solver) (hs : AF s s0) :
   induction t with
   | zero =>
     intro hlt hc
-    rw [findShrinkable]
+    rw [findShrinkable]; dsimp only
     have h0 : s0.trailL[0]? = some (s.asg.trail.get! 0) := by
       rw [← hs.trailL]; exact trailL_getElem? s 0 (by rw [← length_trailL, hs.trailL]; exact hlt)
     have hsh : s.abit (IDX (s.asg.trail.get! 0)) ABits.shrinkable = true := by
@@ -277,7 +277,7 @@ theorem findShrinkable_spec (s0 s : Solver) (hs : AF s s0) :
     simp [isSh, hsh]
   | succ t ih =>
     intro hlt hc
-    rw [findShrinkable]
+    rw [findShrinkable]; dsimp only
     have ht : s0.trailL[t + 1]? = some (s.asg.trail.get! (t + 1)) := by
       rw [← hs.trailL]; exact trailL_getElem? s (t + 1) (by rw [← length_trailL, hs.trailL]; exact hlt)
     have hsplit : shCount s0 s (t + 1) = shCount s0 s t +

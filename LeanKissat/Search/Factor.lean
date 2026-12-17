@@ -428,7 +428,10 @@ def nextFactor (s : Solver) (f : Factoring) (w : FW) : Lit × UInt32 × Factorin
 
 /-- `PUSH_STACK (*next_clauses, watch); PUSH_STACK (*matches, i);` on the last quotient. -/
 @[inline] def pushMatch (f : Factoring) (watch : UInt32) (i : Nat) : Factoring :=
-  let qs := f.quotients.modify (f.quotients.size - 1)
+  -- The quotients are taken out of `f` first, so that they are updated in place.
+  let qs := f.quotients
+  let f := { f with quotients := #[] }
+  let qs := qs.modify (qs.size - 1)
     (fun q => { q with clauses := q.clauses.push watch, matched := q.matched.push i })
   { f with quotients := qs }
 

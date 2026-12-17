@@ -45,7 +45,7 @@ theorem EnvLe.limTicks {V : Nat} {e e' : EnvSt V} (h : EnvLe e e') : e'.sw.limTi
   h.2.2.2.2.2.1
 
 theorem EnvLe.lfr {V : Nat} {e e' : EnvSt V} (h : EnvLe e e') : Kitten.LFr e.k.1 e'.k.1 :=
-  h.2.2.2.2.2.2
+  h.2.2.2.2.2.2.2
 
 /-- The swap of `sweeprand` in the environment loop of `sweep_variable` (sweep.c): with
   `choices = next - expand` candidates left at the current depth, a random one goes to position
@@ -63,8 +63,8 @@ def envRandomSwap {V : Nat} (expand : Nat) (choices : UInt32) (e : EnvSt V) : {e
           vlt := fun x hx => e1.vlt x (mem_swapIfInBounds hx)
           nodup := nodup_swapIfInBounds e1.nodup
           dep := fun x hx => e1.dep x (mem_swapIfInBounds hx) },
-        ⟨by simp [e1], rfl, rfl, rfl, rfl, rfl, Kitten.LFr.refl _⟩⟩
-    else ⟨e1, ⟨Nat.le_refl _, rfl, rfl, rfl, rfl, rfl, Kitten.LFr.refl _⟩⟩
+        ⟨by simp [e1], rfl, rfl, rfl, rfl, rfl, rfl, Kitten.LFr.refl _⟩⟩
+    else ⟨e1, ⟨Nat.le_refl _, rfl, rfl, rfl, rfl, rfl, rfl, Kitten.LFr.refl _⟩⟩
   else ⟨e, EnvLe.refl e⟩
 
 /-- The environment loop of `sweep_variable` (sweep.c) from position `expand`, with the end
@@ -687,13 +687,16 @@ theorem SweepLoopOK.dec {s : Solver} {sw : Sweeper} {k : SKit} (h : SweepLoopOK 
       sweepMeasure sw := by
   obtain ⟨J, H, hJ⟩ := h; exact H.dec s sw k hJ hi hn
 
-/-- The main loop of `kissat_sweep` (sweep.c); `swept` counts the swept variables. -/
+/-- The main loop of `kissat_sweep` (sweep.c); `swept` counts the swept variables. PERF: the
+  sweeper returned when nothing is scheduled is the one from `nextScheduled` (the same,
+  `nextScheduled_invalid`): returning `sw` would keep it alive across `nextScheduled`, which would
+  then copy its arrays. -/
 def sweepMainLoop (s : Solver) (sw : Sweeper) (k : SKit) (swept : Nat) (h : SweepLoopOK s sw k) :
     Solver × Sweeper × SKit × Nat :=
   if hi : s.inconsistent then (s, sw, k, swept) else
   if s.terminationFlagged then (s, sw, k, swept) else
   if k.1.kissat.kitten_ticks > sw.limTicks then (s, sw, k, swept) else
-  if hn : (nextScheduled sw).1 = INVALID_IDX then (s, sw, k, swept) else
+  if hn : (nextScheduled sw).1 = INVALID_IDX then (s, (nextScheduled sw).2, k, swept) else
   let r := sweepRoundCore s (nextScheduled sw).2 k (nextScheduled sw).1 (h.pre (by simpa using hi) hn)
   sweepMainLoop (sweepDense r.1 (h.dense (by simpa using hi) hn)) r.2.1 r.2.2 (swept + 1)
     (h.step (by simpa using hi) hn)
@@ -755,6 +758,16 @@ structure SweepRunOK (s : Solver) : Prop where
     J (sweepBegin s chain).1 (sweepBegin s chain).2.1 (sweepBegin s chain).2.2 ∧
     ∀ t sw k, J t sw k → SweepFin t sw k
 
+/-- With nothing scheduled, `nextScheduled` leaves the sweeper unchanged. -/
+theorem nextScheduled_invalid {sw : Sweeper} (h : (nextScheduled sw).1 = INVALID_IDX) :
+    (nextScheduled sw).2 = sw := by
+  unfold nextScheduled at h ⊢
+  dsimp only at h ⊢
+  by_cases hl : (sw.last == INVALID_IDX) = true
+  · rw [ite_eq_left hl]
+  · rw [ite_eq_right hl] at h
+    exact absurd (beq_iff_eq.mpr h) hl
+
 theorem sweepMainLoop_J (J : Solver → Sweeper → SKit → Prop) (H : SweepHooks J) :
     ∀ (n : Nat) (s : Solver) (sw : Sweeper) (k : SKit) (swept : Nat) (h : SweepLoopOK s sw k),
       sweepMeasure sw = n → J s sw k →
@@ -775,7 +788,7 @@ theorem sweepMainLoop_J (J : Solver → Sweeper → SKit → Prop) (H : SweepHoo
   · rw [ite_eq_left h3]; exact hJ
   rw [ite_eq_right h3]
   by_cases h4 : (nextScheduled sw).1 = INVALID_IDX
-  · rw [dite_eq_left h4]; exact hJ
+  · rw [dite_eq_left h4, nextScheduled_invalid h4]; exact hJ
   rw [dite_eq_right h4]
   have h1' : s.inconsistent = false := by simpa using h1
   exact ih _ (hn ▸ h.dec h1' h4) _ _ _ _ _ rfl (H.step s sw k hJ h1' h4)

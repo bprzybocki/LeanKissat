@@ -129,20 +129,20 @@ theorem scLoop_lk (repr : Array UInt32) : ∀ (L : List Ref) (s : Solver) (units
   fun_induction scLoop repr L s units garbage with
   | case1 => rfl
   | case2 _ _ _ _ _ _ ih => exact ih
-  | case3 c _ s _ _ _ _ clear _ ih =>
+  | case3 c _ s _ _ _ _ _ _ clear _ ih =>
     have hc : ∀ t, LKey (clear t) = LKey t := fun _ => rfl
     rw [hc, markClauseAsGarbage_lk] at ih; exact ih
   | case4 => rfl
-  | case5 _ _ _ _ _ _ _ clear _ _ _ _ _ ih =>
+  | case5 _ _ _ _ _ _ _ _ _ clear _ _ _ _ _ ih =>
     have hc : ∀ t, LKey (clear t) = LKey t := fun _ => rfl
     rw [hc] at ih; exact ih
-  | case6 _ _ _ _ _ _ _ clear _ _ _ _ _ _ ih =>
+  | case6 _ _ _ _ _ _ _ _ _ clear _ _ _ _ _ _ ih =>
     have hc : ∀ t, LKey (clear t) = LKey t := fun _ => rfl
     rw [hc, markClauseAsGarbage_lk, newBinaryClause_lk] at ih; exact ih
-  | case7 _ _ _ _ _ _ _ clear _ _ _ _ _ _ ih =>
+  | case7 _ _ _ _ _ _ _ _ _ clear _ _ _ _ _ _ ih =>
     have hc : ∀ t, LKey (clear t) = LKey t := fun _ => rfl
     rw [hc, scRewrite_lk] at ih; exact ih
-  | case8 _ _ _ _ _ _ _ clear _ _ ih =>
+  | case8 _ _ _ _ _ _ _ _ _ clear _ _ ih =>
     have hc : ∀ t, LKey (clear t) = LKey t := fun _ => rfl
     rw [hc] at ih; exact ih
 
@@ -347,7 +347,7 @@ theorem backboneCandLoop_lk (cands : Array Lit) (tl : UInt64) (i : Nat) (kept : 
     LKey (backboneCandLoop cands tl i kept failed units s h hc).s = LKey s := by
   unfold backboneCandLoop
   split
-  · dsimp only
+  · dsimp only [bbDecideAt]
     split
     · exact backboneCandLoop_lk cands tl _ _ _ _ _ _ _
     split
@@ -360,7 +360,7 @@ theorem backboneCandLoop_lk (cands : Array Lit) (tl : UInt64) (i : Nat) (kept : 
     · exact (backboneCandLoop_lk cands tl _ _ _ _ _ _ _).trans (bbDecide_lk _ _ _)
     · split
       · simp only [bbForced_lk, bbDecide_lk]
-      · rw [backboneCandLoop_lk]; simp only [bbForced_lk, bbDecide_lk]
+      · exact (backboneCandLoop_lk cands tl _ _ _ _ _ _ _).trans (by simp only [bbForced_lk, bbDecide_lk])
   · rfl
 termination_by cands.size - i
 

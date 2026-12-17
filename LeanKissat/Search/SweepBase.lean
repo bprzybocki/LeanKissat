@@ -604,20 +604,20 @@ structure EnvSt (V : Nat) where
   dlim : sw.limDepth.toNat < 2 ^ 31
 
 /-- The environment of `sweep_variable` grows: the variables of the sweeper only grow; the
-  depth limit, the watch lists, the backbone candidates, the partition and the ticks limit stay;
-  and kitten keeps its ticks limit and termination flag. -/
+  depth limit, the watch lists, the backbone candidates, the partition, the ticks limit and the
+  variable limit stay; and kitten keeps its ticks limit and termination flag. -/
 def EnvLe {V : Nat} (e e' : EnvSt V) : Prop :=
   e.sw.vars.size ≤ e'.sw.vars.size ∧ e'.sw.limDepth = e.sw.limDepth ∧ e'.s.watches = e.s.watches ∧
     e'.sw.backbone = e.sw.backbone ∧ e'.sw.partition = e.sw.partition ∧
-    e'.sw.limTicks = e.sw.limTicks ∧ Kitten.LFr e.k.1 e'.k.1
+    e'.sw.limTicks = e.sw.limTicks ∧ e'.sw.limVars = e.sw.limVars ∧ Kitten.LFr e.k.1 e'.k.1
 
 theorem EnvLe.refl {V : Nat} (e : EnvSt V) : EnvLe e e :=
-  ⟨Nat.le_refl _, rfl, rfl, rfl, rfl, rfl, Kitten.LFr.refl _⟩
+  ⟨Nat.le_refl _, rfl, rfl, rfl, rfl, rfl, rfl, Kitten.LFr.refl _⟩
 
 theorem EnvLe.trans {V : Nat} {a b c : EnvSt V} (h1 : EnvLe a b) (h2 : EnvLe b c) : EnvLe a c :=
   ⟨Nat.le_trans h1.1 h2.1, h2.2.1.trans h1.2.1, h2.2.2.1.trans h1.2.2.1, h2.2.2.2.1.trans h1.2.2.2.1,
     h2.2.2.2.2.1.trans h1.2.2.2.2.1, h2.2.2.2.2.2.1.trans h1.2.2.2.2.2.1,
-    h1.2.2.2.2.2.2.trans h2.2.2.2.2.2.2⟩
+    h2.2.2.2.2.2.2.1.trans h1.2.2.2.2.2.2.1, h1.2.2.2.2.2.2.2.trans h2.2.2.2.2.2.2.2⟩
 
 theorem EnvLe.backbone {V : Nat} {e e' : EnvSt V} (h : EnvLe e e') : e'.sw.backbone = e.sw.backbone :=
   h.2.2.2.1
@@ -627,6 +627,9 @@ theorem EnvLe.limDepth {V : Nat} {e e' : EnvSt V} (h : EnvLe e e') : e'.sw.limDe
 
 theorem EnvLe.watches {V : Nat} {e e' : EnvSt V} (h : EnvLe e e') : e'.s.watches = e.s.watches :=
   h.2.2.1
+
+theorem EnvLe.limVars {V : Nat} {e e' : EnvSt V} (h : EnvLe e e') : e'.sw.limVars = e.sw.limVars :=
+  h.2.2.2.2.2.2.1
 
 /-- Port of `add_literal_to_environment` (sweep.c). -/
 def addLiteralToEnvironment (sw : Sweeper) (depth : UInt32) (lit : Lit) : Sweeper :=
@@ -671,6 +674,18 @@ theorem addLits_fields (d : UInt32) (clause : Array Lit) (sw : Sweeper) :
       · exact Or.inl h2
       · exact Or.inr ⟨y, List.mem_cons_self .., h2⟩
     · exact Or.inr ⟨l, List.mem_cons_of_mem _ hl, el⟩
+
+theorem addLits_limVars (d : UInt32) (clause : Array Lit) (sw : Sweeper) :
+    (clause.foldl (fun sw lit => addLiteralToEnvironment sw d lit) sw).limVars = sw.limVars := by
+  rw [← Array.foldl_toList]
+  generalize clause.toList = L
+  induction L generalizing sw with
+  | nil => rfl
+  | cons y L ih =>
+    rw [List.foldl_cons, ih]
+    unfold addLiteralToEnvironment; dsimp only; split
+    · rfl
+    · split <;> rfl
 
 /-- `add_literal_to_environment` keeps the variables distinct with nonzero depths (C asserts
   `depth < UINT_MAX`), and the size of the depths, the partition and the ticks limit. -/
@@ -767,7 +782,8 @@ def sweepEnvClause {V : Nat} (e : EnvSt V) (depth : UInt32) (hdp : depth.toNat <
      dep := hi.2.1
      dsz := by show V ≤ sw.depths.size; rw [hi.2.2.1]; exact e.dsz
      dlim := by show sw.limDepth.toNat < 2 ^ 31; rw [hf.2.1]; exact e.dlim },
-    ⟨hf.2.2.1, hf.2.1, rfl, hf.1, hi.2.2.2.1, hi.2.2.2.2, Kitten.kittenClause_ltk e.k.1 clause hd hb⟩⟩
+    ⟨hf.2.2.1, hf.2.1, rfl, hf.1, hi.2.2.2.1, hi.2.2.2.2, addLits_limVars depth clause e.sw,
+      Kitten.kittenClause_ltk e.k.1 clause hd hb⟩⟩
 
 theorem extLitsOK_of_lt {clause : Array Lit} {V : Nat} (hV : V < 2 ^ 30)
     (hl : ∀ l ∈ clause.toList, l.toNat < 2 * V) : Kitten.ExtLitsOK clause Kitten.INVALID := by
@@ -864,7 +880,7 @@ def sweepEnvReference {V : Nat} (e : EnvSt V) (depth : UInt32) (hdp : depth.toNa
       s := e.s.markClauseAsGarbage ref
       env := e.env.garbage hw
       vars := by rw [(mcg_fields e.s ref).1]; exact e.vars }
-    ⟨e', ⟨Nat.le_refl _, rfl, (mcg_fields e.s ref).2.1, rfl, rfl, rfl, Kitten.LFr.refl _⟩⟩
+    ⟨e', ⟨Nat.le_refl _, rfl, (mcg_fields e.s ref).2.1, rfl, rfl, rfl, rfl, Kitten.LFr.refl _⟩⟩
   | some clause =>
     have hV : V < 2 ^ 30 := e.vars ▸ e.env.vars
     have hsub := refLits_sub e.s ref 0 #[] clause hm
@@ -888,10 +904,12 @@ def sweepEnvReference {V : Nat} (e : EnvSt V) (depth : UInt32) (hdp : depth.toNa
       env := e.env.swept hw true
       vars := e.vars }
     let r := sweepEnvClause e1 depth hdp clause hl (distinct_of_pairwise hd _) (extLitsOK_of_lt hV hl)
-    ⟨r.1, EnvLe.trans ⟨Nat.le_refl _, rfl, rfl, rfl, rfl, rfl, Kitten.LFr.refl _⟩ r.2⟩
+    ⟨r.1, EnvLe.trans ⟨Nat.le_refl _, rfl, rfl, rfl, rfl, rfl, rfl, Kitten.LFr.refl _⟩ r.2⟩
 
 /-- The watch loop of `sweep_variable` (sweep.c) for `lit` from position `i`
-  (`all_binary_large_watches`): `true` when the variable limit is reached. -/
+  (`all_binary_large_watches`): `true` when the variable limit is reached. PERF: the limit is
+  read from the new state `r.1` (it stays, `EnvLe`): reading it from `e` after the call would
+  keep `e` alive and copy its arrays. -/
 def envWatchLoop {V : Nat} (depth : UInt32) (hdp : depth.toNat < 2 ^ 31) (lit : Lit) (hl : lit.toNat < 2 * V)
     (ws : WVec)
     (i : Nat) (e : EnvSt V) (hws : ws = e.s.watchesOf lit) :
@@ -905,7 +923,7 @@ def envWatchLoop {V : Nat} (depth : UInt32) (hdp : depth.toNat < 2 ^ 31) (lit : 
         have hb' := e.env.bin lit hl' w hmem hb
         sweepEnvBinary e depth hdp lit (watchLit w) hl (e.vars ▸ hb'.1) hb'.2
       else sweepEnvReference e depth hdp (watchRef w) ⟨lit, hl', w, hmem, by simpa using hb, rfl⟩
-    if r.1.sw.vars.size ≥ e.sw.limVars.toNat then ⟨(true, r.1), r.2⟩ else
+    if r.1.sw.vars.size ≥ r.1.sw.limVars.toNat then ⟨(true, r.1), r.2⟩ else
     let r2 := envWatchLoop depth hdp lit hl ws (i + 1) r.1
       (hws.trans (by unfold watchesOf; rw [r.2.2.2.1]))
     ⟨r2.1, EnvLe.trans r.2 r2.2⟩

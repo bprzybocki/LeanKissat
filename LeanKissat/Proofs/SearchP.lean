@@ -212,9 +212,10 @@ termination_by sorted.size - i
 
 theorem moveAnalyzedToFront_eqP (s : Solver) (h : QueueOK s) :
     s.moveAnalyzedToFront h = s.moveAnalyzedToFrontP := by
-  unfold moveAnalyzedToFront moveAnalyzedToFrontP
+  unfold moveAnalyzedToFront moveAnalyzedToFrontP withQueue
   dsimp only
   rw [mtfLoop_eqP, List.drop_zero, Array.foldl_toList]
+  rfl
 
 /-- `kissat_bump_analyzed` with `moveAnalyzedToFrontP`. -/
 noncomputable def bumpAnalyzedP (s : Solver) : Solver :=
@@ -351,7 +352,7 @@ decreasing_by
 
 theorem analyzeLoop_eqP_aux : ∀ (m : Nat) (s : Solver) (c : CRef)
     (h : ∀ u d, AnaReach s c u d → AnaRoundPre u d),
-    2 ^ 64 - s.nConflicts.toNat = m → s.analyzeLoop c h = s.analyzeLoopP c := by
+    2 ^ 64 - s.nConflicts.toNat = m → s.analyzeLoop c s.nConflicts h = s.analyzeLoopP c := by
   intro m
   induction m using Nat.strongRecOn with
   | _ m ih =>
@@ -371,7 +372,7 @@ theorem analyzeLoop_eqP_aux : ∀ (m : Nat) (s : Solver) (c : CRef)
         exact ih _ (by have := UInt64.toNat_lt s'.nConflicts; omega) s' c' _ rfl
 
 theorem analyzeLoop_eqP (s : Solver) (c : CRef) (h : ∀ u d, AnaReach s c u d → AnaRoundPre u d) :
-    s.analyzeLoop c h = s.analyzeLoopP c := analyzeLoop_eqP_aux _ s c h rfl
+    s.analyzeLoop c s.nConflicts h = s.analyzeLoopP c := analyzeLoop_eqP_aux _ s c h rfl
 
 /-- `kissat_analyze` with `analyzeLoopP`. -/
 noncomputable def analyzeP (s : Solver) (conflict : CRef) : UInt32 × Solver :=

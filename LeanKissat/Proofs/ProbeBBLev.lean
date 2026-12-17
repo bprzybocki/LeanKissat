@@ -562,7 +562,7 @@ theorem bbCandLoop_spec (hR : BBRoot Φ S) (cands : Array Lit) (hC : CandOK S ca
       have hci : cands[i] ∈ cands.toList := Array.getElem_mem_toList hi
       have hcc := hC _ hci
       have hn' : cands.size - (i + 1) < n := by omega
-      dsimp only
+      dsimp only [bbDecideAt]
       split
       · exact ih _ _ _ _ _ _ _ hn' (hH.setFlag _ _ _) hK (hU.mono fun _ h => h) hL0
       split

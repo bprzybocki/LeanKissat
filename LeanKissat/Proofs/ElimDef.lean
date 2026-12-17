@@ -230,6 +230,79 @@ theorem endDefinition_eq (t : Solver) (k : {k : Kitten // Kitten.KInv k}) (h : t
       kitten := k } := by
   unfold endDefinition; rw [u32vec_clear_of_size _ h]
 
+/-! ### The kitten taken out of the solver
+
+`kissat_find_definition` runs on the solver without its kitten (`findDefinition`): neither the
+exports nor the solving read the kitten of the solver, and `endDefinition` replaces it. -/
+
+theorem deactivate_kit (s : Solver) (idx : UInt32) (E : {k : Kitten // Kitten.KInv k}) :
+    ({ s with kitten := E } : Solver).deactivateVariable idx = { s.deactivateVariable idx with kitten := E } := by
+  unfold deactivateVariable
+  dsimp only
+  split <;> rename_i h1 <;> split <;> rename_i h2 <;> first | rfl | exact absurd h1 h2 | exact absurd h2 h1
+
+theorem markFixed_kit (s : Solver) (x : Lit) (E : {k : Kitten // Kitten.KInv k}) :
+    ({ s with kitten := E } : Solver).markFixedLiteral x = { s.markFixedLiteral x with kitten := E } := by
+  unfold markFixedLiteral
+  dsimp only
+  have := deactivate_kit (s.setVarFlag (IDX x) VarFlags.fixed true) (IDX x) E
+  rw [show (({ s with kitten := E } : Solver).setVarFlag (IDX x) VarFlags.fixed true) =
+    { s.setVarFlag (IDX x) VarFlags.fixed true with kitten := E } from rfl, this]
+  rfl
+
+theorem learnedUnit_kit (s : Solver) (x : Lit) (E : {k : Kitten // Kitten.KInv k}) :
+    ({ s with kitten := E } : Solver).learnedUnit x = { s.learnedUnit x with kitten := E } := by
+  unfold learnedUnit assignUnit assign
+  dsimp only
+  simp only [beq_self_eq_true, ↓reduceIte]
+  rw [markFixed_kit s x E]
+
+theorem exportLoop_kit_aux (s : Solver) (E : {k : Kitten // Kitten.KInv k}) (except : Lit) (ws : WVec)
+    (hc : ∀ w ∈ ws.data.toList, ExpOK (s.defLits w) (defExcept except w)) :
+    ∀ n p exported k hk, ws.size - p = n →
+      exportLoop ({ s with kitten := E } : Solver) except ws hc p exported k hk =
+        exportLoop s except ws hc p exported k hk := by
+  intro n
+  induction n with
+  | zero =>
+    intro p exported k hk hn
+    rw [exportLoop.eq_1 ({ s with kitten := E } : Solver) except ws hc, exportLoop.eq_1 s except ws hc,
+      dite_eq_right (by omega), dite_eq_right (by omega)]
+  | succ n ih =>
+    intro p exported k hk hn
+    rw [exportLoop.eq_1 ({ s with kitten := E } : Solver) except ws hc, exportLoop.eq_1 s except ws hc,
+      dite_eq_left (by omega), dite_eq_left (by omega)]
+    exact ih (p + 1) _ _ _ (by omega)
+
+theorem exportLoop_kit (s : Solver) (E : {k : Kitten // Kitten.KInv k}) (except : Lit) (ws : WVec)
+    (hc : ∀ w ∈ ws.data.toList, ExpOK (s.defLits w) (defExcept except w)) (p : Nat) (exported : UInt32)
+    (k : Kitten) (hk : Kitten.DK k ∧ k.status = 0) :
+    exportLoop ({ s with kitten := E } : Solver) except ws hc p exported k hk =
+      exportLoop s except ws hc p exported k hk :=
+  exportLoop_kit_aux s E except ws hc _ p exported k hk rfl
+
+theorem watchesOf_kit (s : Solver) (E : {k : Kitten // Kitten.KInv k}) (l : Lit) :
+    ({ s with kitten := E } : Solver).watchesOf l = s.watchesOf l := rfl
+
+theorem endDefinition_kit (s : Solver) (E k : {k : Kitten // Kitten.KInv k}) :
+    ({ s with kitten := E } : Solver).endDefinition k = s.endDefinition k := rfl
+
+theorem defExtract_kit (s : Solver) (E : {k : Kitten // Kitten.KInv k}) (lit : Lit) (g : Gates)
+    (k : {k : Kitten // Kitten.DK k ∧ k.status = 21 ∧ k.inconsistent ≠ Kitten.INVALID}) :
+    ({ s with kitten := E } : Solver).defExtract lit g k = s.defExtract lit g k := by
+  have ite_kit : ∀ (c : Prop) [Decidable c] (A B : Solver),
+      (if c then ({ A with kitten := E } : Solver) else { B with kitten := E }) =
+        { (if c then A else B) with kitten := E } := fun c _ A B => by split <;> rfl
+  unfold defExtract
+  simp only [watchesOf_kit, learnedUnit_kit, ite_kit, endDefinition_kit]
+  rfl
+
+theorem defSolve_kit (s : Solver) (E : {k : Kitten // Kitten.KInv k}) (lit : Lit) (g : Gates)
+    (k1 : {k : Kitten // Kitten.DK k ∧ k.status = 0}) :
+    ({ s with kitten := E } : Solver).defSolve lit g k1 = s.defSolve lit g k1 := by
+  unfold defSolve
+  simp only [defExtract_kit, endDefinition_kit]
+
 section Spec
 variable {Φ : (Nat → Bool) → Prop}
 
@@ -532,6 +605,8 @@ theorem findDefinition_spec {S : Solver → Prop} {P : Nat} {conn : Bool} {t : S
   split
   · exact ⟨H.di, GFr.refl t, fun h => absurd h (by simp), fun _ => hg⟩
   dsimp only
+  rw [defSolve_kit t default]
+  erw [exportLoop_kit t default, exportLoop_kit t default]
   apply defSolve_spec H g hg
   apply exportLoop1 t lit hc
   · exact (exportLoop0 t lit hc _ _ (by exact kittenTrack_klauses _ _)).2
@@ -560,7 +635,9 @@ theorem findDefinition_shape (t : Solver) (lit : Lit) (g : Gates) (hc : DefPre t
   unfold findDefinition
   split
   · exact Or.inl rfl
-  · exact Or.inr (defSolve_shape t lit g _)
+  · dsimp only
+    rw [defSolve_kit t default]
+    exact Or.inr (defSolve_shape t lit g _)
 
 /-! ### `kissat_find_gates` -/
 

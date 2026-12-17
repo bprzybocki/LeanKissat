@@ -160,12 +160,16 @@ def defSolve (s : Solver) (lit : Lit) (g : Gates) (k1 : {k : Kitten // Kitten.DK
     | .inr k => s.defExtract lit g k
   else (false, g, s.endDefinition ⟨r.2, (Kitten.kittenSolve_spec k2 h2.1.inv).1⟩)
 
-/-- Port of `kissat_find_definition` (definition.c). -/
+/-- Port of `kissat_find_definition` (definition.c). PERF: the kitten is taken out of the solver
+  while it is used (`endDefinition` puts it back): updating it while the solver still holds it
+  would copy its arrays. -/
 def findDefinition (s : Solver) (lit : Lit) (g : Gates) (hc : DefPre s lit) : Bool × Gates × Solver :=
   if s.options.definitions == 0 then (false, g, s) else
   -- START (definition): profiling only
-  let k0 := { s.kitten.1 with kissat := s.kittenEmbedding }
-  have h0 : Kitten.KInv k0 := s.kitten.2.setKissat _
+  let k := s.kitten
+  let s := { s with kitten := default }
+  let k0 := { k.1 with kissat := s.kittenEmbedding }
+  have h0 : Kitten.KInv k0 := k.2.setKissat _
   let k0 := k0.kittenClear
   let notLit := NOT lit
   let ws0 := s.watchesOf lit

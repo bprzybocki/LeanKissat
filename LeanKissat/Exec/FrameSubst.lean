@@ -89,20 +89,20 @@ theorem scLoop_sk (repr : Array UInt32) : ∀ (L : List Ref) (s : Solver) (units
   fun_induction scLoop repr L s units garbage with
   | case1 => rfl
   | case2 _ _ _ _ _ _ ih => exact ih
-  | case3 c _ s _ _ _ _ clear _ ih =>
+  | case3 c _ s _ _ _ _ _ _ clear _ ih =>
     have hc : ∀ t, SKey (clear t) = SKey t := fun _ => rfl
     rw [hc, markClauseAsGarbage_sk] at ih; exact ih
   | case4 => rfl
-  | case5 _ _ _ _ _ _ _ clear _ _ _ _ _ ih =>
+  | case5 _ _ _ _ _ _ _ _ _ clear _ _ _ _ _ ih =>
     have hc : ∀ t, SKey (clear t) = SKey t := fun _ => rfl
     rw [hc] at ih; exact ih
-  | case6 _ _ _ _ _ _ _ clear _ _ _ _ _ _ ih =>
+  | case6 _ _ _ _ _ _ _ _ _ clear _ _ _ _ _ _ ih =>
     have hc : ∀ t, SKey (clear t) = SKey t := fun _ => rfl
     rw [hc, markClauseAsGarbage_sk, newBinaryClause_sk] at ih; exact ih
-  | case7 _ _ _ _ _ _ _ clear _ _ _ _ _ _ ih =>
+  | case7 _ _ _ _ _ _ _ _ _ clear _ _ _ _ _ _ ih =>
     have hc : ∀ t, SKey (clear t) = SKey t := fun _ => rfl
     rw [hc, scRewrite_sk] at ih; exact ih
-  | case8 _ _ _ _ _ _ _ clear _ _ ih =>
+  | case8 _ _ _ _ _ _ _ _ _ clear _ _ ih =>
     have hc : ∀ t, SKey (clear t) = SKey t := fun _ => rfl
     rw [hc] at ih; exact ih
 

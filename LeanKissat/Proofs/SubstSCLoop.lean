@@ -636,7 +636,7 @@ theorem scLoop_spec {u0 : Solver} {repr : Array UInt32} {n : Nat} (hB : BSt Φ u
     have hcP : c ∉ P := fun h => (List.nodup_append.mp hnd).2.2 c h c (by simp) rfl
     obtain ⟨g1, g2, g3⟩ := hI.todo c (List.mem_cons_self ..)
     have hga : t.arena.garbage c = u0.arena.garbage c := garbage_of_word0 g1
-    rw [scLoop]
+    rw [scLoop_cons]
     by_cases hgc : t.arena.garbage c = true
     · rw [ite_eq_left hgc]
       have hg0 : u0.arena.garbage c = true := by rw [← hga]; exact hgc

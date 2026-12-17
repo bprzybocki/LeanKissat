@@ -398,12 +398,16 @@ def scRewrite (s : Solver) (c : Ref) (lits : Array Lit) : Solver :=
     { s with arena := a }
   else { s with arena := a }
 
-/-- The loop of `substitute_clauses` (substitute.c) over the clauses `cs`. -/
+/-- The loop of `substitute_clauses` (substitute.c) over the clauses `cs`. PERF: the marks are
+  taken out of the solver for the scan of a clause (`clear` puts them back): updating them while
+  the solver still holds them would copy them. -/
 def scLoop (repr : Array UInt32) : List Ref → Solver → Array Lit → Array Ref → Solver × Array Lit × Array Ref
   | [], s, units, garbage => (s, units, garbage)
   | c :: cs, s, units, garbage =>
     if s.arena.garbage c then scLoop repr cs s units garbage else
-    let r := scScan s repr c 0 { marks := s.marks }
+    let marks := s.marks
+    let s := { s with marks := .empty }
+    let r := scScan s repr c 0 { marks := marks }
     let clear (s : Solver) : Solver :=
       { s with marks := r.clause.foldl (fun m l => m.set! l.toNat 0) r.marks }
     if r.satisfied || r.tautological then

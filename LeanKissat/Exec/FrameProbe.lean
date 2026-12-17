@@ -130,7 +130,7 @@ theorem backboneCandLoop_sk (cands : Array Lit) (tl : UInt64) (i : Nat) (kept : 
     SKey (backboneCandLoop cands tl i kept failed units s h hc).s = SKey s := by
   unfold backboneCandLoop
   split
-  · dsimp only
+  · dsimp only [bbDecideAt]
     split
     · exact backboneCandLoop_sk cands tl _ _ _ _ _ _ _
     split
@@ -143,7 +143,7 @@ theorem backboneCandLoop_sk (cands : Array Lit) (tl : UInt64) (i : Nat) (kept : 
     · exact (backboneCandLoop_sk cands tl _ _ _ _ _ _ _).trans (bbDecide_sk _ _ _)
     · split
       · simp only [bbForced_sk, bbDecide_sk]
-      · rw [backboneCandLoop_sk]; simp only [bbForced_sk, bbDecide_sk]
+      · exact (backboneCandLoop_sk cands tl _ _ _ _ _ _ _).trans (by simp only [bbForced_sk, bbDecide_sk])
   · rfl
 termination_by cands.size - i
 

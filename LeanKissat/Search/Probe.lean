@@ -383,6 +383,21 @@ theorem bbDecide_frame (s : Solver) (probe : Lit) (h : BinOK s) : WFrame s (bbDe
 theorem bbDecide_bin (s : Solver) (probe : Lit) (h : BinOK s) : BinOK (bbDecide s probe h).1 :=
   h.of_frame (bbDecide_frame s probe h)
 
+/-- A backbone decision (`bbDecide`) with the trail position `saved` and the decision level `level`
+  from before it, which a failed decision backtracks to. -/
+structure BBDec where
+  s : Solver
+  failed : Bool
+  saved : Nat
+  level : UInt32
+
+/-- `bbDecide`, passing `saved` and `level` through. PERF: the caller reads them from the state
+  before the decision; as arguments of this (not inlined) call they are read before it, while
+  reading them after `bbDecide` would keep the old state alive and copy its trail. -/
+@[noinline] def bbDecideAt (s : Solver) (probe : Lit) (h : BinOK s) (saved : Nat) (level : UInt32) : BBDec :=
+  let r := bbDecide s probe h
+  ⟨r.1, r.2, saved, level⟩
+
 /-- A failed backbone decision of `compute_backbone` (backbone.c): the analysis, the backtrack to
   the trail position `saved` and decision level `level`, and the assignment of the negated UIP with
   its propagation. Returns the forced literal. -/
@@ -461,20 +476,20 @@ def backboneCandLoop (cands : Array Lit) (ticksLimit : UInt64) (i : Nat) (kept :
     else if s.stats.backbone_ticks > ticksLimit || s.terminationFlagged then
       ⟨s, kept ++ cands.extract i cands.size, failed, units, INVALID_LIT⟩
     else
-      let level := s.level
-      let saved := s.asg.trail.size
-      let r := bbDecide s probe h
-      if hr : !r.2 then
-        backboneCandLoop cands ticksLimit (i + 1) (kept.push probe) failed units r.1 (bbDecide_bin s probe h)
-          (hc.ok h hm (Bool.eq_false_iff.mpr hp) (Bool.eq_false_iff.mpr hn) (by simpa using hr))
+      let r := bbDecideAt s probe h s.asg.trail.size s.level
+      if hr : !r.failed then
+        have hr' : r.failed = false := by simpa using hr
+        backboneCandLoop cands ticksLimit (i + 1) (kept.push probe) failed units r.s (bbDecide_bin s probe h)
+          (hc.ok h hm (Bool.eq_false_iff.mpr hp) (Bool.eq_false_iff.mpr hn) hr')
       else
-        have ha := hc s h probe hm (.refl s) (Bool.eq_false_iff.mpr hp) (Bool.eq_false_iff.mpr hn) (by simpa using hr)
-        let f := bbForced r.1 saved level (bbDecide_bin s probe h) ha
+        have hr' : r.failed = true := by simpa using hr
+        have ha := hc s h probe hm (.refl s) (Bool.eq_false_iff.mpr hp) (Bool.eq_false_iff.mpr hn) hr'
+        let f := bbForced r.s r.saved r.level (bbDecide_bin s probe h) ha
         let units := units.push f.1
         if hf : f.2.2 then ⟨f.2.1, kept ++ cands.extract (i + 1) cands.size, failed + 1, units, f.1⟩
         else backboneCandLoop cands ticksLimit (i + 1) kept (failed + 1) units f.2.1
           (bbForced_bin _ _ _ _ _) (hc.fail h hm (Bool.eq_false_iff.mpr hp) (Bool.eq_false_iff.mpr hn)
-            (by simpa using hr) ha (Bool.eq_false_iff.mpr hf))
+            hr' ha (Bool.eq_false_iff.mpr hf))
   else ⟨s, kept, failed, units, INVALID_LIT⟩
 termination_by cands.size - i
 

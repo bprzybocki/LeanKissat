@@ -14,6 +14,115 @@ namespace LeanKissat
 namespace Solver
 open Arena
 
+/-! ### The marks taken out of the solver in `scLoop`
+
+The clause updates of the loop neither read nor write the marks, and the scan reads only the
+arena and the values, so `scLoop` equals the loop that keeps the marks in the solver
+(`scLoop_cons`). -/
+
+section WithMarks
+
+theorem markRemovedLiteral_wm (s : Solver) (x : Lit) (E : ByteArray) :
+    ({ s with marks := E } : Solver).markRemovedLiteral x = { s.markRemovedLiteral x with marks := E } := by
+  unfold markRemovedLiteral varFlags
+  dsimp only
+  by_cases h1 : (s.flags.get! (IDX x).toNat &&& VarFlags.fixed != 0) = true
+  · simp only [h1, ↓reduceIte]
+  · by_cases h2 : (s.flags.get! (IDX x).toNat &&& VarFlags.eliminate == 0) = true
+    · simp only [h1, h2, ↓reduceIte]
+      rfl
+    · simp only [h1, h2, Bool.false_eq_true, ↓reduceIte]
+
+theorem markRemovedLiterals_wm (s : Solver) (lits : Array Lit) (E : ByteArray) :
+    ({ s with marks := E } : Solver).markRemovedLiterals lits = { s.markRemovedLiterals lits with marks := E } := by
+  unfold markRemovedLiterals
+  rw [← Array.foldl_toList, ← Array.foldl_toList]
+  generalize lits.toList = L
+  induction L generalizing s with
+  | nil => rfl
+  | cons y L ih => rw [List.foldl_cons, List.foldl_cons, markRemovedLiteral_wm, ih]
+
+theorem decClause_wm (s : Solver) (r b : Bool) (E : ByteArray) :
+    ({ s with marks := E } : Solver).decClause r b = { s.decClause r b with marks := E } := by
+  unfold decClause
+  cases b <;> cases r <;> rfl
+
+theorem markClauseAsGarbage_wm (s : Solver) (c : Ref) (E : ByteArray) :
+    ({ s with marks := E } : Solver).markClauseAsGarbage c = { s.markClauseAsGarbage c with marks := E } := by
+  unfold markClauseAsGarbage
+  dsimp only
+  cases h : s.arena.redundant c
+  · simp only [Bool.not_false, ↓reduceIte]
+    rw [markRemovedLiterals_wm s _ E, decClause_wm _ _ _ E]
+  · simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+    rw [decClause_wm s _ _ E]
+
+theorem markAddedLiteral_wm (s : Solver) (x : Lit) (E : ByteArray) :
+    ({ s with marks := E } : Solver).markAddedLiteral x = { s.markAddedLiteral x with marks := E } := by
+  unfold markAddedLiteral
+  dsimp only
+
+theorem newBinaryClause_wm (s : Solver) (a b : Lit) (E : ByteArray) :
+    ({ s with marks := E } : Solver).newBinaryClause a b = { s.newBinaryClause a b with marks := E } := by
+  unfold newBinaryClause newBinaryClauseAux
+  simp only [↓reduceIte]
+  rw [show (({ s with marks := E } : Solver).watchBinary a b) = { s.watchBinary a b with marks := E } from rfl,
+    markAddedLiteral_wm _ a E, markAddedLiteral_wm _ b E]
+  rfl
+
+theorem scRewrite_wm (s : Solver) (c : Ref) (lits : Array Lit) (E : ByteArray) :
+    ({ s with marks := E } : Solver).scRewrite c lits = { s.scRewrite c lits with marks := E } := by
+  unfold scRewrite
+  dsimp only
+  split <;> rfl
+
+/-- The scan reads only the arena and the values. -/
+theorem scScan_congr {s t : Solver} (repr : Array UInt32) (c : Ref) (ha : t.arena = s.arena)
+    (hv : t.asg.values = s.asg.values) :
+    ∀ n i r, (s.arena.size c).toNat - i = n → scScan t repr c i r = scScan s repr c i r := by
+  have hval : ∀ l, t.value l = s.value l := fun l => by unfold value; rw [hv]
+  intro n
+  induction n using Nat.strongRecOn with
+  | _ n ih =>
+    intro i r hn
+    conv => lhs; rw [scScan]
+    conv => rhs; rw [scScan]
+    simp only [ha, hval]
+    by_cases hi : i < (s.arena.size c).toNat
+    · have IH : ∀ r, scScan t repr c (i + 1) r = scScan s repr c (i + 1) r :=
+        fun r => ih _ (by omega) _ r rfl
+      simp only [hi, ↓reduceIte, IH]
+    · simp only [hi, ↓reduceIte]
+
+theorem scScan_wm (s : Solver) (E : ByteArray) (repr : Array UInt32) (c : Ref) (i : Nat) (r : SCScan) :
+    scScan { s with marks := E } repr c i r = scScan s repr c i r :=
+  scScan_congr (s := s) (t := { s with marks := E }) repr c rfl rfl _ i r rfl
+
+/-- `scLoop` on a clause: the loop that keeps the marks in the solver. -/
+theorem scLoop_cons (repr : Array UInt32) (c : Ref) (cs : List Ref) (s : Solver) (units : Array Lit)
+    (garbage : Array Ref) :
+    scLoop repr (c :: cs) s units garbage =
+      if s.arena.garbage c then scLoop repr cs s units garbage else
+      let r := scScan s repr c 0 { marks := s.marks }
+      let clear (s : Solver) : Solver :=
+        { s with marks := r.clause.foldl (fun m l => m.set! l.toNat 0) r.marks }
+      if r.satisfied || r.tautological then
+        scLoop repr cs (clear (s.markClauseAsGarbage c)) units garbage
+      else if r.substitute || r.shrink then
+        let size := r.clause.size
+        if size == 0 then ({ s with inconsistent := true, marks := r.marks }, units, garbage)
+        else if size == 1 then scLoop repr cs (clear s) (units.push r.clause[0]!) (garbage.push c)
+        else if size == 2 then
+          scLoop repr cs (clear ((s.newBinaryClause r.clause[0]! r.clause[1]!).markClauseAsGarbage c)) units garbage
+        else scLoop repr cs (clear (s.scRewrite c r.clause)) units garbage
+      else scLoop repr cs (clear s) units garbage := by
+  rw [scLoop]
+  split
+  · rfl
+  · simp only [scScan_wm, markClauseAsGarbage_wm, newBinaryClause_wm, scRewrite_wm]
+
+end WithMarks
+
 section Scan
 variable {repr : Array UInt32}
 

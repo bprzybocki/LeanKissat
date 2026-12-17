@@ -115,14 +115,17 @@ def compactLiteralsLoop (s : Solver) : Solver := Id.run do
     -- compact_literal (solver, dstLit, srcLit)
     let dst := (IDX dstLit).toNat
     let src := i
+    -- PERF: both values are read before the first write (reading the old array after it would
+    -- copy it).
+    let pos := a.values.get! srcLit.toNat
+    let neg := a.values.get! (NOT srcLit).toNat
     a := { a with
       aLevel := a.aLevel.set! dst (a.aLevel.get! src)
       aTrail := a.aTrail.set! dst (a.aTrail.get! src)
       aReason := a.aReason.set! dst (a.aReason.get! src)
       aBits := a.aBits.set! dst (a.aBits.get! src)
       phaseSaved := a.phaseSaved.set! dst (a.phaseSaved.get! src)
-      values := (a.values.set! dstLit.toNat (a.values.get! srcLit.toNat)).set!
-        (NOT dstLit).toNat (a.values.get! (NOT srcLit).toNat) }
+      values := (a.values.set! dstLit.toNat pos).set! (NOT dstLit).toNat neg }
     flags := flags.set! dst (flags.get! src)
     best := best.set! dst (best.get! src)
     target := target.set! dst (target.get! src)

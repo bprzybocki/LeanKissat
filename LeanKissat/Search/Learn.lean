@@ -343,15 +343,21 @@ def mtfLoop (s : Solver) (hb : ∀ v, ((s.flags.get! v &&& VarFlags.active) != 0
   else q
 termination_by sorted.size - i
 
+/-- Put the queue back (a call, so that the record is updated in place). -/
+@[noinline] def withQueue (s : Solver) (q : Queue) : Solver := { s with queue := q }
+
 /-- Port of `move_analyzed_variables_to_front_of_queue` (bump.c). Stamps are
-  unique, so any correct sort yields C's order. -/
+  unique, so any correct sort yields C's order. PERF: the queue is taken out of the solver for the
+  moves: moving while the solver still holds it would copy its arrays. -/
 def moveAnalyzedToFront (s : Solver) (h : QueueOK s) : Solver :=
   let ranks := (Array.range s.analyzed.size).map (fun i =>
     let idx := s.analyzed.get! i
     (idx, s.queue.linkStamp idx))
   let sorted := ranks.qsort (fun a b => a.2 < b.2)
-  let q := s.mtfLoop h.2 sorted 0 s.queue h.1
-  { s with queue := q }
+  let q := s.queue
+  let s := { s with queue := {} }
+  let q := s.mtfLoop h.2 sorted 0 q h.1
+  s.withQueue q
 
 /-- Port of `kissat_bump_analyzed` (bump.c). -/
 def bumpAnalyzed (s : Solver) (h : (!s.stable) = true → QueueOK s) : Solver :=

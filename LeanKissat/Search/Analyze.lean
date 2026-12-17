@@ -823,17 +823,19 @@ inductive AnaReach : Solver → CRef → Solver → CRef → Prop
   conflict produced by on-the-fly strengthening, which counts a conflict (`INC (conflicts)`), so
   the loop recurses on `2^64 - CONFLICTS`. Documented change (as in the search loop): when
   `CONFLICTS` wraps around past `2^64` the analysis stops with `unknown` (`overflowed`); C keeps
-  running with the wrapped counter. Every round needs `AnaRoundPre` (`AnaReach`). -/
-def analyzeLoop (s : Solver) (conflict : CRef) (h : ∀ u d, AnaReach s conflict u d → AnaRoundPre u d) :
-    Int × Solver :=
+  running with the wrapped counter. Every round needs `AnaRoundPre` (`AnaReach`). The callers
+  pass `n = s.nConflicts`, the counter before the round (PERF: a parameter, so that `s` is not
+  read after `analyzeStep`, which would keep it alive and copy its arrays). -/
+def analyzeLoop (s : Solver) (conflict : CRef) (n : UInt64)
+    (h : ∀ u d, AnaReach s conflict u d → AnaRoundPre u d) : Int × Solver :=
   have h0 := h s conflict (.here s conflict)
   match _h : s.analyzeStep conflict h0.1 (h0.2 h0.1) with
   | (.inl r, s') => (r, s')
   | (.inr c, s') =>
-    if _hw : s'.nConflicts ≤ s.nConflicts then (1, { s' with overflowed := true })
-    else analyzeLoop s' c (fun u d hu => h u d (.next h0.1 (h0.2 h0.1) (by rw [_h])
+    if _hw : s'.nConflicts ≤ n then (1, { s' with overflowed := true })
+    else analyzeLoop s' c s'.nConflicts (fun u d hu => h u d (.next h0.1 (h0.2 h0.1) (by rw [_h])
       (by rw [_h]; exact hu)))
-termination_by 2 ^ 64 - s.nConflicts.toNat
+termination_by 2 ^ 64 - n.toNat
 decreasing_by
   simp only [UInt64.le_iff_toNat_le, Nat.not_le] at _hw
   have := UInt64.toNat_lt s'.nConflicts
@@ -855,7 +857,8 @@ abbrev AnaPre (s : Solver) (c : CRef) : Prop :=
 /-- Port of `kissat_analyze` (analyze.c): returns `0` or `20`. -/
 def analyze (s : Solver) (conflict : CRef) (h : AnaPre s conflict) : UInt32 × Solver :=
   if hi : s.inconsistent then (20, s) else
-  let (res, s) := s.analyzeStart.analyzeLoop conflict (h (by simpa using hi))
+  let s0 := s.analyzeStart
+  let (res, s) := s0.analyzeLoop conflict s0.nConflicts (h (by simpa using hi))
   (if res > 0 then 0 else 20, s)
 
 end Solver

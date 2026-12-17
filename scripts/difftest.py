@@ -285,6 +285,12 @@ def check_pair(cfg, cnf_path, opts, cnfdata=None, parallel=False):
     rp, cp = parse_output(rr["stdout"]), parse_output(cr["stdout"])
     res = {"ref": rr, "cand": cr, "ref_parsed": rp, "cand_parsed": cp,
            "kind": None, "msg": "", "mismatches": []}
+    # A Lean panic (e.g. an out-of-bounds `a[i]!`) prints "PANIC at ..." on stderr and the run
+    # continues with a default value, so it may leave the output unchanged: always a failure.
+    panic = next((l for l in cr["stderr"].splitlines() if "PANIC" in l), None)
+    if panic is not None:
+        res["kind"], res["msg"] = "panic", panic.strip()[:300]
+        return res
     rprob = side_problem(rr, rp, cnfdata, cfg.check_model)
     cprob = side_problem(cr, cp, cnfdata, cfg.check_model)
     if rprob and rprob[0] == "timeout" and (not cprob or cprob[0] == "timeout"):

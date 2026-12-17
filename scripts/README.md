@@ -76,9 +76,11 @@ python3 -I scripts/difftest.py --candidate ... --count 100 --minimize --max-fail
   and the per-second or percentage values after it are ignored. The
   `[ resources ]` section (memory, process-time) is never parsed, and names
   matching `time|second|resident|memory|MB|bytes` are excluded.
-* Failure kinds: `crash`, `timeout`, `bad-output`, `bad-witness`,
-  `status-mismatch`, `stats-mismatch`, `report-mismatch`, and `ref-*` (the
-  reference itself failed). An instance where both solvers time out counts
+* Failure kinds: `panic` (a "PANIC" line on the candidate's stderr, e.g. an
+  out-of-bounds `a[i]!`; the run would otherwise continue with a default
+  value), `crash`, `timeout`, `bad-output`, `bad-witness`, `status-mismatch`,
+  `stats-mismatch`, `report-mismatch`, and `ref-*` (the reference itself
+  failed). An instance where both solvers time out counts
   as `skip`, not as a failure.
 * Failures go to `test/failures/<instance>-o<optset>-<kind>/` as
   `input.cnf`, `ref.out`, `cand.out` and `info.json` (options, argv,

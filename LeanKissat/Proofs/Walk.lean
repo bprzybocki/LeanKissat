@@ -1130,9 +1130,9 @@ theorem saveFinalMinimum_eq (s : Solver) (vars : Nat) (i : UInt32) (w : Walker) 
   · rfl
 
 theorem walkSearch_spec (u : Solver) (irr : U32Vec) (clauses random : UInt64) (vars : Nat)
-    (values bestValues : ByteArray) (lc : WConn) :
+    (values bestValues : ByteArray) (lc : WConn) (hw : FloatFacts.NonNeg (FloatFacts.up lc.wsize)) :
     ∃ (p : ByteArray) (ov : Bool) (st : Counters), (u.overflowed = true → ov = true) ∧
-      walkSearch u irr clauses random vars values bestValues lc =
+      walkSearch u irr clauses random vars values bestValues lc hw =
         { u with overflowed := ov, stats := st, asg := { u.asg with phaseSaved := p }, watches := lc.wss } := by
   unfold walkSearch
   dsimp only
@@ -1140,12 +1140,13 @@ theorem walkSearch_spec (u : Solver) (irr : U32Vec) (clauses random : UInt64) (v
   exact ⟨_, u.overflowed, _, id, rfl⟩
 
 theorem walkSearch_ex {s1 : Solver} {n : Nat} {W0 : Array WVec} (u : Solver) (irr : U32Vec) (clauses random : UInt64)
-    (vars : Nat) (values bestValues : ByteArray) (lc : WConn) (hC : CLFr s1 u) (hW : WssFr n W0 lc.wss) :
+    (vars : Nat) (values bestValues : ByteArray) (lc : WConn) (hw : FloatFacts.NonNeg (FloatFacts.up lc.wsize))
+    (hC : CLFr s1 u) (hW : WssFr n W0 lc.wss) :
     ∃ (u' : Solver) (W : Array WVec) (p : ByteArray) (ov : Bool) (st : Counters),
       CLFr s1 u' ∧ WssFr n W0 W ∧ (s1.overflowed = true → ov = true) ∧
-      walkSearch u irr clauses random vars values bestValues lc =
+      walkSearch u irr clauses random vars values bestValues lc hw =
         { u' with overflowed := ov, stats := st, asg := { u'.asg with phaseSaved := p }, watches := W } := by
-  obtain ⟨p, ov, st, h1, h2⟩ := walkSearch_spec u irr clauses random vars values bestValues lc
+  obtain ⟨p, ov, st, h1, h2⟩ := walkSearch_spec u irr clauses random vars values bestValues lc hw
   have hov : u.overflowed = s1.overflowed := by have h' := congrArg Solver.overflowed hC.strip; exact h'
   exact ⟨u, lc.wss, p, ov, st, hC, hW, fun e => h1 (hov ▸ e), h2⟩
 
@@ -1158,7 +1159,7 @@ theorem walkMid_spec (irr : U32Vec) (s : Solver) (n : Nat)
       walkMid irr s = { u with overflowed := ov, stats := st, asg := { u.asg with phaseSaved := p }, watches := W } := by
   unfold walkMid
   dsimp only
-  exact walkSearch_ex _ _ _ _ _ _ _ _
+  exact walkSearch_ex _ _ _ _ _ _ _ _ _
     (connectLargeCounters_spec _ { s with watching := false, watches := #[] } _ _ _ _ _ _ _ n s.watches hl hlitS (connectBinaryCounters_wss _ _ _ _ _ _ _ n hirr)).1
     (connectLargeCounters_spec _ { s with watching := false, watches := #[] } _ _ _ _ _ _ _ n s.watches hl hlitS (connectBinaryCounters_wss _ _ _ _ _ _ _ n hirr)).2
 
@@ -1325,7 +1326,7 @@ theorem connectLargeCounters_act (values : ByteArray) (s : Solver) (refs : U32Ve
 theorem walkMid_act (irr : U32Vec) (s : Solver) : actF (walkMid irr s).flags = actF s.flags := by
   unfold walkMid
   dsimp only
-  obtain ⟨p, ov, st, _, h2⟩ := walkSearch_spec _ irr _ _ _ _ _ _
+  obtain ⟨p, ov, st, _, h2⟩ := walkSearch_spec _ irr _ _ _ _ _ _ _
   rw [h2]
   show actF (connectLargeCounters _ _ _ _ _ _ _ _ _).1.flags = _
   rw [connectLargeCounters_act]
@@ -1399,7 +1400,7 @@ theorem connectLargeCounters_fx (values : ByteArray) (s : Solver) (refs : U32Vec
 theorem walkMid_fx (irr : U32Vec) (s : Solver) : fxS (walkMid irr s).flags = fxS s.flags := by
   unfold walkMid
   dsimp only
-  obtain ⟨p, ov, st, _, h2⟩ := walkSearch_spec _ irr _ _ _ _ _ _
+  obtain ⟨p, ov, st, _, h2⟩ := walkSearch_spec _ irr _ _ _ _ _ _ _
   rw [h2]
   show fxS (connectLargeCounters _ _ _ _ _ _ _ _ _).1.flags = _
   rw [connectLargeCounters_fx]

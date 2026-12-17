@@ -51,7 +51,8 @@ Reporting/verbose printing is ported only where needed for user-visible output
   practice (see "Termination" in `LeanKissat/Proofs/README.md`). Comment each clamp with
   `-- CLAMP:`. (Lean's `Float`
   has a model for `+ - * / sqrt`, comparisons and conversions, but `log10` and `floor` are
-  opaque; there is no custom IEEE implementation.)
+  opaque; there is no custom IEEE implementation. Facts about the model go to
+  `LeanKissat/Util/FloatFacts.lean`.)
 * Every deviation from C behaviour gets a `-- DEVIATION:` comment explaining why. A
   deviation is allowed only where C provably misbehaves (aborts, loops forever, overflows,
   or depends on undefined behaviour), never for convenience, and the port adds no runtime

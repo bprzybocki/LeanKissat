@@ -172,8 +172,10 @@ There is no `partial` and no fuel. Every loop recurses structurally or on an exp
   Elimination (`elimLoop`) recurses on `elimMeasure` (`elim_dec`, `Proofs/ElimMeasure.lean`),
   sweeping (`sweepMainLoop`) on `sweepMeasure` (`SweepHooks.dec`), the propagation rounds of
   congruence closure on `plMeasure`, factorization (`runLoop`) on
-  `(EXTERNAL_MAX_VAR − imported, heap size)`, and the binary chains of minimization
-  (`minimizeBinaryChain`) along `MinCert`.
+  `(EXTERNAL_MAX_VAR − imported, heap size)`, the binary chains of minimization
+  (`minimizeBinaryChain`) along `MinCert`, and the walker's score table (`scoreTableLoop`), which
+  multiplies by `base` until the product is zero, on the value of the product: `base` is at most
+  `1/2` because the walker's average clause size is not negative (`FloatFacts.score_step`).
 * **Bounds.** Where C would read outside an array (before the start of the trail, past the end of
   a watch list), the port has a boundary case whose unreachability is part of the loop's
   specification (for example `findUip_spec`). `Arena.chain`, which has an explicit bound, is used
@@ -181,8 +183,10 @@ There is no `partial` and no fuel. Every loop recurses structurally or on an exp
   bound, as in C: the pivot stops it, because every comparator is irreflexive (`Sorting.Irrefl`,
   `Util/Sort.lean`).
 * **Floating point.** Lean's `Float` has a model for `+ - * / sqrt`, comparisons and
-  conversions, but `log10` and `floor` are opaque. Each scheduling delta computed with them is
-  clamped from below by a provable integer bound that never changes its value in practice
+  conversions, but `log10` and `floor` are opaque. `Util/FloatFacts.lean` proves the facts about
+  the model that the port uses (the value of a finite float, rounding, the operations as rounded
+  exact results, conversions). Each scheduling delta computed in floating point is clamped from
+  below by a provable integer bound that never changes its value in practice
   (`-- CLAMP:` comments; the `minDelta` argument of `updateConflictLimitDelta` in
   `Core/Limits.lean`).
 

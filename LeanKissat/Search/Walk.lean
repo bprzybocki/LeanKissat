@@ -1,4 +1,6 @@
 import LeanKissat.Search.Warmup
+import LeanKissat.Util.FloatFacts
+import LeanKissat.Proofs.Loop
 
 /-
 Local search (`walk.c`) and the dense-mode switch it needs (`dense.c`:
@@ -198,21 +200,82 @@ def fitCbval (size : Float) : Float := Id.run do
   let dy := y2 - y1
   return dy * (size - x1) / dx + y1
 
-/-- The two loops of `init_score_table` (walk.c): `table[i] = base^i` (iterated
-  products) while non-zero, and `epsilon` the last non-zero entry.
-  -- FUEL: `cb ≥ 2` (every `cbvals` segment and its extrapolation is ≥ 2 for sizes
-  ≥ 0), so `base ≤ 0.5` and the products reach `0` after at most 1075 steps
-  (binary64 underflow); 4096 is never exhausted. -/
-def scoreTable (base : Float) : FloatArray × Float := Id.run do
-  let mut table := FloatArray.mk #[]
-  let mut next : Float := 1
-  let mut epsilon : Float := 1
-  for _ in [0:4096] do
-    if next == 0 then break
-    epsilon := next
-    table := table.push next
-    next := epsilon * base
-  return (table, epsilon)
+open FloatFacts in
+/-- The constants of `cbvals` that `fit_cbval` uses for the segment `i` (checked by evaluation):
+  `x1 ≥ 0`, `dx > 0`, `dy > 0` and `y1 ≥ 2`. -/
+theorem cbvals_facts : ∀ i, i < 5 →
+    zeroPosB (up (cbvals[i]!).1) = true ∧ posFinB (up ((cbvals[i + 1]!).1 - (cbvals[i]!).1)) = true ∧
+    posFinB (up ((cbvals[i + 1]!).2 - (cbvals[i]!).2)) = true ∧ geB (2 ^ 52) (-51) (up (cbvals[i]!).2) = true := by
+  decide
+
+/-- The loop of `fit_cbval` stops at a segment `i ≤ 4` whose left end is not above `size`. -/
+theorem fitCbvalIdx_spec (size : Float) (i : Nat) (hi : i ≤ 4) (h : ¬ (cbvals[i]!).1 > size) :
+    fitCbvalIdx size i ≤ 4 ∧ ¬ (cbvals[fitCbvalIdx size i]!).1 > size := by
+  fun_induction fitCbvalIdx size i with
+  | case1 i hlt hc ih =>
+    apply ih (by simp [cbvals] at hlt; omega)
+    have : ((cbvals[i + 1]!).1 < size) := by simpa [h] using hc
+    exact Float.lt_asymm this
+  | case2 i hlt hc => exact ⟨hi, h⟩
+  | case3 i hlt => exact ⟨hi, h⟩
+
+open FloatFacts Float.Model in
+/-- `fit_cbval` is at least `2` (or `+∞`) for `size ≥ 0`: the result is `y1` plus a nonnegative
+  term, and every `y1` is at least `2`. -/
+theorem fitCbval_ge (size : Float) (h : NonNeg (up size)) : AtLeastTwo (up (fitCbval size)) := by
+  have h0 : ¬ (cbvals[0]!).1 > size := by
+    rw [gt_iff_lt, Float.lt_iff]
+    show ¬ UnpackedFloat.compare (up size) (up (cbvals[0]!).1) = _
+    rw [show up (cbvals[0]!).1 = .zero .positive from rfl]
+    revert h
+    cases up size with
+    | infinity s => cases s <;> intro h <;> first | exact h.elim | simp [UnpackedFloat.compare]
+    | notANumber => intro h; exact h.elim
+    | zero s => intro _; simp [UnpackedFloat.compare]
+    | finite s m e hm => cases s <;> intro h <;> first | exact h.elim | simp [UnpackedFloat.compare]
+  obtain ⟨hj, hx⟩ := fitCbvalIdx_spec size 0 (by decide) h0
+  unfold fitCbval
+  simp only [Id.run]
+  generalize fitCbvalIdx size 0 = j at hj hx
+  obtain ⟨c1, c2, c3, c4⟩ := cbvals_facts j (by omega)
+  have hsub : NonNeg (up (size - (cbvals[j]!).1)) := by
+    rw [up_sub]
+    refine nonNeg_sub h (wf_up _) (zeroPos_of_zeroPosB c1) (wf_up _) ?_
+    rw [gt_iff_lt, Float.lt_iff] at hx; exact hx
+  have hmul : NonNeg (up (((cbvals[j + 1]!).2 - (cbvals[j]!).2) * (size - (cbvals[j]!).1))) := by
+    rw [up_mul]; exact nonNeg_mul' (posFin_of_posFinB c3) hsub
+  have hdiv : NonNeg (up (((cbvals[j + 1]!).2 - (cbvals[j]!).2) * (size - (cbvals[j]!).1) /
+      ((cbvals[j + 1]!).1 - (cbvals[j]!).1))) := by
+    rw [up_div]; exact nonNeg_div hmul (posFin_of_posFinB c2)
+  obtain ⟨my, ey, hmy, hy, h2⟩ := ge_of_geB c4
+  have hwy := wf_up (cbvals[j]!).2
+  rw [hy] at hwy
+  show AtLeastTwo (up (((cbvals[j + 1]!).2 - (cbvals[j]!).2) * (size - (cbvals[j]!).1) /
+    ((cbvals[j + 1]!).1 - (cbvals[j]!).1) + (cbvals[j]!).2))
+  rw [up_add, hy]
+  rcases add_ge hdiv (wf_up _) hwy with h3 | ⟨m, e, hm, h3, h4⟩
+  · exact Or.inl h3
+  · exact Or.inr ⟨m, e, hm, h3, Rat.le_trans h2 h4⟩
+
+/-- The loops of `init_score_table` (walk.c): `table[i] = base^i` (iterated products) while
+  non-zero, and `epsilon` the last non-zero entry. C counts the entries in a first loop over the
+  same products and fills the table in a second one. The loop terminates because `base` is a zero
+  or at most `1/2` (`hb`, erased), so each product is a zero or smaller than the previous one
+  (`FloatFacts.score_step`); `next` is a zero or a positive float (`hn`, erased). -/
+def scoreTableLoop (base : Float) (hb : FloatFacts.SmallBase (FloatFacts.up base)) (table : FloatArray)
+    (next epsilon : Float) (hn : FloatFacts.ZeroPos (FloatFacts.up next)) : FloatArray × Float :=
+  if h : next == 0 then (table, epsilon)
+  else
+    scoreTableLoop base hb (table.push next) (next * base) next
+      (FloatFacts.score_step (FloatFacts.posFin_of_ne_zero hn (Bool.eq_false_iff.2 h)) hb).1
+-- `wrap`: with a plain `Nat` measure Lean would use `WellFounded.Nat.fix`, which the kernel
+-- unfolds on ground measures, and the measure of `1` is about `2^1074`.
+termination_by Nat.lt_wfRel.wf.wrap (FloatFacts.nv (FloatFacts.up next))
+decreasing_by exact (FloatFacts.score_step (FloatFacts.posFin_of_ne_zero hn (Bool.eq_false_iff.2 h)) hb).2
+
+/-- `init_score_table` (walk.c) after computing `base`. -/
+def scoreTable (base : Float) (hb : FloatFacts.SmallBase (FloatFacts.up base)) : FloatArray × Float :=
+  scoreTableLoop base hb (FloatArray.mk #[]) 1 1 (by rw [FloatFacts.up_one]; trivial)
 
 /-- `break_value` loop: number of counters with `count == 1`. -/
 @[inline] def breakCount (ws : WVec) (counts : Array UInt32) : UInt32 :=
@@ -502,6 +565,59 @@ def connectLargeCounters (values : ByteArray) (s : Solver) (refs : U32Vec) (wss 
     wsize := wsize + sz.toFloat
   return (s, { refs, wss, counts, poss, unsat, cref, wsize })
 
+open FloatFacts in
+theorem connectBinaryCounters_wsize (irr : U32Vec) (values : ByteArray) (refs : U32Vec) (wss : Array WVec)
+    (counts poss unsat : Array UInt32) :
+    NonNeg (up (connectBinaryCounters irr values refs wss counts poss unsat).wsize) := by
+  unfold connectBinaryCounters
+  dsimp only [Id.run]
+  refine id_bind_inv (Q := fun _ => True) (P := fun r : WConn => NonNeg (up r.wsize)) trivial (fun st _ => ?_)
+  show NonNeg (up ((0 : Float) + 2.0 * (UInt64.ofNat st.2.2.2.2.2).toFloat))
+  rw [up_add]
+  exact nonNeg_add (by rw [up_zero]; trivial) (by rw [up_mul, up_two]; exact nonNeg_mul' trivial (zeroPos_uint64 _).nonNeg)
+
+open FloatFacts in
+/-- The sum of the clause sizes in the walker stays nonnegative. -/
+theorem connectLargeCounters_wsize (values : ByteArray) (s : Solver) (refs : U32Vec) (wss : Array WVec)
+    (counts poss unsat : Array UInt32) (cref : Nat) (wsize : Float) (h : NonNeg (up wsize)) :
+    NonNeg (up (connectLargeCounters values s refs wss counts poss unsat cref wsize).2.wsize) := by
+  unfold connectLargeCounters
+  dsimp only [Id.run]
+  refine id_bind_inv (Q := fun st : Solver × U32Vec × Array WVec × Array UInt32 × Array UInt32 × Array UInt32 ×
+    Nat × Float => NonNeg (up st.2.2.2.2.2.2.2))
+    (P := fun r : Solver × WConn => NonNeg (up r.2.wsize)) ?_ (fun st h => by exact h)
+  rw [← Array.forIn_toList]
+  apply forIn_list_inv (fun st : Solver × U32Vec × Array WVec × Array UInt32 × Array UInt32 × Array UInt32 ×
+    Nat × Float => NonNeg (up st.2.2.2.2.2.2.2)) _ ?_ _ _ ?_
+  rotate_left
+  · exact h
+  intro c st hst
+  split
+  · exact hst
+  split
+  · exact hst
+  split
+  · exact hst
+  show (fun st' : Solver × U32Vec × Array WVec × Array UInt32 × Array UInt32 × Array UInt32 × Nat × Float =>
+    NonNeg (up st'.2.2.2.2.2.2.2)) (ForInStep.value (if _ = true then _ else _))
+  split
+  · exact hst
+  · show (fun st' : Solver × U32Vec × Array WVec × Array UInt32 × Array UInt32 × Array UInt32 × Nat × Float =>
+      NonNeg (up st'.2.2.2.2.2.2.2)) (ForInStep.value (if _ = true then _ else _))
+    split <;>
+    · show NonNeg (up (st.2.2.2.2.2.2.2 + _))
+      rw [up_add]; exact nonNeg_add hst (zeroPos_uint32 _).nonNeg
+
+open FloatFacts in
+theorem kissatAverage_nonNeg (a : Float) (n : UInt64) (h : NonNeg (up a)) :
+    NonNeg (up (kissatAverage a n.toFloat)) := by
+  unfold kissatAverage
+  split
+  · rename_i hn
+    rw [up_div]
+    exact nonNeg_div h (posFin_of_ne_zero (zeroPos_uint64 n) (by simp only [bne] at hn; revert hn; cases (n.toFloat == 0) <;> simp))
+  · show NonNeg (.zero .positive); trivial
+
 /-- `import_decision_phases` (walk.c): the initial walker values (per literal) and best values
   (per variable) from the decision phases of the active variables. -/
 def importDecisionPhases (s : Solver) (vars : Nat) : ByteArray × ByteArray := Id.run do
@@ -550,13 +666,17 @@ def saveFinalMinimum (s : Solver) (vars : Nat) (initial : UInt32) (w : Walker) :
   `init_walker`, `init_walker_limit`, `local_search_round`, `save_final_minimum` and
   `release_walker`. -/
 def walkSearch (s : Solver) (irr : U32Vec) (clauses random : UInt64) (vars : Nat)
-    (values bestValues : ByteArray) (lc : WConn) : Solver :=
+    (values bestValues : ByteArray) (lc : WConn) (hw : FloatFacts.NonNeg (FloatFacts.up lc.wsize)) : Solver :=
   let initial := UInt32.ofNat lc.unsat.size
   let size := kissatAverage lc.wsize clauses.toFloat
   -- init_score_table
   let cb := if s.stats.walks &&& 1 != 0 then fitCbval size else 2.0
   let base := 1 / cb
-  let (table, epsilon) := scoreTable base
+  let (table, epsilon) := scoreTable base (FloatFacts.smallBase_inv (by
+    show FloatFacts.AtLeastTwo (FloatFacts.up (if s.stats.walks &&& 1 != 0 then fitCbval size else 2.0))
+    split
+    · exact fitCbval_ge size (kissatAverage_nonNeg _ _ hw)
+    · exact FloatFacts.atLeastTwo_two))
   let oldLimit := s.stats.walk_steps
   let limit := s.walkLimit
   let ctx : WalkCtx :=
@@ -586,9 +706,10 @@ def walkMid (irr : U32Vec) (s : Solver) : Solver :=
   let n := clauses.toNat
   let bc := connectBinaryCounters irr values (U32Vec.replicate n 0) s.watches (Array.replicate n 0)
     (Array.replicate n 0) #[]
-  let (s', lc) := connectLargeCounters values { s with watches := #[] } bc.refs bc.wss bc.counts bc.poss
+  let r := connectLargeCounters values { s with watches := #[] } bc.refs bc.wss bc.counts bc.poss
     bc.unsat bc.cref bc.wsize
-  walkSearch s' irr clauses random vars values bestValues lc
+  walkSearch r.1 irr clauses random vars values bestValues r.2
+    (connectLargeCounters_wsize _ _ _ _ _ _ _ _ _ (connectBinaryCounters_wsize _ _ _ _ _ _ _))
 
 /-- The certificate of `walking_phase` (erased): the one of resuming sparse mode after the walk. -/
 abbrev WalkingPre (s : Solver) : Prop :=

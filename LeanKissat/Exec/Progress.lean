@@ -240,9 +240,9 @@ theorem connectLargeCounters_tk (values : ByteArray) (s : Solver) (refs : U32Vec
     split <;> exact hst
 
 theorem walkSearch_tk (u : Solver) (irr : U32Vec) (clauses random : UInt64) (vars : Nat)
-    (values bestValues : ByteArray) (lc : WConn) :
-    TKey (walkSearch u irr clauses random vars values bestValues lc) = TKey u := by
-  obtain ⟨p, ov, st, _, h2⟩ := walkSearch_spec u irr clauses random vars values bestValues lc
+    (values bestValues : ByteArray) (lc : WConn) (hw : FloatFacts.NonNeg (FloatFacts.up lc.wsize)) :
+    TKey (walkSearch u irr clauses random vars values bestValues lc hw) = TKey u := by
+  obtain ⟨p, ov, st, _, h2⟩ := walkSearch_spec u irr clauses random vars values bestValues lc hw
   rw [h2]; rfl
 
 theorem walkMid_tk (irr : U32Vec) (s : Solver) : TKey (walkMid irr s) = TKey s := by

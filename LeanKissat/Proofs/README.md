@@ -10,9 +10,9 @@ relative to `LeanKissat/`.
 `Exec/Solve.lean`:
 
 ```lean
-theorem solveCNF_unsat_sound (hv : CNF.ValidVars F) :
+theorem solveCNF_unsat_sound :
     (solveCNF opts F).1 = 20 → F.Unsat
-theorem solveCNF_sat_sound (hv : CNF.ValidVars F) :
+theorem solveCNF_sat_sound :
     (solveCNF opts F).1 = 10 → F.Sat (modelOf (solveCNF opts F).2)
 ```
 
@@ -25,8 +25,12 @@ theorem solveCNF_sat_sound (hv : CNF.ValidVars F) :
   `kissat_reserve` and `kissat_add` without the erased preconditions. The solver interface of the
   binary (`Exec/Solve.lean`) uses `reserve` and `add`, equal to them by `Solver.reserve_eqP` and
   `Solver.add_eqP`.
-* `CNF.ValidVars F` (`Proofs/Spec.lean`): every DIMACS variable is at most
-  `EXTERNAL_MAX_VAR = 2^30 − 1`. `modelOf s v` is `kissat_value (solver, v + 1) > 0`.
+* `modelOf s v` is `kissat_value (solver, v + 1) > 0`.
+* The theorems hold for every `F`. The proofs split on `CNF.ValidVars F` (`Proofs/Spec.lean`):
+  every DIMACS variable is at most `EXTERNAL_MAX_VAR = 2^30 − 1`. If it fails, `kissat_reserve`
+  sets `outOfResources` where C aborts, adding the clauses keeps the state flagged
+  (`import_flagged`), and the result is 0 (`solveCNF_of_not_validVars`). If it holds,
+  `import_spec` (`Proofs/Main.lean`) describes the state handed to `kissat_solve`.
 * `AppReach s` (`Exec/Reach.lean`): `s` is reachable through the API calls of the application
   (init, reserve, add, limits). `appReach_inv` (`Exec/ReachInv.lean`) gives the search invariants
   once no clause is incomplete, and `reach_pre` gives `SearchPre`, the precondition of

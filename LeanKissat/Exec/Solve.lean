@@ -17,8 +17,9 @@ reserve the variables (`kissat_reserve`), add every clause of `F` literal by lit
 eliminated variables). Variable `v` of `F` is the external DIMACS variable `v + 1`.
 
 The main theorems `solveCNF_unsat_sound` and `solveCNF_sat_sound` state soundness for every
-option setting. Results other than 10 and 20 (unknown: limits hit, an overflowing counter, out of
-resources) carry no claim.
+option setting and every formula. Results other than 10 and 20 (unknown: limits hit, an overflowing
+counter, out of resources) carry no claim. If `F` has a variable beyond `EXTERNAL_MAX_VAR`
+(`CNF.ValidVars` fails), the result is 0 (`solveCNF_of_not_validVars`).
 -/
 
 namespace LeanKissat
@@ -174,49 +175,103 @@ theorem solve_eq {s : Solver} (h : AppReach s) (hc : s.clause.size = 0) (hs : s.
   · rfl
 
 open Solver in
+/-- A flagged state that is not inconsistent is solved with 0 (unknown). -/
+theorem solve_flagged {s : Solver} (h : AppReach s) (hf : Flagged s) (hi : s.inconsistent = false) :
+    (solve s h).1 = 0 := by
+  unfold solve
+  split
+  · rfl
+  · rename_i hc
+    have e := search_flagged procedures_ok procedures_prog procedures_pre
+      (reach_pre h (by simp at hc; exact hc.1)) hf hi
+    dsimp only
+    split <;> exact e
+
+theorem maxVar_gt_of_not_validVars {F : CNF Nat} (hv : ¬ CNF.ValidVars F) :
+    F.maxVar > EXTERNAL_MAX_VAR :=
+  Nat.lt_of_not_le fun hm => hv fun c hc l hl => by
+    have := (maxVar_spec F).1 c (Array.mem_toList_iff.mpr hc) l hl; omega
+
+open Solver in
+/-- Adding clauses to an inconsistent or flagged state keeps `inconsistent` and the flags. -/
+theorem foldAddClause_bad (L : List (CNF.Clause Nat)) :
+    ∀ (s : Solver), (s.inconsistent = true ∨ Flagged s) → KFm (L.foldl addClause s) s := by
+  induction L with
+  | nil => intro s _; exact (KF.refl _).w
+  | cons c L ih =>
+    intro s hb
+    have h1 := addClause_bad s c hb
+    exact (ih _ (h1.bad hb)).trans h1
+
+open Solver in
+/-- If `F` has a variable beyond `EXTERNAL_MAX_VAR`, `kissat_reserve` sets `outOfResources` (C
+  aborts) without reserving anything, and adding the clauses keeps the state flagged and not
+  inconsistent. -/
+theorem import_flagged {opts : Options} {F : CNF Nat} (hv : ¬ CNF.ValidVars F) :
+    Flagged (F.clauses.foldl addClause ((Solver.init opts.clamp).reserveP F.maxVar)) ∧
+    (F.clauses.foldl addClause ((Solver.init opts.clamp).reserveP F.maxVar)).inconsistent = false := by
+  have e : (Solver.init opts.clamp).reserveP F.maxVar =
+      { Solver.init opts.clamp with outOfResources := true } := by
+    unfold reserveP; rw [ite_eq_left (maxVar_gt_of_not_validVars hv)]
+  have hf : Flagged ((Solver.init opts.clamp).reserveP F.maxVar) := by rw [e]; exact Or.inr rfl
+  have k := foldAddClause_bad F.clauses.toList _ (Or.inr hf)
+  rw [← Array.foldl_toList]
+  exact ⟨k.2 hf, by rw [k.1, e]; rfl⟩
+
+/-- If `F` has a variable beyond `EXTERNAL_MAX_VAR`, the result is 0 (unknown): the state handed to
+  `kissat_solve` is flagged (`import_flagged`), and the search of a flagged state returns 0. -/
+theorem solveCNF_of_not_validVars {opts : Options} {F : CNF Nat} (hv : ¬ CNF.ValidVars F) :
+    (solveCNF opts F).1 = 0 :=
+  solve_flagged _ (import_flagged hv).1 (import_flagged hv).2
+
+open Solver in
 /-- Soundness of UNSAT answers. -/
-theorem solveCNF_unsat_sound {opts : Options} {F : CNF Nat} (hv : CNF.ValidVars F) :
+theorem solveCNF_unsat_sound {opts : Options} {F : CNF Nat} :
     (solveCNF opts F).1 = 20 → F.Unsat := by
   intro h20
-  have hF : ∀ c ∈ F.clauses.toList, ∀ l ∈ c.literals, l.1 < 2 ^ 30 := by
-    have := (maxVar_spec F).2 hv; intro c hc l hl; have := (maxVar_spec F).1 c hc l hl; omega
-  unfold solveCNF at h20
-  rw [solve_eq _ (solveCNF_pre hv).1 (solveCNF_pre hv).2] at h20
-  dsimp only at h20
-  have h20' : (search procedures procedures_ok procedures_prog procedures_pre _
-      (reach_pre (reach_cnf opts F) (solveCNF_pre hv).1)).1 = 20 := by
-    revert h20; split <;> simp
-  rcases import_spec hv with ⟨_, hu⟩ | ⟨hf, hi⟩ | ⟨hg, _⟩
-  · exact hu
-  · rw [search_flagged _ _ _ _ hf hi] at h20'; simp at h20'
-  · have hb := hg.base
-    exact unsat_ext hg.1.imp (by have := hg.1.vars_le; have := hg.1.cap.small; omega) hF
-      ((kissatSearch_spec procedures_ok procedures_prog procedures_pre _ hb.search).1 h20')
+  by_cases hv : CNF.ValidVars F
+  · have hF : ∀ c ∈ F.clauses.toList, ∀ l ∈ c.literals, l.1 < 2 ^ 30 := by
+      have := (maxVar_spec F).2 hv; intro c hc l hl; have := (maxVar_spec F).1 c hc l hl; omega
+    unfold solveCNF at h20
+    rw [solve_eq _ (solveCNF_pre hv).1 (solveCNF_pre hv).2] at h20
+    dsimp only at h20
+    have h20' : (search procedures procedures_ok procedures_prog procedures_pre _
+        (reach_pre (reach_cnf opts F) (solveCNF_pre hv).1)).1 = 20 := by
+      revert h20; split <;> simp
+    rcases import_spec hv with ⟨_, hu⟩ | ⟨hf, hi⟩ | ⟨hg, _⟩
+    · exact hu
+    · rw [search_flagged _ _ _ _ hf hi] at h20'; simp at h20'
+    · have hb := hg.base
+      exact unsat_ext hg.1.imp (by have := hg.1.vars_le; have := hg.1.cap.small; omega) hF
+        ((kissatSearch_spec procedures_ok procedures_prog procedures_pre _ hb.search).1 h20')
+  · rw [solveCNF_of_not_validVars hv] at h20; exact absurd h20 (by decide)
 
 open Solver in
 /-- Soundness of SAT answers: the reported model satisfies `F`. -/
-theorem solveCNF_sat_sound {opts : Options} {F : CNF Nat} (hv : CNF.ValidVars F) :
+theorem solveCNF_sat_sound {opts : Options} {F : CNF Nat} :
     (solveCNF opts F).1 = 10 → F.Sat (modelOf (solveCNF opts F).2) := by
   intro h10
-  unfold solveCNF at h10 ⊢
-  rw [solve_eq _ (solveCNF_pre hv).1 (solveCNF_pre hv).2] at h10 ⊢
-  dsimp only at h10 ⊢
-  generalize hR : search procedures procedures_ok procedures_prog procedures_pre _
-      (reach_pre (reach_cnf opts F) (solveCNF_pre hv).1) = R at h10 ⊢
-  obtain ⟨r, t⟩ := R
-  have hr : r = 10 := by revert h10; dsimp only; split <;> simp_all
-  subst hr
-  simp only [beq_self_eq_true, ite_true]
-  have h10' : (search procedures procedures_ok procedures_prog procedures_pre _
-      (reach_pre (reach_cnf opts F) (solveCNF_pre hv).1)).1 = 10 := by rw [hR]
-  rcases import_spec hv with ⟨hi, _⟩ | ⟨hf, hi⟩ | ⟨hg, hcov⟩
-  · unfold search at h10'; rw [dite_eq_left hi] at h10'; simp at h10'
-  · rw [search_flagged _ _ _ _ hf hi] at h10'; simp at h10'
-  · have hb := hg.base
-    obtain ⟨Φ', hS⟩ := (kissatSearch_spec procedures_ok procedures_prog procedures_pre _ hb.search).2 h10'
-    rw [hR] at hS
-    have hcI := covS_of_coveredI hb.search.inv (fun c hc => (hcov c hc).1) (fun c hc => (hcov c hc).2)
-    exact sat_final hS (covS_of_covI hg.1.noElim hb.search.imp hcI)
+  by_cases hv : CNF.ValidVars F
+  · unfold solveCNF at h10 ⊢
+    rw [solve_eq _ (solveCNF_pre hv).1 (solveCNF_pre hv).2] at h10 ⊢
+    dsimp only at h10 ⊢
+    generalize hR : search procedures procedures_ok procedures_prog procedures_pre _
+        (reach_pre (reach_cnf opts F) (solveCNF_pre hv).1) = R at h10 ⊢
+    obtain ⟨r, t⟩ := R
+    have hr : r = 10 := by revert h10; dsimp only; split <;> simp_all
+    subst hr
+    simp only [beq_self_eq_true, ite_true]
+    have h10' : (search procedures procedures_ok procedures_prog procedures_pre _
+        (reach_pre (reach_cnf opts F) (solveCNF_pre hv).1)).1 = 10 := by rw [hR]
+    rcases import_spec hv with ⟨hi, _⟩ | ⟨hf, hi⟩ | ⟨hg, hcov⟩
+    · unfold search at h10'; rw [dite_eq_left hi] at h10'; simp at h10'
+    · rw [search_flagged _ _ _ _ hf hi] at h10'; simp at h10'
+    · have hb := hg.base
+      obtain ⟨Φ', hS⟩ := (kissatSearch_spec procedures_ok procedures_prog procedures_pre _ hb.search).2 h10'
+      rw [hR] at hS
+      have hcI := covS_of_coveredI hb.search.inv (fun c hc => (hcov c hc).1) (fun c hc => (hcov c hc).2)
+      exact sat_final hS (covS_of_covI hg.1.noElim hb.search.imp hcI)
+  · rw [solveCNF_of_not_validVars hv] at h10; exact absurd h10 (by decide)
 
 /-- The `--plain` configuration (`setPlainOptions` applied to the defaults). -/
 def plainOptions : Options :=

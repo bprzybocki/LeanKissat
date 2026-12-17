@@ -91,15 +91,16 @@ and returns Kissat's result code (10, 20 or 0) together with the final solver st
 in `LeanKissat/Exec/Solve.lean`:
 
 ```lean
-theorem solveCNF_unsat_sound (hv : CNF.ValidVars F) :
+theorem solveCNF_unsat_sound :
     (solveCNF opts F).1 = 20 → F.Unsat
-theorem solveCNF_sat_sound (hv : CNF.ValidVars F) :
+theorem solveCNF_sat_sound :
     (solveCNF opts F).1 = 10 → F.Sat (modelOf (solveCNF opts F).2)
 ```
 
 * `opts` is arbitrary. `{}` is the default configuration, and `plainOptions` is the option set
   the command line produces for `--plain`.
-* `CNF.ValidVars F` requires the variable indices to be below Kissat's limit of 2^30 − 1.
+* `F` is arbitrary as well. Variable `v` of `F` is the DIMACS variable `v + 1`. If one of them is
+  larger than Kissat's limit of 2^30 − 1, `solveCNF` returns 0 (unknown), where C Kissat aborts.
 
 ```lean
 import LeanKissat
@@ -110,8 +111,8 @@ def F : CNF Nat :=
   ⟨#[.ofLiterals [(0, true), (1, true)], .ofLiterals [(0, false)],
      .ofLiterals [(1, false), (2, true)]]⟩
 
-example (h : CNF.ValidVars F) (r : (solveCNF {} F).1 = 20) : F.Unsat :=
-  solveCNF_unsat_sound h r
+example (r : (solveCNF {} F).1 = 20) : F.Unsat :=
+  solveCNF_unsat_sound r
 ```
 
 ## What is and is not verified

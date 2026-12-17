@@ -35,6 +35,7 @@ family. Sizes up to about 8 are solved in well under a second. Families:
 | `amo` | exactly-one groups with pairwise AMO (factorization target) |
 | `weird` | duplicate literals, tautologies, duplicate clauses, units, empty clause, unused variables |
 | `cnfuzz` | layered random instances in the style of cnfuzz |
+| `congr` | the miter of two copies of a circuit with duplicated gates (congruence closure target; not drawn by `mix`) |
 
 Module use: `cnfgen.generate(family, seed, size, **params).dimacs()`.
 
@@ -45,7 +46,7 @@ Module use: `cnfgen.generate(family, seed, size, **params).dimacs()`.
 python3 -I scripts/difftest.py --count 200 --jobs 8
 
 # the Lean port against C kissat, several option sets
-python3 -I scripts/difftest.py --candidate .lake/build/bin/leankissat \
+python3 -I scripts/difftest.py --candidate .lake/build/bin/lkissat \
     --count 500 --seed 1 --family mix --size 1-8 \
     --opts= --opts=--plain --opts=--sat --opts=--unsat --opts=--no-simplify
 
@@ -88,7 +89,9 @@ python3 -I scripts/difftest.py --candidate ... --count 100 --minimize --max-fail
   failure.
 * Other flags: `--timeout` per run (20 s; a candidate timeout counts as `skip` if the reference itself needed more than `--timeout-slack` (0.5) of it), `--jobs`, `--size lo-hi`
   (per-instance size, derived from the seed), `--family a,b,c`
-  (round-robin) or `mix`, `--no-model-check`, `--no-save`, `-v`.
+  (round-robin) or `mix`, `--no-model-check`, `--no-save`, `--failures DIR` (default
+  `test/failures`), `--show N` (mismatching counters to print), `--fired a,b` (count the runs
+  where the reference's counter is positive, e.g. `factored`), `-v`.
 * Exit status: 0 if no failures, 1 otherwise.
 
 `scripts/testing/fake_candidate.py --fake=MODE` wraps the reference and

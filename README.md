@@ -1,59 +1,36 @@
 # LeanKissat
 
-> **Disclaimer:** All code, proofs and documentation in this repository were written
-> entirely by an AI model. No human has reviewed them.
-
 LeanKissat is a port of the [Kissat](https://github.com/arminbiere/kissat) SAT solver
-(version 4.0.5) to Lean 4. It comes with a machine-checked proof that it is sound for every
-option setting:
+(version 4.0.5) to Lean 4. All of Kissat's options are ported, including the default
+configuration with its preprocessing and inprocessing. A machine-checked proof shows that the
+solver is sound for every option setting:
 
 * if it reports **UNSATISFIABLE**, the formula has no satisfying assignment;
 * if it reports **SATISFIABLE**, the model it returns satisfies the formula.
 
 The code contains no `unsafe`, `partial`, `implemented_by`, `extern` or `sorry`, so every
 function provably terminates. The soundness theorems depend only on Lean's three standard
-axioms (`propext`, `Classical.choice`, `Quot.sound`). The proofs do not use `native_decide`
-or `bv_decide`.
+axioms (`propext`, `Classical.choice`, `Quot.sound`).
+
+All code, proofs and documentation in this repository were written entirely by an AI model.
 
 ## Status and limitations
 
-* **Supported configurations:** `--plain` and `--basic` run to completion, also with the
-  options `chrono`, `otfs`, `eagersubsume`, `bumpreasons`, `jumpreasons`, `tumble`,
-  `restartreusetrail`, `reorder`, `rephase` (with walking), `compact` and mode switching
-  (`stable`) enabled on top. Probing (`simplify`, `probe`) is ported with the backbone
-  computation (`backbone`), transitive reduction (`transitive`), vivification (`vivify`) and
-  equivalent-literal substitution (`substitute`, with the extension stack that assigns the
-  eliminated variables in the model); for example
-  `--plain --simplify=1 --eliminate=0 --congruence=0 --sweep=0 --factor=0` probes with exactly
-  these four techniques. Bounded variable elimination (`eliminate`) is ported with forward
-  subsumption and strengthening (`forward`) and the extraction of equivalence, AND and
-  if-then-else gates and of general definitions (`definitions`, found as unsatisfiable cores by
-  Kissat's SAT sub-solver `kitten`), as in `--plain --simplify=1 --probe=0`. Factorization
-  (`factor`: bounded variable addition, which introduces extension variables) is ported. The
-  initial preprocessing (`preprocess`: initial propagation, the initial garbage collection,
-  rounds of initial probing with the backbone computation, substitution and factorization, and
-  fast variable elimination, `fastel`, off by default) is ported. SAT sweeping (`sweep`: backbone
-  literals and equivalent literals of the environment of a variable, found with `kitten`) is
-  ported, in initial preprocessing and in probing. Congruence closure (`congruence`: AND, XOR
-  and if-then-else gates extracted from the clauses, merged when they have the same inputs, and
-  the resulting equivalent literals substituted, in initial preprocessing) is ported, so the
-  default configuration runs to completion, also with `--fastel=1`.
-* **Faithfulness:** `--plain`, alone and with each of the options above, was compared against
-  C Kissat 4.0.5 on thousands of random instances, and so were probing, elimination,
-  factorization, general definitions, fast variable elimination, sweeping, congruence closure
-  and the default configuration (also with `--congruence=0`, `--sweep=0`, `--definitions=0`,
-  `--factor=0` and `--fastel=1`).
-  Results and all statistics counters printed by both (conflicts, decisions, propagations,
-  restarts, reductions, ...) matched exactly. A few small, documented deviations exist where the proof
-  required a runtime check (see `LeanKissat/Proofs/PROOF_PLAN.md`). Option values are clamped to
-  Kissat's ranges, as Kissat's own option setter does.
+* **Faithfulness:** LeanKissat was compared against C Kissat 4.0.5 on thousands of random
+  instances, under the default configuration, `--plain`, `--sat`, `--unsat` and many option
+  combinations. Results and all statistics counters printed by both (conflicts, decisions,
+  propagations, restarts, reductions, ...) matched exactly.
+* **Deviations:** the port differs from C only where C aborts (the clause arena is exhausted, or
+  more than 2^30 − 1 variables are requested), loops forever (the congruence gate table is full at 2^32 slots) or continues with wrapped or
+  truncated values (a 64-bit counter overflows, or kitten's 31-bit clause references overflow).
+  LeanKissat answers `UNKNOWN` in these cases. In addition, if the input already uses the
+  largest variable 2^30 − 1, factorization in C creates extension variables beyond that limit,
+  while the port creates none. Each case is marked `DEVIATION:` in the code.
 * **Performance:** it is much slower than C Kissat, roughly 5–7× under `--plain` on the
-  instances measured (random formulas and SAT Anniversary Track benchmarks).
-* **Input:** plain DIMACS CNF only, from a file or standard input. Compressed input
-  (`.gz`, `.xz`, ...) is not supported.
-* **No proof output:** DRAT/LRAT proof output is not supported.
-* **Resource limits:** counters are 64-bit. If a counter would overflow or the clause arena
-  is exhausted, the solver answers `UNKNOWN` rather than giving a wrong answer.
+  instances measured (random formulas and SAT Anniversary Track benchmarks). The default
+  configuration has not been benchmarked against C yet.
+* **Not supported:** compressed input (`.gz`, `.xz`, ...), DRAT proof output, and writing
+  the simplified formula (`-o`).
 
 ## Building
 
@@ -62,7 +39,7 @@ You need [elan](https://github.com/leanprover/elan). The Lean version is pinned 
 [Batteries](https://github.com/leanprover-community/batteries), is fetched by Lake.
 
 ```sh
-lake build            # library plus all proofs (several minutes)
+lake build            # library plus all proofs (about 25 minutes from scratch on a 12-core machine)
 lake build lkissat    # the command-line solver: .lake/build/bin/lkissat
 ```
 
@@ -71,11 +48,11 @@ lake build lkissat    # the command-line solver: .lake/build/bin/lkissat
 The interface follows Kissat's:
 
 ```sh
-.lake/build/bin/lkissat --plain formula.cnf      # solve a DIMACS file
-.lake/build/bin/lkissat --plain < formula.cnf    # read from standard input
-.lake/build/bin/lkissat --plain -q formula.cnf   # only print the result
-.lake/build/bin/lkissat --plain -n formula.cnf   # do not print the model
-.lake/build/bin/lkissat --help                   # all options
+.lake/build/bin/lkissat formula.cnf      # solve a DIMACS file
+.lake/build/bin/lkissat < formula.cnf    # read from standard input
+.lake/build/bin/lkissat -q formula.cnf   # only print the result
+.lake/build/bin/lkissat -n formula.cnf   # do not print the model
+.lake/build/bin/lkissat --help           # all options
 ```
 
 Output uses the SAT competition format. The answer is an `s` line, and for satisfiable
@@ -95,19 +72,32 @@ v -1 2 3 0
 
 Useful options:
 
-* `--plain`: CDCL search without preprocessing or inprocessing. `--basic` is `--plain`
-  without restarts, clause minimization or clause database reduction.
-* `--conflicts=N`, `--decisions=N`, `--time=SECONDS`: stop with `UNKNOWN` once the limit is reached.
-  The time limit is wall-clock time from startup. When it fires, no statistics are printed.
+* `--plain`, `--basic`, `--sat`, `--unsat`: Kissat's configurations. `--plain` is CDCL search
+  without preprocessing or inprocessing.
+* `--conflicts=N`, `--decisions=N`, `--time=SECONDS`: stop with `UNKNOWN` once the limit is
+  reached. The time limit is wall-clock time from startup. When it fires, no statistics are
+  printed.
 * `-s` / `--statistics`: print search statistics.
 * `--relaxed` / `--strict`: change how strictly the DIMACS header is checked.
-* Individual Kissat options are accepted, for example `--restartint=10` or `--compact=1`. The
-  soundness proof covers every option value.
+* Individual Kissat options, for example `--restartint=10` or `--sweep=0`. Values are clamped
+  to Kissat's ranges, as Kissat's own option setter does.
 
 ## Using it from Lean
 
-The verified entry point is `LeanKissat.solveCNF`. It takes options and a `Std.Sat.CNF Nat`,
-and returns Kissat's result code (10, 20 or 0) together with the final solver state:
+The main theorems are about `LeanKissat.solveCNF`. It takes options and a `Std.Sat.CNF Nat`,
+and returns Kissat's result code (10, 20 or 0) together with the final solver state. They are
+in `LeanKissat/Exec/Solve.lean`:
+
+```lean
+theorem solveCNF_unsat_sound (hv : CNF.ValidVars F) :
+    (solveCNF opts F).1 = 20 → F.Unsat
+theorem solveCNF_sat_sound (hv : CNF.ValidVars F) :
+    (solveCNF opts F).1 = 10 → F.Sat (modelOf (solveCNF opts F).2)
+```
+
+* `opts` is arbitrary. `{}` is the default configuration, and `plainOptions` is the option set
+  the command line produces for `--plain`.
+* `CNF.ValidVars F` requires the variable indices to be below Kissat's limit of 2^30 − 1.
 
 ```lean
 import LeanKissat
@@ -118,44 +108,26 @@ def F : CNF Nat :=
   ⟨#[.ofLiterals [(0, true), (1, true)], .ofLiterals [(0, false)],
      .ofLiterals [(1, false), (2, true)]]⟩
 
-#eval let (r, s) := solveCNF plainOptions F; (r, (List.range 3).map (modelOf s))
--- (10, [false, true, true])
-
-example (h : CNF.ValidVars F) (r : (solveCNF plainOptions F).1 = 20) : F.Unsat :=
+example (h : CNF.ValidVars F) (r : (solveCNF {} F).1 = 20) : F.Unsat :=
   solveCNF_unsat_sound h r
 ```
 
-The main theorems are in `LeanKissat/Exec/Solve.lean`:
-
-```lean
-theorem solveCNF_unsat_sound (hv : CNF.ValidVars F) :
-    (solveCNF opts F).1 = 20 → F.Unsat
-theorem solveCNF_sat_sound (hv : CNF.ValidVars F) :
-    (solveCNF opts F).1 = 10 → F.Sat (modelOf (solveCNF opts F).2)
-```
-
-* `opts` is arbitrary. `plainOptions` is the option set the command line produces for
-  `--plain`.
-* `CNF.ValidVars F` requires the variable indices to be below Kissat's limit of 2^30 − 1.
-
 ## What is and is not verified
 
-Verified (checked by Lean's kernel):
+Verified (checked by Lean's kernel), for every option setting:
 
-* Everything `solveCNF` runs, for every option setting:
-  * the search: propagation, conflict analysis, minimization and shrinking, learning,
-    backtracking, restarts, decisions, mode switching, rephasing (with walking), reordering,
-    clause database reduction and garbage collection (including compaction);
-  * the lucky phases and the initial preprocessing;
-  * probing: backbone computation, transitive reduction, vivification, substitution and SAT
-    sweeping (with the backbones and equivalences that `kitten` finds);
-  * bounded variable elimination with forward subsumption and gate extraction (including the
-    general definitions found by `kitten`), and the extension of the model to eliminated
-    variables;
-  * factorization, including the fresh extension variables it adds;
-  * congruence closure: the extraction of AND, XOR and if-then-else gates, their merging and
-    simplification, and the substitution of the equivalent literals it finds.
-* Termination of every function.
+* the search: propagation, conflict analysis, minimization and shrinking, learning,
+  backtracking, restarts, decisions, mode switching, rephasing (with walking), reordering,
+  clause database reduction and garbage collection (including compaction);
+* the lucky phases and the initial preprocessing;
+* probing: backbone computation, transitive reduction, vivification, substitution and SAT
+  sweeping (with the backbones and equivalences that the sub-solver `kitten` finds);
+* bounded variable elimination, also fast elimination (`fastel`), with forward subsumption,
+  gate extraction (including the general definitions found by `kitten`) and the extension of
+  the model to eliminated variables;
+* factorization, including the fresh extension variables it adds;
+* congruence closure: the extraction of AND, XOR and if-then-else gates, their merging and
+  simplification, and the substitution of the equivalent literals it finds.
 
 The theorems cover soundness only. When `solveCNF` stops at a limit or runs out of resources,
 it returns 0 (unknown), and the theorems allow that answer.
@@ -175,12 +147,11 @@ Not verified (part of the trusted base):
 |---|---|
 | `LeanKissat/Core`, `LeanKissat/Search`, `LeanKissat/Util` | the solver |
 | `LeanKissat/Frontend`, `Main.lean` | command-line front end (unverified) |
-| `LeanKissat/Proofs` | correctness proofs; `PROOF_PLAN.md` has status and deviations from C |
-| `LeanKissat/Exec` | the search loop, `kissat_search`/`kissat_solve` and the frontend instance (their definitions take the search invariants as erased arguments), the main theorems |
-| `LeanKissat/Util/BitTac.lean` | `bv_k`, a kernel-checked tactic for small bit-vector goals |
-| `PLAN.md`, `CONVENTIONS.md`, `TERMINATION.md` | porting plan and conventions |
+| `LeanKissat/Exec` | the search loop and the main theorems |
+| `LeanKissat/Proofs` | correctness proofs; `README.md` there is a guide to the proofs |
+| `CONVENTIONS.md` | porting conventions |
 | `scripts/` | random CNF generator, differential tester, profiling helper |
-| `test/` | unit tests against the C data structures |
+| `test/` | unit tests against Kissat's C data structures, kitten tests, regression tests |
 | `bench/`, `bench2/` | Lean micro-benchmarks used for data-structure choices |
 
 ## Testing against C Kissat (optional)
@@ -192,7 +163,7 @@ The library and proofs are self-contained. Only the differential tests need a C 
 # compare the Lean binary against C Kissat on random instances
 KISSAT=/path/to/kissat/build/kissat \
   python3 -I scripts/difftest.py --candidate .lake/build/bin/lkissat \
-  --count 500 --opts=--plain --jobs 8
+  --count 500 --jobs 8
 
 # unit tests: compile Kissat's data structures next to the Lean versions and compare
 KISSAT_SRC=/path/to/kissat/src sh test/unit/run.sh

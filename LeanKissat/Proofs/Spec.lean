@@ -29,7 +29,8 @@ def _root_.Std.Sat.CNF.maxVar (F : CNF Nat) : Nat :=
 /-- The model reported for variable `v` (`kissat_value (solver, v + 1) > 0`). -/
 def modelOf (s : Solver) (v : Nat) : Bool := decide (s.valueOf (v + 1) > 0)
 
-/-- Input restriction of `kissat_add`: variables must be below `EXTERNAL_MAX_VAR`. -/
+/-- Input restriction of `kissat_add`: variables (numbered from 1, `l.1 + 1`) must be at most
+  `EXTERNAL_MAX_VAR`. -/
 def CNF.ValidVars (F : CNF Nat) : Prop :=
   ∀ c ∈ F.clauses, ∀ l ∈ c.literals, l.1 + 1 ≤ EXTERNAL_MAX_VAR
 

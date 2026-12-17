@@ -4,11 +4,11 @@ import LeanKissat.Search.Fastel
 /-!
 Initial preprocessing (`preprocess.c`): the initial propagation (`propinitially.c`), the initial
 sparse collection (`collect.c`) and the preprocessing rounds of initial probing (`probe.c`) and
-fast variable elimination (`fastel.c`, in `Fastel.lean`). Initial probing runs congruence closure,
-the binary clause backbone (`backbone.c`), sweeping (`sweep.c`, in `Sweep.lean`), substitution
-(`substitute.c`, in `Substitute.lean`) and factorization (`factor.c`, in `Factor.lean`). Congruence
-closure is not ported: when it would run, the solver stops with `unknown`
-(`notPorted`) and the techniques after it are skipped (`unlessNP`).
+fast variable elimination (`fastel.c`, in `Fastel.lean`). Initial probing runs congruence closure
+(`congruence.c`, in `CongruenceMain.lean`), the binary clause backbone (`backbone.c`), sweeping
+(`sweep.c`, in `Sweep.lean`), substitution (`substitute.c`, in `Substitute.lean`) and
+factorization (`factor.c`, in `Factor.lean`). When a technique runs out of resources, the solver
+stops with `unknown` (`notPorted`) and the techniques after it are skipped (`unlessNP`).
 
 Counters of kind `METRIC` and `STATISTIC` are not kept (as everywhere in the port); only the
 `COUNTER`s that steer the search are.
@@ -59,8 +59,8 @@ def initialSparseCollect (s : Solver) (hk : CollectHooks)
 
 /-- `if (GET_OPTION (preprocesscongruence)) kissat_congruence (solver)` (probe.c), with its result
   (`false` when it does not run). -/
-def congIf (s : Solver) : Bool × Solver :=
-  if s.options.preprocesscongruence != 0 then unlessNPB congruenceEntry s else (false, s)
+def congIf (s : Solver) (h : s.notPorted = false → CongPre s) : Bool × Solver :=
+  if s.options.preprocesscongruence != 0 then congStepB s h else (false, s)
 
 /-- `if (GET_OPTION (preprocessweep)) kissat_sweep (solver)` (probe.c), with its result (`false`
   when it does not run). -/
@@ -104,7 +104,8 @@ structure PreHooks (J0 J : Solver → Prop) (Kb : Solver → Array Lit → Nat �
   hk : CollectHooks
   entry : ∀ s, J0 s → (s.overflowed || s.outOfResources || s.notPorted) = false → PreEntry J s
   start : ∀ t, J t → J t.probeStart
-  cong : ∀ t, J t → J (congIf t).2
+  congPre : ∀ t, J t → t.notPorted = false → CongPre t
+  cong : ∀ t (ht : J t), J (congIf t (congPre t ht)).2
   hsub : SubstHooks Ks Kr Ke
   subPre : ∀ t, J t → t.notPorted = false → Ks t
   subst : ∀ complete t (ht : J t), J (substStep hsub complete t (subPre t ht))
@@ -150,7 +151,7 @@ def probeInitially (H : PreHooks J0 J Kb Ks Kr Ke) (s : Solver) (h : J s) : Solv
   -- INC (probings), solver->probing = true; START (probe) and kissat_phase: profiling and output only
   let s1 := s.probeStart
   have h1 := H.start s h
-  let r2 := congIf s1
+  let r2 := congIf s1 (H.congPre s1 h1)
   have h2 := H.cong s1 h1
   let s3 := substIf H r2.1 true r2.2 h2
   have h3 := substIf_J H r2.1 true r2.2 h2

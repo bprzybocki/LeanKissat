@@ -520,6 +520,75 @@ def gen_planted(rng, size, vars=None, k=3):
     return f
 
 
+def build_dup_circuit(f, rng, inputs, ngates):
+    """AND/XOR/ITE circuit in which gates are often duplicated (same kind and
+    inputs, new output variable), so that later gates use both copies."""
+    nodes = list(inputs)
+    defs = []
+
+    def pick():
+        recent = nodes[-max(4, len(nodes) // 3):]
+        return sign(rng, rng.choice(recent if rng.random() < 0.6 else nodes))
+
+    for _ in range(ngates):
+        if defs and rng.random() < 0.35:
+            kind, args = rng.choice(defs)
+            args = list(args)
+            if kind != "ite":
+                rng.shuffle(args)
+        else:
+            kind = rng.choice(("and", "and", "xor", "ite", "ite"))
+            n = {"and": rng.randint(2, 4), "xor": 2, "ite": 3}[kind]
+            args = [pick() for _ in range(n)]
+            if len({abs(a) for a in args}) < n:
+                continue
+        out = f.new_var()
+        if kind == "and":
+            tseitin_and(f, out, args)
+        elif kind == "xor":
+            tseitin_xor2(f, out, args[0], args[1])
+        else:
+            tseitin_ite(f, out, args[0], args[1], args[2])
+        defs.append((kind, args))
+        nodes.append(out)
+    return nodes
+
+
+def gen_congr(rng, size, inputs=None, gates=None):
+    """Congruence closure target: the miter of two copies of a circuit with
+    duplicated gates (the rewriting of merged inputs then meets repeated,
+    negated and condition-related inputs), sometimes with an equivalence
+    given by binary clauses or a unit."""
+    ni = inputs or 3 + size
+    ng = gates or 6 + 5 * size
+    f = Formula()
+    ins = f.new_vars(ni)
+    state = rng.getstate()
+    n1 = build_dup_circuit(f, rng, ins, ng)
+    after = rng.getstate()
+    rng.setstate(state)
+    n2 = build_dup_circuit(f, rng, ins, ng)
+    rng.setstate(after)
+    k = len(n1) - 1 if rng.random() < 0.7 else rng.randrange(ni, len(n1))
+    o1, o2 = n1[k], n2[k]
+    if rng.random() < 0.25:
+        o2x = f.new_var()
+        tseitin_xor2(f, o2x, o2, sign(rng, rng.choice(ins)))
+        o2 = o2x
+    d = f.new_var()
+    tseitin_xor2(f, d, o1, o2)
+    f.add([d])
+    if rng.random() < 0.3 and len(n1) > ni + 1:
+        a, b = rng.sample(n1[ni:], 2)
+        b = sign(rng, b)
+        f.add([-a, b])
+        f.add([a, -b])
+    if rng.random() < 0.3:
+        f.add([sign(rng, rng.choice(n2))])
+    f.comments.append("congr inputs=%d gates=%d" % (ni, len(n1) - ni))
+    return shuffle_formula(rng, f) if rng.random() < 0.3 else f
+
+
 FAMILIES = {
     "ksat": gen_ksat,
     "threshold3": gen_threshold3,
@@ -536,6 +605,7 @@ FAMILIES = {
     "weird": gen_weird,
     "cnfuzz": gen_cnfuzz,
     "planted": gen_planted,
+    "congr": gen_congr,
 }
 
 # families drawn by 'mix' (weights)

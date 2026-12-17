@@ -479,11 +479,6 @@ theorem bbStep_lk {K : Solver → Array Lit → Nat → Array Lit → Prop} (hK 
 
 /-! ## The preprocessing rounds -/
 
-theorem congruenceEntry_lk (s : Solver) : LKey s.congruenceEntry.2 = LKey s := by
-  unfold congruenceEntry; dsimp only
-  repeat' split
-  all_goals rfl
-
 
 /-- The scheduling fields and `first_reducible`. -/
 def PreKey (s : Solver) := (SKey s, s.firstReducible)
@@ -508,11 +503,11 @@ theorem unlessNP_prk {f : Solver → Solver} (hf : ∀ t, PreKey (f t) = PreKey 
 
 variable {J0 J : Solver → Prop} {Kb : Solver → Array Lit → Nat → Array Lit → Prop} {Ks Kr Ke : Solver → Prop}
 
-theorem congIf_prk (t : Solver) : PreKey (congIf t).2 = PreKey t := by
+theorem congIf_prk (t : Solver) (hc : t.notPorted = false → CongPre t) :
+    PreKey (congIf t hc).2 = PreKey t := by
   unfold congIf
   split
-  · rw [unlessNPB_snd]
-    exact unlessNP_prk (fun u => PreKey.mk' (congruenceEntry_sk u) (congruenceEntry_lk u)) t
+  · rw [congStepB_snd]; exact PreKey.mk' (congStep_sk t hc) (congStep_lk t hc)
   · rfl
 
 theorem sweepIf_prk (t : Solver) (hc : t.notPorted = false → SweepPre t) :
@@ -558,7 +553,7 @@ theorem preprocessRounds_prk (H : PreHooks J0 J KbI Ks Kr Ke) (t : Solver) (ht :
   preprocessRounds_inv H (fun u => PreKey u = PreKey t)
     (preprocessRound_inv H _
       (probeInitially_inv H _ (fun u q => (show PreKey u.probeStart = PreKey u from rfl).trans q)
-        (fun u q => (congIf_prk u).trans q) (fun b c u hu q => (substIf_prk H b c u hu).trans q)
+        (fun u hc q => (congIf_prk u hc).trans q) (fun b c u hu q => (substIf_prk H b c u hu).trans q)
         (fun u hu q => (bbIf_prk H u hu).trans q) (fun u hc q => (sweepIf_prk u hc).trans q)
         (fun u hc q => (factorIf_prk u hc).trans q)
         (fun u q => (show PreKey u.probeInitiallyFinish = PreKey u from rfl).trans q))

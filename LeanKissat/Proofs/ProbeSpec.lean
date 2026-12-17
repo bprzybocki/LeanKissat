@@ -4,6 +4,7 @@ import LeanKissat.Proofs.SubstRoundSpec
 import LeanKissat.Proofs.ProbeBBLev
 import LeanKissat.Proofs.FactorSpec
 import LeanKissat.Proofs.SweepSpec
+import LeanKissat.Proofs.CongSpec
 
 /-!
 # Probing (`kissat_probe`)
@@ -24,16 +25,6 @@ theorem sfr_delays (t : Solver) (d : Delays) : SFr { t with delays := d } t := b
 
 theorem sfr_lcw (t : Solver) (b : Bool) : SFr { t with largeClausesWatchedAfterBinaryClauses := b } t := by sf_rfl
 
-theorem congruenceEntry_cases (t : Solver) :
-    SFr t.congruenceEntry.2 t ∨ t.congruenceEntry.2.notPorted = true := by
-  unfold congruenceEntry
-  dsimp only
-  repeat' split
-  all_goals first | exact Or.inl (SFr.refl _) | exact Or.inr rfl | exact Or.inl (sfr_delays _ _)
-
-theorem congruenceEntry_ok (Φ : (Nat → Bool) → Prop) (s0 : Solver) :
-    PStepOK Φ s0 (fun t => t.congruenceEntry.2) :=
-  PStepOK.of_sfr congruenceEntry_cases
 theorem substitute_ok (Φ : (Nat → Bool) → Prop) (s0 : Solver) : PStepOK Φ s0 (substituteG false) :=
   substitute_ok' Φ s0 false
 
@@ -64,7 +55,7 @@ theorem probeRound_res (H : ProbeHooksG J0 J Kb Kt KSt) (hKl : ∀ {s c f u}, Kb
   refine facStep_resX (h.lift fun Φ s0 h => ?_) _
   exact bbStep_res H.hbb hKl _ (trStep_res H.htr _
     (unlessNP_res (substitute_ok Φ s0) (swStep_res (unlessNP_res (vivify_ok Φ s0)
-    (bbStep_res H.hbb hKl _ (unlessNP_res (substitute_ok Φ s0) (unlessNP_res (congruenceEntry_ok Φ s0) h)))) _)))
+    (bbStep_res H.hbb hKl _ (unlessNP_res (substitute_ok Φ s0) (congStep_res h _)))) _)))
 
 /-- The state after the probing rounds. -/
 def PEnd (Φ : (Nat → Bool) → Prop) (s0 t : Solver) : Prop :=
@@ -225,6 +216,12 @@ theorem JI.step {f : Solver → Solver} (hf : ∀ Φ s0, PStepOK Φ s0 f) {t : S
     JI (unlessNP f t) := by
   obtain ⟨Φ, s0, h⟩ := h; exact ⟨Φ, s0, unlessNP_res (hf Φ s0) h⟩
 
+theorem JI.congPre {t : Solver} (h : JI t) (hn : t.notPorted = false) : CongPre t := by
+  obtain ⟨Φ, s0, h⟩ := h; exact congPre_of_res h hn
+
+theorem JI.congStep {t : Solver} (h : JI t) (hc : t.notPorted = false → CongPre t) : JI (congStep t hc) := by
+  obtain ⟨Φ, s0, h⟩ := h; exact ⟨Φ, s0, congStep_res h hc⟩
+
 theorem JI.facPre {t : Solver} (h : JI t) (hn : t.notPorted = false) : FactorPre t := by
   obtain ⟨Φ, s0, h | h⟩ := h
   · rw [hn] at h; exact absurd h (by decide)
@@ -365,7 +362,8 @@ theorem probe_bbT (t : Solver) (ht : JI t)
 /-- The erased invariants of the probing rounds. -/
 theorem probeHooks : ProbeHooksG J0I JI KbI KtI KStI where
   first := fun _ h => h
-  cong := fun _ h => h.step congruenceEntry_ok
+  congPre := fun _ h => h.congPre
+  cong := fun _ h => h.congStep _
   subst := fun _ h => h.step substitute_ok
   viv := fun _ h => h.step vivify_ok
   swPre := fun _ h => h.swPre

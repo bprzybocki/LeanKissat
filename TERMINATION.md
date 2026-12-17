@@ -226,3 +226,14 @@ decisions and propagations keep `warming` and `stable`) down to the walk and the
   every refinement keeps or splits the classes, and every candidate pair removes one literal).
   The flip rounds recurse on `sweepfliprounds − round`, and the other loops of sweeping on their
   remaining positions.
+* Congruence closure (`congruence.c`): `find_units` and `find_equivalences` restart on the same
+  variable after a unit or a merge (`goto RESTART`), so they recurse lexicographically on
+  `(vars − idx, roots + [idx active])`: a learned unit makes the variable inactive and a merge
+  decreases the number of representatives `roots` (the erased certificates `FuPre`, `FePre`).
+  `propagate_units` recurses on the unassigned variables plus the units still to propagate
+  (`PropagateUnitsPre`), and the rounds of `propagate_units_and_equivalences` on `plMeasure`,
+  the representatives plus the scheduled literals still to propagate (`PropagateLoopPre`: every
+  round dequeues a scheduled literal, and literals are only scheduled by merges, which decrease
+  the number of representatives at least as much). `find_repr` follows links to smaller
+  literals. The loop of `inc_lits` that reaches the parity of the base clause runs at most twice
+  (`parityMeasure`), and the probes of the gate table at most once per slot.

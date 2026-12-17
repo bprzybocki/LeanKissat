@@ -34,16 +34,15 @@ or `bv_decide`.
   rounds of initial probing with the backbone computation, substitution and factorization, and
   fast variable elimination, `fastel`, off by default) is ported. SAT sweeping (`sweep`: backbone
   literals and equivalent literals of the environment of a variable, found with `kitten`) is
-  ported, in initial preprocessing and in probing, so the default configuration runs to
-  completion with `--congruence=0`, also with `--fastel=1`.
-  Kissat's other techniques (congruence closure and the remaining inprocessing techniques) are
-  not ported. Under configurations that use them, including the default, the
-  solver stops with `s UNKNOWN` when it reaches an unported procedure.
+  ported, in initial preprocessing and in probing. Congruence closure (`congruence`: AND, XOR
+  and if-then-else gates extracted from the clauses, merged when they have the same inputs, and
+  the resulting equivalent literals substituted, in initial preprocessing) is ported, so the
+  default configuration runs to completion, also with `--fastel=1`.
 * **Faithfulness:** `--plain`, alone and with each of the options above, was compared against
   C Kissat 4.0.5 on thousands of random instances, and so were probing, elimination,
-  factorization, general definitions, fast variable elimination, sweeping and the default
-  configuration with `--congruence=0` (also with `--sweep=0`, `--definitions=0`, `--factor=0` and
-  `--fastel=1`).
+  factorization, general definitions, fast variable elimination, sweeping, congruence closure
+  and the default configuration (also with `--congruence=0`, `--sweep=0`, `--definitions=0`,
+  `--factor=0` and `--fastel=1`).
   Results and all statistics counters printed by both (conflicts, decisions, propagations,
   restarts, reductions, ...) matched exactly. A few small, documented deviations exist where the proof
   required a runtime check (see `LeanKissat/Proofs/PROOF_PLAN.md`). Option values are clamped to
@@ -91,20 +90,19 @@ v -1 2 3 0
 |---|---|
 | 10 | satisfiable |
 | 20 | unsatisfiable |
-| 0 | unknown (limit reached or unported procedure) |
+| 0 | unknown (limit reached or resources exhausted) |
 | 1 | error (for example, a parse error or an unknown option) |
 
 Useful options:
 
-* `--plain`: the configuration with every unported technique disabled. `--basic` is `--plain`
+* `--plain`: CDCL search without preprocessing or inprocessing. `--basic` is `--plain`
   without restarts, clause minimization or clause database reduction.
 * `--conflicts=N`, `--decisions=N`, `--time=SECONDS`: stop with `UNKNOWN` once the limit is reached.
   The time limit is wall-clock time from startup. When it fires, no statistics are printed.
 * `-s` / `--statistics`: print search statistics.
 * `--relaxed` / `--strict`: change how strictly the DIMACS header is checked.
 * Individual Kissat options are accepted, for example `--restartint=10` or `--compact=1`. The
-  soundness proof covers every option value; options that enable an unported procedure end the
-  run with `UNKNOWN`.
+  soundness proof covers every option value.
 
 ## Using it from Lean
 
@@ -154,11 +152,13 @@ Verified (checked by Lean's kernel):
   * bounded variable elimination with forward subsumption and gate extraction (including the
     general definitions found by `kitten`), and the extension of the model to eliminated
     variables;
-  * factorization, including the fresh extension variables it adds.
+  * factorization, including the fresh extension variables it adds;
+  * congruence closure: the extraction of AND, XOR and if-then-else gates, their merging and
+    simplification, and the substitution of the equivalent literals it finds.
 * Termination of every function.
 
-The theorems cover soundness only. When `solveCNF` reaches a procedure that is not ported, it
-returns 0 (unknown), and the theorems allow that answer.
+The theorems cover soundness only. When `solveCNF` stops at a limit or runs out of resources,
+it returns 0 (unknown), and the theorems allow that answer.
 
 Not verified (part of the trusted base):
 

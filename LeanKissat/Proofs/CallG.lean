@@ -557,7 +557,8 @@ def trStepG {K : Solver → Prop} {KS : UInt32 → Solver → Prop} (hT : TRHook
 structure ProbeHooksG (J0 J : Solver → Prop) (Kb : Solver → Array Lit → Nat → Array Lit → Prop)
     (Kt : Solver → Prop) (KSt : UInt32 → Solver → Prop) : Prop where
   first : ∀ t, J0 t → J (unlessNP backtrackPropagateAndFlushTrailG t)
-  cong : ∀ t, J t → J (unlessNP (fun t => t.congruenceEntry.2) t)
+  congPre : ∀ t, J t → t.notPorted = false → CongPre t
+  cong : ∀ t (ht : J t), J (congStep t (congPre t ht))
   subst : ∀ t, J t → J (unlessNP (substituteG false) t)
   viv : ∀ t, J t → J (unlessNP vivifyG t)
   swPre : ∀ t, J t → t.notPorted = false → SweepPre t
@@ -580,7 +581,7 @@ def probeRoundG (H : ProbeHooksG J0 J Kb Kt KSt) (s : Solver) (h : J0 s) : Solve
   let s1 := unlessNP backtrackPropagateAndFlushTrailG s
   have h1 := H.first s h
   -- STOP_SEARCH_AND_START_SIMPLIFIER and kissat_phase: profiling and output only
-  let s2 := unlessNP (fun t => t.congruenceEntry.2) s1
+  let s2 := congStep s1 (H.congPre s1 h1)
   have h2 := H.cong s1 h1
   let s3 := unlessNP (substituteG false) s2
   have h3 := H.subst s2 h2

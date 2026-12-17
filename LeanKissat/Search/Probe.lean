@@ -5,13 +5,14 @@ import LeanKissat.Search.Substitute
 import LeanKissat.Search.ProbeCert
 import LeanKissat.Search.Factor
 import LeanKissat.Search.Sweep
+import LeanKissat.Search.CongruenceMain
 
 /-!
 Probing (`probe.c`): the probing rounds with the binary clause backbone (`backbone.c`),
 transitive reduction (`transitive.c`), substitution (`substitute.c`, in `Substitute.lean`) and
-vivification (`vivify.c`, in `Vivify.lean`), sweeping (`sweep.c`, in `Sweep.lean`) and factorization
-(`factor.c`, in `Factor.lean`). The other probing technique (congruence closure) is not ported: when
-it would run, the solver stops with `unknown` (`notPorted`).
+vivification (`vivify.c`, in `Vivify.lean`), congruence closure (`congruence.c`, in `Congruence.lean`
+and `CongruenceMain.lean`), sweeping (`sweep.c`, in `Sweep.lean`) and factorization (`factor.c`, in
+`Factor.lean`).
 
 Counters of kind `METRIC` and `STATISTIC` are not kept (as everywhere in the port); only the
 `COUNTER`s that steer the search are.
@@ -38,22 +39,10 @@ theorem unassignFrom_size (values : ByteArray) (trail : U32Vec) (i : Nat) :
   · rfl
 termination_by trail.size - i
 
-/-! ### Entries of the probing techniques that are not ported -/
+/-! ### The entry of congruence closure -/
 
-/-- Port of the entry of `kissat_congruence` (congruence.c). Returns `false` on every early
-  return (C: whether equivalences were found); after `notPorted` the value does not matter. -/
-def congruenceEntry (s : Solver) : Bool × Solver :=
-  if s.inconsistent then (false, s)
-  else if s.options.congruence == 0 then (false, s)
-  else if s.options.congruenceands == 0 && s.options.congruenceites == 0 &&
-      s.options.congruencexors == 0 then (false, s)
-  else if s.options.congruenceonce != 0 && s.stats.closures != 0 then (false, s)
-  else if s.terminationFlagged then (false, s)
-  else
-    let d := s.delays.congruence
-    if d.count != 0 then
-      (false, { s with delays := { s.delays with congruence := { d with count := d.count - 1 } } })
-    else (false, { s with notPorted := true })
+/-- `kissat_congruence` (congruence.c, `Search/CongruenceMain.lean`). -/
+def congruenceEntry (s : Solver) (h : CongPre s) : Bool × Solver := s.congruence h
 
 /-! ### `backbone.c` -/
 
@@ -1121,6 +1110,13 @@ def vivStep {Kv : Solver → Prop} {Kl : Array Ref → Solver → Prop} {Kc : Re
 def swStep (s : Solver) (h : s.notPorted = false → SweepPre s) : Solver :=
   if hn : s.notPorted then s else (s.sweep (h (by simpa using hn))).2
 
+/-- `kissat_congruence` unless stopped (`unlessNPB`). -/
+def congStepB (s : Solver) (h : s.notPorted = false → CongPre s) : Bool × Solver :=
+  if hn : s.notPorted then (false, s) else s.congruenceEntry (h (by simpa using hn))
+
+/-- `kissat_congruence` unless stopped (`unlessNP`); its result is ignored. -/
+def congStep (s : Solver) (h : s.notPorted = false → CongPre s) : Solver := (congStepB s h).2
+
 /-- `kissat_factor` unless stopped (`unlessNP`). -/
 def facStep (s : Solver) (h : s.notPorted = false → FactorPre s) : Solver :=
   if hn : s.notPorted then s else s.factor (h (by simpa using hn))
@@ -1134,7 +1130,8 @@ structure ProbeHooks (J0 J : Solver → Prop) (Kb : Solver → Array Lit → Nat
     (Kl : Array Ref → Solver → Prop) (Kc : Ref → Solver → Prop) : Prop where
   bpre : ∀ t, J0 t → t.notPorted = false → BpftPre t
   first : ∀ t (ht : J0 t), J (bpftStep t (bpre t ht))
-  cong : ∀ t, J t → J (unlessNP (fun t => t.congruenceEntry.2) t)
+  congPre : ∀ t, J t → t.notPorted = false → CongPre t
+  cong : ∀ t (ht : J t), J (congStep t (congPre t ht))
   hsub : SubstHooks Ks Kr Ke
   subPre : ∀ t, J t → t.notPorted = false → Ks t
   subst : ∀ t (ht : J t), J (substStep hsub false t (subPre t ht))
@@ -1166,7 +1163,7 @@ def probeRound (H : ProbeHooks J0 J Kb Kt KSt Ks Kr Ke Kv Kl Kc) (s : Solver) (h
   have h1 := H.first s h
   -- STOP_SEARCH_AND_START_SIMPLIFIER and kissat_phase: profiling and output only
   -- the results of `kissat_congruence` and `kissat_sweep` are ignored, as in C
-  let s2 := unlessNP (fun t => t.congruenceEntry.2) s1
+  let s2 := congStep s1 (H.congPre s1 h1)
   have h2 := H.cong s1 h1
   let s3 := substStep H.hsub false s2 (H.subPre s2 h2)
   have h3 := H.subst s2 h2

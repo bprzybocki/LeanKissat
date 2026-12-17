@@ -758,15 +758,16 @@ Code changes for provability (behavior-preserving, difftested `--plain`, `--basi
     `first_reducible` (`PreKey`, `preprocessRounds_prk`). The round loop terminates by C's bound
     `preprocessrounds - round` (at least one round: the options are clamped). The hooks
     (`PreHooks`, `preHooksOf`, `preHooksC`) reuse those of search-time probing (`substHooksC`,
-    `bbHooksC`, `subPreC`, `bbPre_of`). Congruence closure is a stub that sets `notPorted` when it
-    would run (factorization, fast variable elimination and sweeping were stubs too and are now
-    ported, see `factor`, `fastel` and `sweep` below); the techniques after a
+    `bbHooksC`, `subPreC`, `bbPre_of`). Congruence closure, factorization, fast variable
+    elimination and sweeping were stubs that set `notPorted` when they would run; they are now
+    ported (see `congruence`, `factor`, `fastel` and `sweep` below) and set `notPorted` only when
+    they run out of resources. The techniques after a
     stop are skipped (`unlessNP`), and the round loop then ends by C's own exit test, since nothing
     changes. The entries of `kissat_congruence` and `kissat_sweep` return their `bool` (false on
     every early return), which selects `kissat_substitute (solver, true)` and
-    `substitute_at_the_end`; the congruence stub never returns true, sweeping returns true when it
-    found units or equivalences, and the call with `complete = true` is certified (the hooks are
-    generic in `complete`). As for `probe` and `eliminate`, the
+    `substitute_at_the_end`; congruence closure returns true when it found equivalent literals,
+    sweeping returns true when it found units or equivalences, and the call with `complete = true`
+    is certified (the hooks are generic in `complete`). As for `probe` and `eliminate`, the
     result is 0 (unknown) after a stop. Difftested against C Kissat with default options and
     `--congruence=0 --sweep=0 --factor=0 --definitions=0` (answers and all statistics), also on
     equivalence-chain instances.
@@ -948,6 +949,86 @@ Code changes for provability (behavior-preserving, difftested `--plain`, `--basi
     and all statistics; 7,000 runs: sweeping found equivalences in 3,610 of them and units in
     2,335; two random k-SAT runs with `--sweepcomplete=1` exceed the 60 s limit of the gate, where C
     takes 8 to 12 s, and match C with a longer limit).
+  * `congruence` (`congruence.c`; `Search/Congruence.lean`, `Search/CongruenceMain.lean`,
+    `Exec/FrameCong.lean`, `Proofs/CongSem.lean`, `CongSub`, `CongCI`, `CongGateSem`, `CongInv`,
+    `CongSort`, `CongFlush`, `CongEnter`, `CongPrimE`, `CongAnd`, `CongXor`, `CongIte`,
+    `CongFinish`, `CongResume`, `CongExtract`, `CongPrimW`, `CongFind`, `CongSimp`, `CongProp`,
+    `CongFsm`, `CongTop`, `CongSpec`). Verified: `congPre_of` (the erased certificates of
+    `kissat_congruence` during probing), `congruence_res` (`PRes`: a refuted state or the invariant
+    of probing for the same formula), `congruence_lcw` and `congStep_res`/`congStep_lcw` (the
+    congruence step of probing and of initial probing). The body (`run_top`, `CongTop`) runs the
+    phases `extract_gates` (`extract_spec`), `find_units` (`findUnits_spec`), `find_equivalences`
+    (`findEquiv_spec`), `propagate_units_and_equivalences` (`propagateLoop_spec`) and
+    `forward_subsume_matching_clauses` (`fsm_spec`) or `reset_closure` (`resetClosure_spec`).
+    The soundness argument:
+    * The closure invariant `CI` (`CongCI`): every live gate holds under every model of the
+      formula (`GOK`, `GateSem`), and every literal has the value of its representative under every
+      model (`ReprSem`, `findRepr_val`). Two gates with the same tag and the same right-hand side
+      have outputs with the same value (`gateSem_congr`), so merging the outputs of congruent gates
+      (`find_gate` in `new_*_gate`, `mergeE_spec`, `mergeW_spec`) only merges literals with the same
+      value (`SameVal`). The gate table is only used to find candidates: a found gate is checked to
+      have the same tag and inputs, so hash values and collisions play no role (and no property of
+      floating point numbers is used).
+    * Gate extraction runs in dense mode from the root state `u` (`EI`, `EF`: the solver only
+      differs from `u` in scratch fields and in satisfied irredundant clauses that became garbage).
+      The AND gates come from a base clause and the binary clauses of its negated literals
+      (`CongAnd`: the saved binary clauses have no duplicates, `flushLargeWatchesIrredundant_nodup`
+      and the deduplication of `extract_binaries`, so counting matched binary watches finds them
+      all); the XOR gates from the `2ⁿ` clauses of one parity (`CongXor`: the sign patterns of
+      `inc_lits` cover all patterns, `cov_all`, and the clauses then force the parity, `xor_true`);
+      the ITE gates from two pairs of conditional equivalences (`CongIte`). Extracted binary
+      clauses strengthen ternary clauses by saved binary clauses (`extractBinaries_spec`: the
+      saved pairs are sorted by groups for `find_binary`, `enter_sorted`, `findBinary_iff`).
+      `reset_extraction` watches the saved binary clauses again and resumes sparse mode
+      (`finish_spec`, `resumeR_spec`: the root trail may hold propagated units, and propagating it
+      again assigns nothing).
+    * Propagation (`WI`, sparse mode at the root): the two binary clauses of every representative
+      link are satisfied at the root or watched binary clauses up to root-false literals (`Links`,
+      `SubB`), so at a propagated
+      consistent state a literal and its representative have the same value (`reprVal`). The
+      assertions of `merge_literals` (the representatives are unassigned) and of
+      `add_binary_clause` (both literals unassigned after the unit checks, `addBinW_spec`) follow.
+      Learned units and binary clauses are implied (`learnUnitW_spec`, `addBinW_spec`), so the
+      formula stays the same (`Cont`). Simplifying and rewriting a gate keeps its semantics under
+      every assignment that agrees with the root values (`CongGateSem`); an ITE gate that becomes
+      an AND gate adds binary clauses that are not falsified, by unit propagation over the four
+      clauses of the ITE gate, which stay in the database up to the classes of the
+      representatives (`ITEC`, `Sub`). The live ITE gates in the occurrences of a literal contain
+      its variable (`OccITE`), which proves the assertion `then_value || else_value` of
+      `simplify_ite_gate`. The right-hand sides of XOR gates have no duplicate literals (`XorND`),
+      which the parity argument of `rewrite_xor_gate` needs; `repr[NOT i] = NOT repr[i]`
+      (`ReprNeg`), so the classes of negated literals are merged together. Binary watches stay
+      before large watches (`LcwOK`, which probing keeps) as long as no scheduled literal was
+      propagated, unless a literal is scheduled (`LB`): only merges add binary clauses before
+      that, and they schedule a literal. The schedule is not dequeued before
+      `propagate_units_and_equivalences` (`WOH`, `findEquivalences_head`), so if it propagates
+      no equivalence, the binary watches are still first (`propagateLoop_spec_head`).
+    * Forward subsumption modulo representatives (`CongFsm`): irredundant clauses that are
+      satisfied, contain complementary representatives, or are subsumed modulo representatives
+      by a connected clause are deleted. Under every assignment that satisfies the remaining
+      irredundant clauses a literal and its representative have the same value (the binary
+      clauses of the links are never deleted), so the deleted clauses stay satisfied: the
+      remaining clauses imply the old ones (`CovRel`) and the formula is the same.
+    Termination: `find_units` and `find_equivalences` restart on the same variable after a unit or
+    a merge, which deactivates a variable or decreases the number of representatives; the rounds
+    of `propagate_units_and_equivalences` decrease the number of representatives plus the
+    scheduled literals still to propagate (see `TERMINATION.md`).
+    C asserts that `extract_binaries` pushed one pair per strengthened clause
+    (`after - before == extracted`); the port counts with C's `extracted` and proves the
+    assertion (`addBinaryClause_push`: a strengthened pair has two distinct, non-complementary,
+    unassigned literals).
+    DEVIATION (`index_gate`): when the gate table has reached `MAX_HASH_TABLE_SIZE` (2^32 slots)
+    and every slot holds a gate, C searches for a free slot forever; the port does not index the
+    gate and sets `outOfResources`, and congruence closure finishes and stops with `unknown`
+    (`notPorted`), as for fast elimination, factorization and sweeping.
+    Difftested against C Kissat 4.0.5 (`gate_cong`) with the default options with `--sweep=0`,
+    alone and with variants of the congruence options (`congruenceands`, `congruenceites`,
+    `congruencexors`, `congruencebinaries`, `congruenceonce`, `congruencexorarity`,
+    `congruenceandarity`, `congruencexorcounts`, `preprocesscongruence`) and of probing
+    (`probeinit`, `probeint`, `stable`, `--definitions=0 --factor=0`), on miters of two copies of
+    a circuit with duplicated AND, XOR and ITE gates, XOR-chain, parity, equivalence-chain and
+    miter instances (answers and all statistics; 8,400 runs: congruence closure merged literals
+    in 4,620 of them and found congruent gates in 5,465).
 
 ### Findings (not bugs, implicit invariants made explicit)
 * In `substitute_connected_clauses` (sweep.c), the branch that keeps more than two literals
@@ -977,6 +1058,31 @@ Code changes for provability (behavior-preserving, difftested `--plain`, `--basi
   duplicates during factorization: `kissat_enter_dense_mode` removes duplicate binary watches
   (`flush_large_watches`), every new binary clause contains the fresh literal or its negation,
   whose lists start empty, and two binary clauses of one quotient differ (`FWL.nodup`, `DK.rem`).
+* `find_first_and_gate` (congruence.c) asserts `~(tmp & 2)` on the mark of a matched literal.
+  The bitwise complement of `0` or `2` is never zero, so the assertion always holds;
+  `!(tmp & 2)` was probably intended (no binary clause is matched twice). The AND gate extraction
+  counts matched binary watches and needs exactly that: the saved binary clauses have no
+  duplicates (`flushLargeWatchesIrredundant_nodup` and the deduplication of `extract_binaries`).
+* `simplify_ite_gate` asserts `then_value || else_value` when the condition is unassigned. It
+  holds because a live ITE gate is only in the occurrences of the literals of its inputs, so the
+  assigned literal whose gates are simplified is a branch (`OccITE`).
+* When `rewrite_ite_gate` turns an ITE gate into an AND gate, `add_binary_clause` asserts that its
+  literals are unassigned after the unit checks (no two false literals). This follows from unit
+  propagation at the root over the four clauses of the ITE gate, which stay in the database up
+  to the classes of the representatives (`ITEC`). `merge_literals` asserts that the
+  representatives are unassigned; this holds because a literal and its representative have the
+  same value at a propagated root (`reprVal`). The assertions `rhs[0] < rhs[1]` and
+  `rhs[0] != NOT (rhs[1])` after the rewrite are not needed for soundness and are not proved (the
+  proofs do not track that the inputs of an ITE gate have distinct variables).
+* In the keep case of `rewrite_ite_gate` with a congruent gate, `find_ite_lits` rewrites `g->rhs`
+  in place before `merge_literals`, so a gate with a negated output is wrong for a moment. This is
+  harmless because `merge_literals` does not read the gates.
+* Binary clauses that `merge_literals` adds in sparse mode are watched after the large watches.
+  Kissat still has binary watches first at the end (`large_clauses_watched_after_binary_clauses`)
+  because every such merge schedules a literal, so an equivalence is propagated and
+  `forward_subsume_matching_clauses` rewatches all clauses when sparse mode is resumed (`LB`).
+* `index_gate` loops forever when the gate table has reached `MAX_HASH_TABLE_SIZE` and every slot
+  holds a gate (see the deviation under `congruence`).
 * `last_irredundant` does not always bound the live irredundant clauses. `reduce` collects from
   `first_reducible`; if every clause from there on is dropped, `sparse_sweep_garbage_clauses` sets
   `last_irredundant` to `INVALID_REF` although irredundant clauses precede `first_reducible`.

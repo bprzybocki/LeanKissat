@@ -590,6 +590,7 @@ theorem bpftPre_of_JI {t : Solver} (h : JI t) (hn : t.notPorted = false) : BpftP
 /-- The hooks of the probing model with the start invariant of the code. -/
 theorem probeHooksG' : ProbeHooksG J0C JI KbI KtI KStI where
   first t h := probeHooks.first t h.1
+  congPre := probeHooks.congPre
   cong := probeHooks.cong
   subst := probeHooks.subst
   viv := probeHooks.viv
@@ -617,6 +618,7 @@ theorem probePreStepC (s : Solver) (h : StepInv s) : J0C s.probeStart := by
 theorem probeHooksC : ProbeHooks J0C JI KbI KtI KStI KsC KrC KeC KvC KlC KcC where
   bpre t h hn := h.2 hn
   first t h := by rw [bpftStep_eqG]; exact probeHooks.first t h.1
+  congPre := probeHooks.congPre
   cong := probeHooks.cong
   hsub := substHooksC
   subPre := subPreC

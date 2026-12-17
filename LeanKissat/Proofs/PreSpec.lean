@@ -123,16 +123,11 @@ theorem unlessNPB_snd (f : Solver → Bool × Solver) (t : Solver) :
     (unlessNPB f t).2 = unlessNP (fun t => (f t).2) t := by
   unfold unlessNPB Solver.unlessNP; split <;> rfl
 
-theorem congruenceEntry_lcwOK (t : Solver) (h : LcwOK t) : LcwOK t.congruenceEntry.2 := by
-  unfold congruenceEntry
-  dsimp only
-  repeat' split
-  all_goals exact h
-
-theorem PQ.congIf {s0 t : Solver} (h : PQ Φ s0 t) : PQ Φ s0 (congIf t).2 := by
+theorem PQ.congIf {s0 t : Solver} (h : PQ Φ s0 t) (hc : t.notPorted = false → CongPre t) :
+    PQ Φ s0 (congIf t hc).2 := by
   unfold Solver.congIf
   split
-  · rw [unlessNPB_snd]; exact h.unlessNP congruenceEntry_cases congruenceEntry_lcwOK
+  · rw [congStepB_snd]; exact ⟨congStep_res h.1 hc, congStep_lcw h.1 hc h.2⟩
   · exact h
 
 theorem PQ.sweepIf {s0 t : Solver} (h : PQ Φ s0 t) (hc : t.notPorted = false → SweepPre t) :
@@ -296,14 +291,14 @@ variable {J0 J : Solver → Prop} {Kb : Solver → Array Lit → Nat → Array L
 
 /-- A property kept by every step of initial probing. -/
 theorem probeInitially_inv (H : PreHooks J0 J Kb Ks Kr Ke) (P : Solver → Prop)
-    (h1 : ∀ t, P t → P t.probeStart) (h2 : ∀ t, P t → P (congIf t).2)
+    (h1 : ∀ t, P t → P t.probeStart) (h2 : ∀ t hc, P t → P (congIf t hc).2)
     (h3 : ∀ b c t ht, P t → P (substIf H b c t ht)) (h4 : ∀ t ht, P t → P (bbIf H t ht))
     (h5 : ∀ t hc, P t → P (sweepIf t hc).2) (h6 : ∀ t hc, P t → P (factorIf t hc))
     (h7 : ∀ t, P t → P t.probeInitiallyFinish) (t : Solver) (ht : J t) (h : P t) :
     P (probeInitially H t ht) := by
   unfold probeInitially
   dsimp only
-  exact h7 _ (h6 _ _ (h3 _ _ _ _ (h3 _ _ _ _ (h5 _ _ (h4 _ _ (h3 _ _ _ _ (h2 _ (h1 _ h))))))))
+  exact h7 _ (h6 _ _ (h3 _ _ _ _ (h3 _ _ _ _ (h5 _ _ (h4 _ _ (h3 _ _ _ _ (h2 _ _ (h1 _ h))))))))
 
 /-- A property kept by every step of a preprocessing round. -/
 theorem preprocessRound_inv (H : PreHooks J0 J Kb Ks Kr Ke) (P : Solver → Prop)
@@ -353,7 +348,7 @@ theorem PQX.preprocessRounds (H : PreHooks J0 J KbI Ks Kr Ke) {s0 : Solver} (t :
   preprocessRounds_inv H (PQX Φ s0)
     (preprocessRound_inv H (PQX Φ s0)
       (probeInitially_inv H (PQX Φ s0) (fun _ q => q.lift fun _ _ q => q.probeStart)
-        (fun _ q => q.lift fun _ _ q => q.congIf)
+        (fun _ hc q => q.lift fun _ _ q => q.congIf hc)
         (fun b c _ ht q => q.lift fun _ _ q => q.substIf H b c ht) (fun _ ht q => q.lift fun _ _ q => q.bbIf H ht)
         (fun _ hc q => q.lift fun _ _ q => q.sweepIf hc)
         (fun _ hc q => q.bind fun _ _ q => q.factorIf hc) (fun _ q => q.lift fun _ _ q => q.finish))
@@ -366,8 +361,8 @@ theorem preprocessRounds_np (H : PreHooks J0 J Kb Ks Kr Ke) (t : Solver) (ht : J
     intro f u hu; simp [Solver.unlessNP, hu]
   refine preprocessRounds_inv H (fun u => u.notPorted = true)
     (preprocessRound_inv H _ (probeInitially_inv H _ (fun _ q => q) ?_ ?_ ?_ ?_ ?_ (fun _ q => q)) ?_) t ht r m hrm h
-  · intro u q; unfold congIf; split
-    · rw [unlessNPB_snd]; exact hu _ _ q
+  · intro u hc q; unfold congIf; split
+    · rw [congStepB_snd, congStep_np hc q]; exact q
     · exact q
   · intro b c u hu' q; unfold substIf; split
     · unfold substStep; rw [dite_eq_left q]; exact q
@@ -767,7 +762,8 @@ theorem preHooksOf (hk : CollectHooks) : PreHooks PreState PJC KbI KsC KrC KeC w
   hk := hk
   entry := preEntry
   start t h := h.of fun _ _ q => q.probeStart
-  cong t h := h.of fun _ _ q => q.congIf
+  congPre t ht hn := ht.ji.congPre hn
+  cong t ht := ht.of fun _ _ q => q.congIf _
   hsub := substHooksC
   subPre t ht hn := subPreC t ht.ji hn
   subst c t ht := ht.of fun _ _ q => by rw [substStep_eqG]; exact q.substitute c

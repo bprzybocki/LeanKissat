@@ -26,9 +26,11 @@ All code, proofs and documentation in this repository were written entirely by a
   LeanKissat answers `UNKNOWN` in these cases. In addition, if the input already uses the
   largest variable 2^30 − 1, factorization in C creates extension variables beyond that limit,
   while the port creates none. Each case is marked `DEVIATION:` in the code.
-* **Performance:** it is much slower than C Kissat, roughly 5–7× under `--plain` on the
-  instances measured (random formulas and SAT Anniversary Track benchmarks). The default
-  configuration has not been benchmarked against C yet.
+* **Performance:** it is slower than C Kissat 4.0.5. With the default configuration, on SAT
+  Anniversary Track instances, its run time is 6.7× that of C (geometric mean; 5.5–9.4× per
+  instance) on a set of 19 instances that C solves in a few seconds, and 5.4× (1.8–9.4×) on
+  30 further instances that C solves in under a second or in up to a minute. On all 49 the
+  results and the numbers of conflicts, decisions and propagations were identical to C's.
 * **Not supported:** compressed input (`.gz`, `.xz`, ...), DRAT proof output, and writing
   the simplified formula (`-o`).
 

@@ -552,6 +552,34 @@ def assign (k : Kitten) (lit reason : UInt32) : Kitten :=
   let k := { k with reasons := k.reasons.set! idx reason }
   { k with unassigned := k.unassigned - 1 }
 
+/-- Executable version of `assign`; see `assign_eq_assignFast`. Off the root level all
+  updates are one record update, so the compiler does not build and drop the intermediate
+  record that `rootReason` takes. -/
+def assignFast (k : Kitten) (lit reason : UInt32) : Kitten :=
+  let notLit := lit ^^^ 1
+  let idx := (lit / 2).toNat
+  let sign := lit &&& 1
+  if k.level == 0 then
+    let k := { k with values := (k.values.set! lit.toNat 1).set! notLit.toNat (-1),
+                      phases := k.phases.set! idx sign.toUInt8, trail := k.trail.push lit,
+                      levels := k.levels.set! idx k.level }
+    let (reason, k) := k.rootReason lit reason
+    { k with reasons := k.reasons.set! idx reason, unassigned := k.unassigned - 1 }
+  else
+    { k with values := (k.values.set! lit.toNat 1).set! notLit.toNat (-1),
+             phases := k.phases.set! idx sign.toUInt8, trail := k.trail.push lit,
+             levels := k.levels.set! idx k.level, reasons := k.reasons.set! idx reason,
+             unassigned := k.unassigned - 1 }
+
+/-- The compiler runs `assignFast`; proofs reason about `assign`. -/
+@[csimp] theorem assign_eq_assignFast : @assign = @assignFast := by
+  funext k lit reason
+  unfold assign assignFast
+  dsimp only
+  by_cases h : (k.level == 0) = true
+  · simp only [h, ↓reduceIte]
+  · simp only [h, ↓reduceIte, Bool.false_eq_true]
+
 /-! ### Propagation of one literal -/
 
 /-- The search for a replacement watch in `propagate_literal` (kitten.c): the first position
@@ -665,6 +693,23 @@ def unassign (k : Kitten) (lit : UInt32) : Kitten :=
   let k := { k with unassigned := k.unassigned + 1 }
   let idx := lit / 2
   if k.lstamp[idx.toNat]! > k.lstamp[k.qsearch.toNat]! then k.updateSearch idx else k
+
+/-- Executable version of `unassign`; see `unassign_eq_unassignFast`. The search position is
+  computed first and written in the same record update, so the compiler does not keep both the
+  updated record and its fields alive across the comparison. -/
+def unassignFast (k : Kitten) (lit : UInt32) : Kitten :=
+  let notLit := lit ^^^ 1
+  let idx := lit / 2
+  let qsearch := if k.lstamp[idx.toNat]! > k.lstamp[k.qsearch.toNat]! then idx else k.qsearch
+  { k with values := (k.values.set! lit.toNat 0).set! notLit.toNat 0,
+           unassigned := k.unassigned + 1, qsearch := qsearch }
+
+/-- The compiler runs `unassignFast`; proofs reason about `unassign`. -/
+@[csimp] theorem unassign_eq_unassignFast : @unassign = @unassignFast := by
+  funext k lit
+  unfold unassign unassignFast updateSearch
+  dsimp only
+  split <;> rfl
 
 theorem unassign_trail (k : Kitten) (lit : UInt32) : (k.unassign lit).trail = k.trail := by
   unfold unassign updateSearch; dsimp only; split <;> rfl

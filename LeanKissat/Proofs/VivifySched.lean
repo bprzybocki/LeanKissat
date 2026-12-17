@@ -783,7 +783,7 @@ theorem sort_sched {Φ : (Nat → Bool) → Prop} {S s : Solver} (h : NW Φ S s)
   split
   · have hA := sortFold_aperm v.counts v.schedule.toList s.arena h.layout (fun c hc => (hlv c hc).1)
     rw [Array.foldl_toList] at hA
-    have hp := Sorting.sortArray_perm (worseCandidate (v.schedule.foldl (fun a c => sortClauseByCounts a v.counts c) s.arena) v.counts) v.schedule
+    have hp := Sorting.sortArray_perm (worseCandidate (v.schedule.foldl (fun a c => sortClauseByCounts a v.counts c) s.arena) v.counts) (worseCandidate_irrefl _ _) v.schedule
     exact ⟨hp.nodup_iff.mpr hnd, fun c hc => (APerm.liveRef hA c).mpr (hlv c (hp.subset hc))⟩
   · dsimp only
     generalize hc0 : v.schedule.map (initCountref s.arena v.counts) = c0

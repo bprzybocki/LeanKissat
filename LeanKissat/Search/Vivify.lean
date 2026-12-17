@@ -100,10 +100,13 @@ def countClause (counts : Array UInt32) (a : Arena) (c : Ref) : Array UInt32 :=
   let t := counts[b.toNat]!
   (((t - s) ||| ((b - a) &&& ~~~(s - t))) >>> 31) != 0
 
+theorem moreOccurrences_irrefl (counts : Array UInt32) : Sorting.Irrefl (moreOccurrences counts) := by
+  intro a; simp [moreOccurrences]
+
 /-- `vivify_sort_clause_by_counts` (vivify.c): the literals of `c` in the arena. -/
 def sortClauseByCounts (a : Arena) (counts : Array UInt32) (c : Ref) : Arena :=
   let lo := Arena.litPos c 0
-  { words := Sorting.sortU32Range (moreOccurrences counts) a.words lo (lo + (a.size c).toNat) }
+  { words := Sorting.sortU32Range (moreOccurrences counts) (moreOccurrences_irrefl counts) a.words lo (lo + (a.size c).toNat) }
 
 /-- The loop of `worse_candidate` (vivify.c) over the literals of both clauses from position `i`;
   `x` and `y` are the last compared literals. -/
@@ -128,6 +131,26 @@ def worseCandidate (a : Arena) (counts : Array UInt32) (r s : Ref) : Bool :=
   if !a.vivify r && a.vivify s then true
   else if a.vivify r && !a.vivify s then false
   else worseCandidateLoop a counts r s 0 INVALID_LIT INVALID_LIT
+
+theorem worseCandidateLoop_self (a : Arena) (counts : Array UInt32) (r : Ref) :
+    ∀ n i (x : Lit), (a.size r).toNat - i = n → worseCandidateLoop a counts r r i x x = false := by
+  intro n
+  induction n with
+  | zero =>
+    intro i x h
+    rw [worseCandidateLoop]
+    simp [show ¬ i < (a.size r).toNat by omega]
+  | succ n ih =>
+    intro i x h
+    rw [worseCandidateLoop]
+    simp only [show i < (a.size r).toNat by omega, and_self, ↓reduceIte, gt_iff_lt, UInt32.lt_irrefl]
+    exact ih (i + 1) _ (by omega)
+
+theorem worseCandidate_irrefl (a : Arena) (counts : Array UInt32) :
+    Sorting.Irrefl (worseCandidate a counts) := by
+  intro r
+  unfold worseCandidate
+  cases a.vivify r <;> simp [worseCandidateLoop_self a counts r _ 0 _ rfl]
 
 /-- `struct countref` (vivify.c) with `COUNTREF_COUNTS = 1`. -/
 structure Countref where
@@ -229,7 +252,7 @@ def scheduleVivificationCandidates (s : Solver) (v : Vivifier) : Solver × Vivif
 def sortVivificationCandidates (s : Solver) (v : Vivifier) : Solver × Vivifier :=
   if v.tier != 0 then
     let a := v.schedule.foldl (fun a c => sortClauseByCounts a v.counts c) s.arena
-    let sched := Sorting.sortArray (worseCandidate a v.counts) v.schedule
+    let sched := Sorting.sortArray (worseCandidate a v.counts) (worseCandidate_irrefl a v.counts) v.schedule
     ({ s with arena := a }, { v with schedule := sched })
   else
     let crs := v.schedule.map (initCountref s.arena v.counts)
@@ -880,12 +903,12 @@ def vivifyOutcome (s : Solver) (cand : Ref) (sorted : Array Lit) (implied : Lit)
 structure ClauseHooks (Kc : Ref → Solver → Prop) : Prop where
   start : ∀ (s : Solver) (counts : Array UInt32) (cand : Ref) (sorted : Array Lit), Kc cand s →
     s.vivifyRootLits (s.arena.lits cand) = some sorted → sorted.size ≠ 2 →
-    AssumePre cand (Sorting.sortArray (moreOccurrences counts) sorted) 0 0
+    AssumePre cand (Sorting.sortArray (moreOccurrences counts) (moreOccurrences_irrefl counts) sorted) 0 0
       (((INC! s vivify_checks).vivifyReasonBacktrack cand (s.arena.lits cand)).vivifyMarkSorted
-        (Sorting.sortArray (moreOccurrences counts) sorted))
+        (Sorting.sortArray (moreOccurrences counts) (moreOccurrences_irrefl counts) sorted))
   deduce : ∀ (s : Solver) (counts : Array UInt32) (cand : Ref) (sorted : Array Lit) (hc : Kc cand s)
     (hr : s.vivifyRootLits (s.arena.lits cand) = some sorted) (h2 : sorted.size ≠ 2),
-    let sorted' := Sorting.sortArray (moreOccurrences counts) sorted
+    let sorted' := Sorting.sortArray (moreOccurrences counts) (moreOccurrences_irrefl counts) sorted
     let A := vivifyAssumeLoop cand sorted' 0 0
       (((INC! s vivify_checks).vivifyReasonBacktrack cand (s.arena.lits cand)).vivifyMarkSorted sorted')
       (start s counts cand sorted hc hr h2)
@@ -893,7 +916,7 @@ structure ClauseHooks (Kc : Ref → Solver → Prop) : Prop where
     VDPre A.s cand A.conflict implied
   mid : ∀ (s : Solver) (counts : Array UInt32) (cand : Ref) (sorted : Array Lit) (hc : Kc cand s)
     (hr : s.vivifyRootLits (s.arena.lits cand) = some sorted) (h2 : sorted.size ≠ 2),
-    let sorted' := Sorting.sortArray (moreOccurrences counts) sorted
+    let sorted' := Sorting.sortArray (moreOccurrences counts) (moreOccurrences_irrefl counts) sorted
     let A := vivifyAssumeLoop cand sorted' 0 0
       (((INC! s vivify_checks).vivifyReasonBacktrack cand (s.arena.lits cand)).vivifyMarkSorted sorted')
       (start s counts cand sorted hc hr h2)
@@ -931,7 +954,7 @@ def vivifyClause {Kc : Ref → Solver → Prop} (hk : ClauseHooks Kc) (s : Solve
     -- vivify_checks: COUNTER
     let s := INC! s vivify_checks
     let s := s.vivifyReasonBacktrack cand lits
-    let sorted' := Sorting.sortArray (moreOccurrences counts) sorted
+    let sorted' := Sorting.sortArray (moreOccurrences counts) (moreOccurrences_irrefl counts) sorted
     let s := s.vivifyMarkSorted sorted'
     let A := vivifyAssumeLoop cand sorted' 0 0 s (hk.start s0 counts cand sorted h hr h2)
     let s := A.s

@@ -59,63 +59,65 @@ theorem greaterSwap_frame (b : U32Vec) {lo hi p q : Nat} (hp1 : lo ≤ p) (hp2 :
   · exact SFrame.refl _ _ _
 
 theorem partitionLoop_frame {lo hi : Nat} (pivot : UInt32) (lp bound : Nat) (b : U32Vec) (i j : Nat)
-    (h : lp ≤ i + 1 ∧ lp < j) (hlo : lo ≤ i + 1) (hj : j ≤ hi) (hib : i + 1 ≤ bound) (hjb : j ≤ bound + 1) :
-    SFrame lo hi b (partitionLoop (β := U32Vec) less pivot lp bound b i j h).1 := by
+    (h : lp ≤ i + 1 ∧ lp < j) (hs : i < j ∧ j ≤ bound ∧ less (SwapBuf.get b bound) pivot = false)
+    (hlo : lo ≤ i + 1) (hj : j ≤ hi) :
+    SFrame lo hi b (partitionLoop (β := U32Vec) less pivot lp bound b i j h hs).1 := by
   rw [partitionLoop]; dsimp only
-  have h1 := (scanUp (β := U32Vec) less b pivot bound (i + 1)).2
+  have h1 := (scanUp (β := U32Vec) less b pivot bound (i + 1) ⟨by omega, hs.2.2⟩).2
   have h2 := (scanDown (β := U32Vec) less b pivot lp (j - 1) (by omega)).2
-  have h3 := scanUp_le (β := U32Vec) less b pivot bound (i + 1) hib
   split
   · exact SFrame.refl _ _ _
   · rename_i hr
     have f := partitionLoop_frame (lo := lo) (hi := hi) pivot lp bound
-      (SwapBuf.swap b (scanUp (β := U32Vec) less b pivot bound (i + 1)).1
+      (SwapBuf.swap b (scanUp (β := U32Vec) less b pivot bound (i + 1) ⟨by omega, hs.2.2⟩).1
         (scanDown (β := U32Vec) less b pivot lp (j - 1) (by omega)).1)
-      (scanUp (β := U32Vec) less b pivot bound (i + 1)).1 (scanDown (β := U32Vec) less b pivot lp (j - 1) (by omega)).1
-      (by omega) (by omega) (by omega) (by omega) (by omega)
+      (scanUp (β := U32Vec) less b pivot bound (i + 1) ⟨by omega, hs.2.2⟩).1
+      (scanDown (β := U32Vec) less b pivot lp (j - 1) (by omega)).1
+      (by omega) ⟨by omega, by omega, by rw [SwapBuf.get_swap_ne b _ _ _ (by omega) (by omega)]; exact hs.2.2⟩
+      (by omega) (by omega)
     exact (u32Swap_frame b (by omega) (by omega) (by omega) (by omega)).trans f
 termination_by j - i
 decreasing_by
-  have := (scanUp (β := U32Vec) less b pivot bound (i + 1)).2
+  have := (scanUp (β := U32Vec) less b pivot bound (i + 1) ⟨by omega, hs.2.2⟩).2
   have := (scanDown (β := U32Vec) less b pivot lp (j - 1) (by omega)).2
   omega
 
 theorem swap_frame (b : U32Vec) {lo hi i j : Nat} (hi1 : lo ≤ i) (hi2 : i < hi) (hj1 : lo ≤ j) (hj2 : j < hi) :
     SFrame lo hi b (SwapBuf.swap b i j) := u32Swap_frame b hi1 hi2 hj1 hj2
 
+variable (hirr : Irrefl less)
+
 theorem quickSortStep_frame (b : U32Vec) (l r : Nat) (hlr : l + 2 < r) :
-    SFrame l (r + 1) b (quickSortStep (β := U32Vec) less b l r hlr).1 := by
-  have hR := quickSortStep_range (β := U32Vec) less b l r hlr
+    SFrame l (r + 1) b (quickSortStep (β := U32Vec) less hirr b l r hlr).1 := by
+  have hR := quickSortStep_range (β := U32Vec) less hirr b l r hlr
   unfold quickSortStep at hR ⊢
   dsimp only at hR ⊢
   have k1 := swap_frame b (lo := l) (hi := r + 1) (i := l + (r - l) / 2) (j := r - 1) (by omega) (by omega)
     (by omega) (by omega)
-  generalize SwapBuf.swap b (l + (r - l) / 2) (r - 1) = b1 at k1 hR ⊢
-  have k2 := greaterSwap_frame less b1 (lo := l) (hi := r + 1) (p := l) (q := r - 1) (by omega) (by omega)
-    (by omega) (by omega)
-  generalize greaterSwap less b1 l (r - 1) = b2 at k2 hR ⊢
-  have k3 := greaterSwap_frame less b2 (lo := l) (hi := r + 1) (p := l) (q := r) (by omega) (by omega)
-    (by omega) (by omega)
-  generalize greaterSwap less b2 l r = b3 at k3 hR ⊢
-  have k4 := greaterSwap_frame less b3 (lo := l) (hi := r + 1) (p := r - 1) (q := r) (by omega) (by omega)
-    (by omega) (by omega)
-  generalize greaterSwap less b3 (r - 1) r = b4 at k4 hR ⊢
-  have k5 := partitionLoop_frame less (lo := l) (hi := r + 1) (SwapBuf.get b4 (r - 1)) (l + 1) r b4 l
-    (r - 1) (by omega) (by omega) (by omega) (by omega) (by omega)
-  generalize partitionLoop less (SwapBuf.get b4 (r - 1)) (l + 1) r b4 l (r - 1) _ = p at k5 hR ⊢
+  have k2 := greaterSwap_frame less (SwapBuf.swap b (l + (r - l) / 2) (r - 1)) (lo := l) (hi := r + 1)
+    (p := l) (q := r - 1) (by omega) (by omega) (by omega) (by omega)
+  have k3 := greaterSwap_frame less (greaterSwap less (SwapBuf.swap b (l + (r - l) / 2) (r - 1)) l (r - 1))
+    (lo := l) (hi := r + 1) (p := l) (q := r) (by omega) (by omega) (by omega) (by omega)
+  have k4 := greaterSwap_frame less
+    (greaterSwap less (greaterSwap less (SwapBuf.swap b (l + (r - l) / 2) (r - 1)) l (r - 1)) l r)
+    (lo := l) (hi := r + 1) (p := r - 1) (q := r) (by omega) (by omega) (by omega) (by omega)
+  have k5 := partitionLoop_frame less (lo := l) (hi := r + 1) _ (l + 1) (r - 1)
+    (greaterSwap less (greaterSwap less (greaterSwap less (SwapBuf.swap b (l + (r - l) / 2) (r - 1)) l (r - 1))
+      l r) (r - 1) r) l (r - 1) (by omega) ⟨by omega, Nat.le_refl _, hirr _⟩ (by omega) (by omega)
   exact k1.trans (k2.trans (k3.trans (k4.trans (k5.trans (swap_frame _ (by omega) (by omega) (by omega)
     (by omega))))))
 
-theorem quickSort_frame (b : U32Vec) (l r : Nat) : SFrame l (r + 1) b (quickSort (β := U32Vec) less b l r) := by
+theorem quickSort_frame (b : U32Vec) (l r : Nat) :
+    SFrame l (r + 1) b (quickSort (β := U32Vec) less hirr b l r) := by
   rw [quickSort]
   split
   · exact SFrame.refl _ _ _
   · rename_i hlr
     dsimp only
     have h2 : l + 2 < r := by unfold QUICK_SORT_LIMIT at hlr; omega
-    have hs := quickSortStep_frame less b l r h2
-    have hi := quickSortStep_range (β := U32Vec) less b l r h2
-    generalize quickSortStep less b l r _ = q at hs hi ⊢
+    have hs := quickSortStep_frame less hirr b l r h2
+    have hi := quickSortStep_range (β := U32Vec) less hirr b l r h2
+    generalize quickSortStep less hirr b l r _ = q at hs hi ⊢
     split
     · exact hs.trans ((quickSort_frame _ _ _).mono (by omega) (by omega) |>.trans
         ((quickSort_frame _ _ _).mono (by omega) (by omega)))
@@ -155,13 +157,14 @@ theorem insertionSortLoop_frame (lo hi : Nat) (b : U32Vec) (i : Nat) :
   · exact SFrame.refl _ _ _
 termination_by hi - i
 
-theorem sortRange_frame (b : U32Vec) (lo hi : Nat) : SFrame lo hi b (sortRange (β := U32Vec) less b lo hi) := by
+theorem sortRange_frame (b : U32Vec) (lo hi : Nat) :
+    SFrame lo hi b (sortRange (β := U32Vec) less hirr b lo hi) := by
   unfold sortRange
   split
   · exact SFrame.refl _ _ _
   · rename_i h
     unfold insertionSort
-    exact ((quickSort_frame less b lo (hi - 1)).mono (Nat.le_refl _) (by omega)).trans
+    exact ((quickSort_frame less hirr b lo (hi - 1)).mono (Nat.le_refl _) (by omega)).trans
       ((insertionSortBubble_frame less lo hi _ (hi - 1) (by omega)).trans (insertionSortLoop_frame less lo hi _ _))
 
 theorem toList_eq_map (v : U32Vec) : v.toList = (List.range v.size).map v.get! := by
@@ -173,12 +176,13 @@ theorem toList_eq_map (v : U32Vec) : v.toList = (List.range v.size).map v.get! :
 
 /-- Sorting a slice permutes the slice and keeps the rest. -/
 theorem sortU32Range_seg (v : U32Vec) (lo hi : Nat) (hh : hi ≤ v.size) (hlh : lo ≤ hi) :
-    SFrame lo hi v (sortU32Range less v lo hi) ∧
-    ((List.range' lo (hi - lo)).map (sortU32Range less v lo hi).get!).Perm ((List.range' lo (hi - lo)).map v.get!) := by
-  have hf : SFrame lo hi v (sortU32Range less v lo hi) := sortRange_frame less v lo hi
-  have hp := sortU32Range_perm less v lo hi
+    SFrame lo hi v (sortU32Range less hirr v lo hi) ∧
+    ((List.range' lo (hi - lo)).map (sortU32Range less hirr v lo hi).get!).Perm
+      ((List.range' lo (hi - lo)).map v.get!) := by
+  have hf : SFrame lo hi v (sortU32Range less hirr v lo hi) := sortRange_frame less hirr v lo hi
+  have hp := sortU32Range_perm less hirr v lo hi
   refine ⟨hf, ?_⟩
-  generalize hw : sortU32Range less v lo hi = w at hf hp
+  generalize hw : sortU32Range less hirr v lo hi = w at hf hp
   have hsz : w.size = v.size := by rw [← hw] at hf ⊢; exact hf.1
   rw [toList_eq_map, toList_eq_map, hsz] at hp
   have hsplit : List.range v.size = List.range' 0 lo ++ (List.range' lo (hi - lo) ++ List.range' hi (v.size - hi)) := by

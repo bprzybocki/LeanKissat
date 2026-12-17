@@ -1,5 +1,6 @@
 import LeanKissat.Search.Reduce
 import LeanKissat.Util.Sort
+import LeanKissat.Util.FloatFacts
 
 /-
 Reordering decisions by clause-size weights (`reorder.c`).
@@ -85,6 +86,10 @@ def computeWeights (s : Solver) : FloatArray := Id.run do
   else if u > v then false
   else q.linkStamp a < q.linkStamp b
 
+theorem lessFocusedOrder_irrefl (q : Queue) (weights : FloatArray) :
+    Sorting.Irrefl (lessFocusedOrder q weights) := by
+  intro a; simp [lessFocusedOrder, Float.lt_irrefl]
+
 /-- Port of `less_stable_order` (reorder.c). -/
 @[inline] def lessStableOrder (h : Heap) (weights : FloatArray) (a b : UInt32) : Bool :=
   let u := weights.get! a.toNat
@@ -98,6 +103,10 @@ def computeWeights (s : Solver) : FloatArray := Id.run do
     else if s > t then false
     else b < a
 
+theorem lessStableOrder_irrefl (h : Heap) (weights : FloatArray) :
+    Sorting.Irrefl (lessStableOrder h weights) := by
+  intro a; simp [lessStableOrder, Float.lt_irrefl]
+
 /-- Port of `sort_active_variables_by_weight` (reorder.c). -/
 def sortActiveVariablesByWeight (s : Solver) (weights : FloatArray) : U32Vec := Id.run do
   let mut sorted := U32Vec.empty
@@ -105,10 +114,10 @@ def sortActiveVariablesByWeight (s : Solver) (weights : FloatArray) : U32Vec := 
     if s.isActive (UInt32.ofNat i) then sorted := sorted.push (UInt32.ofNat i)
   if s.stable then
     let h := s.scores
-    return Sorting.sortU32 (lessStableOrder h weights) sorted
+    return Sorting.sortU32 (lessStableOrder h weights) (lessStableOrder_irrefl h weights) sorted
   else
     let q := s.queue
-    return Sorting.sortU32 (lessFocusedOrder q weights) sorted
+    return Sorting.sortU32 (lessFocusedOrder q weights) (lessFocusedOrder_irrefl q weights) sorted
 
 /-- The moves of `reorder_focused` (reorder.c) from position `i` of the sorted variables. Moving
   needs the queue invariant (`Queue.QL`), which each move keeps, and the sorted variables to be

@@ -848,8 +848,8 @@ theorem vivifyClause_spec {Φ : (Nat → Bool) → Prop} {s0 t : Solver} (hC : V
   have P := pre_spec hC hoor hlive (fun l hl => hnrt l (by rw [hlits]; exact hl))
   generalize (INC! t vivify_checks).vivifyReasonBacktrack cand (t.arena.lits cand) = t2 at P ⊢
   -- the sorted literals
-  have hperm := Sorting.sortArray_perm (moreOccurrences counts) sorted0
-  generalize hsrt : Sorting.sortArray (moreOccurrences counts) sorted0 = sorted
+  have hperm := Sorting.sortArray_perm (moreOccurrences counts) (moreOccurrences_irrefl counts) sorted0
+  generalize hsrt : Sorting.sortArray (moreOccurrences counts) (moreOccurrences_irrefl counts) sorted0 = sorted
   rw [hsrt] at hperm
   have hmem : ∀ l, l ∈ sorted.toList ↔ l ∈ (t.arena.lits cand).toList ∧ vNeg (t.fixedValue l) = false := by
     intro l; rw [hperm.mem_iff, hf, List.mem_filter]; simp

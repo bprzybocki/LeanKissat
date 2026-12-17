@@ -274,7 +274,7 @@ theorem sortPairs_mem (pairs : Array (Lit × Lit)) (x : Lit × Lit) :
     x ∈ (sortPairs pairs).toList ↔ x ∈ pairs.toList := by
   unfold sortPairs
   split
-  · exact (Sorting.sortArray_perm _ _).mem_iff
+  · exact (Sorting.sortArray_perm _ _ _).mem_iff
   · exact ((Radix.radixSortArray64_perm _ _).trans (Radix.radixSortArray64_perm _ _)).mem_iff
 
 theorem get_of_mem {pairs : Array (Lit × Lit)} {R : Lit × Lit → Prop} (h : ∀ p ∈ pairs.toList, R p) :

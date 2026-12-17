@@ -337,21 +337,21 @@ theorem mem_iff_get {α : Type} [Inhabited α] (a : Array α) (x : α) :
 
 /-- Sorting a group of `extract_binaries` by the second literal. -/
 theorem sortStep_spec (bins : Array (Lit × Lit)) (p q : Nat) (hq : q ≤ bins.size) :
-    (if q - p < 32 then Sorting.sortArrayRange (fun a b => a.2 < b.2) bins p q
+    (if q - p < 32 then Sorting.sortArrayRange (fun a b => a.2 < b.2) lessSnd_irrefl bins p q
       else Radix.radixSortArrayRange32 (fun a => a.2) bins p q).size = bins.size ∧
-    (∀ j, (j < p ∨ q ≤ j) → (if q - p < 32 then Sorting.sortArrayRange (fun a b => a.2 < b.2) bins p q
+    (∀ j, (j < p ∨ q ≤ j) → (if q - p < 32 then Sorting.sortArrayRange (fun a b => a.2 < b.2) lessSnd_irrefl bins p q
       else Radix.radixSortArrayRange32 (fun a => a.2) bins p q)[j]! = bins[j]!) ∧
-    ((if q - p < 32 then Sorting.sortArrayRange (fun a b => a.2 < b.2) bins p q
+    ((if q - p < 32 then Sorting.sortArrayRange (fun a b => a.2 < b.2) lessSnd_irrefl bins p q
       else Radix.radixSortArrayRange32 (fun a => a.2) bins p q).extract p q).toList.Perm (bins.extract p q).toList ∧
     (∀ i j, p ≤ i → i ≤ j → j < q →
-      (if q - p < 32 then Sorting.sortArrayRange (fun a b => a.2 < b.2) bins p q
+      (if q - p < 32 then Sorting.sortArrayRange (fun a b => a.2 < b.2) lessSnd_irrefl bins p q
         else Radix.radixSortArrayRange32 (fun a => a.2) bins p q)[i]!.2.toNat ≤
-      (if q - p < 32 then Sorting.sortArrayRange (fun a b => a.2 < b.2) bins p q
+      (if q - p < 32 then Sorting.sortArrayRange (fun a b => a.2 < b.2) lessSnd_irrefl bins p q
         else Radix.radixSortArrayRange32 (fun a => a.2) bins p q)[j]!.2.toNat) := by
   split
-  · refine ⟨Sorting.sortArrayRange_size _ _ _ _, Sorting.sortArrayRange_frame _ _ _ _ hq,
-      Sorting.sortArrayRange_slice_perm _ _ _ _ hq, fun i j h1 h2 h3 => ?_⟩
-    exact Sorting.sortArrayRange_sorted (fun a b => a.2 < b.2) (fun a => a.2.toNat)
+  · refine ⟨Sorting.sortArrayRange_size _ _ _ _ _, Sorting.sortArrayRange_frame _ _ _ _ _ hq,
+      Sorting.sortArrayRange_slice_perm _ _ _ _ _ hq, fun i j h1 h2 h3 => ?_⟩
+    exact Sorting.sortArrayRange_sorted (fun a b => a.2 < b.2) lessSnd_irrefl (fun a => a.2.toNat)
       (fun x y => by simp [UInt32.lt_iff_toNat_lt]) bins p q hq i j h1 h2 h3
   · refine ⟨Radix.radixSortCore_size _ _ _ _ _, Radix.radixSortCore_frame _ _ _ _ _ hq,
       Radix.radixSortCore_slice_perm _ _ _ _ _ hq, fun i j h1 h2 h3 => ?_⟩
@@ -390,7 +390,7 @@ theorem sgi_step {B : Array (Lit × Lit)} {N p : Nat} {cur : Array (Lit × Lit)}
     (h : SGI B N p cur offs) (hp : p < B.size) :
     SGI B N (groupEnd cur cur[p]!.1 (p + 1))
       (if groupEnd cur cur[p]!.1 (p + 1) - p < 32 then
-        Sorting.sortArrayRange (fun a b => a.2 < b.2) cur p (groupEnd cur cur[p]!.1 (p + 1))
+        Sorting.sortArrayRange (fun a b => a.2 < b.2) lessSnd_irrefl cur p (groupEnd cur cur[p]!.1 (p + 1))
       else Radix.radixSortArrayRange32 (fun a => a.2) cur p (groupEnd cur cur[p]!.1 (p + 1)))
       (offs.set! cur[p]!.1.toNat (p, groupEnd cur cur[p]!.1 (p + 1) - p)) := by
   have hge := groupEnd_ge cur cur[p]!.1 (p + 1)
@@ -405,7 +405,7 @@ theorem sgi_step {B : Array (Lit × Lit)} {N p : Nat} {cur : Array (Lit × Lit)}
     · subst e; exact hBp
     · rw [← h.rest m h1]; exact g2 m (by omega) h2
   obtain ⟨s1, s2, s3, s4⟩ := sortStep_spec cur p q (by omega)
-  generalize (if q - p < 32 then Sorting.sortArrayRange (fun a b => a.2 < b.2) cur p q
+  generalize (if q - p < 32 then Sorting.sortArrayRange (fun a b => a.2 < b.2) lessSnd_irrefl cur p q
       else Radix.radixSortArrayRange32 (fun a => a.2) cur p q) = S at s1 s2 s3 s4 ⊢
   have hlN : lit.toNat < N := by rw [← hBp]; exact hvB p hp
   have hos := h.osize

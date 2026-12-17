@@ -487,10 +487,10 @@ theorem sortClause_aperm {a : Arena} (hl : a.Layout) (counts : Array UInt32) {c 
   have hsle := size_le_ext a c
   have hws := hl.mult4
   have hhi : litPos c 0 + (a.size c).toNat ≤ a.words.size := by unfold litPos base at *; omega
-  obtain ⟨hf, hp⟩ := Sorting.sortU32Range_seg (moreOccurrences counts) a.words (litPos c 0) (litPos c 0 + (a.size c).toNat)
+  obtain ⟨hf, hp⟩ := Sorting.sortU32Range_seg (moreOccurrences counts) (moreOccurrences_irrefl counts) a.words (litPos c 0) (litPos c 0 + (a.size c).toNat)
     hhi (by omega)
   generalize hb : sortClauseByCounts a counts c = b
-  have hbw : b.words = Sorting.sortU32Range (moreOccurrences counts) a.words (litPos c 0)
+  have hbw : b.words = Sorting.sortU32Range (moreOccurrences counts) (moreOccurrences_irrefl counts) a.words (litPos c 0)
       (litPos c 0 + (a.size c).toNat) := by rw [← hb]; rfl
   rw [← hbw] at hf hp
   have hsz : b.words.size = a.words.size := hf.1
@@ -611,7 +611,7 @@ theorem sort_spec {Φ : (Nat → Bool) → Prop} {S s : Solver} (h : NW Φ S s) 
   split
   · have hA := sortFold_aperm v.counts v.schedule.toList s.arena h.layout hsch
     rw [Array.foldl_toList] at hA
-    exact ⟨h.arenaPerm hA, hA.chain, rfl, fun c hc => hsch c ((Sorting.sortArray_perm _ _).subset hc)⟩
+    exact ⟨h.arenaPerm hA, hA.chain, rfl, fun c hc => hsch c ((Sorting.sortArray_perm _ _ _).subset hc)⟩
   · refine ⟨h, rfl, rfl, fun c hc => ?_⟩
     simp only [Array.toList_map, List.mem_map] at hc
     obtain ⟨cr, hcr, rfl⟩ := hc

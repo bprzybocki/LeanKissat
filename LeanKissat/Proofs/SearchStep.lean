@@ -485,11 +485,11 @@ theorem sortActive_act (s : Solver) (w : FloatArray) :
         have : U32Vec.empty.view = [] := List.eq_nil_of_length_eq_zero (by simp [U32Vec.length_view]; rfl)
         rw [this] at hx; simp at hx
     · intro r hr
-      have perm : ∀ less, ∀ x ∈ (Sorting.sortU32 less r).view, x ∈ r.view := fun less x hx => by
-        rw [← U32Vec.toList_eq_view] at hx ⊢; exact (Sorting.sortU32_perm less r).mem_iff.mp hx
+      have perm : ∀ less hirr, ∀ x ∈ (Sorting.sortU32 less hirr r).view, x ∈ r.view := fun less hirr x hx => by
+        rw [← U32Vec.toList_eq_view] at hx ⊢; exact (Sorting.sortU32_perm less hirr r).mem_iff.mp hx
       split
-      · exact fun x hx => hr x (perm _ x hx)
-      · exact fun x hx => hr x (perm _ x hx)
+      · exact fun x hx => hr x (perm _ _ x hx)
+      · exact fun x hx => hr x (perm _ _ x hx)
   exact fun i hi => key _ (U32Vec.get!_mem_view _ _ hi)
 
 theorem dec_of_queue2 {f : U32Vec} {a : Asg} {n : Nat} {q q' : Queue} {h : Heap} {st : Bool}

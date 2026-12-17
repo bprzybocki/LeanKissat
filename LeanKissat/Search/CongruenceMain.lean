@@ -72,6 +72,12 @@ def resetRepr (c : Closure) (s : Solver) : Nat :=
 @[inline] def lessLitpair (p q : Lit × Lit) : Bool :=
   if p.1 < q.1 then true else if p.1 > q.1 then false else p.2 < q.2
 
+theorem lessLitpair_irrefl : Sorting.Irrefl lessLitpair := by
+  intro p; simp [lessLitpair]
+
+theorem lessSnd_irrefl : Sorting.Irrefl (fun a b : Lit × Lit => a.2 < b.2) := by
+  intro p; simp
+
 /-- `rank_litpair` (congruence.c). -/
 @[inline] def rankLitpair (p : Lit × Lit) : UInt64 := (p.1.toUInt64 <<< 32) + p.2.toUInt64
 
@@ -98,7 +104,7 @@ def sortGroups (n : Nat) (bins : Array (Lit × Lit)) (p : Nat) (offs : Array (Na
     let lit := bins[p]!.1
     let q := groupEnd bins lit (p + 1)
     let size := q - p
-    let sorted := if size < 32 then Sorting.sortArrayRange (fun a b => a.2 < b.2) bins p q
+    let sorted := if size < 32 then Sorting.sortArrayRange (fun a b => a.2 < b.2) lessSnd_irrefl bins p q
       else Radix.radixSortArrayRange32 (fun a => a.2) bins p q
     sortGroups n sorted q (offs.set! lit.toNat (p, size))
   else (bins, offs)
@@ -304,6 +310,9 @@ def findRemainingAndGate (c : Closure) (s : Solver) (lhs : Lit) (h : FraPre c s 
   let y := neg[b.toNat]!
   if x < y then true else if x > y then false else a < b
 
+theorem smallerNegBinCount_irrefl (neg : Array Nat) : Sorting.Irrefl (smallerNegBinCount neg) := by
+  intro a; simp [smallerNegBinCount]
+
 /-- The literal loop of `extract_and_gates_with_base_clause` (congruence.c): `none` if the clause
   is skipped (`some true` if it is marked as garbage), otherwise the candidate literals and the
   maximum negated binary count. -/
@@ -373,7 +382,7 @@ termination_by lits.size - p
 def eaCands (neg : Array Nat) (lits : Array Lit) (marks : ByteArray) : Array Lit × Nat × ByteArray :=
   let arity := lits.size - 1
   let p := eaPartition neg arity lits.size 0 lits 0 marks
-  (Sorting.sortArrayRange (smallerNegBinCount neg) p.1 p.2.1 p.1.size, p.2.1, p.2.2)
+  (Sorting.sortArrayRange (smallerNegBinCount neg) (smallerNegBinCount_irrefl neg) p.1 p.2.1 p.1.size, p.2.1, p.2.2)
 
 /-- The certificate of `extract_and_gates_with_base_clause` (erased). -/
 def EabPre (c : Closure) (s : Solver) (d : Ref) : Prop :=
@@ -953,7 +962,7 @@ def copyCondEquivalences (s : Solver) (lit : Lit) (ws : WVec) : Array (Lit × Li
 
 /-- Port of `sort_pairs` (congruence.c). -/
 def sortPairs (pairs : Array (Lit × Lit)) : Array (Lit × Lit) :=
-  if pairs.size < 32 then Sorting.sortArray lessLitpair pairs
+  if pairs.size < 32 then Sorting.sortArray lessLitpair lessLitpair_irrefl pairs
   else Radix.radixSortArray64 rankLitpair (Radix.radixSortArray64 rankLitpair pairs)
 
 /-- Port of `find_litpair_second_literal` (congruence.c) in `[l, r)`. -/

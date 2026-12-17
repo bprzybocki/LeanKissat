@@ -41,47 +41,51 @@ theorem greaterSwap_pres (hQ : SwapClosed Q L R) {b : β} {p q : Nat} (hp : L �
   · exact hb
 
 theorem partitionLoop_pres (hQ : SwapClosed Q L R) (pivot : α) (lp bound : Nat) (b : β) (i j : Nat)
-    (h : lp ≤ i + 1 ∧ lp < j) (hi : L ≤ i + 1) (hj : j ≤ R + 1) (hb : Q b) :
-    Q (partitionLoop less pivot lp bound b i j h).1 := by
+    (h : lp ≤ i + 1 ∧ lp < j) (hs : i < j ∧ j ≤ bound ∧ less (get b bound) pivot = false)
+    (hi : L ≤ i + 1) (hj : j ≤ R + 1) (hb : Q b) :
+    Q (partitionLoop less pivot lp bound b i j h hs).1 := by
   rw [partitionLoop]; dsimp only
-  have h1 := (scanUp less b pivot bound (i + 1)).2
+  have h1 := (scanUp less b pivot bound (i + 1) ⟨by omega, hs.2.2⟩).2
   have h2 := (scanDown less b pivot lp (j - 1) (by omega)).2
   split
   · exact hb
   · rename_i hr
-    exact partitionLoop_pres hQ pivot lp bound _ _ _ _ (by omega) (by omega)
+    exact partitionLoop_pres hQ pivot lp bound _ _ _ _ _ (by omega) (by omega)
       (hQ _ _ _ (by omega) (by omega) (by omega) (by omega) hb)
 termination_by j - i
 decreasing_by
-  have := (scanUp less b pivot bound (i + 1)).2
+  have := (scanUp less b pivot bound (i + 1) ⟨by omega, hs.2.2⟩).2
   have := (scanDown less b pivot lp (j - 1) (by omega)).2
   omega
 
+variable (hirr : Irrefl less)
+
 theorem quickSortStep_pres (hQ : SwapClosed Q L R) (b : β) (l r : Nat) (h : l + 2 < r) (hl : L ≤ l)
-    (hr : r ≤ R) (hb : Q b) : Q (quickSortStep less b l r h).1 := by
+    (hr : r ≤ R) (hb : Q b) : Q (quickSortStep less hirr b l r h).1 := by
   unfold quickSortStep
   have hrng := partitionLoop_range less (get (greaterSwap less (greaterSwap less (greaterSwap less
-    (swap b (l + (r - l) / 2) (r - 1)) l (r - 1)) l r) (r - 1) r) (r - 1)) (l + 1) r
+    (swap b (l + (r - l) / 2) (r - 1)) l (r - 1)) l r) (r - 1) r) (r - 1)) (l + 1) (r - 1)
     (greaterSwap less (greaterSwap less (greaterSwap less
-    (swap b (l + (r - l) / 2) (r - 1)) l (r - 1)) l r) (r - 1) r) l (r - 1) (by omega) (by omega) (by omega)
+    (swap b (l + (r - l) / 2) (r - 1)) l (r - 1)) l r) (r - 1) r) l (r - 1) (by omega)
+    ⟨by omega, Nat.le_refl _, hirr _⟩
   refine hQ _ _ _ (by omega) (by omega) (by omega) (by omega) ?_
-  refine partitionLoop_pres less hQ _ _ _ _ _ _ _ (by omega) (by omega) ?_
+  refine partitionLoop_pres less hQ _ _ _ _ _ _ _ _ (by omega) (by omega) ?_
   refine greaterSwap_pres less hQ (by omega) (by omega) (by omega) (by omega) ?_
   refine greaterSwap_pres less hQ (by omega) (by omega) (by omega) (by omega) ?_
   refine greaterSwap_pres less hQ (by omega) (by omega) (by omega) (by omega) ?_
   exact hQ _ _ _ (by omega) (by omega) (by omega) (by omega) hb
 
 theorem quickSort_pres (hQ : SwapClosed Q L R) (b : β) (l r : Nat) (hl : L ≤ l) (hr : r ≤ R) (hb : Q b) :
-    Q (quickSort less b l r) := by
+    Q (quickSort less hirr b l r) := by
   rw [quickSort]
   split
   · exact hb
   · rename_i hlr
     dsimp only
     have h2 : l + 2 < r := by unfold QUICK_SORT_LIMIT at hlr; omega
-    have hs := quickSortStep_pres less hQ b l r h2 hl hr hb
-    have hi := quickSortStep_range less b l r h2
-    generalize quickSortStep less b l r _ = q at hs hi ⊢
+    have hs := quickSortStep_pres less hirr hQ b l r h2 hl hr hb
+    have hi := quickSortStep_range less hirr b l r h2
+    generalize quickSortStep less hirr b l r _ = q at hs hi ⊢
     split
     · exact quickSort_pres hQ _ _ _ (by omega) hr (quickSort_pres hQ _ _ _ hl (by omega) hs)
     · exact quickSort_pres hQ _ _ _ hl (by omega) (quickSort_pres hQ _ _ _ (by omega) hr hs)
@@ -124,38 +128,19 @@ theorem insertionSortLoop_pres (hQ : SwapClosed Q L R) (lo hi : Nat) (hlo : L �
 termination_by hi - i
 
 theorem sortRange_pres (hQ : SwapClosed Q L R) (lo hi : Nat) (hlo : L ≤ lo) (hhi : hi ≤ R + 1)
-    (b : β) (hb : Q b) : Q (sortRange less b lo hi) := by
+    (b : β) (hb : Q b) : Q (sortRange less hirr b lo hi) := by
   unfold sortRange
   split
   · exact hb
   · unfold insertionSort
     exact insertionSortLoop_pres less hQ lo hi hlo hhi _ _
-      (insertionSortBubble_pres less hQ lo hlo _ _ (by omega) (quickSort_pres less hQ _ _ _ hlo (by omega) hb))
+      (insertionSortBubble_pres less hQ lo hlo _ _ (by omega)
+        (quickSort_pres less hirr hQ _ _ _ hlo (by omega) hb))
 
 end Generic
 
 section ArrayFacts
 variable {α : Type} [Inhabited α]
-
-theorem arraySwap_get (b : Array α) {i j : Nat} (hi : i < b.size) (hj : j < b.size) (k : Nat) :
-    (arraySwap b i j)[k]! = if k = i then b[j]! else if k = j then b[i]! else b[k]! := by
-  unfold arraySwap
-  simp only [Array.swapIfInBounds_def, hi, hj, ↓reduceDIte]
-  by_cases hk : k < b.size
-  · rw [getElem!_pos _ k (by simpa using hk), Array.getElem_swap, getElem!_pos b j hj, getElem!_pos b i hi,
-      getElem!_pos b k hk]
-  · have e1 : k ≠ i := by omega
-    have e2 : k ≠ j := by omega
-    rw [getElem!_neg _ k (by simpa using hk), getElem!_neg b k hk]
-    simp [e1, e2]
-
-theorem arraySwap_get_ne (b : Array α) (i j k : Nat) (hi : k ≠ i) (hj : k ≠ j) :
-    (arraySwap b i j)[k]! = b[k]! := by
-  by_cases h1 : i < b.size
-  · by_cases h2 : j < b.size
-    · rw [arraySwap_get b h1 h2]; simp [hi, hj]
-    · unfold arraySwap; simp only [Array.swapIfInBounds_def, h1, h2, ↓reduceDIte]
-  · unfold arraySwap; simp only [Array.swapIfInBounds_def, h1, ↓reduceDIte]
 
 theorem size_closed (a : Array α) (L R : Nat) : SwapClosed (β := Array α) (fun b => b.size = a.size) L R := by
   intro b i j _ _ _ _ hb
@@ -369,39 +354,42 @@ open SliceProof
 variable {α : Type} [Inhabited α]
 
 /-- Sorting a slice keeps the size. -/
-theorem sortArrayRange_size (less : α → α → Bool) (a : Array α) (lo hi : Nat) :
-    (sortArrayRange less a lo hi).size = a.size := by
+theorem sortArrayRange_size (less : α → α → Bool) (hirr : Irrefl less) (a : Array α) (lo hi : Nat) :
+    (sortArrayRange less hirr a lo hi).size = a.size := by
   by_cases h : hi ≤ lo
   · unfold sortArrayRange sortRange; simp [h]
-  · exact sortRange_pres (β := Array α) less (size_closed a lo (hi - 1)) lo hi (Nat.le_refl _) (by omega) a rfl
+  · exact sortRange_pres (β := Array α) less hirr (size_closed a lo (hi - 1)) lo hi (Nat.le_refl _) (by omega)
+      a rfl
 
 /-- Sorting a slice keeps the array outside the slice. -/
-theorem sortArrayRange_frame (less : α → α → Bool) (a : Array α) (lo hi : Nat) (hhi : hi ≤ a.size)
-    (j : Nat) (hj : j < lo ∨ hi ≤ j) : (sortArrayRange less a lo hi)[j]! = a[j]! := by
+theorem sortArrayRange_frame (less : α → α → Bool) (hirr : Irrefl less) (a : Array α) (lo hi : Nat)
+    (hhi : hi ≤ a.size) (j : Nat) (hj : j < lo ∨ hi ≤ j) : (sortArrayRange less hirr a lo hi)[j]! = a[j]! := by
   -- the bound is not needed: no swap touches a position outside the slice
   have _ := hhi
   by_cases h : hi ≤ lo
   · unfold sortArrayRange sortRange; simp [h]
-  · exact (sortRange_pres (β := Array α) less (frame_closed a lo hi (by omega)) lo hi (Nat.le_refl _) (by omega) a
+  · exact (sortRange_pres (β := Array α) less hirr (frame_closed a lo hi (by omega)) lo hi (Nat.le_refl _) (by omega) a
       ⟨rfl, fun _ _ => rfl⟩).2 j hj
 
 /-- Sorting a slice permutes the slice. -/
-theorem sortArrayRange_slice_perm (less : α → α → Bool) (a : Array α) (lo hi : Nat) (hhi : hi ≤ a.size) :
-    ((sortArrayRange less a lo hi).extract lo hi).toList.Perm (a.extract lo hi).toList :=
-  extract_perm_of_frame a _ lo hi (sortArrayRange_size less a lo hi)
-    (fun j hj => sortArrayRange_frame less a lo hi hhi j hj) (sortArrayRange_perm less a lo hi)
+theorem sortArrayRange_slice_perm (less : α → α → Bool) (hirr : Irrefl less) (a : Array α) (lo hi : Nat)
+    (hhi : hi ≤ a.size) :
+    ((sortArrayRange less hirr a lo hi).extract lo hi).toList.Perm (a.extract lo hi).toList :=
+  extract_perm_of_frame a _ lo hi (sortArrayRange_size less hirr a lo hi)
+    (fun j hj => sortArrayRange_frame less hirr a lo hi hhi j hj) (sortArrayRange_perm less hirr a lo hi)
 
 /-- Sorting a slice with a comparison of keys sorts it by the key. -/
-theorem sortArrayRange_sorted (less : α → α → Bool) (key : α → Nat)
+theorem sortArrayRange_sorted (less : α → α → Bool) (hirr : Irrefl less) (key : α → Nat)
     (hk : ∀ x y, less x y = decide (key x < key y)) (a : Array α) (lo hi : Nat) (hhi : hi ≤ a.size)
     (i j : Nat) (hi1 : lo ≤ i) (hij : i ≤ j) (hj : j < hi) :
-    key (sortArrayRange less a lo hi)[i]! ≤ key (sortArrayRange less a lo hi)[j]! := by
+    key (sortArrayRange less hirr a lo hi)[i]! ≤ key (sortArrayRange less hirr a lo hi)[j]! := by
   have hlh : ¬ hi ≤ lo := by omega
   unfold sortArrayRange sortRange insertionSort
   simp only [hlh, ite_false]
-  have hs0 : (quickSort less a lo (hi - 1)).size = a.size :=
-    quickSort_pres (β := Array α) less (size_closed a lo (hi - 1)) a lo (hi - 1) (Nat.le_refl _) (Nat.le_refl _) rfl
-  generalize quickSort less a lo (hi - 1) = b0 at hs0
+  have hs0 : (quickSort less hirr a lo (hi - 1)).size = a.size :=
+    quickSort_pres (β := Array α) less hirr (size_closed a lo (hi - 1)) a lo (hi - 1) (Nat.le_refl _)
+      (Nat.le_refl _) rfl
+  generalize quickSort less hirr a lo (hi - 1) = b0 at hs0
   have hs1 : (insertionSortBubble less lo b0 (hi - 1)).size = a.size :=
     insertionSortBubble_pres (β := Array α) less (size_closed a lo (hi - 1)) lo (Nat.le_refl _) _ b0
       (Nat.le_refl _) hs0

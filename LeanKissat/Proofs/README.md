@@ -177,7 +177,9 @@ There is no `partial` and no fuel. Every loop recurses structurally or on an exp
 * **Bounds.** Where C would read outside an array (before the start of the trail, past the end of
   a watch list), the port has a boundary case whose unreachability is part of the loop's
   specification (for example `findUip_spec`). `Arena.chain`, which has an explicit bound, is used
-  only in specifications and measures.
+  only in specifications and measures. The upward scan of the quick sort's partition has no
+  bound, as in C: the pivot stops it, because every comparator is irreflexive (`Sorting.Irrefl`,
+  `Util/Sort.lean`).
 * **Floating point.** Lean's `Float` has a model for `+ - * / sqrt`, comparisons and
   conversions, but `log10` and `floor` are opaque. Each scheduling delta computed with them is
   clamped from below by a provable integer bound that never changes its value in practice

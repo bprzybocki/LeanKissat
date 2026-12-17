@@ -450,7 +450,7 @@ theorem ea_cands (neg : Array Nat) (lits : Array Lit) (marks : ByteArray) (hz : 
     (eaCands neg lits marks).2.2.size = marks.size := by
   obtain ⟨i1, i2, i3, i4⟩ := ea_partition neg (lits.size - 1) lits.size lits (Nat.le_refl _) 0 lits 0 marks
     (Nat.le_refl _) rfl (fun _ => Iff.rfl) (fun k h => absurd (hz k) h)
-  have hperm := Sorting.sortArrayRange_perm (smallerNegBinCount neg)
+  have hperm := Sorting.sortArrayRange_perm (smallerNegBinCount neg) (smallerNegBinCount_irrefl neg)
     (eaPartition neg (lits.size - 1) lits.size 0 lits 0 marks).1
     (eaPartition neg (lits.size - 1) lits.size 0 lits 0 marks).2.1
     (eaPartition neg (lits.size - 1) lits.size 0 lits 0 marks).1.size

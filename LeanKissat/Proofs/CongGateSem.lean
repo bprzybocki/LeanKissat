@@ -62,7 +62,7 @@ open GateSemProof
 /-! ### Sorting and normalizing -/
 
 theorem sortLits_perm (lits : Array Lit) : (sortLits lits).toList.Perm lits.toList :=
-  Sorting.sortArray_perm _ _
+  Sorting.sortArray_perm _ _ _
 
 theorem gateOut_and_perm (β : Nat → Bool) {a b : Array Lit} (h : a.toList.Perm b.toList) :
     gateOut β AND_GATE a = gateOut β AND_GATE b := by

@@ -285,7 +285,7 @@ def vivifyClauseG (s : Solver) (counts : Array UInt32) (cand : Ref) : Solver × 
     -- vivify_checks: COUNTER
     let s := INC! s vivify_checks
     let s := s.vivifyReasonBacktrack cand lits
-    let sorted := Sorting.sortArray (moreOccurrences counts) sorted
+    let sorted := Sorting.sortArray (moreOccurrences counts) (moreOccurrences_irrefl counts) sorted
     let s := s.vivifyMarkSorted sorted
     let A := vivifyAssumeLoopG cand sorted 0 0 s
     let s := A.s

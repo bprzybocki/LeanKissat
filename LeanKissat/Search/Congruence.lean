@@ -703,7 +703,10 @@ def newGate (c : Closure) (s : Solver) (tag : Nat) (hash : UInt32) (lhs : Lit) (
   (id, c, INC! s congruent_gates)
 
 /-- `LESS_LIT` sort of `sort_lits` (congruence.c). -/
-@[inline] def sortLits (lits : Array Lit) : Array Lit := Sorting.sortArray (fun a b => a < b) lits
+theorem lit_lt_irrefl : Sorting.Irrefl (fun a b : Lit => a < b) := by
+  intro a; simp
+
+@[inline] def sortLits (lits : Array Lit) : Array Lit := Sorting.sortArray (fun a b => a < b) lit_lt_irrefl lits
 
 /-- Port of `find_and_lits` (congruence.c): the sorted literals, their hash and the matching gate. -/
 def findAndLits (c : Closure) (s : Solver) (lits : Array Lit) (except : Option Nat) :

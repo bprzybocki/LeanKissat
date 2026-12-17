@@ -240,6 +240,42 @@ theorem walkCheck_sound (prev : U32Vec) (values : ByteArray) :
         repeat_succ_start _ n x]
       exact hn
 
+/-- Test helper (not used by the solver): a bounded check that a link chain reaches
+  `DISCONNECT`. -/
+def chainCheck (link : U32Vec) : Nat → UInt32 → Bool
+  | 0, x => x == DISCONNECT
+  | k + 1, x => x == DISCONNECT || chainCheck link k (link.get! x.toNat)
+
+theorem chainCheck_sound (link : U32Vec) :
+    ∀ k x, chainCheck link k x = true → Queue.ChainPre link x
+  | 0, x, h => ⟨0, by simp only [chainCheck, beq_iff_eq] at h; exact h⟩
+  | k + 1, x, h => by
+    unfold chainCheck at h
+    simp only [Bool.or_eq_true, beq_iff_eq] at h
+    rcases h with h | h
+    · exact ⟨0, h⟩
+    · obtain ⟨n, hn⟩ := chainCheck_sound link k _ h
+      refine ⟨n + 1, ?_⟩
+      rw [show Queue.prevIter link (n + 1) x = Queue.prevIter link n (link.get! x.toNat) from
+        repeat_succ_start _ n x]
+      exact hn
+
+/-- `Queue.enqueue` after checking its precondition `Queue.EnqueuePre`: the queue stays a list
+  (of at most `NQ` variables). -/
+def enqueueChecked (q : Queue) (idx : UInt32) (assigned : Bool) : IO Queue :=
+  let p := (q.detach idx).appendLink idx
+  if h : chainCheck p.next NQ p.first then
+    pure (q.enqueue idx assigned (chainCheck_sound _ _ _ h))
+  else throw (IO.userError "enqueue precondition fails")
+
+/-- `Queue.moveToFront` after checking its precondition `Queue.MoveToFrontPre`: the queue stays a
+  list (of at most `NQ` variables). -/
+def moveToFrontChecked (q : Queue) (idx : UInt32) (assigned : Bool) : IO Queue :=
+  let p := ((q.mtfCursor idx assigned).dequeueLinks idx).appendLink idx
+  if h : chainCheck p.next NQ p.first then
+    pure (q.moveToFront idx assigned (chainCheck_sound _ _ _ h))
+  else throw (IO.userError "move-to-front precondition fails")
+
 def queueHash (q : Queue) : UInt64 := Id.run do
   let mut r := MIX_INIT
   r := mix r q.first.toUInt64
@@ -280,7 +316,7 @@ def testQueue (drv0 : Generator) : IO Unit := do
     for _ in [0:NQ] do
       if inq[idx]! then idx := (idx + 1) % NQ else break
     reassignMsg q
-    q := q.enqueue idx.toUInt32 false
+    q ← enqueueChecked q idx.toUInt32 false
     inq := inq.set! idx true
     inqueue := inqueue + 1
   IO.println s!"init {hex16 (queueHash q)}"
@@ -308,7 +344,7 @@ def testQueue (drv0 : Generator) : IO Unit := do
     else if o < 70 then
       if inq[idx]! then
         if idx32 != q.last then reassignMsg q
-        q := q.moveToFront idx32 assigned
+        q ← moveToFrontChecked q idx32 assigned
         IO.println s!"mtf {idx}"
       else IO.println s!"nomtf {idx}"
     else if o < 78 then
@@ -321,7 +357,7 @@ def testQueue (drv0 : Generator) : IO Unit := do
     else if o < 86 then
       if !inq[idx]! then
         reassignMsg q
-        q := q.enqueue idx32 assigned
+        q ← enqueueChecked q idx32 assigned
         inq := inq.set! idx true
         inqueue := inqueue + 1
         IO.println s!"enqueue {idx}"

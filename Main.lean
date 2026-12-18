@@ -12,10 +12,6 @@ Generic over the solver (`SolverInterface`); `main` instantiates the stub.
 
 open LeanKissat LeanKissat.Frontend
 
-/-- Seconds since `start` (DEVIATION: wall-clock instead of process time). -/
-def elapsed (start : Nat) : IO Float := do
-  return ((← IO.monoNanosNow) - start).toFloat / 1.0e9
-
 /-- Sleep `ms` milliseconds, in chunks that fit `IO.sleep`'s `UInt32` argument. -/
 def sleepMs (ms : Nat) : BaseIO Unit :=
   if h : ms ≤ 2 ^ 31 then IO.sleep ms.toUInt32
@@ -57,7 +53,7 @@ def waitUntil {α} (t : Task (Except IO.Error α)) (deadline : Nat) : IO (Option
     out.putStr (String.join ((bannerLines true).map (· ++ "\n")))
     out.flush
   -- parse_input
-  let entered ← elapsed start
+  let entered ← processTime
   let path := app.inputPath.getD "<stdin>"
   let stream? : Option IO.FS.Stream ← match app.inputPath with
     | none => pure (some (← IO.getStdin))
@@ -86,7 +82,7 @@ def waitUntil {α} (t : Task (Except IO.Error α)) (deadline : Nat) : IO (Option
       return 1
     | .ok r => printHeader r.header; pure r
   p.message s!"closing input after reading {formatBytes r.bytes}"
-  p.message s!"finished parsing after {fmtFixed ((← elapsed start) - entered) 2} seconds"
+  p.message s!"finished parsing after {fmtFixed ((← processTime) - entered) 2} seconds"
   printOptions p o
   printLimits p app
   p.section "solving"
@@ -114,7 +110,7 @@ def waitUntil {α} (t : Task (Except IO.Error α)) (deadline : Nat) : IO (Option
   out.flush
   if res == .sat && app.witness then
     printWitness (SolverInterface.value solver) r.header.variables.toNat app.partialWitness
-  printStatistics p o (SolverInterface.statistics solver) (← elapsed start)
+  printStatistics p o (SolverInterface.statistics solver) (← processTime)
   p.section "shutting down"
   p.message s!"exit {res.code}"
   return res.code.toUInt32

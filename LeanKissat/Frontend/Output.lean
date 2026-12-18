@@ -1,6 +1,7 @@
 import LeanKissat.Core.StatsTable
 import LeanKissat.Frontend.Options
 import LeanKissat.Frontend.SolverInterface
+import Std.Internal.UV.System
 
 /-!
 # User visible output
@@ -15,8 +16,11 @@ import LeanKissat.Frontend.SolverInterface
   (`application.c`).
 
 DEVIATION: colors are never used (C uses them only when connected to a terminal).
-DEVIATION: there is no process-time or resident-set-size API in Lean without FFI;
-  "process time" is wall-clock time since start, the maximum resident set size is `0`.
+Process time and the maximum resident set size come from `getrusage` (through libuv), as in
+C (`resources.c`); process time has millisecond resolution.
+DEVIATION: the maximum resident set size is the actual size on every platform. On macOS C
+  Kissat reads `ru_maxrss` as kilobytes although macOS reports bytes, so it prints 1024 times
+  the actual size there (libuv reports kilobytes everywhere).
 -/
 
 namespace LeanKissat.Frontend
@@ -404,8 +408,19 @@ private def putLines (ls : List String) : IO Unit := do
   out.putStr (String.join (ls.map (· ++ "\n")))
   out.flush
 
-/-- Port of `kissat_print_statistics` (internal.c). DEVIATION: no "profiling" section
-  (profiling is not ported). -/
+/-- `kissat_process_time` (resources.c): user plus system time of the process in seconds. -/
+def processTime : IO Float := do
+  let u ← Std.Internal.UV.System.getrusage
+  return (u.userTime + u.systemTime).toFloat / 1.0e3
+
+/-- `kissat_maximum_resident_set_size` (resources.c) in bytes (see the deviation in the module
+  documentation). -/
+def maximumResidentSetSize : IO Nat := do
+  let u ← Std.Internal.UV.System.getrusage
+  return u.maxRSS.toNat * 1024
+
+/-- Port of `kissat_print_statistics` (internal.c). `time` is the process time. DEVIATION: no
+  "profiling" section (profiling is not ported: it needs times measured inside the solver). -/
 def printStatistics (p : Printer) (o : Options) (s : Stats) (time : Float) : IO Unit := do
   if p.verbosity < 0 then return
   let complete := o.statistics != 0
@@ -415,8 +430,7 @@ def printStatistics (p : Printer) (o : Options) (s : Stats) (time : Float) : IO 
   p.section "glue usage"
   putLines (glueUsageLines o s)
   p.section "resources"
-  -- DEVIATION: maximum resident set size not available (printed as 0).
-  putLines (resourcesLines 0 time)
+  putLines (resourcesLines (← maximumResidentSetSize) time)
 
 /-! ## Options and limits listing (`application.c`) -/
 
